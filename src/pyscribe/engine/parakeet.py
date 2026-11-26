@@ -1,4 +1,4 @@
-"""Parakeet TDT v3 through onnx-asr: int8 on CPU, Silero VAD for long audio."""
+"""Parakeet TDT (v2 English, v3 European languages) through onnx-asr: int8 on CPU, Silero VAD."""
 
 from collections.abc import Callable
 
@@ -14,7 +14,7 @@ _CPU = ["CPUExecutionProvider"]
 
 
 class ParakeetRecognizer:
-    """Detects the language itself; the language option is ignored."""
+    """Each Parakeet model knows its languages; the language option is ignored."""
 
     def __init__(self, preset: ModelPreset, device: ComputeDevice, report: Report) -> None:
         del device  # onnxruntime's CPU build is what PyScribe installs; this engine is the CPU path

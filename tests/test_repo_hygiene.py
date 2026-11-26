@@ -13,19 +13,24 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXT_SUFFIXES = {".py", ".pyi", ".toml", ".md", ".json", ".yaml", ".yml", ".txt", ".cfg"}
-SKIP_DIRS = {".venv", ".git", ".bench", "recordings", "__pycache__", ".mypy_cache", ".ruff_cache"}
+SKIP_DIRS = {"__pycache__", "recordings", "build", "dist"}
+"""Skipped besides every hidden folder (.venv, .git, tool caches, editor settings)."""
+CHECKED_HIDDEN_DIRS = {".github"}
 # What umlauts and dashes turn into when UTF-8 is read as cp1252 and saved again (PowerShell 5.1).
 MOJIBAKE = tuple(c.encode().decode("cp1252") for c in "äöüßéÄÖÜ\N{EN DASH}")
 
 
+def _skipped(folder: str) -> bool:
+    hidden = folder.startswith(".") and folder not in CHECKED_HIDDEN_DIRS
+    return hidden or folder in SKIP_DIRS
+
+
 def _text_files() -> list[Path]:
-    return [
-        p
-        for p in ROOT.rglob("*")
-        if p.is_file()
-        and p.suffix in TEXT_SUFFIXES
-        and not SKIP_DIRS.intersection(p.relative_to(ROOT).parts)
-    ]
+    found = []
+    for folder, subfolders, files in ROOT.walk():
+        subfolders[:] = sorted(d for d in subfolders if not _skipped(d))  # prune: never enter .venv
+        found += [folder / f for f in sorted(files) if Path(f).suffix in TEXT_SUFFIXES]
+    return found
 
 
 @pytest.mark.parametrize("path", _text_files(), ids=lambda p: str(p.relative_to(ROOT)))

@@ -4,9 +4,10 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.formats import STORED
 
 
 class JobState(StrEnum):
@@ -29,7 +30,7 @@ _ALLOWED: dict[JobState, frozenset[JobState]] = {
 
 
 class JobStatus(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = STORED
 
     state: JobState
     stage: str = ""

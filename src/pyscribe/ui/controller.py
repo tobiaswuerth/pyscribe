@@ -1,6 +1,7 @@
 """Everything the UI can do, without any UI toolkit, so it is testable on its own."""
 
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -12,12 +13,20 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder, RecorderStatus
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.jobs import JobStatus
+from pyscribe.domain.jobs import FINISHED, JobStatus
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import format_transcript
-from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
+from pyscribe.domain.transcription import (
+    LANGUAGES,
+    PRESETS,
+    ComputeDevice,
+    ModelPreset,
+    TranscriptionOptions,
+    default_preset,
+    preset,
+)
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.remote import RemoteRunner
+from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore, TranscriptionSettings
@@ -59,8 +68,10 @@ class AppController:
     def refresh_devices(self) -> None:
         # The audio API only sees newly plugged devices once every stream is closed.
         self._s.monitor.close()
-        self.devices = self._s.backend.list_devices()
-        self._s.monitor.watch(self.devices)
+        try:
+            self.devices = self._s.backend.list_devices()
+        finally:
+            self._s.monitor.watch(self.devices)
 
     def levels(self) -> dict[str, float]:
         """Live meter level 0..1 of every device, recording or not."""
@@ -95,8 +106,12 @@ class AppController:
     def recorder_status(self) -> RecorderStatus:
         return self._s.recorder.status()
 
+    def recordable_devices(self) -> list[AudioDevice]:
+        """Return the selected devices that are plugged in; others stay selected for later."""
+        return [d for d in self.devices if d.id in self.selected]
+
     def start_recording(self) -> str:
-        devices = [d for d in self.devices if d.id in self.selected]
+        devices = self.recordable_devices()
         if not devices:
             msg = "Select at least one microphone or speaker to record."
             raise ValueError(msg)
@@ -125,9 +140,14 @@ class AppController:
         if self._s.jobs.busy:
             msg = "Wait for transcriptions to finish (or abort them) before changing the folder."
             raise InvalidTransitionError(msg)
-        self._s.store.root = path
+        folder = path.expanduser().resolve()
+        if not folder.is_dir():
+            msg = f"{folder} is not an existing folder. Create it first or choose another one."
+            raise ValueError(msg)
+        # Saved first, so a failed write leaves recordings going where the UI says they go.
+        self._save(self.settings.model_copy(update={"save_dir": folder}))
+        self._s.store.root = folder
         self._s.jobs.load_existing()
-        self._save(self.settings.model_copy(update={"save_dir": path}))
 
     # Transcription settings --------------------------------------------------------------------
 
@@ -151,17 +171,32 @@ class AppController:
     def set_model(self, model: str) -> None:
         self._update(options={"model": model})
 
+    def set_language(self, language: str) -> None:
+        """Switch language; a model that does not speak it is replaced by the language's default."""
+        options: dict[str, object] = {"language": language}
+        if (
+            language in LANGUAGES
+            and language not in preset(self.transcription.options.model).languages
+        ):
+            options["model"] = default_preset(language)
+        self._update(options=options)
+
+    def models(self) -> list[ModelPreset]:
+        """List the models that transcribe the chosen language."""
+        language = self.transcription.options.language
+        return [p for p in PRESETS if language in p.languages]
+
     def set_diarize(self, *, enabled: bool) -> None:
         self._update(options={"diarize": enabled})
-
-    def set_max_speakers(self, value: int | None) -> None:
-        self._update(options={"max_speakers": value})
 
     def set_auto_transcribe(self, *, enabled: bool) -> None:
         self._update(settings={"auto_transcribe": enabled})
 
     def set_remote(self, url: str, token: str) -> None:
-        self._update(settings={"remote_url": url.strip(), "remote_token": token.strip()})
+        url = url.strip()
+        if url:
+            check_worker_url(url)
+        self._update(settings={"remote_url": url, "remote_token": token.strip()})
 
     def _update(
         self, *, settings: dict[str, object] | None = None, options: dict[str, object] | None = None
@@ -193,8 +228,15 @@ class AppController:
     def job_statuses(self) -> dict[str, JobStatus]:
         return self._s.jobs.statuses()
 
-    def transcribe(self, run_id: str) -> None:
-        self._s.jobs.enqueue(run_id, self.transcription.options, self.runner())
+    def transcribe(self, run_id: str, model: str | None = None) -> None:
+        """Queue a run with the saved options, or with another model for just this run."""
+        if self._s.store.load_info(run_id).audio_deleted:
+            msg = "The audio of this recording was deleted, so it cannot be transcribed again."
+            raise InvalidTransitionError(msg)
+        options = self.transcription.options
+        if model is not None:
+            options = TranscriptionOptions.model_validate(options.model_dump() | {"model": model})
+        self._s.jobs.enqueue(run_id, options, self.runner())
 
     def abort(self, run_id: str) -> None:
         self._s.jobs.cancel(run_id)
@@ -206,6 +248,29 @@ class AppController:
     def run_dir(self, run_id: str) -> Path:
         return self._s.store.run_dir(run_id)
 
+    def delete_audio(self, run_id: str) -> None:
+        """Free the space of a transcribed recording; its transcript stays."""
+        self._ensure_idle(run_id)
+        if self._s.store.load_transcript(run_id) is None:
+            msg = "Delete the audio only after the recording was transcribed."
+            raise InvalidTransitionError(msg)
+        self._s.store.delete_audio(run_id)
+
+    def delete_run(self, run_id: str) -> None:
+        """Delete a recording with its audio, transcript and status."""
+        self._ensure_idle(run_id)
+        self._s.store.delete_run(run_id)
+        self._s.jobs.forget(run_id)
+
+    def _ensure_idle(self, run_id: str) -> None:
+        if self._s.recorder.status().run_id == run_id:
+            msg = "Stop the recording first."
+            raise InvalidTransitionError(msg)
+        status = self._s.jobs.status(run_id)
+        if status is not None and status.state not in FINISHED:
+            msg = "Abort the transcription of this recording first."
+            raise InvalidTransitionError(msg)
+
     def import_file(self, source: Path) -> RunInfo:
         info = import_audio(self._s.store, source, self._s.now())
         if self.transcription.auto_transcribe:
@@ -213,10 +278,12 @@ class AppController:
         return info
 
     def shutdown(self) -> None:
-        self._s.monitor.close()
-        if self._s.recorder.status().state is not RecorderState.IDLE:
-            self._s.recorder.stop()
-        self._s.jobs.shutdown()
+        """Save the recording, then release devices and stop jobs, whatever fails on the way."""
+        with ExitStack() as cleanup:
+            cleanup.callback(self._s.jobs.shutdown)
+            cleanup.callback(self._s.monitor.close)
+            if self._s.recorder.status().state is not RecorderState.IDLE:
+                self._s.recorder.stop()
 
     def _save(self, settings: Settings) -> None:
         self._s.settings_store.save(settings)

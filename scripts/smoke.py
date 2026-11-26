@@ -4,7 +4,7 @@
     uv run poe smoke --skip gpu cpu  # skip steps by name (see STEPS)
 
 Recordings go to a temporary folder that is deleted afterwards. The first run downloads the
-models and the German FLEURS clips (about 6 GB in total).
+models and the German and English FLEURS clips (about 9 GB in total).
 """
 
 import argparse
@@ -27,7 +27,7 @@ import httpx2
 import numpy as np
 import soundfile as sf
 import uvicorn
-from fleurs import clips
+from fleurs import clips, normalise
 
 from pyscribe.audio.importer import import_audio
 from pyscribe.audio.recorder import Recorder
@@ -50,6 +50,11 @@ DURATION_TOLERANCE_S = 0.4
 ALIGNMENT_TOLERANCE_S = 0.05
 GPU = TranscriptionOptions(model="german-turbo", device=ComputeDevice.CUDA)
 CPU = TranscriptionOptions(model="parakeet-cpu", device=ComputeDevice.CPU)
+ENGLISH = (
+    TranscriptionOptions(model="english-distil", device=ComputeDevice.CUDA, language="en"),
+    TranscriptionOptions(model="english-parakeet", device=ComputeDevice.CPU, language="en"),
+)
+RECOGNISED_SHARE = 0.6
 logger = logging.getLogger("smoke")
 
 
@@ -87,25 +92,28 @@ class Smoke:
         self.store = RunStore(self.root / "runs")
         self.jobs = JobManager(self.store, now=now)
         self.jobs.start()
-        self.run_id = import_audio(self.store, self._dialog(), now()).id
+        self.run_id = import_audio(self.store, self.dialog("de"), now()).id
 
-    def _dialog(self) -> Path:
-        """Two different FLEURS readers, alternating, as one German two-speaker recording."""
-        all_clips = clips()
+    def dialog(self, language: str) -> Path:
+        """Two different FLEURS readers, alternating, as one two-speaker recording."""
+        all_clips = clips(language)
         first, second = decode_mono_16k(all_clips[0].path), decode_mono_16k(all_clips[2].path)
         gap = np.zeros(SAMPLE_RATE // 2, dtype=np.float32)
-        target = self.root / "dialog.flac"
+        target = self.root / f"dialog-{language}.flac"
         sf.write(target, np.concatenate([first, gap, second, gap, first, gap, second]), SAMPLE_RATE)
         return target
 
-    def transcribe(self, options: TranscriptionOptions, runner: Runner) -> set[str]:
-        self.jobs.enqueue(self.run_id, options, runner)
-        if not self.jobs.wait_finished(self.run_id, JOB_DEADLINE_S):
+    def transcribe(
+        self, options: TranscriptionOptions, runner: Runner, run_id: str | None = None
+    ) -> set[str]:
+        run_id = run_id or self.run_id
+        self.jobs.enqueue(run_id, options, runner)
+        if not self.jobs.wait_finished(run_id, JOB_DEADLINE_S):
             fail(f"transcription did not finish in {JOB_DEADLINE_S:.0f} s")
-        status = self.jobs.status(self.run_id)
+        status = self.jobs.status(run_id)
         if status is None or status.state is not JobState.DONE:
             fail(f"transcription ended as {status}")
-        transcript = self.store.load_transcript(self.run_id)
+        transcript = self.store.load_transcript(run_id)
         if transcript is None or not transcript.utterances:
             fail("no transcript written")
         return {u.speaker for u in transcript.utterances}
@@ -178,6 +186,23 @@ def step_cpu(smoke: Smoke) -> None:
     smoke.transcribe(CPU, LocalRunner())
 
 
+def step_english(smoke: Smoke) -> None:
+    run_id = import_audio(smoke.store, smoke.dialog("en"), now()).id
+    expected = set(normalise(clips("en")[0].text).split())
+    for options in ENGLISH:
+        found = smoke.transcribe(options, LocalRunner(), run_id)
+        if len(found) < EXPECTED_SPEAKERS:
+            fail(f"{options.model}: expected two speakers, got {found}")
+        transcript = smoke.store.load_transcript(run_id)
+        heard = (
+            set(normalise(" ".join(u.text for u in transcript.utterances)).split())
+            if transcript
+            else set()
+        )
+        if len(expected & heard) < RECOGNISED_SHARE * len(expected):
+            fail(f"{options.model} recognised too little of the English sentence")
+
+
 def step_remote(smoke: Smoke) -> None:
     worker_store = RunStore(smoke.root / "worker")
     worker_jobs = JobManager(worker_store, now=now)
@@ -198,26 +223,37 @@ def step_remote(smoke: Smoke) -> None:
         worker_jobs.shutdown()
 
 
+def launch_app(argv: list[str]) -> subprocess.Popen[str]:
+    # A real process: NiceGUI's ui.run deliberately does nothing inside multiprocessing children.
+    return subprocess.Popen(  # noqa: S603 - fixed argv
+        [sys.executable, "-m", "pyscribe", *argv], stderr=subprocess.PIPE, text=True
+    )
+
+
 def step_app(smoke: Smoke) -> None:
     settings = smoke.root / "settings.json"
     SettingsStore(settings).save(Settings(save_dir=smoke.root / "app-runs"))
     port = free_port()
     argv = ["--mode", "server", "--port", str(port), "--settings", str(settings)]
-    # A real process: NiceGUI's ui.run deliberately does nothing inside multiprocessing children.
-    process = subprocess.Popen([sys.executable, "-m", "pyscribe", *argv])  # noqa: S603 - fixed argv
+    process = launch_app(argv)
 
-    def page_up() -> bool:
+    def page_built() -> bool:
         try:
             page = httpx2.get(f"http://127.0.0.1:{port}/", timeout=2)
         except httpx2.HTTPError:
             return False
-        return page.is_success and "PyScribe" in page.text
+        return page.is_success and all(s in page.text for s in ("Microphones", "Recordings"))
 
     try:
-        wait_for(page_up, 60, "the app page")
+        wait_for(page_built, 60, "the app page with its device rows and recordings")
+        second = launch_app(argv)
+        _, error = second.communicate(timeout=60)
+        if second.returncode != 1 or "already running" not in error:
+            msg = f"a second app on the same settings was not refused: {second.returncode} {error}"
+            raise RuntimeError(msg)
     finally:
         process.terminate()
-        process.wait(timeout=10)
+        process.communicate(timeout=10)
 
 
 STEPS: dict[str, tuple[str, Callable[[Smoke], None]]] = {
@@ -226,8 +262,9 @@ STEPS: dict[str, tuple[str, Callable[[Smoke], None]]] = {
     "gpu": ("transcribe and separate speakers on the GPU", step_gpu),
     "abort": ("abort a running GPU transcription", step_abort),
     "cpu": ("transcribe and separate speakers on the CPU", step_cpu),
+    "english": ("transcribe English on the GPU and the CPU", step_english),
     "remote": ("transcribe on a remote worker over HTTP", step_remote),
-    "app": ("start the app and serve the page", step_app),
+    "app": ("start the app, serve the page, refuse a second instance", step_app),
 }
 
 
@@ -238,23 +275,25 @@ def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     root = Path(tempfile.mkdtemp(prefix="pyscribe-smoke-"))
     failed = []
-    smoke = Smoke(root)
     try:
-        for name, (description, run_step) in STEPS.items():
-            if name in args.skip:
-                print(f"SKIP  {name:9} {description}")
-                continue
-            started = time.perf_counter()
-            try:
-                run_step(smoke)
-            except Exception:
-                logger.exception("step %s failed", name)
-                failed.append(name)
-                print(f"FAIL  {name:9} {description}")
-            else:
-                print(f"PASS  {name:9} {description} ({time.perf_counter() - started:.1f} s)")
+        smoke = Smoke(root)
+        try:
+            for name, (description, run_step) in STEPS.items():
+                if name in args.skip:
+                    print(f"SKIP  {name:9} {description}")
+                    continue
+                started = time.perf_counter()
+                try:
+                    run_step(smoke)
+                except Exception:
+                    logger.exception("step %s failed", name)
+                    failed.append(name)
+                    print(f"FAIL  {name:9} {description}")
+                else:
+                    print(f"PASS  {name:9} {description} ({time.perf_counter() - started:.1f} s)")
+        finally:
+            smoke.jobs.shutdown()
     finally:
-        smoke.jobs.shutdown()
         shutil.rmtree(root, ignore_errors=True)
     if failed:
         print("Failed steps:", ", ".join(failed))

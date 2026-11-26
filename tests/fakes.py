@@ -1,13 +1,16 @@
 """Test doubles shared across test modules."""
 
+import sys
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import numpy as np
 import numpy.typing as npt
 
-from pyscribe.audio.backend import BlockCallback
+from pyscribe.audio.backend import Block, BlockCallback
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 
 
@@ -49,9 +52,12 @@ class FakeBackend:
     """The most recently opened stream per device."""
     opened: list[FakeStream] = field(default_factory=list[FakeStream])
     fail_open: set[str] = field(default_factory=set[str])
+    list_error: OSError | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def list_devices(self) -> list[AudioDevice]:
+        if self.list_error is not None:
+            raise self.list_error
         return list(self.devices)
 
     def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
@@ -70,14 +76,35 @@ class FakeBackend:
             stream.emit(seconds, at=at, value=value)
 
 
+class FullDiskWriter:
+    """Stands in for a track's audio file once the drive is full."""
+
+    def write(self, data: Block) -> None:
+        del data
+        msg = "No space left on device"
+        raise OSError(msg)
+
+    def close(self) -> None:
+        msg = "No space left on device"
+        raise OSError(msg)
+
+
+@contextmanager
+def frequent_thread_switches() -> Iterator[None]:
+    """Switch threads as often as possible, so stress tests hit narrow race windows."""
+    previous = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        yield
+    finally:
+        sys.setswitchinterval(previous)
+
+
 def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
-    done = threading.Event()
-    deadline = timeout
-    step = 0.01
-    while deadline > 0:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         if predicate():
             return
-        done.wait(step)
-        deadline -= step
+        threading.Event().wait(0.01)
     msg = "condition not met before timeout"
     raise AssertionError(msg)

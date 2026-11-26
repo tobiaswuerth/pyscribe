@@ -9,7 +9,9 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.transcription import ComputeDevice
+from pyscribe.domain.runs import RunInfo
+from pyscribe.domain.transcript import Transcript, Utterance
+from pyscribe.domain.transcription import ComputeDevice, preset
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner
@@ -74,17 +76,12 @@ def test_folder_cannot_change_while_recording(controller: AppController, tmp_pat
 def test_run_on_and_model_settings_are_saved(controller: AppController, tmp_path: Path) -> None:
     controller.set_run_on("cpu")
     controller.set_model("parakeet-cpu")
-    controller.set_max_speakers(3)
     controller.set_diarize(enabled=False)
 
     saved = SettingsStore(tmp_path / "settings.json").load().transcription
     assert saved.backend == "local"
     assert saved.options.device is ComputeDevice.CPU
-    assert (saved.options.model, saved.options.max_speakers, saved.options.diarize) == (
-        "parakeet-cpu",
-        3,
-        False,
-    )
+    assert (saved.options.model, saved.options.diarize) == ("parakeet-cpu", False)
     assert controller.run_on == "cpu"
     assert isinstance(controller.runner(), LocalRunner)
 
@@ -98,9 +95,172 @@ def test_remote_runner_uses_saved_url(controller: AppController) -> None:
     assert isinstance(controller.runner(), RemoteRunner)
 
 
-def test_invalid_remote_url_is_rejected_when_used(controller: AppController) -> None:
+def test_invalid_remote_url_is_rejected_when_saved(controller: AppController) -> None:
     controller.set_run_on("remote")
-    controller.set_remote("gpu-box", "key")
 
     with pytest.raises(ValueError, match="http"):
-        controller.runner()
+        controller.set_remote("gpu-box", "key")
+
+    assert controller.transcription.remote_url == ""
+
+
+def test_failed_refresh_keeps_the_meters_running(controller: AppController) -> None:
+    backend = controller._s.backend
+    assert isinstance(backend, FakeBackend)
+    backend.list_error = OSError("audio service restarting")
+
+    with pytest.raises(OSError, match="restarting"):
+        controller.refresh_devices()
+
+    assert controller.levels() == {MIC.id: 0.0}  # still metered, not frozen at zero for good
+
+
+def test_shutdown_stops_the_jobs_even_if_the_recording_cannot_be_saved(
+    controller: AppController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    controller.start_recording()
+    jobs_stopped: list[bool] = []
+
+    def disk_full() -> RunInfo:
+        msg = "No space left on device"
+        raise OSError(msg)
+
+    monkeypatch.setattr(controller._s.recorder, "stop", disk_full)
+    monkeypatch.setattr(controller._s.jobs, "shutdown", lambda: jobs_stopped.append(True))
+
+    with pytest.raises(OSError, match="No space"):
+        controller.shutdown()
+
+    assert jobs_stopped == [True]  # otherwise the engine process keeps the GPU
+
+
+def test_save_folder_must_exist_and_is_stored_absolute(
+    controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(ValueError, match="existing folder"):
+        controller.set_save_dir(tmp_path / "typo")
+    assert controller.save_dir == tmp_path / "runs"
+
+    (tmp_path / "Aufnahmen").mkdir()
+    monkeypatch.chdir(tmp_path)
+    controller.set_save_dir(Path("Aufnahmen"))
+
+    assert controller.save_dir == (tmp_path / "Aufnahmen").resolve()
+    assert controller.run_dir("2026-11-26_09-30-00").parent == controller.save_dir
+
+
+def test_save_folder_that_cannot_be_saved_changes_nothing(
+    controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "new").mkdir()
+
+    def read_only(settings: Settings) -> None:
+        del settings
+        msg = "settings.json is read-only"
+        raise PermissionError(msg)
+
+    monkeypatch.setattr(controller._s.settings_store, "save", read_only)
+    with pytest.raises(PermissionError):
+        controller.set_save_dir(tmp_path / "new")
+
+    assert controller.save_dir == tmp_path / "runs"
+    assert controller.run_dir("2026-11-26_09-30-00").parent == tmp_path / "runs"
+
+
+def test_only_present_devices_can_be_recorded(controller: AppController) -> None:
+    assert controller.recordable_devices() == [MIC]  # "gone" stays selected for when it returns
+
+    controller.toggle_device(MIC.id)
+
+    assert controller.recordable_devices() == []
+
+
+def test_switching_language_picks_a_model_for_it(controller: AppController) -> None:
+    controller.set_language("en")
+
+    options = controller.transcription.options
+    assert options.language == "en"
+    assert "en" in preset(options.model).languages
+    assert controller.models()
+    assert all("en" in p.languages for p in controller.models())
+
+    controller.set_model("multilingual-large-v3")
+    controller.set_language("de")
+    assert controller.transcription.options.model == "multilingual-large-v3"  # it speaks both
+
+
+def test_an_entry_can_be_transcribed_with_another_model(controller: AppController) -> None:
+    controller.set_auto_transcribe(enabled=False)
+    run_id = controller.start_recording()
+    controller.stop_recording()
+
+    controller.transcribe(run_id, model="parakeet-cpu")
+
+    status = controller.job_statuses()[run_id]
+    assert status.model == "parakeet-cpu"
+    assert controller.transcription.options.model == "german-turbo"  # the default is unchanged
+    controller.set_language("en")
+    with pytest.raises(ValueError, match="does not transcribe English"):
+        controller.transcribe(run_id, model="german-turbo")
+
+
+def test_every_setting_survives_a_restart(controller: AppController, tmp_path: Path) -> None:
+    (tmp_path / "Aufnahmen").mkdir()
+    controller.set_save_dir(tmp_path / "Aufnahmen")
+    controller.set_language("en")
+    controller.set_model("multilingual-large-v3")
+    controller.set_diarize(enabled=False)
+    controller.set_auto_transcribe(enabled=False)
+    controller.set_run_on("remote")
+    controller.set_remote("http://gpu-box:8765", "fixture-token")
+    controller.toggle_device(MIC.id)
+
+    restarted = AppController(controller._s)  # a new session reads the same settings file
+
+    assert restarted.settings == controller.settings
+    assert restarted.save_dir == (tmp_path / "Aufnahmen").resolve()
+    assert restarted.selected == {"gone"}
+    assert restarted.run_on == "remote"
+    options = restarted.transcription.options
+    assert (options.language, options.model, options.diarize) == (
+        "en",
+        "multilingual-large-v3",
+        False,
+    )
+    assert not restarted.transcription.auto_transcribe
+    assert restarted.transcription.remote_url == "http://gpu-box:8765"
+
+
+def test_audio_can_be_deleted_once_a_transcript_exists(controller: AppController) -> None:
+    controller.set_auto_transcribe(enabled=False)
+    run_id = controller.start_recording()
+    controller.stop_recording()
+
+    with pytest.raises(InvalidTransitionError, match="transcribed"):
+        controller.delete_audio(run_id)
+    utterance = Utterance(start=0, end=1, speaker="Speaker 1", text="Hallo")
+    transcript = Transcript(utterances=(utterance,), model="german-turbo", language="de")
+    controller._s.store.save_transcript(run_id, transcript)
+    controller.delete_audio(run_id)
+
+    [view] = controller.runs()
+    assert view.info is not None
+    assert view.info.audio_deleted
+    assert controller.transcript_text(run_id) is not None
+    with pytest.raises(InvalidTransitionError, match="audio of this recording was deleted"):
+        controller.transcribe(run_id)
+
+
+def test_entry_cannot_be_deleted_while_recording_or_transcribing(controller: AppController) -> None:
+    run_id = controller.start_recording()
+    with pytest.raises(InvalidTransitionError, match="Stop the recording"):
+        controller.delete_run(run_id)
+    controller.stop_recording()  # queues the transcription (the queue is not running here)
+
+    with pytest.raises(InvalidTransitionError, match="Abort"):
+        controller.delete_run(run_id)
+    controller.abort(run_id)
+    controller.delete_run(run_id)
+
+    assert controller.runs() == []
+    assert run_id not in controller.job_statuses()

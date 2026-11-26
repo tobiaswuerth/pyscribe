@@ -33,9 +33,7 @@ class Recognizer(Protocol):
 
 
 class Diarizer(Protocol):
-    def diarize(
-        self, audio: Audio, min_speakers: int | None, max_speakers: int | None
-    ) -> list[SpeakerTurn]: ...
+    def diarize(self, audio: Audio) -> list[SpeakerTurn]: ...
 
 
 RecognizerFactory = Callable[[ModelPreset, ComputeDevice, Report], Recognizer]
@@ -49,6 +47,11 @@ def transcribe_tracks(
     load_diarizer: DiarizerFactory,
 ) -> Transcript:
     options = request.options
+    diarizer: Diarizer | None = None
+    if options.diarize:
+        # Loaded first: a missing model licence or login then fails in seconds, not after hours.
+        report("Loading speaker model", 0.0)
+        diarizer = load_diarizer(options.device)
     report("Loading speech model", 0.0)
     recognizer = load_recognizer(preset(options.model), options.device, report)
     report("Reading audio", 0.0)
@@ -57,11 +60,9 @@ def transcribe_tracks(
         audio, options.language, lambda fraction: report("Transcribing", ASR_SHARE * fraction)
     )
     turns: list[SpeakerTurn] = []
-    if options.diarize and words and len(audio) >= SAMPLE_RATE:
-        report("Loading speaker model", ASR_SHARE)
-        diarizer = load_diarizer(options.device)
+    if diarizer is not None and words and len(audio) >= SAMPLE_RATE:
         report("Finding speakers", ASR_SHARE)
-        turns = diarizer.diarize(audio, options.min_speakers, options.max_speakers)
+        turns = diarizer.diarize(audio)
     report("Done", 1.0)
     return Transcript(
         utterances=tuple(build_utterances(words, assign_speakers(words, turns))),

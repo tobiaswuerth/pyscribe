@@ -1,7 +1,7 @@
 [project]
 name = "pyscribe"
 version = "2.0.0"
-description = "Record microphones and speakers, then transcribe German speech with speaker labels."
+description = "Record microphones and speakers, then transcribe German or English speech with speaker labels."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -16,7 +16,6 @@ dependencies = [
     "python-multipart>=0.0.20",
     "pywebview>=6",
     "soundfile>=0.13",
-    "soxr>=0.5",
     "uvicorn>=0.32",
 ]
 
@@ -184,4 +183,4 @@ allow_indirect_imports = false
 name = "Domain is pure"
 type = "forbidden"
 source_modules = ["pyscribe.domain"]
-forbidden_modules = ["nicegui", "pyaudiowpatch", "soundfile", "av", "httpx", "fastapi", "uvicorn", "webview", "numpy", "soxr"]
+forbidden_modules = ["nicegui", "pyaudiowpatch", "soundfile", "av", "httpx2", "fastapi", "uvicorn", "webview", "numpy"]

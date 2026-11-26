@@ -12,7 +12,7 @@ from pyscribe.ui.ports import AUDIO_FILE_TYPES
 def _window() -> WindowProxy:
     window = app.native.main_window
     if window is None:
-        msg = "The native window is not open; start PyScribe without --browser to use dialogs."
+        msg = "The native window is not open; start PyScribe without --mode to use dialogs."
         raise RuntimeError(msg)
     return window
 

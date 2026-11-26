@@ -10,7 +10,7 @@ from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState
-from pyscribe.domain.transcription import PRESETS, preset
+from pyscribe.domain.transcription import LANGUAGES, preset
 from pyscribe.engine.audio_io import AudioDecodeError
 from pyscribe.jobs.remote import RemoteError
 from pyscribe.storage.runs import RunStoreError
@@ -45,6 +45,12 @@ STATUS_COLORS = {
     "Unreadable": "negative",
 }
 
+LOST_HELP = (
+    "This device stopped delivering audio (unplugged or disabled). Its track continues with "
+    "silence so everything stays aligned. Click the tile twice (off, on) to try again; if it "
+    "does not come back, it can be recorded again after you stop."
+)
+
 CSS = """
 .device-tile { width: 15rem; border: 2px solid transparent;
                transition: border-color .15s, box-shadow .15s; }
@@ -52,6 +58,7 @@ CSS = """
 .device-tile.selected { border-color: var(--q-primary); }
 .device-tile.recording { border-color: #e53935; box-shadow: 0 0 0 4px rgba(229,57,53,.22); }
 .device-tile.paused { border-color: #fb8c00; }
+.device-tile.lost { border: 2px dashed #e53935; }
 .rec-dot { width: .7rem; height: .7rem; border-radius: 50%; background: #e53935; flex: none;
            animation: rec-pulse 1.2s ease-in-out infinite; }
 .rec-dot.still { background: #fb8c00; animation: none; }
@@ -71,6 +78,9 @@ class Page:
         self.settings_open = False
         self._recorder_key: tuple[object, ...] = ()
         self._jobs_key: tuple[object, ...] = ()
+        self._lost_reported: frozenset[str] = frozenset()
+        self._error_reported: str | None = None
+        self._confirmed: Callable[[], None] | None = None
 
     # Layout ------------------------------------------------------------------------------------
 
@@ -78,12 +88,16 @@ class Page:
         ui.add_css(CSS)
         with ui.header().classes("items-center justify-between px-6"):
             ui.label("PyScribe").classes("text-xl font-semibold tracking-wide")
-            self.clock = ui.label("").classes("font-mono text-lg").mark("clock")
+            status = self.c.recorder_status()
+            self.clock = (
+                ui.label(self.clock_text(status)).classes("font-mono text-lg").mark("clock")
+            )
         with ui.column().classes("w-full max-w-6xl mx-auto p-4 gap-5"):
             self.controls()
             self.devices()
             self.settings()
             self.runs()
+        self.confirmation()
         ui.timer(TICK_S, self.tick)
 
     @ui.refreshable_method
@@ -93,7 +107,9 @@ class Page:
         with ui.card().classes("w-full"), ui.row().classes("items-center gap-3 w-full no-wrap"):
             ui.button("Record", icon="fiber_manual_record", on_click=self.start).props(
                 "color=negative unelevated"
-            ).classes("shrink-0").mark("start").set_enabled(idle and bool(self.c.selected))
+            ).classes("shrink-0").mark("start").set_enabled(
+                idle and bool(self.c.recordable_devices())
+            )
             paused = state is RecorderState.PAUSED
             ui.button(
                 "Resume" if paused else "Pause",
@@ -137,10 +153,12 @@ class Page:
 
     def tile(self, device: AudioDevice, status: RecorderStatus, icon: str) -> None:
         live = device.id in status.devices
+        lost = device.id in status.lost
         paused = status.state is RecorderState.PAUSED
         classes = ["device-tile", "cursor-pointer"]
         classes += ["selected"] if device.id in self.c.selected else []
-        classes += (["paused"] if paused else ["recording"]) if live else []
+        if live:
+            classes += ["lost"] if lost else ["paused"] if paused else ["recording"]
         card = ui.card().classes(" ".join(classes)).mark(device_marker(device.id))
         card.on("click", lambda _, d=device.id: self.toggle(d))
         with card:
@@ -149,7 +167,12 @@ class Page:
                 ui.label(device.name).classes("text-sm font-medium flex-1 ellipsis").tooltip(
                     device.name
                 )
-                if live:
+                if lost:
+                    ui.icon("link_off").classes("text-negative")
+                    ui.label("DISCONNECTED").classes("text-xs font-bold text-negative").tooltip(
+                        LOST_HELP
+                    )
+                elif live:
                     ui.element("span").classes("rec-dot still" if paused else "rec-dot")
                     ui.label("PAUSED" if paused else "REC").classes("text-xs font-bold")
             self.levels[device.id] = (
@@ -190,7 +213,15 @@ class Page:
                     ),
                 ).classes("w-48").mark("run-on")
                 ui.select(
-                    {p.id: p.label for p in PRESETS},
+                    dict(LANGUAGES),
+                    value=options.language,
+                    label="Language",
+                    on_change=lambda e: self.change(
+                        lambda: self.c.set_language(e.value), rerender=True
+                    ),
+                ).classes("w-36").mark("language")
+                ui.select(
+                    {p.id: p.label for p in self.c.models()},
                     value=options.model,
                     label="Model",
                     on_change=lambda e: self.change(
@@ -214,9 +245,10 @@ class Page:
                         .classes("w-64")
                         .mark("remote-token")
                     )
+                    # No re-render on failure here: the typed text must stay for correcting.
                     ui.button(
                         "Save",
-                        on_click=lambda: self.change(
+                        on_click=lambda: self.guard(
                             lambda: self.c.set_remote(url.value, token.value)
                         ),
                     ).props("flat").mark("remote-save")
@@ -226,17 +258,6 @@ class Page:
                     value=options.diarize,
                     on_change=lambda e: self.change(lambda: self.c.set_diarize(enabled=e.value)),
                 ).mark("diarize")
-                ui.number(
-                    "Max speakers per track",
-                    placeholder="automatic",
-                    value=options.max_speakers,
-                    min=1,
-                    max=20,
-                    precision=0,
-                    on_change=lambda e: self.change(
-                        lambda: self.c.set_max_speakers(None if e.value is None else int(e.value))
-                    ),
-                ).classes("w-48").mark("max-speakers")
                 ui.switch(
                     "Transcribe automatically after recording",
                     value=settings.auto_transcribe,
@@ -258,6 +279,8 @@ class Page:
                 "outline"
             ).mark("add-file")
         views = self.guard(self.c.runs)
+        if views is None:
+            return
         if not views:
             ui.label("Nothing recorded yet. Pick devices above and press Record.").classes(
                 "text-sm opacity-60"
@@ -282,12 +305,9 @@ class Page:
                         "Abort", icon="close", on_click=lambda r=view.id: self.abort(r)
                     ).props("outline color=negative").mark(f"abort:{view.id}")
                 elif view.info is not None and not view.recording:
-                    again = state is JobState.DONE
-                    ui.button(
-                        "Transcribe again" if again else "Transcribe",
-                        icon="subtitles",
-                        on_click=lambda r=view.id: self.transcribe(r),
-                    ).props("outline" if again else "unelevated").mark(f"transcribe:{view.id}")
+                    if not view.info.audio_deleted:
+                        self.transcribe_button(view.id, again=state is JobState.DONE)
+                    self.delete_menu(view, title=format_created(view.info.created))
             if status is not None and state is JobState.RUNNING:
                 bar = ui.linear_progress(value=status.progress, show_value=False, size="6px")
                 stage = ui.label(status.stage).classes("text-xs opacity-70")
@@ -315,13 +335,79 @@ class Page:
         ):
             if not opened:
                 return
-            text = self.guard(lambda: self.c.transcript_text(run_id)) or ""
+            text = self.guard(lambda: self.c.transcript_text(run_id))
+            if text is None:
+                ui.label("The transcript file is missing or unreadable.").classes(
+                    "text-sm text-negative"
+                )
+                return
             ui.button(
                 "Copy to clipboard", icon="content_copy", on_click=lambda: self.copy(text)
             ).props("flat").mark(f"copy:{run_id}")
             ui.textarea(value=text).props("readonly outlined autogrow").classes(
                 "w-full transcript"
             ).mark(f"text:{run_id}")
+
+    def transcribe_button(self, run_id: str, *, again: bool) -> None:
+        """Transcribe with the model from the settings, or pick another one from the arrow."""
+        with (
+            ui.dropdown_button(
+                "Transcribe again" if again else "Transcribe",
+                icon="subtitles",
+                split=True,
+                on_click=lambda: self.transcribe(run_id),
+            )
+            .props("outline" if again else "unelevated")
+            .mark(f"transcribe:{run_id}")
+        ):
+            for model in self.c.models():
+                ui.item(
+                    f"With {model.label}", on_click=lambda m=model.id: self.transcribe(run_id, m)
+                ).mark(f"transcribe-with:{run_id}:{model.id}")
+
+    def delete_menu(self, view: RunView, *, title: str) -> None:
+        run_id = view.id
+        with (
+            ui.button(icon="more_vert").props("flat round dense").mark(f"more:{run_id}"),
+            ui.menu(),
+        ):
+            if view.status is not None and view.status.state is JobState.DONE:
+                ui.menu_item(
+                    "Delete audio files...",
+                    on_click=lambda: self.ask(
+                        f"Delete the audio files of {title}? The transcript stays, but the "
+                        "recording cannot be transcribed again. This cannot be undone.",
+                        lambda: self.c.delete_audio(run_id),
+                    ),
+                ).mark(f"delete-audio:{run_id}")
+            ui.menu_item(
+                "Delete recording...",
+                on_click=lambda: self.ask(
+                    f"Delete the recording of {title} with its audio and transcript? "
+                    "This cannot be undone.",
+                    lambda: self.c.delete_run(run_id),
+                ),
+            ).mark(f"delete:{run_id}")
+
+    def confirmation(self) -> None:
+        """One dialog for every destructive action; `ask` fills in the question."""
+        with ui.dialog() as self.confirm_dialog, ui.card().classes("gap-4 max-w-md"):
+            self.confirm_text = ui.label("")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=self.confirm_dialog.close).props("flat")
+                ui.button("Delete", color="negative", on_click=self.confirm).mark("confirm")
+
+    def ask(self, question: str, action: Callable[[], None]) -> None:
+        self._confirmed = action
+        self.confirm_text.set_text(question)
+        self.confirm_dialog.open()
+
+    def confirm(self) -> None:
+        self.confirm_dialog.close()
+        action, self._confirmed = self._confirmed, None
+        if action is not None:
+            self.guard(action)
+        self.runs.refresh()
 
     def subtitle(self, view: RunView) -> str:
         if view.info is None:
@@ -330,7 +416,13 @@ class Page:
             source = "imported from " + ", ".join(t.device_name for t in view.info.tracks)
         else:
             source = ", ".join(t.label for t in view.info.tracks)
-        return f"{format_duration(view.info.duration_s)} - {source}"
+        # A running recording's length is the header clock; its saved duration is from the start.
+        parts = [source] if view.recording else [format_duration(view.info.duration_s), source]
+        if view.status is not None and view.status.state is JobState.DONE and view.status.model:
+            parts.append(view.status.model)
+        if view.info.audio_deleted:
+            parts.append("audio deleted")
+        return " - ".join(parts)
 
     # Actions -----------------------------------------------------------------------------------
 
@@ -343,16 +435,27 @@ class Page:
             return None
 
     def change(self, action: Callable[[], None], *, rerender: bool = False) -> None:
-        self.guard(action)
-        if rerender:
+        """Apply a settings change; if it fails, re-render so the controls show what is saved."""
+
+        def apply() -> bool:
+            action()
+            return True
+
+        if self.guard(apply) is None or rerender:
             self.settings.refresh()
 
     def toggle(self, device_id: str) -> None:
         self.guard(lambda: self.c.toggle_device(device_id))
         self.refresh_recorder()
 
-    def refresh_devices(self) -> None:
-        self.guard(self.c.refresh_devices)
+    async def refresh_devices(self) -> None:
+        if self.c.recorder_status().state is not RecorderState.IDLE:
+            ui.notify("Newly plugged devices show up once the recording is stopped.")
+        try:
+            # Reopening every device's meter takes a moment; keep the page responsive meanwhile.
+            await run.io_bound(self.c.refresh_devices)
+        except USER_ERRORS as error:
+            ui.notify(str(error), type="negative", multi_line=True, timeout=8000)
         self.devices.refresh()
 
     def start(self) -> None:
@@ -369,8 +472,8 @@ class Page:
         self.refresh_recorder()
         self.runs.refresh()
 
-    def transcribe(self, run_id: str) -> None:
-        self.guard(lambda: self.c.transcribe(run_id))
+    def transcribe(self, run_id: str, model: str | None = None) -> None:
+        self.guard(lambda: self.c.transcribe(run_id, model))
         self.runs.refresh()
 
     def abort(self, run_id: str) -> None:
@@ -412,11 +515,30 @@ class Page:
 
     def tick(self) -> None:
         status = self.c.recorder_status()
-        recorder_key = (status.state, status.devices, frozenset(self.c.selected), status.run_id)
+        recorder_key = (
+            status.state,
+            status.devices,
+            status.lost,
+            status.error,
+            frozenset(self.c.selected),
+            status.run_id,
+        )
         if recorder_key != self._recorder_key:
             self._recorder_key = recorder_key
             self.controls.refresh()
             self.devices.refresh()
+        for device in self.c.devices:
+            if device.id in status.lost - self._lost_reported:
+                ui.notify(
+                    f"{device.name} disconnected during the recording.",
+                    type="warning",
+                    multi_line=True,
+                    timeout=10000,
+                )
+        self._lost_reported = status.lost
+        if status.error is not None and status.error != self._error_reported:
+            ui.notify(status.error, type="negative", multi_line=True, timeout=0, close_button="OK")
+        self._error_reported = status.error
         levels = self.c.levels()
         for device_id, bar in self.levels.items():
             bar.set_value(levels.get(device_id, 0.0))
@@ -436,7 +558,10 @@ class Page:
     def clock_text(status: RecorderStatus) -> str:
         if status.state is RecorderState.IDLE:
             return ""
-        prefix = "PAUSED" if status.state is RecorderState.PAUSED else "REC"
+        if status.error is not None:
+            prefix = "STOPPED"
+        else:
+            prefix = "PAUSED" if status.state is RecorderState.PAUSED else "REC"
         return f"{prefix} {format_duration(status.elapsed_s)}"
 
 

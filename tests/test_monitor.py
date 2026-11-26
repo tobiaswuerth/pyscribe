@@ -1,5 +1,7 @@
+import threading
+
 import pytest
-from fakes import FakeBackend, FakeClock, make_device
+from fakes import FakeBackend, FakeClock, frequent_thread_switches, make_device
 
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.domain.devices import DeviceKind, meter_level
@@ -84,3 +86,24 @@ def test_close_stops_every_stream(setup: tuple[LevelMonitor, FakeBackend, FakeCl
 
     assert not any(s.active for s in backend.streams.values())
     assert monitor.levels() == {}
+
+
+def test_concurrent_refreshes_leave_no_stream_running(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, _ = setup
+
+    def refresh_repeatedly() -> None:
+        for _ in range(300):
+            monitor.close()
+            monitor.watch([MIC, OUT])
+
+    with frequent_thread_switches():
+        threads = [threading.Thread(target=refresh_repeatedly) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+    monitor.close()
+
+    assert not [s.device.name for s in backend.opened if s.active]

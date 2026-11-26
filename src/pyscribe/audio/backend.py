@@ -18,7 +18,9 @@ class InputStream(Protocol):
     @property
     def active(self) -> bool: ...
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """Stop delivering blocks and release the device. Idempotent; never raises."""
+        ...
 
 
 class AudioBackend(Protocol):

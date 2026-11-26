@@ -4,12 +4,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from fakes import FakeBackend, FakeClock, make_device
+from fakes import FakeBackend, FakeClock, FullDiskWriter, make_device
 
-from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.recorder import LOST_AFTER_S, Recorder
 from pyscribe.domain.devices import DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.runs import RecordingState, TrackKind
+from pyscribe.domain.runs import RecordingState, RunInfo, TrackKind
 from pyscribe.storage.runs import RunStore
 
 RATE = 1000  # frames per second keeps the arithmetic readable
@@ -210,6 +210,103 @@ def test_failed_open_closes_streams_already_opened(
 
     assert recorder.status().state is RecorderState.IDLE
     assert not backend.streams[mic.id].active
+    assert store_is_empty(env[3])
+
+
+def store_is_empty(store: RunStore) -> bool:
+    return not store.root.exists() or not any(store.root.iterdir())
+
+
+def test_device_that_fails_to_open_mid_recording_leaves_no_track(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, store = env
+    mic, out = backend.devices
+    run_id = recorder.start([mic])
+    clock.advance(1.0)
+    backend.fail_open.add(out.id)
+
+    with pytest.raises(OSError, match="busy"):
+        recorder.add_device(out)
+
+    assert recorder.status().devices == {mic.id}
+    backend.fail_open.clear()
+    recorder.add_device(out)  # trying again works once the device is free
+    clock.advance(1.0)
+    info = recorder.stop()
+    assert [(t.label, t.file[:2]) for t in info.tracks] == [("Mic", "01"), ("System", "02")]
+    files = sorted(p.name for p in store.run_dir(run_id).iterdir())
+    assert files == sorted([*(t.file for t in info.tracks), "recording.json"])
+
+
+def test_microphone_that_stops_delivering_is_reported_lost(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, _ = env
+    mic, out = backend.devices
+    recorder.start([mic, out])
+    backend.emit(mic.id, 0.5, at=clock.now())
+    recorder.pump()
+    assert recorder.status().lost == frozenset()
+
+    clock.advance(LOST_AFTER_S + 0.5)  # e.g. the USB headset was unplugged
+    recorder.pump()
+
+    # A silent loopback device delivering nothing is normal; a silent microphone is not.
+    assert recorder.status().lost == {mic.id}
+    backend.emit(mic.id, 0.1, at=clock.now())
+    recorder.pump()
+    assert recorder.status().lost == frozenset()
+    recorder.stop()
+
+
+def test_disk_full_stops_recording_visibly_and_stop_still_works(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, store = env
+    mic, out = backend.devices
+    run_id = recorder.start([mic, out])
+    clock.advance(1.0)
+    backend.emit(mic.id, 1.0, at=clock.now())
+    recorder.pump()
+    session = recorder._session
+    assert session is not None
+    session.tracks[0].writer.close()
+    session.tracks[0].writer = FullDiskWriter()
+
+    clock.advance(1.0)
+    backend.emit(mic.id, 1.0, at=clock.now())
+    recorder.pump()  # must not raise: the pump thread would die silently
+    clock.advance(5.0)
+    status = recorder.status()
+
+    assert status.error is not None
+    assert "No space left" in status.error
+    assert status.lost == frozenset()  # the streams were closed on purpose, nothing was unplugged
+    assert status.elapsed_s == pytest.approx(2.0)  # the clock stops where the audio stops
+    assert not any(s.active for s in backend.opened)
+    with pytest.raises(InvalidTransitionError, match="No space left"):
+        recorder.add_device(make_device("Mic C", DeviceKind.INPUT, RATE))
+    info = recorder.stop()
+    assert info.state is RecordingState.INTERRUPTED
+    assert info.duration_s == pytest.approx(2.0)
+    # Writing stops everywhere at the first failure; what was written before is kept.
+    assert len(_frames(store, run_id, info.tracks[1].file)) == 1000
+    assert store.load_info(run_id) == info
+    assert recorder.status().state is RecorderState.IDLE
+
+
+def test_stream_that_died_is_reported_lost(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, _, _ = env
+    out = backend.devices[1]
+    recorder.start([out])
+
+    backend.streams[out.id].active = False
+
+    assert recorder.status().lost == {out.id}
+    recorder.stop()
 
 
 def test_status_while_recording(env: tuple[Recorder, FakeBackend, FakeClock, RunStore]) -> None:
@@ -226,3 +323,24 @@ def test_status_while_recording(env: tuple[Recorder, FakeBackend, FakeClock, Run
     assert status.devices == frozenset({mic.id})
     recorder.stop()
     assert recorder.status().state is RecorderState.IDLE
+
+
+def test_start_that_cannot_be_saved_reports_why_and_leaves_the_recorder_idle(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorder, backend, _, store = env
+    mic = backend.devices[0]
+    monkeypatch.setattr(sf, "SoundFile", lambda *_a, **_k: FullDiskWriter())
+
+    def disk_full(info: RunInfo) -> None:
+        del info
+        msg = "No space left on device while writing recording.json"
+        raise OSError(msg)
+
+    monkeypatch.setattr(store, "save_info", disk_full)
+
+    with pytest.raises(OSError, match=r"recording\.json"):  # the cause, not a clean-up error
+        recorder.start([mic])
+
+    assert recorder.status().state is RecorderState.IDLE
+    assert not backend.streams[mic.id].active

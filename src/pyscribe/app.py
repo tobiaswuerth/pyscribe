@@ -13,8 +13,9 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.audio.wasapi import WasapiBackend
 from pyscribe.jobs.manager import JobManager
+from pyscribe.storage.instance import AlreadyRunningError, hold_instance_lock
 from pyscribe.storage.runs import RunStore
-from pyscribe.storage.settings import SettingsStore, default_settings_path
+from pyscribe.storage.settings import SettingsError, SettingsStore, default_settings_path
 from pyscribe.ui.controller import AppController, Services
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
@@ -67,9 +68,21 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    controller = create_controller(args.settings)
+    try:
+        lock = hold_instance_lock(args.settings)
+    except AlreadyRunningError as error:
+        parser.exit(1, f"{error}\n")
+    with lock:
+        try:
+            controller = create_controller(args.settings)
+        except SettingsError as error:
+            parser.exit(1, f"{error}\n")
+        _serve(controller, args.mode, args.port)
+
+
+def _serve(controller: AppController, mode: str, port: int | None) -> None:
     app.on_shutdown(controller.shutdown)
-    native = args.mode == "window"
+    native = mode == "window"
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
 
     def root() -> None:
@@ -79,9 +92,9 @@ def main(argv: list[str] | None = None) -> None:
         root,
         title="PyScribe",
         host="127.0.0.1",
-        port=args.port,
+        port=port,
         native=native,
-        show=args.mode != "server",
+        show=mode != "server",
         window_size=(1280, 900) if native else None,
         dark=None,
         reload=False,

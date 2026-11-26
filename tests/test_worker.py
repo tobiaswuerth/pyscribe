@@ -1,8 +1,9 @@
 import json
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx2
 import pytest
 from fakes import wait_until
 from fastapi.testclient import TestClient
@@ -11,6 +12,7 @@ from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed
+from pyscribe.jobs import remote
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteError, RemoteRunner
 from pyscribe.jobs.runners import LocalRunner, Runner
@@ -175,6 +177,100 @@ def test_remote_cancel_stops_and_removes_the_job(
     assert list(w.store.root.iterdir()) == []
 
 
+def test_network_blips_while_polling_are_retried(
+    worker: Worker, local_run: tuple[Path, RunInfo], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(remote, "STATUS_EVERY_S", 0.0)
+    blips = {"status": 1, "transcript": 2}
+    upload_read_timeouts: list[object] = []
+
+    def client() -> httpx2.Client:
+        c = worker.client()
+
+        def time_out(request: httpx2.Request) -> None:
+            if request.method == "POST" and request.url.path.endswith("/jobs"):
+                upload_read_timeouts.append(request.extensions["timeout"]["read"])
+            if request.url.path.endswith("/transcript") and blips["transcript"]:
+                blips["transcript"] -= 1
+                msg = "simulated read timeout"
+                raise httpx2.ReadTimeout(msg, request=request)
+
+        def bad_gateway(response: httpx2.Response) -> None:
+            if response.request.method == "GET" and blips["status"]:
+                blips["status"] -= 1
+                response.status_code = 502  # what a reverse proxy answers while the worker restarts
+
+        c.event_hooks = {"request": [time_out], "response": [bad_gateway]}
+        return c
+
+    run_dir, info = local_run
+    job = RemoteRunner("http://testserver", AUTH, client=client).start(
+        run_dir, info, TranscriptionOptions()
+    )
+    seen: list[EngineEvent] = []
+    wait_until(lambda: job.finished or bool(_remember(job.poll(0.05), seen)), 60)
+
+    assert blips == {"status": 0, "transcript": 0}
+    assert isinstance(seen[-1], Done)
+    assert upload_read_timeouts == [remote.UPLOAD_TIMEOUT.read]  # the worker stores before replying
+
+
 def test_invalid_url_is_rejected() -> None:
     with pytest.raises(ValueError, match="http"):
         RemoteRunner("gpu-box:8765", AUTH)
+
+
+def test_raw_token_without_the_bearer_scheme_is_rejected(worker: Worker) -> None:
+    response = worker.client().get("/v1/jobs/2026-11-26_12-00-00", headers={"Authorization": AUTH})
+
+    assert response.status_code == 401
+
+
+def test_job_that_cannot_be_queued_leaves_no_folder(
+    tmp_path: Path, local_run: tuple[Path, RunInfo]
+) -> None:
+    store = RunStore(tmp_path / "worker")
+    manager = JobManager(store, now=lambda: NOW)
+
+    def broken_runner() -> Runner:
+        msg = "no engine available"
+        raise RuntimeError(msg)
+
+    app = create_app(store, manager, AUTH, now=lambda: NOW, runner=broken_runner)
+    run_dir, info = local_run
+
+    with pytest.raises(RemoteError, match="500"):
+        RemoteRunner(
+            "http://testserver", AUTH, client=lambda: TestClient(app, raise_server_exceptions=False)
+        ).start(run_dir, info, TranscriptionOptions())
+
+    assert not store.root.exists() or list(store.root.iterdir()) == []
+
+
+def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
+    tmp_path: Path, local_run: tuple[Path, RunInfo]
+) -> None:
+    clock = [NOW]
+    store = RunStore(tmp_path / "worker")
+    manager = JobManager(store, now=lambda: clock[0])
+    manager.start()
+    app = create_app(
+        store,
+        manager,
+        AUTH,
+        now=lambda: clock[0],
+        runner=lambda: LocalRunner("engine_targets:echo"),
+    )
+    run_dir, info = local_run
+    runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app))
+    try:
+        runner.start(run_dir, info, TranscriptionOptions())
+        assert manager.wait_idle(timeout=60)
+        [old] = manager.statuses()
+        clock[0] = NOW + timedelta(days=2)
+        with (store.run_dir(old) / "01-mic.flac").open("rb"):  # e.g. a virus scanner reads it
+            runner.start(run_dir, info, TranscriptionOptions())  # purging the old job fails
+        assert manager.wait_idle(timeout=60)
+        assert old in manager.statuses()  # kept, so the next purge tries again
+    finally:
+        manager.shutdown()

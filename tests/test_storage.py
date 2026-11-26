@@ -89,6 +89,18 @@ def test_list_runs_newest_first_and_reports_broken_metadata(tmp_path: Path) -> N
     assert "recording.json" in runs[0].problem
 
 
+def test_run_with_a_mangled_info_file_is_listed_with_its_problem(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    broken = tmp_path / "2026-11-26_11-00-00"
+    broken.mkdir()
+    (broken / "recording.json").write_bytes(b'{"id": "\xff\xfe"}')  # not UTF-8
+
+    [run] = store.list_runs()
+
+    assert run.info is None
+    assert run.problem is not None
+
+
 def test_list_runs_of_missing_root_is_empty(tmp_path: Path) -> None:
     assert RunStore(tmp_path / "does-not-exist").list_runs() == []
 
@@ -138,3 +150,45 @@ def test_invalid_settings_file_names_the_file_and_the_fix(tmp_path: Path) -> Non
 
     with pytest.raises(SettingsError, match=r"(?s)settings\.json.*delete"):
         SettingsStore(path).load()
+
+
+def test_settings_saved_in_another_encoding_name_the_file_and_the_fix(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_bytes('{"save_dir": "D:\\\\Aufnahmen für Kurse"}'.encode("cp1252"))  # Notepad, ANSI
+
+    with pytest.raises(SettingsError, match=r"(?s)settings\.json.*delete"):
+        SettingsStore(path).load()
+
+
+def _run_with_transcript(store: RunStore) -> str:
+    run_id, path = store.create_run_dir(CREATED)
+    store.save_info(_info(run_id))
+    (path / "01-mic.flac").write_bytes(b"audio")
+    utterance = Utterance(start=0, end=1, speaker="Speaker 1", text="Grüezi")
+    store.save_transcript(run_id, Transcript(utterances=(utterance,), model="m", language="de"))
+    return run_id
+
+
+def test_deleting_the_audio_keeps_the_transcript(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run_with_transcript(store)
+
+    info = store.delete_audio(run_id)
+
+    assert info.audio_deleted
+    assert store.load_info(run_id) == info
+    assert sorted(p.name for p in store.run_dir(run_id).iterdir()) == [
+        "recording.json",
+        "transcript.json",
+        "transcript.txt",
+    ]
+
+
+def test_deleting_a_run_removes_its_folder(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run_with_transcript(store)
+
+    store.delete_run(run_id)
+
+    assert store.list_runs() == []
+    assert not store.run_dir(run_id).exists()

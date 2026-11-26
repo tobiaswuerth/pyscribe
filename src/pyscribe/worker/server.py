@@ -1,7 +1,8 @@
 """The remote worker: `pyscribe-worker` on a machine with a GPU.
 
 Uploaded jobs are stored as runs under the worker's data folder (owner: the worker; a job's folder
-is deleted when the client deletes the job, and finished jobs older than a day are purged).
+is deleted when the client deletes the job, and finished jobs older than a day are purged when the
+next job arrives).
 """
 
 import argparse
@@ -61,20 +62,24 @@ class _Worker:
         self.purge_old()
         created = self.now()
         run_id, path = self.store.create_run_dir(created)
-        for track in tracks:
-            with (path / track.file).open("wb") as out:
-                shutil.copyfileobj(uploads[track.file].file, out, _COPY_CHUNK)
-        self.store.save_info(
-            RunInfo(
-                id=run_id,
-                created=created,
-                duration_s=0.0,
-                state=RecordingState.COMPLETE,
-                tracks=tracks,
-                source="import",
+        try:
+            for track in tracks:
+                with (path / track.file).open("wb") as out:
+                    shutil.copyfileobj(uploads[track.file].file, out, _COPY_CHUNK)
+            self.store.save_info(
+                RunInfo(
+                    id=run_id,
+                    created=created,
+                    duration_s=0.0,
+                    state=RecordingState.COMPLETE,
+                    tracks=tracks,
+                    source="import",
+                )
             )
-        )
-        self.manager.enqueue(run_id, parsed.options, self.runner())
+            self.manager.enqueue(run_id, parsed.options, self.runner())
+        except BaseException:
+            shutil.rmtree(path, ignore_errors=True)
+            raise
         return Created(id=run_id)
 
     def status(self, run_id: str) -> JobStatus:
@@ -104,15 +109,18 @@ class _Worker:
         # The engine process holds the track files open until it has been stopped.
         if not self.manager.wait_finished(run_id, timeout=CANCEL_WAIT_S):
             raise HTTPException(status.HTTP_409_CONFLICT, "The job is still stopping; retry.")
-        self.manager.forget(run_id)
         shutil.rmtree(self.store.run_dir(run_id))
+        self.manager.forget(run_id)  # only now: a folder that could not be deleted is retried
 
     def purge_old(self) -> None:
         now = self.now()
         for run_id, current in self.manager.statuses().items():
             done_at = current.finished_at
             if current.state in FINISHED and done_at is not None and now - done_at > RETENTION:
-                self.remove(run_id)
+                try:
+                    self.remove(run_id)
+                except OSError:
+                    logger.warning("Cannot purge job %s yet; will retry", run_id, exc_info=True)
 
 
 def _parse_manifest(manifest: str) -> tuple[tuple[TrackInfo, ...], Manifest]:
@@ -141,8 +149,8 @@ def create_app(
         raise ValueError(msg)
 
     def authorize(request: Request) -> None:
-        given = request.headers.get("authorization", "").removeprefix("Bearer ")
-        if not hmac.compare_digest(given.encode(), token.encode()):
+        scheme, _, given = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(given.encode(), token.encode()):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing or wrong worker token.")
 
     worker = _Worker(store, manager, now, runner)

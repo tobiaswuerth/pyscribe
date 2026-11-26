@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Literal
 
 import platformdirs
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ValidationError
 
+from pyscribe.domain.formats import STORED
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.storage.atomic import write_text_atomic
 
@@ -26,7 +27,7 @@ class SettingsError(RuntimeError):
 
 
 class TranscriptionSettings(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = STORED
 
     backend: Literal["local", "remote"] = "local"
     options: TranscriptionOptions = TranscriptionOptions()
@@ -36,7 +37,7 @@ class TranscriptionSettings(BaseModel):
 
 
 class Settings(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = STORED
 
     version: Literal[1] = 1
     save_dir: Path = default_save_dir()
@@ -53,7 +54,7 @@ class SettingsStore:
             return Settings()
         try:
             return Settings.model_validate_json(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValidationError) as error:
+        except (OSError, UnicodeDecodeError, ValidationError) as error:
             msg = f"Cannot read settings file {self.path}: {error}\nFix it or delete it to reset."
             raise SettingsError(msg) from error
 

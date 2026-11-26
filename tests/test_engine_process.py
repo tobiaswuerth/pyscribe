@@ -1,6 +1,9 @@
+import _winapi
+import multiprocessing as mp
 import time
 
 import pytest
+from engine_targets import app_running_a_hanging_job
 
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Failed, Progress
@@ -59,3 +62,33 @@ def test_cancel_kills_a_hanging_job() -> None:
     assert job.finished
     assert time.monotonic() - started < 10
     assert job.poll(timeout=0.1) is None
+
+
+def _exits_within(pid: int, seconds: float) -> bool:
+    """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
+    synchronize, terminate, inherit_handle = 0x00100000, 0x0001, False
+    try:
+        handle = _winapi.OpenProcess(synchronize | terminate, inherit_handle, pid)
+    except OSError:
+        return True  # already gone
+    try:
+        if _winapi.WaitForSingleObject(handle, round(seconds * 1000)) == _winapi.WAIT_OBJECT_0:
+            return True
+        _winapi.TerminateProcess(handle, 1)
+        return False
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def test_engine_ends_itself_when_the_app_is_killed() -> None:
+    context = mp.get_context("spawn")
+    engine_pids: mp.Queue[int] = context.Queue()
+    app = context.Process(target=app_running_a_hanging_job, args=(engine_pids,))
+    app.start()
+    try:
+        engine_pid = engine_pids.get(timeout=60)
+    finally:
+        app.kill()  # like Task Manager or a crash: the app gets no chance to clean up
+        app.join(10)
+
+    assert _exits_within(engine_pid, 5)  # otherwise it would hold the GPU until it finished

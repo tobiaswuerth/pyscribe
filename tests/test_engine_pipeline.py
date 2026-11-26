@@ -106,6 +106,22 @@ def test_failed_conversion_leaves_nothing_behind(tmp_path: Path) -> None:
     assert list((tmp_path / "ct2").iterdir()) == []
 
 
+def test_conversion_left_behind_by_an_aborted_job_is_cleaned_up(tmp_path: Path) -> None:
+    german = preset("german-turbo")
+    target = Path(whisper_model_path(german, root=tmp_path))
+    leftover = target.with_name(f"{target.name}.partial-99999")  # its process was terminated
+    leftover.mkdir(parents=True)
+    (leftover / "model.bin.tmp").write_bytes(b"several gigabytes, in reality")
+
+    def convert(repo: str, out: Path) -> None:
+        del repo
+        (out / "model.bin").write_bytes(b"x")
+
+    ensure_converted(german, convert, root=tmp_path)
+
+    assert sorted(p.name for p in target.parent.iterdir()) == [target.name]
+
+
 def test_ready_ctranslate2_repos_are_used_directly(tmp_path: Path) -> None:
     def convert(repo: str, out: Path) -> None:
         raise AssertionError((repo, out))
@@ -133,10 +149,7 @@ class FakeDiarizer:
     def __init__(self) -> None:
         self.heard: list[Audio] = []
 
-    def diarize(
-        self, audio: Audio, min_speakers: int | None, max_speakers: int | None
-    ) -> list[SpeakerTurn]:
-        assert (min_speakers, max_speakers) == (None, 3)
+    def diarize(self, audio: Audio) -> list[SpeakerTurn]:
         self.heard.append(audio)
         return [
             SpeakerTurn(start=0, end=1, speaker="SPEAKER_04"),
@@ -151,9 +164,7 @@ def test_tracks_are_mixed_and_transcribed_once(tmp_path: Path) -> None:
     words = [Word(start=0.1, end=0.5, text="Hallo"), Word(start=1.5, end=2.0, text="Tschüss")]
     recognizer, diarizer = FakeRecognizer(words), FakeDiarizer()
     progress: list[tuple[str, float]] = []
-    request = EngineRequest(
-        tracks=(str(mic), str(system)), options=TranscriptionOptions(max_speakers=3)
-    )
+    request = EngineRequest(tracks=(str(mic), str(system)), options=TranscriptionOptions())
 
     def load_recognizer(p: ModelPreset, d: ComputeDevice, report: Report) -> Recognizer:
         assert (p.id, d) == ("german-turbo", ComputeDevice.CUDA)
@@ -198,6 +209,25 @@ def test_pipeline_without_diarization_never_loads_it(tmp_path: Path) -> None:
     )
 
     assert [(u.speaker, u.text) for u in transcript.utterances] == [("Speaker 1", "Hallo")]
+
+
+def test_speaker_model_problems_surface_before_the_long_recognition(tmp_path: Path) -> None:
+    mic = tmp_path / "mic.flac"
+    _write_tone(mic, 2.0)
+    request = EngineRequest(tracks=(str(mic),), options=TranscriptionOptions())
+    recognizer = FakeRecognizer([Word(start=0, end=1, text="Hallo")])
+
+    def gated_diarizer(d: ComputeDevice) -> Diarizer:
+        del d
+        msg = "Accept the model's terms first"
+        raise PermissionError(msg)
+
+    with pytest.raises(PermissionError, match="terms"):
+        transcribe_tracks(
+            request, lambda _s, _f: None, lambda _p, _d, _r: recognizer, gated_diarizer
+        )
+
+    assert recognizer.heard == []  # nobody waited hours for a transcript that is then thrown away
 
 
 tracks_st = st.lists(

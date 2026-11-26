@@ -7,7 +7,9 @@ from enum import StrEnum
 from pathlib import PurePath
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, field_validator
+
+from pyscribe.domain.formats import STORED
 
 
 class TrackKind(StrEnum):
@@ -23,7 +25,7 @@ class RecordingState(StrEnum):
 
 
 class TrackInfo(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = STORED
 
     file: str
     label: str
@@ -43,7 +45,7 @@ class TrackInfo(BaseModel):
 class RunInfo(BaseModel):
     """Contents of recording.json in a run folder."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = STORED
 
     version: Literal[1] = 1
     id: str
@@ -52,6 +54,8 @@ class RunInfo(BaseModel):
     state: RecordingState
     tracks: tuple[TrackInfo, ...]
     source: Literal["recording", "import"] = "recording"
+    audio_deleted: bool = False
+    """The track files were deleted to save space; the transcript was kept."""
 
 
 _LABELS = {TrackKind.INPUT: "Mic", TrackKind.OUTPUT: "System", TrackKind.FILE: "Audio"}

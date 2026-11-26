@@ -1,9 +1,10 @@
-"""Compare speech models on German FLEURS clips: word error rate and speed.
+"""Compare speech models on FLEURS clips: word error rate and speed.
 
-    uv run poe bench                                  # all presets on the GPU, 100 clips
+    uv run poe bench                                  # German presets on the GPU, 100 clips
+    uv run poe bench --language en                    # English presets
     uv run poe bench --presets parakeet-cpu --device cpu --clips 50
 
-Results are printed and written to .bench/results/<preset>-<device>.json (git-ignored).
+Results are printed and written to .bench/results/<language>-<preset>-<device>.json (git-ignored).
 """
 
 import argparse
@@ -13,33 +14,37 @@ import time
 import jiwer
 from fleurs import ROOT, clips, normalise
 
-from pyscribe.domain.transcription import PRESETS, ComputeDevice, preset
+from pyscribe.domain.transcription import LANGUAGES, PRESETS, ComputeDevice, preset
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
 from pyscribe.engine.runtime import load_recognizer
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--presets", nargs="+", default=[p.id for p in PRESETS])
+    parser.add_argument("--language", choices=list(LANGUAGES), default="de")
+    parser.add_argument("--presets", nargs="+", help="default: every preset for the language")
     parser.add_argument("--device", choices=[d.value for d in ComputeDevice], default="cuda")
     parser.add_argument("--clips", type=int, default=100)
     args = parser.parse_args()
     device = ComputeDevice(args.device)
-    data = [(decode_mono_16k(c.path), c.text) for c in clips(args.clips)]
+    language = args.language
+    presets = args.presets or [p.id for p in PRESETS if language in p.languages]
+    data = [(decode_mono_16k(c.path), c.text) for c in clips(language, args.clips)]
     audio_s = sum(len(a) for a, _ in data) / SAMPLE_RATE
     out = ROOT / "results"
     out.mkdir(parents=True, exist_ok=True)
-    for preset_id in args.presets:
+    for preset_id in presets:
         recognizer = load_recognizer(preset(preset_id), device, lambda _s, _f: None)
-        recognizer.transcribe(data[0][0], "de", lambda _f: None)  # warm-up
+        recognizer.transcribe(data[0][0], language, lambda _f: None)  # warm-up
         started = time.perf_counter()
         hyps = [
-            " ".join(w.text for w in recognizer.transcribe(a, "de", lambda _f: None))
+            " ".join(w.text for w in recognizer.transcribe(a, language, lambda _f: None))
             for a, _ in data
         ]
         wall = time.perf_counter() - started
         wer = jiwer.wer([normalise(r) for _, r in data], [normalise(h) for h in hyps])
         line = {
+            "language": language,
             "preset": preset_id,
             "device": device.value,
             "clips": len(data),
@@ -47,7 +52,7 @@ def main() -> None:
             "rtfx": round(audio_s / wall, 1),
         }
         print(json.dumps(line))
-        (out / f"{preset_id}-{device.value}.json").write_text(
+        (out / f"{language}-{preset_id}-{device.value}.json").write_text(
             json.dumps({**line, "hyps": hyps}, ensure_ascii=False, indent=1), encoding="utf-8"
         )
 

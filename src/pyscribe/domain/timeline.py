@@ -37,14 +37,17 @@ class Timeline:
         return any(start <= at and (end is None or at < end) for start, end in self._pauses)
 
     def active_seconds(self, *, at: float) -> float:
-        if at <= self.started_at:
-            return 0.0
-        paused = sum(
-            max(0.0, min(at, at if end is None else end) - start)
-            for start, end in self._pauses
-            if start < at
-        )
-        return at - self.started_at - paused
+        # Summing the active stretches (never subtracting pauses from the total) keeps the result
+        # exactly >= 0: subtraction cancels to tiny negatives when pause and resume coincide.
+        active, cursor = 0.0, self.started_at
+        for start, end in self._pauses:
+            if start >= at:
+                break
+            active += start - cursor
+            if end is None or end >= at:
+                return active
+            cursor = end
+        return active + max(at - cursor, 0.0)
 
     def _check_order(self, at: float) -> None:
         last = self.started_at

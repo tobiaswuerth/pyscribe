@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from fakes import FakeBackend, FakeClock, make_device
+from fakes import FakeBackend, FakeClock, FullDiskWriter, make_device
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
@@ -18,6 +18,7 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState
+from pyscribe.domain.runs import RecordingState
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
@@ -62,6 +63,7 @@ class Env:
     dialogs: FakeDialogs
     clipboard: FakeClipboard
     settings_store: SettingsStore
+    recorder: Recorder
 
 
 async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
@@ -70,6 +72,7 @@ async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
     store = RunStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC, SPEAKERS])
     clock = FakeClock()
+    recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, run_loop=False)
     jobs = JobManager(store, now=lambda: NOW)
 
     def runner() -> Runner:
@@ -78,7 +81,7 @@ async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend, clock=clock),
-        recorder=Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, run_loop=False),
+        recorder=recorder,
         store=store,
         jobs=jobs,
         settings_store=settings_store,
@@ -93,7 +96,16 @@ async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
         async with user_simulation(lambda: build_page(controller, dialogs, clipboard)) as user:
             await user.open("/")
             yield Env(
-                user, controller, jobs, store, clock, backend, dialogs, clipboard, settings_store
+                user,
+                controller,
+                jobs,
+                store,
+                clock,
+                backend,
+                dialogs,
+                clipboard,
+                settings_store,
+                recorder,
             )
     finally:
         jobs.shutdown()
@@ -124,6 +136,17 @@ async def _until(predicate: Callable[[], bool], deadline_s: float = 30) -> None:
         await asyncio.sleep(0.05)
     msg = "condition not met"
     raise AssertionError(msg)
+
+
+async def _start_recording(env: Env) -> str:
+    """Select the microphone, press Record, and return the new run's id."""
+    env.user.find(marker=device_marker(MIC.id)).click()
+    await settle()
+    env.user.find(marker="start").click()
+    await settle()
+    run_id = env.controller.recorder_status().run_id
+    assert run_id is not None
+    return run_id
 
 
 async def test_shows_inputs_and_outputs(env: Env) -> None:
@@ -185,10 +208,7 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
 
 async def test_pause_and_resume(env: Env) -> None:
     user = env.user
-    user.find(marker=device_marker(MIC.id)).click()
-    await settle()
-    user.find(marker="start").click()
-    await settle()
+    await _start_recording(env)
     await user.should_see("REC")
 
     user.find(marker="pause").click()
@@ -205,10 +225,7 @@ async def test_pause_and_resume(env: Env) -> None:
 
 async def test_device_can_be_added_while_recording(env: Env) -> None:
     user = env.user
-    user.find(marker=device_marker(MIC.id)).click()
-    await settle()
-    user.find(marker="start").click()
-    await settle()
+    await _start_recording(env)
     await user.should_see("REC")
 
     user.find(marker=device_marker(SPEAKERS.id)).click()
@@ -231,14 +248,67 @@ async def test_device_failure_is_reported(env: Env) -> None:
     assert env.controller.recorder_status().run_id is None
 
 
+async def test_device_that_fails_to_open_mid_recording_is_not_shown_as_recording(
+    env: Env,
+) -> None:
+    user = env.user
+    user.find(marker=device_marker(SPEAKERS.id)).click()
+    await settle()
+    user.find(marker="start").click()
+    await settle()
+    env.backend.fail_open.add(MIC.id)
+
+    user.find(marker=device_marker(MIC.id)).click()
+    await settle()
+
+    await user.should_see("busy")
+    assert env.controller.recorder_status().devices == {SPEAKERS.id}
+    assert MIC.id not in env.controller.selected
+    user.find(marker="stop").click()
+    await settle()
+
+
+async def test_disconnected_device_is_flagged(env: Env) -> None:
+    user = env.user
+    await _start_recording(env)
+    await user.should_see("REC")
+
+    env.backend.streams[MIC.id].active = False  # the recorder's stream died: headset unplugged
+
+    # Only the page's periodic tick notices this, so wait for it rather than for a click's refresh.
+    await _until(lambda: user.notify.contains("Mic A disconnected"), deadline_s=10)
+    await settle()
+    await user.should_see("DISCONNECTED")
+    user.find(marker="stop").click()
+    await settle()
+
+
+async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
+    user = env.user
+    await _start_recording(env)
+    session = env.recorder._session
+    assert session is not None
+    session.tracks[0].writer.close()
+    session.tracks[0].writer = FullDiskWriter()
+
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+    env.recorder.pump()
+
+    await _until(lambda: user.notify.contains("cannot write the audio files"), deadline_s=10)
+    await user.should_see("STOPPED")
+    run_id = session.run_id
+    user.find(marker="stop").click()
+    await settle()
+    await user.should_not_see("STOPPED")
+    assert env.store.load_info(run_id).state is RecordingState.INTERRUPTED
+
+
 async def test_abort_running_transcription(hanging_env: Env) -> None:
     env = hanging_env
     user = env.user
     env.controller.set_auto_transcribe(enabled=False)
-    user.find(marker=device_marker(MIC.id)).click()
-    await settle()
-    user.find(marker="start").click()
-    await settle()
+    await _start_recording(env)
     await user.should_see("REC")
     run_id = env.controller.recorder_status().run_id
     assert run_id is not None
@@ -301,6 +371,7 @@ async def test_add_audio_file_imports_and_transcribes(env: Env, tmp_path: Path) 
 
 async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
     env.dialogs.folder = tmp_path / "anderer Ordner"
+    env.dialogs.folder.mkdir()  # folder dialogs only return existing folders
 
     env.user.find(marker="browse").click()
     await settle()
@@ -308,3 +379,118 @@ async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
     await env.user.should_see("anderer Ordner")
     assert env.settings_store.load().save_dir == tmp_path / "anderer Ordner"
     assert env.store.root == tmp_path / "anderer Ordner"
+
+
+async def test_switch_shows_the_saved_value_when_saving_fails(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = env.user
+    user.find(marker="settings").trigger("update:model-value", args=True)
+    await settle()
+
+    def read_only(settings: Settings) -> None:
+        del settings
+        msg = "settings.json is read-only"
+        raise PermissionError(msg)
+
+    monkeypatch.setattr(env.settings_store, "save", read_only)
+    user.find(marker="diarize").click()
+    await settle()
+
+    assert user.notify.contains("read-only")
+    [switch] = user.find(marker="diarize").elements
+    assert isinstance(switch, ui.switch)
+    assert switch.value is True  # what is saved, not what was clicked
+
+
+async def test_missing_transcript_is_explained_instead_of_copied(env: Env) -> None:
+    user = env.user
+    run_id = await _transcribed_recording(env)
+    (env.store.run_dir(run_id) / "transcript.json").unlink()  # e.g. deleted in Explorer
+
+    user.find(marker=f"transcript:{run_id}").trigger("update:model-value", args=True)
+    await settle()
+
+    await user.should_see("transcript file is missing")
+    await user.should_not_see(marker=f"copy:{run_id}")
+
+
+async def _transcribed_recording(env: Env) -> str:
+    user = env.user
+    run_id = await _start_recording(env)
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+    user.find(marker="stop").click()
+    await settle()
+    await _until(lambda: (s := env.jobs.status(run_id)) is not None and s.state is JobState.DONE)
+    await user.should_see("Transcribed")
+    return run_id
+
+
+async def test_entry_can_be_transcribed_again_with_another_model(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+
+    env.user.find(marker=f"transcribe-with:{run_id}:multilingual-large-v3").click()
+    await settle()
+
+    await _until(
+        lambda: (
+            (s := env.jobs.status(run_id)) is not None
+            and (s.state, s.model) == (JobState.DONE, "multilingual-large-v3")
+        )
+    )
+    assert env.controller.transcription.options.model == "german-turbo"
+
+
+async def test_audio_and_then_the_whole_entry_can_be_deleted(env: Env) -> None:
+    user = env.user
+    run_id = await _transcribed_recording(env)
+
+    user.find(marker=f"delete-audio:{run_id}").click()
+    await settle()
+    await user.should_see("cannot be transcribed again")
+    user.find(marker="confirm").click()
+    await settle()
+
+    assert env.store.load_info(run_id).audio_deleted
+    await user.should_see("audio deleted")
+    await user.should_not_see(marker=f"transcribe:{run_id}")
+
+    user.find(marker=f"delete:{run_id}").click()
+    await settle()
+    await user.should_see("with its audio and transcript")
+    user.find(marker="confirm").click()
+    await settle()
+
+    assert not env.store.run_dir(run_id).exists()
+    await user.should_not_see(marker=f"run:{run_id}")
+
+
+async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
+    user = env.user
+    await _start_recording(env)
+    env.clock.advance(5.0)
+
+    await user.should_see("REC")
+    await user.should_not_see("0:00 - Mic")  # the clock in the header is the live duration
+    user.find(marker="stop").click()
+    await settle()
+
+
+async def test_invalid_worker_url_is_explained_and_kept_for_fixing(env: Env) -> None:
+    user = env.user
+    user.find(marker="settings").trigger("update:model-value", args=True)
+    await settle()
+    user.find(marker="run-on").click()
+    user.find("Remote worker").click()
+    await settle()
+    user.find(marker="remote-url").type("gpu-box:8765")
+    await settle()
+
+    user.find(marker="remote-save").click()
+    await settle()
+
+    assert user.notify.contains("must start with http")
+    [field] = user.find(marker="remote-url").elements
+    assert isinstance(field, ui.input)
+    assert field.value == "gpu-box:8765"  # still there to correct

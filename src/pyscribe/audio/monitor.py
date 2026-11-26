@@ -32,27 +32,31 @@ class LevelMonitor:
         self._backend = backend
         self._clock = clock or MonotonicClock()
         self._lock = threading.Lock()
+        """Guards the meters; held only briefly, because audio callbacks take it too."""
+        self._watching = threading.Lock()
+        """Serialises `watch`, so a stream being opened is never dropped by a concurrent call."""
         self._meters: dict[str, _Meter] = {}
 
     def watch(self, devices: Sequence[AudioDevice]) -> None:
         """Meter exactly these devices from now on."""
         wanted = {d.id: d for d in devices}
-        with self._lock:
-            stale = [i for i in self._meters if i not in wanted]
-            closing = [self._meters.pop(i) for i in stale]
-        for meter in closing:
-            if meter.stream is not None:
-                meter.stream.close()
-        for device in devices:
+        with self._watching:
             with self._lock:
-                if device.id in self._meters:
-                    continue
-                meter = self._meters[device.id] = _Meter()
-            try:
-                meter.stream = self._backend.open_stream(device, _Listener(meter, self._lock))
-            except OSError as error:
-                logger.warning("Cannot meter %s: %s", device.name, error)
-                meter.problem = str(error)
+                stale = [i for i in self._meters if i not in wanted]
+                closing = [self._meters.pop(i) for i in stale]
+            for meter in closing:
+                if meter.stream is not None:
+                    meter.stream.close()
+            for device in devices:
+                with self._lock:
+                    if device.id in self._meters:
+                        continue
+                    meter = self._meters[device.id] = _Meter()
+                try:
+                    meter.stream = self._backend.open_stream(device, _Listener(meter, self._lock))
+                except OSError as error:
+                    logger.warning("Cannot meter %s: %s", device.name, error)
+                    meter.problem = str(error)
 
     def close(self) -> None:
         self.watch([])

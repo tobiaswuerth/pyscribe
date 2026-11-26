@@ -5,6 +5,7 @@ Windows replacing a file fails while another thread has it open.
 """
 
 import re
+import shutil
 import threading
 from dataclasses import dataclass
 from datetime import datetime
@@ -75,7 +76,7 @@ class RunStore:
     def _entry(self, run_id: str) -> RunEntry:
         try:
             return RunEntry(run_id, self.load_info(run_id))
-        except (OSError, ValidationError) as error:
+        except (OSError, UnicodeDecodeError, ValidationError) as error:
             problem = f"{INFO_FILE} in {self.run_dir(run_id)} cannot be read: {error}"
             return RunEntry(run_id, None, problem)
 
@@ -102,6 +103,20 @@ class RunStore:
         if not (self.run_dir(run_id) / TRANSCRIPT_JSON).exists():
             return None
         return Transcript.model_validate_json(self._read(run_id, TRANSCRIPT_JSON))
+
+    def delete_audio(self, run_id: str) -> RunInfo:
+        """Delete a run's track files, keeping its metadata and transcript."""
+        with self._lock:
+            info = self.load_info(run_id)
+            for track in info.tracks:
+                (self.run_dir(run_id) / track.file).unlink(missing_ok=True)
+            updated = info.model_copy(update={"audio_deleted": True})
+            self.save_info(updated)
+            return updated
+
+    def delete_run(self, run_id: str) -> None:
+        with self._lock:
+            shutil.rmtree(self.run_dir(run_id))
 
     def _write(self, run_id: str, name: str, text: str) -> None:
         with self._lock:

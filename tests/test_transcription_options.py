@@ -1,7 +1,13 @@
 import pytest
 from pydantic import ValidationError
 
-from pyscribe.domain.transcription import PRESETS, TranscriptionOptions, preset
+from pyscribe.domain.transcription import (
+    LANGUAGES,
+    PRESETS,
+    TranscriptionOptions,
+    default_preset,
+    preset,
+)
 
 
 def test_every_preset_is_resolvable_and_ids_are_unique() -> None:
@@ -21,9 +27,11 @@ def test_options_reject_unknown_model() -> None:
         TranscriptionOptions(model="nope")
 
 
-def test_options_reject_inverted_speaker_range() -> None:
-    with pytest.raises(ValidationError, match="must not exceed"):
-        TranscriptionOptions(min_speakers=4, max_speakers=2)
+def test_settings_written_with_speaker_bounds_still_load() -> None:
+    """Bounds were removed (counting is always automatic); older settings files keep working."""
+    legacy = '{"model": "german-turbo", "min_speakers": 2, "max_speakers": null}'
+
+    assert TranscriptionOptions.model_validate_json(legacy) == TranscriptionOptions()
 
 
 def test_defaults_are_german_with_diarization() -> None:
@@ -31,3 +39,18 @@ def test_defaults_are_german_with_diarization() -> None:
 
     assert options.language == "de"
     assert options.diarize
+
+
+def test_every_language_has_a_default_model_for_it() -> None:
+    for language in LANGUAGES:
+        assert language in preset(default_preset(language)).languages
+
+
+def test_model_must_support_the_language() -> None:
+    with pytest.raises(ValidationError, match="English"):
+        TranscriptionOptions(model="german-turbo", language="en")
+
+
+def test_unknown_language_lists_the_choices() -> None:
+    with pytest.raises(ValidationError, match="de, en"):
+        TranscriptionOptions(language="fr")

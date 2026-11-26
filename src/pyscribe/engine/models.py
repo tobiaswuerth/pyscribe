@@ -41,8 +41,11 @@ def ensure_converted(preset: ModelPreset, convert: Converter, *, root: Path | No
     if not preset.needs_conversion or (Path(path) / "model.bin").exists():
         return path
     target = Path(path)
+    # Leftovers of engines that were aborted mid-conversion (terminated, so they never cleaned
+    # up). Only one engine converts at a time: jobs run one after another.
+    for leftover in target.parent.glob(f"{target.name}.partial-*"):
+        shutil.rmtree(leftover, ignore_errors=True)
     staging = target.with_name(f"{target.name}.partial-{os.getpid()}")
-    shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
     try:
         convert(preset.source, staging)

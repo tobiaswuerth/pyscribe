@@ -3,12 +3,18 @@
 from enum import StrEnum
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+from pyscribe.domain.formats import STORED
 
 
 class AsrEngine(StrEnum):
     WHISPER = "faster-whisper"
     PARAKEET = "onnx-asr"
+
+
+LANGUAGES = {"de": "German", "en": "English"}
+"""Languages PyScribe offers, by Whisper language code."""
 
 
 class ComputeDevice(StrEnum):
@@ -24,6 +30,8 @@ class ModelPreset(BaseModel):
     engine: AsrEngine
     source: str
     """Hugging Face repo (Whisper, converted to CTranslate2 on first use) or onnx-asr model name."""
+    languages: tuple[str, ...]
+    """Languages from LANGUAGES this model transcribes well."""
     needs_conversion: bool = False
     note: str = ""
 
@@ -34,6 +42,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         label="German - Whisper large-v3 turbo, German fine-tune",
         engine=AsrEngine.WHISPER,
         source="primeline/whisper-large-v3-turbo-german",
+        languages=("de",),
         needs_conversion=True,
         note="Best German accuracy measured (FLEURS); about 90x real time on a GPU, 3x on a "
         "desktop CPU. Writes 'ss' for 'ß'.",
@@ -43,27 +52,54 @@ PRESETS: tuple[ModelPreset, ...] = (
         label="Swiss German - Whisper large-v3, STT4SG fine-tune",
         engine=AsrEngine.WHISPER,
         source="matildecs/whisper-large-stt4sg",
+        languages=("de",),
         needs_conversion=True,
         note="Dialect speech written as Standard German. Expect rougher output.",
+    ),
+    ModelPreset(
+        id="parakeet-cpu",
+        label="German - Parakeet v3 (fastest on CPU)",
+        engine=AsrEngine.PARAKEET,
+        source="nemo-parakeet-tdt-0.6b-v3",
+        languages=("de",),
+        note="About 14x real time on a CPU but less accurate; for slow machines. Always runs "
+        "on the CPU.",
+    ),
+    ModelPreset(
+        id="english-distil",
+        label="English - Distil-Whisper large-v3.5",
+        engine=AsrEngine.WHISPER,
+        source="distil-whisper/distil-large-v3.5-ct2",
+        languages=("en",),
+        note="Best English speed for its accuracy (FLEURS); about 100x real time on a GPU, "
+        "2.7x on a desktop CPU.",
+    ),
+    ModelPreset(
+        id="english-parakeet",
+        label="English - Parakeet v2 (fastest on CPU)",
+        engine=AsrEngine.PARAKEET,
+        source="nemo-parakeet-tdt-0.6b-v2",
+        languages=("en",),
+        note="About 12x real time on a CPU but less accurate; writes numbers as words and keeps "
+        "filler words. Always runs on the CPU.",
     ),
     ModelPreset(
         id="multilingual-large-v3",
         label="Multilingual - Whisper large-v3",
         engine=AsrEngine.WHISPER,
         source="Systran/faster-whisper-large-v3",
-        note="Original OpenAI model: any language, writes 'ß'. Slower than German turbo.",
-    ),
-    ModelPreset(
-        id="parakeet-cpu",
-        label="German/European - Parakeet v3 (fastest on CPU)",
-        engine=AsrEngine.PARAKEET,
-        source="nemo-parakeet-tdt-0.6b-v3",
-        note="About 14x real time on a CPU but less accurate; for slow machines. Always runs "
-        "on the CPU.",
+        languages=("de", "en"),
+        note="Original OpenAI model, slightly more accurate in English than Distil but a third "
+        "of its speed. Writes 'ß'.",
     ),
 )
-
 DEFAULT_PRESET = "german-turbo"
+_DEFAULT_PRESETS = {"de": DEFAULT_PRESET, "en": "english-distil"}
+
+
+def default_preset(language: str) -> str:
+    """Return the recommended model for a language (measured on FLEURS)."""
+    return _DEFAULT_PRESETS[language]
 
 
 def preset(preset_id: str) -> ModelPreset:
@@ -76,14 +112,13 @@ def preset(preset_id: str) -> ModelPreset:
 
 
 class TranscriptionOptions(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = STORED
 
     model: str = DEFAULT_PRESET
     device: ComputeDevice = ComputeDevice.CUDA
-    language: str = Field(default="de", min_length=2, max_length=8)
+    language: str = "de"
     diarize: bool = True
-    min_speakers: int | None = Field(default=None, ge=1, le=20)
-    max_speakers: int | None = Field(default=None, ge=1, le=20)
+    """Separate speakers. The number of voices is always found automatically."""
 
     @field_validator("model")
     @classmethod
@@ -91,10 +126,18 @@ class TranscriptionOptions(BaseModel):
         preset(value)
         return value
 
+    @field_validator("language")
+    @classmethod
+    def _known_language(cls, value: str) -> str:
+        if value not in LANGUAGES:
+            msg = f"Unknown language {value!r}. Choose one of: {', '.join(LANGUAGES)}."
+            raise ValueError(msg)
+        return value
+
     @model_validator(mode="after")
-    def _speaker_range(self) -> Self:
-        low, high = self.min_speakers, self.max_speakers
-        if low is not None and high is not None and low > high:
-            msg = f"min_speakers ({low}) must not exceed max_speakers ({high})."
+    def _model_speaks_language(self) -> Self:
+        chosen = preset(self.model)
+        if self.language not in chosen.languages:
+            msg = f"{chosen.label} does not transcribe {LANGUAGES[self.language]}."
             raise ValueError(msg)
         return self

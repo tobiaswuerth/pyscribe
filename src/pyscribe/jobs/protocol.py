@@ -9,8 +9,9 @@ GET    /v1/health               -> {"status": "ok"} (no token needed)
 Every other request needs `Authorization: Bearer <token>`.
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
+from pyscribe.domain.formats import STORED
 from pyscribe.domain.transcription import TranscriptionOptions
 
 API = "/v1"
@@ -18,7 +19,7 @@ AUTH_ENV_VAR = "PYSCRIBE_WORKER_TOKEN"
 
 
 class Manifest(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = STORED
 
     options: TranscriptionOptions
     tracks: tuple[str, ...] = Field(min_length=1)

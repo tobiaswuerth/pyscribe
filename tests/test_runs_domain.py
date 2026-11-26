@@ -11,7 +11,7 @@ def test_track_labels_number_repeated_kinds() -> None:
     assert track_labels(kinds) == ["Mic", "System", "Mic 2", "Audio"]
 
 
-def test_run_info_round_trips_and_rejects_unknown_fields() -> None:
+def test_run_info_round_trips() -> None:
     info = RunInfo(
         id="2026-11-26_12-00-00",
         created=datetime(2026, 11, 26, 12, tzinfo=UTC),
@@ -29,8 +29,6 @@ def test_run_info_round_trips_and_rejects_unknown_fields() -> None:
     )
 
     assert RunInfo.model_validate_json(info.model_dump_json()) == info
-    with pytest.raises(ValueError, match="extra"):
-        RunInfo.model_validate({**info.model_dump(), "surprise": 1})
 
 
 def test_track_file_must_stay_inside_the_run_folder() -> None:

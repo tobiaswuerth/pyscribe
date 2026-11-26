@@ -16,7 +16,7 @@ from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"
 _ACCESS_HELP = (
     f"Accept the model's terms at https://huggingface.co/{DIARIZATION_MODEL}, log in with "
-    "`hf auth login` (or set HF_TOKEN), or turn off speaker separation in the settings."
+    "`uv run hf auth login` (or set HF_TOKEN), or turn off speaker separation in the settings."
 )
 
 
@@ -36,13 +36,10 @@ class PyannoteDiarizer:
             raise DiarizationUnavailableError(msg)
         self._pipeline = pipeline.to(torch.device(device.value))
 
-    def diarize(
-        self, audio: Audio, min_speakers: int | None, max_speakers: int | None
-    ) -> list[SpeakerTurn]:
+    def diarize(self, audio: Audio) -> list[SpeakerTurn]:
+        """Find who speaks when; the number of voices is estimated by the model itself."""
         output = self._pipeline(
-            {"waveform": torch.from_numpy(audio)[None], "sample_rate": SAMPLE_RATE},
-            min_speakers=min_speakers,
-            max_speakers=max_speakers,
+            {"waveform": torch.from_numpy(audio)[None], "sample_rate": SAMPLE_RATE}
         )
         if not isinstance(output, DiarizeOutput):
             msg = f"{DIARIZATION_MODEL} returned {type(output).__name__}, expected DiarizeOutput."

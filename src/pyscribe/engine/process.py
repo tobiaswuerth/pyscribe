@@ -7,7 +7,9 @@ which keeps torch out of the parent process.
 
 import importlib
 import multiprocessing as mp
+import os
 import queue
+import threading
 from typing import TYPE_CHECKING, cast
 
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, EngineTarget, Failed, Progress
@@ -25,7 +27,17 @@ def _resolve(target: str) -> EngineTarget:
     return cast("EngineTarget", getattr(importlib.import_module(module), name))
 
 
+def _exit_with_parent() -> None:
+    """End this engine when the app ends: an app that was killed cannot terminate it."""
+    parent = mp.parent_process()
+    if parent is not None:
+        parent.join()
+        os._exit(1)
+
+
 def _child(target: str, request_json: str, events: "Queue[EngineEvent]") -> None:
+    threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
+
     def report(stage: str, fraction: float) -> None:
         events.put(Progress(stage, fraction))
 
