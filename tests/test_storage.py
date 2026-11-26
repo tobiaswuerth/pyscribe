@@ -1,0 +1,140 @@
+import json
+import threading
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.domain.transcript import Transcript, Utterance
+from pyscribe.storage.atomic import write_text_atomic
+from pyscribe.storage.runs import RunStore, RunStoreError
+from pyscribe.storage.settings import Settings, SettingsError, SettingsStore
+
+CREATED = datetime(2026, 11, 26, 9, 30, 0, tzinfo=UTC)
+
+
+def _info(run_id: str, state: RecordingState = RecordingState.COMPLETE) -> RunInfo:
+    track = TrackInfo(
+        file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16_000
+    )
+    return RunInfo(id=run_id, created=CREATED, duration_s=3.0, state=state, tracks=(track,))
+
+
+def test_atomic_write_replaces_content_and_leaves_no_temp_files(tmp_path: Path) -> None:
+    target = tmp_path / "a.json"
+    write_text_atomic(target, "eins")
+    write_text_atomic(target, "zwei ü 🎙")
+
+    assert target.read_text(encoding="utf-8") == "zwei ü 🎙"
+    assert [p.name for p in tmp_path.iterdir()] == ["a.json"]
+
+
+def test_new_run_dirs_are_unique_per_second(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+
+    first, _ = store.create_run_dir(CREATED)
+    second, path = store.create_run_dir(CREATED)
+
+    assert first == "2026-11-26_09-30-00"
+    assert second == "2026-11-26_09-30-00-2"
+    assert path.is_dir()
+
+
+def test_info_status_and_transcript_round_trip(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id, _ = store.create_run_dir(CREATED)
+    transcript = Transcript(
+        utterances=(Utterance(start=1, end=2, speaker="Mic", text="Grüezi"),),
+        model="m",
+        language="de",
+    )
+
+    store.save_info(_info(run_id))
+    store.save_status(run_id, JobStatus(state=JobState.DONE, progress=1.0))
+    store.save_transcript(run_id, transcript)
+
+    assert store.load_info(run_id) == _info(run_id)
+    assert store.load_status(run_id) == JobStatus(state=JobState.DONE, progress=1.0)
+    assert store.load_transcript(run_id) == transcript
+    text = (tmp_path / run_id / "transcript.txt").read_text(encoding="utf-8")
+    assert text == "[00:00:01] Mic: Grüezi\n"
+
+
+def test_missing_status_and_transcript_are_none(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id, _ = store.create_run_dir(CREATED)
+
+    assert store.load_status(run_id) is None
+    assert store.load_transcript(run_id) is None
+
+
+def test_list_runs_newest_first_and_reports_broken_metadata(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    old, _ = store.create_run_dir(CREATED)
+    new, _ = store.create_run_dir(CREATED.replace(hour=10))
+    store.save_info(_info(old))
+    store.save_info(_info(new))
+    broken = tmp_path / "2026-11-26_11-00-00"
+    broken.mkdir()
+    (broken / "recording.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "unrelated-folder").mkdir()
+
+    runs = store.list_runs()
+
+    assert [r.id for r in runs] == ["2026-11-26_11-00-00", new, old]
+    assert runs[0].info is None
+    assert runs[0].problem is not None
+    assert "recording.json" in runs[0].problem
+
+
+def test_list_runs_of_missing_root_is_empty(tmp_path: Path) -> None:
+    assert RunStore(tmp_path / "does-not-exist").list_runs() == []
+
+
+@pytest.mark.parametrize("bad", ["..", "../x", "a/b", "", "C:\\x"])
+def test_run_ids_cannot_escape_the_root(tmp_path: Path, bad: str) -> None:
+    with pytest.raises(RunStoreError, match="run id"):
+        RunStore(tmp_path).run_dir(bad)
+
+
+def test_concurrent_status_writes_do_not_corrupt(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id, _ = store.create_run_dir(CREATED)
+
+    def writer(stage: str) -> None:
+        for i in range(50):
+            store.save_status(
+                run_id, JobStatus(state=JobState.RUNNING).with_progress(stage, i / 50)
+            )
+            assert store.load_status(run_id) is not None
+
+    threads = [threading.Thread(target=writer, args=(f"s{n}",)) for n in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+
+    status = store.load_status(run_id)
+    assert status is not None
+    assert status.state is JobState.RUNNING
+
+
+def test_settings_default_when_missing_and_round_trip(tmp_path: Path) -> None:
+    store = SettingsStore(tmp_path / "cfg" / "settings.json")
+    settings = store.load()
+    assert settings == Settings()
+
+    changed = settings.model_copy(update={"save_dir": tmp_path / "Aufnahmen ü"})
+    store.save(changed)
+
+    assert store.load() == changed
+
+
+def test_invalid_settings_file_names_the_file_and_the_fix(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"version": 1, "save_dir": 5, "nope": True}), encoding="utf-8")
+
+    with pytest.raises(SettingsError, match=r"(?s)settings\.json.*delete"):
+        SettingsStore(path).load()

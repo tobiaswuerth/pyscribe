@@ -1,4 +1,13 @@
-.venv
-.vscode
-recordings
-__pycache__
+.venv/
+.vscode/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.import_linter_cache/
+# Legacy recordings from PyScribe 1.x (private audio, never committed)
+recordings/
+# Benchmark audio and results (downloaded public data, kept out of git)
+.bench/
+dist/

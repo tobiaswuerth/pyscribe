@@ -1,0 +1,95 @@
+"""Runs an engine target in a spawned child process, so Abort can kill it outright.
+
+Threads cannot interrupt CUDA or CTranslate2 work, and killing the process is the only way to free
+its GPU memory at once. The target is given as "module:function" and imported in the child only,
+which keeps torch out of the parent process.
+"""
+
+import importlib
+import multiprocessing as mp
+import queue
+from typing import TYPE_CHECKING, cast
+
+from pyscribe.engine.api import Done, EngineEvent, EngineRequest, EngineTarget, Failed, Progress
+
+if TYPE_CHECKING:
+    from multiprocessing.process import BaseProcess
+    from multiprocessing.queues import Queue
+
+KILL_TIMEOUT_S = 5.0
+_DRAIN_AFTER_EXIT_S = 1.0
+
+
+def _resolve(target: str) -> EngineTarget:
+    module, _, name = target.partition(":")
+    return cast("EngineTarget", getattr(importlib.import_module(module), name))
+
+
+def _child(target: str, request_json: str, events: "Queue[EngineEvent]") -> None:
+    def report(stage: str, fraction: float) -> None:
+        events.put(Progress(stage, fraction))
+
+    try:
+        transcript = _resolve(target)(EngineRequest.model_validate_json(request_json), report)
+        events.put(Done(transcript))
+    except BaseException as error:
+        # Tell the parent why, then let the error end the process (traceback goes to stderr).
+        events.put(Failed(f"{type(error).__name__}: {error}"))
+        raise
+    finally:
+        events.close()
+        events.join_thread()
+
+
+class EngineJob:
+    def __init__(self, request: EngineRequest, target: str) -> None:
+        context = mp.get_context("spawn")
+        self._events: Queue[EngineEvent] = context.Queue()
+        self._process: BaseProcess = context.Process(
+            target=_child,
+            args=(target, request.model_dump_json(), self._events),
+            name="pyscribe-engine",
+            daemon=True,
+        )
+        self._process.start()
+        self._finished = False
+
+    @property
+    def finished(self) -> bool:
+        return self._finished
+
+    def poll(self, timeout: float) -> EngineEvent | None:
+        """Next event, or None if none arrived within timeout. Ends with exactly one Done/Failed."""
+        if self._finished:
+            return None
+        event = self._next(timeout)
+        if event is None and not self._process.is_alive():
+            event = self._next(_DRAIN_AFTER_EXIT_S) or Failed(
+                f"The engine process exited unexpectedly (exit code {self._process.exitcode})."
+            )
+        if isinstance(event, Done | Failed):
+            self._finish()
+        return event
+
+    def cancel(self) -> None:
+        if self._process.is_alive():
+            self._process.terminate()
+            self._process.join(KILL_TIMEOUT_S)
+        if self._process.is_alive():
+            self._process.kill()
+            self._process.join(KILL_TIMEOUT_S)
+        self._finish()
+
+    def _next(self, timeout: float) -> EngineEvent | None:
+        try:
+            return self._events.get(timeout=timeout)
+        except queue.Empty:
+            return None
+
+    def _finish(self) -> None:
+        if self._finished:
+            return
+        self._finished = True
+        self._process.join(KILL_TIMEOUT_S)
+        self._events.close()
+        self._events.cancel_join_thread()

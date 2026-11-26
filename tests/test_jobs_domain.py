@@ -1,0 +1,81 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.jobs import JobState, JobStatus, recover_after_restart, transition
+
+NOW = datetime(2026, 11, 26, 12, 0, tzinfo=UTC)
+
+
+def test_happy_path() -> None:
+    status = JobStatus(state=JobState.QUEUED, model="m")
+    status = transition(status, JobState.RUNNING, at=NOW)
+    status = status.with_progress("Transcribing Mic", 0.5)
+    status = transition(status, JobState.DONE, at=NOW)
+
+    assert status.state is JobState.DONE
+    assert status.progress == 1.0
+    assert status.started_at == NOW
+    assert status.finished_at == NOW
+
+
+def test_failure_keeps_the_error() -> None:
+    running = transition(JobStatus(state=JobState.QUEUED), JobState.RUNNING, at=NOW)
+
+    failed = transition(running, JobState.FAILED, at=NOW, error="CUDA out of memory")
+
+    assert failed.error == "CUDA out of memory"
+
+
+def test_queued_job_can_be_cancelled() -> None:
+    cancelled = transition(JobStatus(state=JobState.QUEUED), JobState.CANCELLED, at=NOW)
+
+    assert cancelled.state is JobState.CANCELLED
+
+
+@pytest.mark.parametrize("final", [JobState.DONE, JobState.FAILED, JobState.CANCELLED])
+def test_finished_job_can_be_requeued(final: JobState) -> None:
+    status = JobStatus(state=final, error="x", progress=1.0)
+
+    requeued = transition(status, JobState.QUEUED, at=NOW)
+
+    assert requeued.state is JobState.QUEUED
+    assert requeued.error is None
+    assert requeued.progress == 0.0
+    assert requeued.finished_at is None
+
+
+@pytest.mark.parametrize(
+    ("start", "target"),
+    [
+        (JobState.QUEUED, JobState.DONE),
+        (JobState.RUNNING, JobState.QUEUED),
+        (JobState.DONE, JobState.RUNNING),
+    ],
+)
+def test_invalid_transitions_are_rejected(start: JobState, target: JobState) -> None:
+    with pytest.raises(InvalidTransitionError):
+        transition(JobStatus(state=start), target, at=NOW)
+
+
+def test_progress_is_clamped() -> None:
+    status = JobStatus(state=JobState.RUNNING)
+
+    assert status.with_progress("x", 1.7).progress == 1.0
+    assert status.with_progress("x", -1).progress == 0.0
+
+
+@pytest.mark.parametrize("state", [JobState.QUEUED, JobState.RUNNING])
+def test_unfinished_jobs_fail_after_restart(state: JobState) -> None:
+    recovered = recover_after_restart(JobStatus(state=state), at=NOW)
+
+    assert recovered.state is JobState.FAILED
+    assert recovered.error is not None
+    assert "closed" in recovered.error
+
+
+def test_finished_jobs_survive_restart_unchanged() -> None:
+    status = JobStatus(state=JobState.DONE, progress=1.0)
+
+    assert recover_after_restart(status, at=NOW) == status

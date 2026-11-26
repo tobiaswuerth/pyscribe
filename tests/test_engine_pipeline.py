@@ -1,0 +1,229 @@
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+from hypothesis import given
+from hypothesis import strategies as st
+
+from pyscribe.domain.transcript import SpeakerTurn, Word
+from pyscribe.domain.transcription import ComputeDevice, ModelPreset, TranscriptionOptions, preset
+from pyscribe.engine.api import EngineRequest, Report
+from pyscribe.engine.audio_io import (
+    SAMPLE_RATE,
+    Audio,
+    AudioDecodeError,
+    decode_mono_16k,
+    mix_down,
+)
+from pyscribe.engine.models import ensure_converted, whisper_model_path
+from pyscribe.engine.pipeline import Diarizer, Recognizer, transcribe_tracks
+from pyscribe.engine.tokens import words_from_tokens
+
+
+def _write_tone(path: Path, seconds: float, rate: int = 48_000, channels: int = 2) -> None:
+    t = np.arange(round(seconds * rate)) / rate
+    tone = (0.2 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+    sf.write(path, np.repeat(tone[:, None], channels, axis=1), rate, format="FLAC")
+
+
+def test_decode_resamples_and_downmixes(tmp_path: Path) -> None:
+    path = tmp_path / "Aufnahme ü.flac"
+    _write_tone(path, 2.0)
+
+    audio = decode_mono_16k(path)
+
+    assert audio.dtype == np.float32
+    assert abs(len(audio) - 2 * SAMPLE_RATE) <= 32
+    assert 0.1 < float(np.abs(audio).max()) < 0.3
+
+
+def test_decode_reads_a_flac_whose_writer_was_killed(tmp_path: Path) -> None:
+    path = tmp_path / "killed.flac"
+    _write_tone(path, 3.0)
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) * 2 // 3])  # writer died: tail missing
+
+    audio = decode_mono_16k(path)
+
+    assert 1.0 * SAMPLE_RATE < len(audio) < 3.0 * SAMPLE_RATE
+
+
+def test_decode_rejects_non_audio(tmp_path: Path) -> None:
+    path = tmp_path / "notes.txt"
+    path.write_text("not audio", encoding="utf-8")
+
+    with pytest.raises(AudioDecodeError, match=r"notes\.txt"):
+        decode_mono_16k(path)
+
+
+def test_words_from_tokens_joins_subwords() -> None:
+    tokens = [" Die", " W", "iss", "ens", "chaft", ",", " ja"]
+    starts = [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 1.0]
+
+    words = words_from_tokens(tokens, starts, segment_start=10.0, segment_end=11.5)
+
+    assert [(w.text, w.start, w.end) for w in words] == [
+        ("Die", 10.0, 10.2),
+        ("Wissenschaft,", 10.2, 11.0),
+        ("ja", 11.0, 11.5),
+    ]
+
+
+def test_words_from_tokens_handles_empty_input() -> None:
+    assert words_from_tokens([], [], 0.0, 1.0) == []
+
+
+def test_conversion_is_staged_and_cached(tmp_path: Path) -> None:
+    german = preset("german-turbo")
+    calls: list[str] = []
+
+    def convert(repo: str, out: Path) -> None:
+        calls.append(repo)
+        (out / "model.bin").write_bytes(b"x")
+
+    first = ensure_converted(german, convert, root=tmp_path)
+    second = ensure_converted(german, convert, root=tmp_path)
+
+    assert first == second == whisper_model_path(german, root=tmp_path)
+    assert calls == [german.source]
+    assert sorted(p.name for p in (tmp_path / "ct2").iterdir()) == [
+        "primeline--whisper-large-v3-turbo-german"
+    ]
+
+
+def test_failed_conversion_leaves_nothing_behind(tmp_path: Path) -> None:
+    def convert(repo: str, out: Path) -> None:
+        del repo
+        (out / "partial.bin").write_bytes(b"x")
+        msg = "download interrupted"
+        raise ConnectionError(msg)
+
+    with pytest.raises(ConnectionError):
+        ensure_converted(preset("german-turbo"), convert, root=tmp_path)
+
+    assert list((tmp_path / "ct2").iterdir()) == []
+
+
+def test_ready_ctranslate2_repos_are_used_directly(tmp_path: Path) -> None:
+    def convert(repo: str, out: Path) -> None:
+        raise AssertionError((repo, out))
+
+    stock = preset("multilingual-large-v3")
+    assert ensure_converted(stock, convert, root=tmp_path) == stock.source
+
+
+class FakeRecognizer:
+    def __init__(self, words: list[Word]) -> None:
+        self.words = words
+        self.heard: list[Audio] = []
+
+    def transcribe(
+        self, audio: Audio, language: str, on_progress: Callable[[float], None]
+    ) -> list[Word]:
+        assert language == "de"
+        self.heard.append(audio)
+        on_progress(0.5)
+        on_progress(1.0)
+        return self.words if float(np.abs(audio).max(initial=0.0)) > 0 else []
+
+
+class FakeDiarizer:
+    def __init__(self) -> None:
+        self.heard: list[Audio] = []
+
+    def diarize(
+        self, audio: Audio, min_speakers: int | None, max_speakers: int | None
+    ) -> list[SpeakerTurn]:
+        assert (min_speakers, max_speakers) == (None, 3)
+        self.heard.append(audio)
+        return [
+            SpeakerTurn(start=0, end=1, speaker="SPEAKER_04"),
+            SpeakerTurn(start=1, end=3, speaker="SPEAKER_01"),
+        ]
+
+
+def test_tracks_are_mixed_and_transcribed_once(tmp_path: Path) -> None:
+    mic, system = tmp_path / "mic.flac", tmp_path / "system.flac"
+    _write_tone(mic, 3.0)
+    _write_tone(system, 2.0)
+    words = [Word(start=0.1, end=0.5, text="Hallo"), Word(start=1.5, end=2.0, text="Tschüss")]
+    recognizer, diarizer = FakeRecognizer(words), FakeDiarizer()
+    progress: list[tuple[str, float]] = []
+    request = EngineRequest(
+        tracks=(str(mic), str(system)), options=TranscriptionOptions(max_speakers=3)
+    )
+
+    def load_recognizer(p: ModelPreset, d: ComputeDevice, report: Report) -> Recognizer:
+        assert (p.id, d) == ("german-turbo", ComputeDevice.CUDA)
+        del report
+        return recognizer
+
+    def load_diarizer(d: ComputeDevice) -> Diarizer:
+        del d
+        return diarizer
+
+    transcript = transcribe_tracks(
+        request, lambda s, f: progress.append((s, f)), load_recognizer, load_diarizer
+    )
+
+    assert [(u.speaker, u.text) for u in transcript.utterances] == [
+        ("Speaker 1", "Hallo"),
+        ("Speaker 2", "Tschüss"),
+    ]
+    assert len(recognizer.heard) == 1
+    assert len(diarizer.heard) == 1
+    mixed = recognizer.heard[0]
+    assert abs(len(mixed) - 3 * SAMPLE_RATE) <= 32  # as long as the longest track
+    assert float(np.abs(mixed[:SAMPLE_RATE]).max()) > 0.3  # both tones add up
+    fractions = [f for _, f in progress]
+    assert fractions == sorted(fractions)
+    assert progress[-1] == ("Done", 1.0)
+
+
+def test_pipeline_without_diarization_never_loads_it(tmp_path: Path) -> None:
+    mic = tmp_path / "mic.flac"
+    _write_tone(mic, 2.0)
+    request = EngineRequest(tracks=(str(mic),), options=TranscriptionOptions(diarize=False))
+
+    def no_diarizer(d: ComputeDevice) -> Diarizer:
+        raise AssertionError(d)
+
+    transcript = transcribe_tracks(
+        request,
+        lambda _s, _f: None,
+        lambda _p, _d, _r: FakeRecognizer([Word(start=0, end=1, text="Hallo")]),
+        no_diarizer,
+    )
+
+    assert [(u.speaker, u.text) for u in transcript.utterances] == [("Speaker 1", "Hallo")]
+
+
+tracks_st = st.lists(
+    st.lists(st.floats(-1, 1, allow_nan=False, width=32), max_size=50).map(
+        lambda xs: np.asarray(xs, dtype=np.float32)
+    ),
+    max_size=5,
+)
+
+
+@given(tracks_st)
+def test_mix_is_as_long_as_the_longest_track_and_never_clips(tracks: list[Audio]) -> None:
+    mixed = mix_down(iter(tracks))
+
+    assert len(mixed) == max((len(t) for t in tracks), default=0)
+    assert float(np.abs(mixed).max(initial=0.0)) <= 1.0 + 1e-6
+    assert mixed.dtype == np.float32
+
+
+@given(tracks_st.filter(lambda ts: len(ts) == 1))
+def test_mix_of_one_track_is_that_track(tracks: list[Audio]) -> None:
+    np.testing.assert_array_equal(mix_down(tracks), tracks[0])
+
+
+def test_mix_adds_quiet_tracks_without_scaling() -> None:
+    a = np.full(4, 0.25, dtype=np.float32)
+    b = np.full(2, 0.5, dtype=np.float32)
+
+    np.testing.assert_allclose(mix_down([a, b]), [0.75, 0.75, 0.25, 0.25])

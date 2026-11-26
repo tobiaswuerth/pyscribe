@@ -1,0 +1,133 @@
+"""Transcript model and the merge of recognised words with diarization turns."""
+
+from bisect import bisect_right
+from collections.abc import Iterable, Sequence
+
+from pydantic import BaseModel, ConfigDict
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class Word(_Frozen):
+    start: float
+    end: float
+    text: str
+
+
+class SpeakerTurn(_Frozen):
+    start: float
+    end: float
+    speaker: str
+
+
+class Utterance(_Frozen):
+    start: float
+    end: float
+    speaker: str
+    text: str
+
+
+class Transcript(_Frozen):
+    utterances: tuple[Utterance, ...]
+    model: str
+    language: str
+
+
+def assign_speakers(words: Sequence[Word], turns: Sequence[SpeakerTurn]) -> list[str | None]:
+    """Give each word the speaker whose turn overlaps it most, else the nearest turn.
+
+    Ties go to the earlier turn, then the smaller speaker name, so results are deterministic.
+    """
+    if not turns:
+        return [None] * len(words)
+    index = _TurnIndex(turns)
+    return [index.speaker_for(word) for word in words]
+
+
+class _TurnIndex:
+    """Turns sorted by start, so each word only compares the few turns that can win."""
+
+    def __init__(self, turns: Sequence[SpeakerTurn]) -> None:
+        self.turns = sorted(turns, key=lambda t: (t.start, t.end, t.speaker))
+        self.starts = [t.start for t in self.turns]
+        self.longest = max(t.end - t.start for t in self.turns)
+        # latest[i]: among turns[0..i], the one ending last (ties: earlier start, smaller name).
+        self.latest: list[SpeakerTurn] = []
+        for turn in self.turns:
+            best = self.latest[-1] if self.latest else turn
+            self.latest.append(min(best, turn, key=lambda t: (-t.end, t.start, t.speaker)))
+
+    def speaker_for(self, word: Word) -> str:
+        after = bisect_right(self.starts, word.end)
+        # Every turn reaching the word starts no earlier than word.start - longest.
+        candidates: list[SpeakerTurn] = []
+        index = after - 1
+        while index >= 0 and self.turns[index].start >= word.start - self.longest:
+            candidates.append(self.turns[index])
+            index -= 1
+        if after > 0:
+            candidates.append(self.latest[after - 1])
+        index = after
+        while index < len(self.turns) and self.turns[index].start == self.turns[after].start:
+            candidates.append(self.turns[index])
+            index += 1
+
+        def rank(t: SpeakerTurn) -> tuple[float, float, float, str]:
+            overlap = max(min(word.end, t.end) - max(word.start, t.start), 0.0)
+            distance = max(t.start - word.end, word.start - t.end, 0.0)
+            return (-overlap, distance, t.start, t.speaker)
+
+        return min(candidates, key=rank).speaker
+
+
+def build_utterances(
+    words: Sequence[Word], speakers: Sequence[str | None], *, max_gap: float = 1.5
+) -> list[Utterance]:
+    """Group consecutive words into utterances per speaker."""
+    labels = _speaker_labels(speakers)
+    utterances: list[Utterance] = []
+    current: list[Word] = []
+    current_label = ""
+    for word, speaker in zip(words, speakers, strict=True):
+        text = word.text.strip()
+        if not text:
+            continue
+        label = labels[speaker]
+        if current and (label != current_label or word.start - current[-1].end > max_gap):
+            utterances.append(_utterance(current, current_label))
+            current = []
+        current.append(word.model_copy(update={"text": text}))
+        current_label = label
+    if current:
+        utterances.append(_utterance(current, current_label))
+    return utterances
+
+
+def _speaker_labels(speakers: Iterable[str | None]) -> dict[str | None, str]:
+    """Speaker 1, 2, ... in order of first appearance; without diarization everyone is Speaker 1."""
+    order = list(dict.fromkeys(s for s in speakers if s is not None))
+    labels: dict[str | None, str] = {None: "Speaker 1"}
+    labels.update({s: f"Speaker {i}" for i, s in enumerate(order, start=1)})
+    return labels
+
+
+def _utterance(words: Sequence[Word], speaker: str) -> Utterance:
+    return Utterance(
+        start=words[0].start,
+        end=words[-1].end,
+        speaker=speaker,
+        text=" ".join(w.text for w in words),
+    )
+
+
+def format_timestamp(seconds: float) -> str:
+    total = int(seconds)
+    return f"{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}"
+
+
+def format_transcript(transcript: Transcript) -> str:
+    return "".join(
+        f"[{format_timestamp(u.start)}] {u.speaker}: {u.text}\n" for u in transcript.utterances
+    )

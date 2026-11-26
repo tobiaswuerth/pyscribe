@@ -1,0 +1,141 @@
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from pyscribe.domain.transcript import (
+    SpeakerTurn,
+    Transcript,
+    Utterance,
+    Word,
+    assign_speakers,
+    build_utterances,
+    format_timestamp,
+    format_transcript,
+)
+
+
+def w(start: float, end: float, text: str) -> Word:
+    return Word(start=start, end=end, text=text)
+
+
+def turn(start: float, end: float, speaker: str) -> SpeakerTurn:
+    return SpeakerTurn(start=start, end=end, speaker=speaker)
+
+
+def test_word_goes_to_speaker_with_largest_overlap() -> None:
+    words = [w(0.9, 1.4, "Hallo")]
+    turns = [turn(0.0, 1.0, "A"), turn(1.0, 3.0, "B")]
+
+    assert assign_speakers(words, turns) == ["B"]
+
+
+def test_word_in_a_gap_goes_to_nearest_turn() -> None:
+    words = [w(2.1, 2.3, "ja"), w(4.6, 4.8, "nein")]
+    turns = [turn(0.0, 2.0, "A"), turn(5.0, 6.0, "B")]
+
+    assert assign_speakers(words, turns) == ["A", "B"]
+
+
+def test_without_turns_nobody_is_assigned() -> None:
+    assert assign_speakers([w(0, 1, "x")], []) == [None]
+
+
+def test_unsorted_turns_are_handled() -> None:
+    words = [w(0.1, 0.2, "a"), w(5.1, 5.2, "b")]
+    turns = [turn(5.0, 6.0, "B"), turn(0.0, 1.0, "A")]
+
+    assert assign_speakers(words, turns) == ["A", "B"]
+
+
+def _brute_force(words: list[Word], turns: list[SpeakerTurn]) -> list[str | None]:
+    result: list[str | None] = []
+    for word in words:
+        if not turns:
+            result.append(None)
+            continue
+
+        def key(t: SpeakerTurn, word: Word = word) -> tuple[float, float, float, str]:
+            overlap = min(word.end, t.end) - max(word.start, t.start)
+            distance = max(t.start - word.end, word.start - t.end, 0.0)
+            return (-max(overlap, 0.0), distance, t.start, t.speaker)
+
+        result.append(min(turns, key=key).speaker)
+    return result
+
+
+spans = st.tuples(st.floats(0, 100, allow_nan=False), st.floats(0, 10, allow_nan=False)).map(
+    lambda p: (p[0], p[0] + p[1])
+)
+words_st = st.lists(spans.map(lambda s: w(s[0], s[1], "x")), max_size=30)
+turns_st = st.lists(
+    st.tuples(spans, st.sampled_from(["A", "B", "C"])).map(lambda p: turn(p[0][0], p[0][1], p[1])),
+    max_size=15,
+)
+
+
+@given(words_st, turns_st)
+def test_assignment_matches_brute_force_oracle(words: list[Word], turns: list[SpeakerTurn]) -> None:
+    assert assign_speakers(words, turns) == _brute_force(words, turns)
+
+
+def test_speakers_are_numbered_in_order_of_first_appearance() -> None:
+    words = [w(0, 0.5, "Guten"), w(0.5, 1.0, "Tag."), w(1.2, 1.6, "Hallo"), w(1.6, 2.0, "du.")]
+    speakers: list[str | None] = ["SPEAKER_07", "SPEAKER_07", "SPEAKER_02", "SPEAKER_02"]
+
+    utterances = build_utterances(words, speakers)
+
+    assert utterances == [
+        Utterance(start=0, end=1.0, speaker="Speaker 1", text="Guten Tag."),
+        Utterance(start=1.2, end=2.0, speaker="Speaker 2", text="Hallo du."),
+    ]
+
+
+@pytest.mark.parametrize("speaker", ["SPEAKER_03", None])
+def test_a_single_voice_is_speaker_1(speaker: str | None) -> None:
+    utterances = build_utterances([w(0, 1, "Hallo")], [speaker])
+
+    assert [u.speaker for u in utterances] == ["Speaker 1"]
+
+
+def test_long_pause_splits_an_utterance() -> None:
+    words = [w(0, 1, "eins"), w(5, 6, "zwei")]
+
+    utterances = build_utterances(words, [None, None], max_gap=1.5)
+
+    assert [u.text for u in utterances] == ["eins", "zwei"]
+
+
+def test_words_are_stripped_and_empty_words_dropped() -> None:
+    utterances = build_utterances([w(0, 1, " Hallo "), w(1, 2, "  ")], [None, None])
+
+    assert [u.text for u in utterances] == ["Hallo"]
+
+
+def test_format_timestamp() -> None:
+    assert format_timestamp(0) == "00:00:00"
+    assert format_timestamp(3725.9) == "01:02:05"
+
+
+def test_format_transcript() -> None:
+    transcript = Transcript(
+        utterances=(
+            Utterance(start=3, end=5, speaker="Speaker 1", text="Hallo zusammen."),
+            Utterance(start=65, end=70, speaker="Speaker 2", text="Grüezi."),
+        ),
+        model="test",
+        language="de",
+    )
+
+    assert format_transcript(transcript) == (
+        "[00:00:03] Speaker 1: Hallo zusammen.\n[00:01:05] Speaker 2: Grüezi.\n"
+    )
+
+
+def test_transcript_round_trips_through_json() -> None:
+    transcript = Transcript(
+        utterances=(Utterance(start=0, end=1, speaker="Mic", text="Ä ö ü ß 🎙"),),
+        model="m",
+        language="de",
+    )
+
+    assert Transcript.model_validate_json(transcript.model_dump_json()) == transcript

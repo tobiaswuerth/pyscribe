@@ -1,0 +1,266 @@
+"""End-to-end smoke test of every user-facing feature with real devices, models and HTTP.
+
+    uv run poe smoke                 # needs the gpu extra, a CUDA GPU and audio devices
+    uv run poe smoke --skip gpu cpu  # skip steps by name (see STEPS)
+
+Recordings go to a temporary folder that is deleted afterwards. The first run downloads the
+models and the German FLEURS clips (about 6 GB in total).
+"""
+
+import argparse
+import logging
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import NoReturn
+
+import httpx2
+import numpy as np
+import soundfile as sf
+import uvicorn
+from fleurs import clips
+
+from pyscribe.audio.importer import import_audio
+from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.wasapi import WasapiBackend
+from pyscribe.domain.devices import DeviceKind
+from pyscribe.domain.jobs import JobState
+from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
+from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
+from pyscribe.jobs.manager import JobManager
+from pyscribe.jobs.remote import RemoteRunner
+from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.storage.runs import RunStore
+from pyscribe.storage.settings import Settings, SettingsStore
+from pyscribe.worker.server import create_app
+
+JOB_DEADLINE_S = 900.0
+EXPECTED_SPEAKERS = 2
+RECORDED_S = 3.0  # 1.5 s before the pause plus 1.5 s after it
+DURATION_TOLERANCE_S = 0.4
+ALIGNMENT_TOLERANCE_S = 0.05
+GPU = TranscriptionOptions(model="german-turbo", device=ComputeDevice.CUDA)
+CPU = TranscriptionOptions(model="parakeet-cpu", device=ComputeDevice.CPU)
+logger = logging.getLogger("smoke")
+
+
+def now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def fail(message: str) -> NoReturn:
+    raise AssertionError(message)
+
+
+def wait_for(predicate: Callable[[], bool], deadline_s: float, what: str) -> None:
+    end = time.monotonic() + deadline_s
+    while time.monotonic() < end:
+        if predicate():
+            return
+        threading.Event().wait(0.2)
+    fail(f"timed out waiting for {what}")
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@dataclass
+class Smoke:
+    root: Path
+    store: RunStore = field(init=False)
+    jobs: JobManager = field(init=False)
+    run_id: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.store = RunStore(self.root / "runs")
+        self.jobs = JobManager(self.store, now=now)
+        self.jobs.start()
+        self.run_id = import_audio(self.store, self._dialog(), now()).id
+
+    def _dialog(self) -> Path:
+        """Two different FLEURS readers, alternating, as one German two-speaker recording."""
+        all_clips = clips()
+        first, second = decode_mono_16k(all_clips[0].path), decode_mono_16k(all_clips[2].path)
+        gap = np.zeros(SAMPLE_RATE // 2, dtype=np.float32)
+        target = self.root / "dialog.flac"
+        sf.write(target, np.concatenate([first, gap, second, gap, first, gap, second]), SAMPLE_RATE)
+        return target
+
+    def transcribe(self, options: TranscriptionOptions, runner: Runner) -> set[str]:
+        self.jobs.enqueue(self.run_id, options, runner)
+        if not self.jobs.wait_finished(self.run_id, JOB_DEADLINE_S):
+            fail(f"transcription did not finish in {JOB_DEADLINE_S:.0f} s")
+        status = self.jobs.status(self.run_id)
+        if status is None or status.state is not JobState.DONE:
+            fail(f"transcription ended as {status}")
+        transcript = self.store.load_transcript(self.run_id)
+        if transcript is None or not transcript.utterances:
+            fail("no transcript written")
+        return {u.speaker for u in transcript.utterances}
+
+
+def step_devices(smoke: Smoke) -> None:
+    devices = WasapiBackend().list_devices()
+    inputs = [d.name for d in devices if d.kind is DeviceKind.INPUT]
+    outputs = [d.name for d in devices if d.kind is DeviceKind.OUTPUT]
+    print(f"      microphones: {inputs or 'none connected'}; speakers: {outputs}")
+    if not outputs:
+        fail("no speaker found; Windows lists no audio output device")
+    del smoke
+
+
+def step_recording(smoke: Smoke) -> None:
+    """Record one microphone (if any is connected) and one speaker together."""
+    backend = WasapiBackend()
+    devices = backend.list_devices()
+    chosen = [
+        d
+        for kind in (DeviceKind.INPUT, DeviceKind.OUTPUT)
+        for d in [next((d for d in devices if d.kind is kind), None)]
+        if d is not None
+    ]
+    if not chosen:
+        fail("no audio device to record")
+    recorder = Recorder(backend, smoke.store, wall_clock=now)
+    recorder.start(chosen)
+    threading.Event().wait(1.5)
+    recorder.pause()
+    threading.Event().wait(1.0)
+    recorder.resume()
+    threading.Event().wait(1.5)
+    info = recorder.stop()
+    run_dir = smoke.store.run_dir(info.id)
+    lengths = [len(decode_mono_16k(run_dir / t.file)) / SAMPLE_RATE for t in info.tracks]
+    if abs(info.duration_s - RECORDED_S) > DURATION_TOLERANCE_S:
+        fail(f"duration {info.duration_s:.2f} s, expected about {RECORDED_S} s")
+    if max(lengths) - min(lengths) > ALIGNMENT_TOLERANCE_S:
+        fail(f"tracks differ in length: {lengths}")
+
+
+def step_gpu(smoke: Smoke) -> None:
+    found = smoke.transcribe(GPU, LocalRunner())
+    if len(found) < EXPECTED_SPEAKERS:
+        fail(f"expected two speakers, got {found}")
+    transcript = smoke.store.load_transcript(smoke.run_id)
+    if transcript is None or "Wissenschaft" not in " ".join(u.text for u in transcript.utterances):
+        fail("expected the German sentence about 'Wissenschaft'")
+
+
+def step_abort(smoke: Smoke) -> None:
+    smoke.jobs.enqueue(smoke.run_id, GPU, LocalRunner())
+
+    def running() -> bool:
+        status = smoke.jobs.status(smoke.run_id)
+        return status is not None and status.state is JobState.RUNNING
+
+    wait_for(running, 60, "the job to start")
+    smoke.jobs.cancel(smoke.run_id)
+    if not smoke.jobs.wait_finished(smoke.run_id, 20):
+        fail("abort took longer than 20 s")
+    status = smoke.jobs.status(smoke.run_id)
+    if status is None or status.state is not JobState.CANCELLED:
+        fail(f"aborted job ended as {status}")
+
+
+def step_cpu(smoke: Smoke) -> None:
+    smoke.transcribe(CPU, LocalRunner())
+
+
+def step_remote(smoke: Smoke) -> None:
+    worker_store = RunStore(smoke.root / "worker")
+    worker_jobs = JobManager(worker_store, now=now)
+    worker_jobs.start()
+    token, port = secrets.token_urlsafe(16), free_port()
+    app = create_app(worker_store, worker_jobs, token, now=now)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: server.started, 30, "the worker to start")
+        found = smoke.transcribe(GPU, RemoteRunner(f"http://127.0.0.1:{port}", token))
+        if len(found) < EXPECTED_SPEAKERS:
+            fail(f"remote: expected two speakers, got {found}")
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        worker_jobs.shutdown()
+
+
+def step_app(smoke: Smoke) -> None:
+    settings = smoke.root / "settings.json"
+    SettingsStore(settings).save(Settings(save_dir=smoke.root / "app-runs"))
+    port = free_port()
+    argv = ["--mode", "server", "--port", str(port), "--settings", str(settings)]
+    # A real process: NiceGUI's ui.run deliberately does nothing inside multiprocessing children.
+    process = subprocess.Popen([sys.executable, "-m", "pyscribe", *argv])  # noqa: S603 - fixed argv
+
+    def page_up() -> bool:
+        try:
+            page = httpx2.get(f"http://127.0.0.1:{port}/", timeout=2)
+        except httpx2.HTTPError:
+            return False
+        return page.is_success and "PyScribe" in page.text
+
+    try:
+        wait_for(page_up, 60, "the app page")
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+STEPS: dict[str, tuple[str, Callable[[Smoke], None]]] = {
+    "devices": ("list microphones and speakers", step_devices),
+    "recording": ("record mic + loopback, pause, resume, stop", step_recording),
+    "gpu": ("transcribe and separate speakers on the GPU", step_gpu),
+    "abort": ("abort a running GPU transcription", step_abort),
+    "cpu": ("transcribe and separate speakers on the CPU", step_cpu),
+    "remote": ("transcribe on a remote worker over HTTP", step_remote),
+    "app": ("start the app and serve the page", step_app),
+}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--skip", nargs="*", choices=list(STEPS), default=[])
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    root = Path(tempfile.mkdtemp(prefix="pyscribe-smoke-"))
+    failed = []
+    smoke = Smoke(root)
+    try:
+        for name, (description, run_step) in STEPS.items():
+            if name in args.skip:
+                print(f"SKIP  {name:9} {description}")
+                continue
+            started = time.perf_counter()
+            try:
+                run_step(smoke)
+            except Exception:
+                logger.exception("step %s failed", name)
+                failed.append(name)
+                print(f"FAIL  {name:9} {description}")
+            else:
+                print(f"PASS  {name:9} {description} ({time.perf_counter() - started:.1f} s)")
+    finally:
+        smoke.jobs.shutdown()
+        shutil.rmtree(root, ignore_errors=True)
+    if failed:
+        print("Failed steps:", ", ".join(failed))
+        sys.exit(1)
+    print("All smoke steps passed.")
+
+
+if __name__ == "__main__":
+    main()

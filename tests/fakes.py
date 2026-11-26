@@ -1,0 +1,83 @@
+"""Test doubles shared across test modules."""
+
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import numpy as np
+import numpy.typing as npt
+
+from pyscribe.audio.backend import BlockCallback
+from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
+
+
+class FakeClock:
+    def __init__(self, start: float = 1000.0) -> None:
+        self.t = start
+
+    def now(self) -> float:
+        return self.t
+
+    def advance(self, seconds: float) -> None:
+        self.t += seconds
+
+
+def make_device(name: str, kind: DeviceKind = DeviceKind.INPUT, rate: int = 1000) -> AudioDevice:
+    return AudioDevice(id=device_id(kind, name), name=name, kind=kind, sample_rate=rate, channels=1)
+
+
+@dataclass
+class FakeStream:
+    device: AudioDevice
+    on_block: BlockCallback
+    active: bool = True
+
+    def close(self) -> None:
+        self.active = False
+
+    def emit(self, seconds: float, at: float, value: float = 0.5) -> None:
+        """Deliver a block of `seconds` audio whose last sample was captured at `at`."""
+        frames = round(seconds * self.device.sample_rate)
+        block: npt.NDArray[np.float32] = np.full(frames, value, dtype=np.float32)
+        self.on_block(block, at)
+
+
+@dataclass
+class FakeBackend:
+    devices: list[AudioDevice] = field(default_factory=list[AudioDevice])
+    streams: dict[str, FakeStream] = field(default_factory=dict[str, FakeStream])
+    """The most recently opened stream per device."""
+    opened: list[FakeStream] = field(default_factory=list[FakeStream])
+    fail_open: set[str] = field(default_factory=set[str])
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def list_devices(self) -> list[AudioDevice]:
+        return list(self.devices)
+
+    def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
+        if device.id in self.fail_open:
+            msg = f"Device {device.name} is busy"
+            raise OSError(msg)
+        stream = FakeStream(device, on_block)
+        with self.lock:
+            self.streams[device.id] = stream
+            self.opened.append(stream)
+        return stream
+
+    def emit(self, device_id: str, seconds: float, at: float, value: float = 0.5) -> None:
+        """Deliver audio to every open stream of a device (monitor and recorder alike)."""
+        for stream in [s for s in self.opened if s.device.id == device_id and s.active]:
+            stream.emit(seconds, at=at, value=value)
+
+
+def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
+    done = threading.Event()
+    deadline = timeout
+    step = 0.01
+    while deadline > 0:
+        if predicate():
+            return
+        done.wait(step)
+        deadline -= step
+    msg = "condition not met before timeout"
+    raise AssertionError(msg)

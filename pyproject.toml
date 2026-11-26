@@ -1,0 +1,187 @@
+[project]
+name = "pyscribe"
+version = "2.0.0"
+description = "Record microphones and speakers, then transcribe German speech with speaker labels."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "av>=14",
+    "fastapi>=0.115",
+    "httpx2>=2.16",
+    "nicegui>=4.1,<5",
+    "numpy>=2",
+    "platformdirs>=4.3",
+    "pyaudiowpatch>=0.2.12.9; sys_platform == 'win32'",
+    "pydantic>=2.10",
+    "python-multipart>=0.0.20",
+    "pywebview>=6",
+    "soundfile>=0.13",
+    "soxr>=0.5",
+    "uvicorn>=0.32",
+]
+
+[project.optional-dependencies]
+engine = [
+    "faster-whisper>=1.2.1",
+    "onnx-asr[hub]>=0.12",
+    "pyannote-audio>=4.1",
+    "transformers>=4.57",
+]
+gpu = ["pyscribe[engine]", "torch>=2.9", "torchaudio>=2.9"]
+cpu = ["pyscribe[engine]", "torch>=2.9", "torchaudio>=2.9"]
+
+[project.scripts]
+pyscribe = "pyscribe.app:main"
+pyscribe-worker = "pyscribe.worker.server:main"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.120",
+    "import-linter>=2.1",
+    "jiwer>=4",
+    "mypy>=1.15",
+    "poethepoet>=0.32",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "pytest-timeout>=2.3",
+    "ruff>=0.9",
+]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu128", extra = "gpu" },
+]
+torchaudio = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu128", extra = "gpu" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.poe.tasks]
+fmt = { shell = "ruff format . && ruff check --fix ." }
+smoke = "python scripts/smoke.py"
+bench = "python scripts/bench.py"
+
+[tool.poe.tasks.check]
+help = "The gate: format, lint, types, architecture, tests"
+sequence = [
+    "ruff format --check .",
+    "ruff check .",
+    "mypy",
+    "lint-imports",
+    "pytest",
+]
+default_item_type = "cmd"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812", # conflicts with the formatter
+    "CPY001", # no per-file copyright headers in this project
+    "D1",     # docstrings are not required on every public object
+    "D203",   # incompatible with D211
+    "D213",   # incompatible with D212
+    "TD",     # TODOs are banned outright by review, not formatted
+    "FIX",
+]
+
+[tool.ruff.lint.flake8-type-checking]
+# Pydantic and dataclasses read annotations at runtime.
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+runtime-evaluated-decorators = ["dataclasses.dataclass"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",    # assert is how pytest checks
+    "PLR2004", # literal expectations are clearer in tests
+    "SLF001",  # tests may inspect private state of fakes
+    "INP001",  # tests are not a package
+]
+"scripts/**" = [
+    "INP001", # scripts are run by path
+    "T201",   # scripts report to stdout
+]
+"typings/**" = [
+    "N816", # stubs must use the third-party library's own constant names (paWASAPI, ...)
+    "A002", # ... and its own keyword names (format=, input=)
+]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.system".msg = "Use subprocess.run with an argument list."
+"tempfile.mktemp".msg = "Use tempfile.NamedTemporaryFile or mkstemp."
+"threading.Timer".msg = "Use the clock-driven loops in pyscribe so tests stay deterministic."
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "scripts"]
+mypy_path = "typings"
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+timeout = 30
+filterwarnings = ["error"]
+
+[tool.importlinter]
+root_package = "pyscribe"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers point inward"
+type = "layers"
+layers = [
+    "pyscribe.app",
+    "pyscribe.ui | pyscribe.worker",
+    "pyscribe.jobs | pyscribe.audio",
+    "pyscribe.engine | pyscribe.storage",
+    "pyscribe.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Heavy ML libraries stay inside the engine adapters"
+type = "forbidden"
+source_modules = [
+    "pyscribe.app",
+    "pyscribe.ui",
+    "pyscribe.worker",
+    "pyscribe.jobs",
+    "pyscribe.audio",
+    "pyscribe.storage",
+    "pyscribe.domain",
+]
+forbidden_modules = ["torch", "torchaudio", "faster_whisper", "ctranslate2", "pyannote", "onnx_asr", "transformers"]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Domain is pure"
+type = "forbidden"
+source_modules = ["pyscribe.domain"]
+forbidden_modules = ["nicegui", "pyaudiowpatch", "soundfile", "av", "httpx", "fastapi", "uvicorn", "webview", "numpy", "soxr"]
