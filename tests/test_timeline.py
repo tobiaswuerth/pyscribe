@@ -1,7 +1,7 @@
-from itertools import pairwise
+from itertools import accumulate, pairwise
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -76,14 +76,15 @@ def test_active_seconds_is_monotonic_and_bounded(gaps: list[float], times: list[
 
 
 @given(toggle_gaps, st.floats(min_value=0.0, max_value=1000.0))
+@example(gaps=[2**-23, 2**-23, 2**-23], probe=2**-23)  # paused at both ends, active in between
 def test_active_time_does_not_advance_while_paused(gaps: list[float], probe: float) -> None:
     timeline = _timeline_with_toggles(gaps)
-    if timeline.is_paused_at(at=probe):
-        later = probe + 1e-3
-        if timeline.is_paused_at(at=later):
-            assert timeline.active_seconds(at=later) == pytest.approx(
-                timeline.active_seconds(at=probe), abs=1e-9
-            )
+    later = probe + 1e-3
+    still_the_same_pause = not any(probe < toggle <= later for toggle in accumulate(gaps))
+    if timeline.is_paused_at(at=probe) and still_the_same_pause:
+        assert timeline.active_seconds(at=later) == pytest.approx(
+            timeline.active_seconds(at=probe), abs=1e-9
+        )
 
 
 def test_expected_frames_rounds_to_nearest_frame() -> None:

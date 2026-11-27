@@ -26,7 +26,14 @@ engine = [
     "pyannote-audio>=4.1",
     "transformers>=4.57",
 ]
-gpu = ["pyscribe[engine]", "torch>=2.9", "torchaudio>=2.9"]
+gpu = [
+    "pyscribe[engine]",
+    "torch>=2.9",
+    "torchaudio>=2.9",
+    # torch's CUDA build warns without Triton and only depends on it on Linux. Keep the minor
+    # version on the one torch pins there (a test checks this against uv.lock).
+    "triton-windows>=3.6,<3.7; sys_platform == 'win32'",
+]
 cpu = ["pyscribe[engine]", "torch>=2.9", "torchaudio>=2.9"]
 
 [project.scripts]

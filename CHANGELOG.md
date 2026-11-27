@@ -16,8 +16,8 @@ over: recordings, settings and commands are new.
 - Transcribe a recording again with another model, without changing the default.
 - Delete the audio files of a transcribed recording (keeping the transcript), or a whole
   recording; both ask for confirmation.
-- Transcription on the local GPU, the local CPU, or a remote PyScribe worker
-  (`pyscribe-worker`), in German or English. Model presets for German (default), Swiss German,
+- Transcription on this PC or on a remote PyScribe worker (`pyscribe-worker`), each on the GPU
+  or the CPU, in German or English. Model presets for German (default), Swiss German,
   English and multilingual Whisper, plus fast CPU models, chosen by measured word error rate.
 - Speaker separation with pyannote; voices are counted automatically and named Speaker 1, 2, ...
 - Recovery after a crash: the audio up to the crash is kept and the recording shows as
@@ -36,3 +36,5 @@ over: recordings, settings and commands are new.
   while fetching the transcript.
 - Settings and recording files written by a newer 2.x version can still be read by an older one.
 - An engine process ends by itself if the app is killed, so it does not keep the GPU busy.
+- Choosing the GPU on a computer without one fails at once, before any model loads, with a
+  message to choose the CPU.

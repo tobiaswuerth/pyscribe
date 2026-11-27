@@ -4,7 +4,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import ctranslate2
-import torch  # its CUDA/cuDNN DLLs are what CTranslate2 loads on Windows when a GPU model starts
 from faster_whisper import BatchedInferencePipeline, WhisperModel
 from transformers import WhisperFeatureExtractor, WhisperTokenizer
 
@@ -20,9 +19,6 @@ _COMPUTE_TYPE = {ComputeDevice.CUDA: "float16", ComputeDevice.CPU: "int8"}
 
 class WhisperRecognizer:
     def __init__(self, preset: ModelPreset, device: ComputeDevice, report: Report) -> None:
-        if device is ComputeDevice.CUDA and not torch.cuda.is_available():
-            msg = "No CUDA GPU is available. Choose CPU in the settings or use a remote worker."
-            raise RuntimeError(msg)
         if preset.needs_conversion:
             report("Preparing model (first use downloads and converts it)", 0.0)
         path = ensure_converted(preset, convert_whisper)

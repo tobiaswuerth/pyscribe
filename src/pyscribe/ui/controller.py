@@ -5,7 +5,6 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.audio.importer import import_audio
@@ -29,9 +28,7 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
-from pyscribe.storage.settings import Settings, SettingsStore, TranscriptionSettings
-
-RunOn = Literal["gpu", "cpu", "remote"]
+from pyscribe.storage.settings import Backend, Settings, SettingsStore, TranscriptionSettings
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,18 +152,12 @@ class AppController:
     def transcription(self) -> TranscriptionSettings:
         return self.settings.transcription
 
-    @property
-    def run_on(self) -> RunOn:
-        if self.transcription.backend == "remote":
-            return "remote"
-        return "gpu" if self.transcription.options.device is ComputeDevice.CUDA else "cpu"
+    def set_backend(self, backend: Backend) -> None:
+        self._update(settings={"backend": backend})
 
-    def set_run_on(self, run_on: RunOn) -> None:
-        if run_on == "remote":
-            self._update(settings={"backend": "remote"})
-            return
-        device = ComputeDevice.CPU if run_on == "cpu" else ComputeDevice.CUDA
-        self._update(settings={"backend": "local"}, options={"device": device})
+    def set_device(self, device: ComputeDevice) -> None:
+        """Choose GPU or CPU; a remote worker transcribes on the device chosen here too."""
+        self._update(options={"device": device})
 
     def set_model(self, model: str) -> None:
         self._update(options={"model": model})

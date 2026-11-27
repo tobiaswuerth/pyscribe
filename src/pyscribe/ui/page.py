@@ -10,12 +10,12 @@ from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState
-from pyscribe.domain.transcription import LANGUAGES, preset
+from pyscribe.domain.transcription import LANGUAGES, ComputeDevice, preset
 from pyscribe.engine.audio_io import AudioDecodeError
 from pyscribe.jobs.remote import RemoteError
 from pyscribe.storage.runs import RunStoreError
-from pyscribe.storage.settings import SettingsError
-from pyscribe.ui.controller import AppController, RunOn, RunView
+from pyscribe.storage.settings import Backend, SettingsError
+from pyscribe.ui.controller import AppController, RunView
 from pyscribe.ui.formatting import format_created, format_duration, status_text
 from pyscribe.ui.ports import Clipboard, Dialogs
 
@@ -30,11 +30,8 @@ USER_ERRORS = (
     RunStoreError,
     ValidationError,
 )
-RUN_ON_LABELS: dict[RunOn, str] = {
-    "gpu": "This PC - GPU",
-    "cpu": "This PC - CPU",
-    "remote": "Remote worker",
-}
+BACKEND_LABELS: dict[Backend, str] = {"local": "This PC", "remote": "Remote worker"}
+DEVICE_LABELS = {ComputeDevice.CUDA: "Graphics card (GPU)", ComputeDevice.CPU: "Processor (CPU)"}
 STATUS_COLORS = {
     "Recording": "red",
     "Queued": "blue-grey",
@@ -203,15 +200,23 @@ class Page:
             .mark("settings"),
             ui.column().classes("w-full gap-2"),
         ):
+            remote = settings.backend == "remote"
             with ui.row().classes("w-full gap-4 items-end"):
                 ui.select(
-                    dict(RUN_ON_LABELS),
-                    value=self.c.run_on,
-                    label="Run on",
+                    dict(BACKEND_LABELS),
+                    value=settings.backend,
+                    label="Transcribe on",
                     on_change=lambda e: self.change(
-                        lambda: self.c.set_run_on(e.value), rerender=True
+                        lambda: self.c.set_backend(e.value), rerender=True
                     ),
-                ).classes("w-48").mark("run-on")
+                ).classes("w-40").mark("backend")
+                ui.select(
+                    dict(DEVICE_LABELS),
+                    value=options.device,
+                    label="Worker device" if remote else "Device",
+                    on_change=lambda e: self.change(lambda: self.c.set_device(e.value)),
+                ).classes("w-48").mark("compute-device")
+            with ui.row().classes("w-full gap-4 items-end"):
                 ui.select(
                     dict(LANGUAGES),
                     value=options.language,
@@ -229,7 +234,7 @@ class Page:
                     ),
                 ).classes("flex-1").mark("model")
             ui.label(preset(options.model).note).classes("text-xs opacity-70")
-            if self.c.run_on == "remote":
+            if remote:
                 with ui.row().classes("w-full gap-4"):
                     url = ui.input(
                         "Worker URL", value=settings.remote_url, placeholder="http://gpu-box:8765"

@@ -24,7 +24,7 @@ cd pyscribe
 uv sync --extra gpu        # NVIDIA GPU (PyTorch CUDA 12.8); use --extra cpu on machines without one
 ```
 
-With `--extra cpu`, set **Run on** to *This PC - CPU* before the first transcription; the default
+With `--extra cpu`, set **Device** to *Processor (CPU)* before the first transcription; the default
 is the GPU.
 
 Speaker separation uses [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1),
@@ -67,7 +67,8 @@ whole; voices are numbered by first appearance, whichever device they came throu
 
 | Setting | Meaning |
 |---|---|
-| Run on | *This PC - GPU*, *This PC - CPU*, or *Remote worker* |
+| Transcribe on | *This PC* or *Remote worker* |
+| Device | *Graphics card (GPU)* or *Processor (CPU)* of the computer that transcribes; Parakeet models always use the CPU |
 | Language | German or English; switching picks that language's default model |
 | Model | the models for the chosen language, see below |
 | Separate speakers | name voices Speaker 1, 2, … with pyannote, which counts them itself |
@@ -107,9 +108,10 @@ $env:PYSCRIBE_WORKER_TOKEN = "a long random secret"
 uv run pyscribe-worker --host 0.0.0.0 --port 8765
 ```
 
-In the app, set **Run on** to *Remote worker*, enter the URL (for example `http://gpu-box:8765`)
-and the token, and press **Save**. PyScribe uploads the tracks, follows the job, and deletes it on
-the worker after fetching the transcript. The API is plain HTTP with a bearer token: use it on a
+In the app, set **Transcribe on** to *Remote worker*, enter the URL (for example
+`http://gpu-box:8765`) and the token, and press **Save**. The worker transcribes on the **Device**
+chosen in the app. PyScribe uploads the tracks, follows the job, and deletes it on the worker
+after fetching the transcript. The API is plain HTTP with a bearer token: use it on a
 trusted network or behind a TLS proxy or VPN. The app keeps the token in plain text in its
 settings file.
 

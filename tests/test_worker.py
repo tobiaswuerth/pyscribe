@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
-from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed
 from pyscribe.jobs import remote
 from pyscribe.jobs.manager import JobManager
@@ -155,6 +155,25 @@ def test_remote_failure_is_reported(tmp_path: Path, local_run: tuple[Path, RunIn
         w.manager.shutdown()
 
     assert seen[-1] == Failed("Remote worker: RuntimeError: Grafikkarte überhitzt")
+
+
+@pytest.mark.parametrize("device", list(ComputeDevice))
+def test_the_worker_transcribes_on_the_device_the_client_chose(
+    tmp_path: Path, local_run: tuple[Path, RunInfo], device: ComputeDevice
+) -> None:
+    w = Worker(tmp_path / "w", "engine_targets:say_device")
+    try:
+        run_dir, info = local_run
+        job = RemoteRunner("http://testserver", AUTH, client=w.client).start(
+            run_dir, info, TranscriptionOptions(device=device)
+        )
+        seen: list[EngineEvent] = []
+        wait_until(lambda: job.finished or bool(_remember(job.poll(0.05), seen)), 60)
+    finally:
+        w.manager.shutdown()
+
+    assert isinstance(seen[-1], Done)
+    assert [u.text for u in seen[-1].transcript.utterances] == [f"on {device}"]
 
 
 def test_remote_cancel_stops_and_removes_the_job(

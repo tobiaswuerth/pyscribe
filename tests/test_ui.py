@@ -19,6 +19,7 @@ from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState
+from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
@@ -333,10 +334,10 @@ async def test_settings_switch_to_remote_worker(env: Env) -> None:
     user = env.user
     user.find(marker="settings").trigger("update:model-value", args=True)
     await settle()
-    user.find(marker="run-on").click()
+    user.find(marker="backend").click()
     user.find("Remote worker").click()
     await settle()
-    assert env.controller.run_on == "remote"
+    assert env.controller.transcription.backend == "remote"
     await user.should_see(marker="remote-url")
     user.find(marker="remote-url").type("http://gpu-box:8765")
     await settle()
@@ -351,6 +352,23 @@ async def test_settings_switch_to_remote_worker(env: Env) -> None:
         "http://gpu-box:8765",
         "abc",
     )
+
+
+async def test_remote_worker_and_device_are_chosen_separately(env: Env) -> None:
+    user = env.user
+    user.find(marker="settings").trigger("update:model-value", args=True)
+    await settle()
+    user.find(marker="backend").click()
+    user.find("Remote worker").click()
+    await settle()
+
+    user.find(marker="compute-device").click()
+    user.find("Processor (CPU)").click()
+    await settle()
+
+    saved = env.settings_store.load().transcription
+    assert (saved.backend, saved.options.device) == ("remote", ComputeDevice.CPU)
+    await user.should_see(marker="remote-url")
 
 
 async def test_add_audio_file_imports_and_transcribes(env: Env, tmp_path: Path) -> None:
@@ -481,7 +499,7 @@ async def test_invalid_worker_url_is_explained_and_kept_for_fixing(env: Env) -> 
     user = env.user
     user.find(marker="settings").trigger("update:model-value", args=True)
     await settle()
-    user.find(marker="run-on").click()
+    user.find(marker="backend").click()
     user.find("Remote worker").click()
     await settle()
     user.find(marker="remote-url").type("gpu-box:8765")

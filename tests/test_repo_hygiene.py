@@ -3,6 +3,7 @@
 import importlib
 import multiprocessing as mp
 import sys
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -60,3 +61,29 @@ def test_starting_the_app_does_not_load_ml_libraries() -> None:
     process.join(timeout=30)
 
     assert loaded == []
+
+
+def _locked_version(packages: list[dict[str, object]], dependency: dict[str, str]) -> str:
+    """Return the version a lock entry's dependency resolves to (named only if ambiguous)."""
+    if "version" in dependency:
+        return dependency["version"]
+    [version] = [p["version"] for p in packages if p["name"] == dependency["name"]]
+    return str(version)
+
+
+def test_the_gpu_build_installs_the_windows_triton_matching_torch() -> None:
+    """Without Triton, torch's CUDA build warns on import; on Windows it comes as triton-windows."""
+    packages = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
+    [pyscribe] = [p for p in packages if p["name"] == "pyscribe"]
+    gpu = {d["name"]: d for d in pyscribe["optional-dependencies"]["gpu"]}
+    assert gpu.get("triton-windows", {}).get("marker") == "sys_platform == 'win32'", (
+        "add triton-windows to the gpu extra for Windows only"
+    )
+
+    [cuda_torch] = [p for p in packages if p["name"] == "torch" and "+cu" in p["version"]]
+    [triton] = [d for d in cuda_torch["dependencies"] if d["name"] == "triton"]
+    wanted = _locked_version(packages, triton).split(".")[:2]
+    [windows] = [p["version"] for p in packages if p["name"] == "triton-windows"]
+    assert windows.split(".")[:2] == wanted, (
+        f"pin triton-windows to {'.'.join(wanted)}.x, the Triton the locked torch uses on Linux"
+    )

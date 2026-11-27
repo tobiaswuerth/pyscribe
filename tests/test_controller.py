@@ -73,8 +73,8 @@ def test_folder_cannot_change_while_recording(controller: AppController, tmp_pat
     controller.stop_recording()
 
 
-def test_run_on_and_model_settings_are_saved(controller: AppController, tmp_path: Path) -> None:
-    controller.set_run_on("cpu")
+def test_device_and_model_settings_are_saved(controller: AppController, tmp_path: Path) -> None:
+    controller.set_device(ComputeDevice.CPU)
     controller.set_model("parakeet-cpu")
     controller.set_diarize(enabled=False)
 
@@ -82,21 +82,41 @@ def test_run_on_and_model_settings_are_saved(controller: AppController, tmp_path
     assert saved.backend == "local"
     assert saved.options.device is ComputeDevice.CPU
     assert (saved.options.model, saved.options.diarize) == ("parakeet-cpu", False)
-    assert controller.run_on == "cpu"
     assert isinstance(controller.runner(), LocalRunner)
 
 
+@pytest.mark.parametrize("device", list(ComputeDevice))
+def test_where_and_device_are_chosen_independently(
+    controller: AppController, device: ComputeDevice
+) -> None:
+    controller.set_device(device)
+    controller.set_backend("remote")
+    assert (controller.transcription.backend, controller.transcription.options.device) == (
+        "remote",
+        device,
+    )
+
+    other = next(d for d in ComputeDevice if d is not device)
+    controller.set_device(other)  # the worker gets this device with the job
+    assert (controller.transcription.backend, controller.transcription.options.device) == (
+        "remote",
+        other,
+    )
+
+    controller.set_backend("local")
+    assert controller.transcription.options.device is other
+
+
 def test_remote_runner_uses_saved_url(controller: AppController) -> None:
-    controller.set_run_on("remote")
+    controller.set_backend("remote")
     controller.set_remote(" http://gpu-box:8765 ", " key ")
 
-    assert controller.run_on == "remote"
     assert controller.transcription.remote_url == "http://gpu-box:8765"
     assert isinstance(controller.runner(), RemoteRunner)
 
 
 def test_invalid_remote_url_is_rejected_when_saved(controller: AppController) -> None:
-    controller.set_run_on("remote")
+    controller.set_backend("remote")
 
     with pytest.raises(ValueError, match="http"):
         controller.set_remote("gpu-box", "key")
@@ -211,7 +231,8 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
     controller.set_model("multilingual-large-v3")
     controller.set_diarize(enabled=False)
     controller.set_auto_transcribe(enabled=False)
-    controller.set_run_on("remote")
+    controller.set_backend("remote")
+    controller.set_device(ComputeDevice.CPU)
     controller.set_remote("http://gpu-box:8765", "fixture-token")
     controller.toggle_device(MIC.id)
 
@@ -220,7 +241,8 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
     assert restarted.settings == controller.settings
     assert restarted.save_dir == (tmp_path / "Aufnahmen").resolve()
     assert restarted.selected == {"gone"}
-    assert restarted.run_on == "remote"
+    assert restarted.transcription.backend == "remote"
+    assert restarted.transcription.options.device is ComputeDevice.CPU
     options = restarted.transcription.options
     assert (options.language, options.model, options.diarize) == (
         "en",

@@ -26,10 +26,14 @@ class SettingsError(RuntimeError):
     pass
 
 
+Backend = Literal["local", "remote"]
+"""Where jobs run: this PC, or the remote worker (on the device the options choose)."""
+
+
 class TranscriptionSettings(BaseModel):
     model_config = STORED
 
-    backend: Literal["local", "remote"] = "local"
+    backend: Backend = "local"
     options: TranscriptionOptions = TranscriptionOptions()
     remote_url: str = ""
     remote_token: str = ""

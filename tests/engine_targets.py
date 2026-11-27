@@ -22,6 +22,12 @@ def echo(request: EngineRequest, report: Report) -> Transcript:
     return Transcript(utterances=utterances, model=request.options.model, language="de")
 
 
+def say_device(request: EngineRequest, report: Report) -> Transcript:
+    del report
+    utterance = Utterance(start=0, end=1, speaker="Speaker 1", text=f"on {request.options.device}")
+    return Transcript(utterances=(utterance,), model=request.options.model, language="de")
+
+
 def boom(request: EngineRequest, report: Report) -> Transcript:
     del request, report
     msg = "Grafikkarte überhitzt"
