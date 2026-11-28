@@ -16,7 +16,7 @@ over: recordings, settings and commands are new.
 - Transcribe a recording again with another model, without changing the default.
 - Delete the audio files of a transcribed recording (keeping the transcript), or a whole
   recording; both ask for confirmation.
-- Transcription on this PC or on a remote PyScribe worker (`pyscribe-worker`), each on the GPU
+- Transcription on this PC or on a remote PyScribe worker (`pyscribe-worker`, port 41738 by default), each on the GPU
   or the CPU, in German or English. Model presets for German (default), Swiss German,
   English and multilingual Whisper, plus fast CPU models, chosen by measured word error rate.
 - Speaker separation with pyannote; voices are counted automatically and named Speaker 1, 2, ...

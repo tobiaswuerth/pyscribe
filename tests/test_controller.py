@@ -109,9 +109,9 @@ def test_where_and_device_are_chosen_independently(
 
 def test_remote_runner_uses_saved_url(controller: AppController) -> None:
     controller.set_backend("remote")
-    controller.set_remote(" http://gpu-box:8765 ", " key ")
+    controller.set_remote(" http://gpu-box:41738 ", " key ")
 
-    assert controller.transcription.remote_url == "http://gpu-box:8765"
+    assert controller.transcription.remote_url == "http://gpu-box:41738"
     assert isinstance(controller.runner(), RemoteRunner)
 
 
@@ -233,7 +233,7 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
     controller.set_auto_transcribe(enabled=False)
     controller.set_backend("remote")
     controller.set_device(ComputeDevice.CPU)
-    controller.set_remote("http://gpu-box:8765", "fixture-token")
+    controller.set_remote("http://gpu-box:41738", "fixture-token")
     controller.toggle_device(MIC.id)
 
     restarted = AppController(controller._s)  # a new session reads the same settings file
@@ -250,7 +250,7 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
         False,
     )
     assert not restarted.transcription.auto_transcribe
-    assert restarted.transcription.remote_url == "http://gpu-box:8765"
+    assert restarted.transcription.remote_url == "http://gpu-box:41738"
 
 
 def test_audio_can_be_deleted_once_a_transcript_exists(controller: AppController) -> None:

@@ -16,6 +16,8 @@ from pyscribe.domain.transcription import TranscriptionOptions
 
 API = "/v1"
 AUTH_ENV_VAR = "PYSCRIBE_WORKER_TOKEN"
+# Unassigned at IANA and below the Windows dynamic port range (49152 and up).
+DEFAULT_PORT = 41738
 
 
 class Manifest(BaseModel):

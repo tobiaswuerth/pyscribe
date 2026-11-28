@@ -105,11 +105,11 @@ On a machine with a GPU:
 ```powershell
 uv sync --extra gpu
 $env:PYSCRIBE_WORKER_TOKEN = "a long random secret"
-uv run pyscribe-worker --host 0.0.0.0 --port 8765
+uv run pyscribe-worker --host 0.0.0.0   # port 41738; change it with --port
 ```
 
 In the app, set **Transcribe on** to *Remote worker*, enter the URL (for example
-`http://gpu-box:8765`) and the token, and press **Save**. The worker transcribes on the **Device**
+`http://gpu-box:41738`) and the token, and press **Save**. The worker transcribes on the **Device**
 chosen in the app. PyScribe uploads the tracks, follows the job, and deletes it on the worker
 after fetching the transcript. The API is plain HTTP with a bearer token: use it on a
 trusted network or behind a TLS proxy or VPN. The app keeps the token in plain text in its

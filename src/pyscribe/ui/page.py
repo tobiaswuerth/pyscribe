@@ -12,6 +12,7 @@ from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcription import LANGUAGES, ComputeDevice, preset
 from pyscribe.engine.audio_io import AudioDecodeError
+from pyscribe.jobs.protocol import DEFAULT_PORT
 from pyscribe.jobs.remote import RemoteError
 from pyscribe.storage.runs import RunStoreError
 from pyscribe.storage.settings import Backend, SettingsError
@@ -237,7 +238,9 @@ class Page:
             if remote:
                 with ui.row().classes("w-full gap-4"):
                     url = ui.input(
-                        "Worker URL", value=settings.remote_url, placeholder="http://gpu-box:8765"
+                        "Worker URL",
+                        value=settings.remote_url,
+                        placeholder=f"http://gpu-box:{DEFAULT_PORT}",
                     )
                     url.classes("flex-1").mark("remote-url")
                     token = (

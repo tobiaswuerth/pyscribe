@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pyscribe.jobs.protocol import DEFAULT_PORT
+
 if TYPE_CHECKING:
     from multiprocessing.queues import Queue
 
@@ -87,3 +89,9 @@ def test_the_gpu_build_installs_the_windows_triton_matching_torch() -> None:
     assert windows.split(".")[:2] == wanted, (
         f"pin triton-windows to {'.'.join(wanted)}.x, the Triton the locked torch uses on Linux"
     )
+
+
+def test_the_readme_shows_the_worker_default_port() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert f"http://gpu-box:{DEFAULT_PORT}" in readme, f"use port {DEFAULT_PORT} in the README"

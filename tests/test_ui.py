@@ -339,7 +339,7 @@ async def test_settings_switch_to_remote_worker(env: Env) -> None:
     await settle()
     assert env.controller.transcription.backend == "remote"
     await user.should_see(marker="remote-url")
-    user.find(marker="remote-url").type("http://gpu-box:8765")
+    user.find(marker="remote-url").type("http://gpu-box:41738")
     await settle()
     user.find(marker="remote-token").type("abc")
     await settle()
@@ -349,7 +349,7 @@ async def test_settings_switch_to_remote_worker(env: Env) -> None:
     saved = env.settings_store.load().transcription
     assert (saved.backend, saved.remote_url, saved.remote_token) == (
         "remote",
-        "http://gpu-box:8765",
+        "http://gpu-box:41738",
         "abc",
     )
 
@@ -502,7 +502,7 @@ async def test_invalid_worker_url_is_explained_and_kept_for_fixing(env: Env) -> 
     user.find(marker="backend").click()
     user.find("Remote worker").click()
     await settle()
-    user.find(marker="remote-url").type("gpu-box:8765")
+    user.find(marker="remote-url").type("gpu-box:41738")
     await settle()
 
     user.find(marker="remote-save").click()
@@ -511,4 +511,4 @@ async def test_invalid_worker_url_is_explained_and_kept_for_fixing(env: Env) -> 
     assert user.notify.contains("must start with http")
     [field] = user.find(marker="remote-url").elements
     assert isinstance(field, ui.input)
-    assert field.value == "gpu-box:8765"  # still there to correct
+    assert field.value == "gpu-box:41738"  # still there to correct

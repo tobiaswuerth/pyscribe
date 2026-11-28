@@ -5,6 +5,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+import uvicorn
 from fakes import wait_until
 from fastapi.testclient import TestClient
 
@@ -14,10 +15,11 @@ from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed
 from pyscribe.jobs import remote
 from pyscribe.jobs.manager import JobManager
+from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.jobs.remote import RemoteError, RemoteRunner
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker.server import create_app
+from pyscribe.worker.server import create_app, main
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
@@ -236,7 +238,7 @@ def test_network_blips_while_polling_are_retried(
 
 def test_invalid_url_is_rejected() -> None:
     with pytest.raises(ValueError, match="http"):
-        RemoteRunner("gpu-box:8765", AUTH)
+        RemoteRunner("gpu-box:41738", AUTH)
 
 
 def test_raw_token_without_the_bearer_scheme_is_rejected(worker: Worker) -> None:
@@ -293,3 +295,21 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
         assert old in manager.statuses()  # kept, so the next purge tries again
     finally:
         manager.shutdown()
+
+
+def test_the_worker_serves_on_its_own_port_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not 8765 (the websockets default, which many local projects share)."""
+    served: dict[str, object] = {}
+
+    def serve(app: object, **options: object) -> None:
+        del app
+        served.update(options)
+
+    monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
+    monkeypatch.setattr(uvicorn, "run", serve)
+
+    main(["--data-dir", str(tmp_path)])
+
+    assert served == {"host": "127.0.0.1", "port": 41738}

@@ -24,7 +24,7 @@ from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, track_labels
 from pyscribe.domain.transcript import Transcript
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.protocol import API, AUTH_ENV_VAR, Created, Manifest
+from pyscribe.jobs.protocol import API, AUTH_ENV_VAR, DEFAULT_PORT, Created, Manifest
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
 
@@ -175,7 +175,7 @@ def main(argv: list[str] | None = None) -> None:
         description=f"PyScribe transcription worker. The access token is read from {AUTH_ENV_VAR}."
     )
     parser.add_argument("--host", default="127.0.0.1", help="Use 0.0.0.0 to accept LAN clients.")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Default: %(default)s.")
     parser.add_argument(
         "--data-dir",
         type=Path,
