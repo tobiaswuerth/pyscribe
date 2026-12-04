@@ -6,9 +6,22 @@ creates it on start and never writes to it; the operating system releases the lo
 process ends, even after a crash, so a leftover file is harmless.
 """
 
-import msvcrt
+import sys
 from pathlib import Path
 from typing import BinaryIO
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def _lock(handle: BinaryIO) -> None:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+else:
+    import fcntl
+
+    def _lock(handle: BinaryIO) -> None:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 class AlreadyRunningError(RuntimeError):
@@ -21,8 +34,7 @@ def hold_instance_lock(settings_path: Path) -> BinaryIO:
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a+b")
     try:
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        _lock(handle)
     except OSError as error:
         handle.close()
         msg = (

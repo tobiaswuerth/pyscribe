@@ -1,5 +1,7 @@
-import _winapi
 import multiprocessing as mp
+import os
+import signal
+import sys
 import time
 
 import pytest
@@ -64,20 +66,37 @@ def test_cancel_kills_a_hanging_job() -> None:
     assert job.poll(timeout=0.1) is None
 
 
-def _exits_within(pid: int, seconds: float) -> bool:
-    """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
-    synchronize, terminate, inherit_handle = 0x00100000, 0x0001, False
-    try:
-        handle = _winapi.OpenProcess(synchronize | terminate, inherit_handle, pid)
-    except OSError:
-        return True  # already gone
-    try:
-        if _winapi.WaitForSingleObject(handle, round(seconds * 1000)) == _winapi.WAIT_OBJECT_0:
-            return True
-        _winapi.TerminateProcess(handle, 1)
+if sys.platform == "win32":
+    import _winapi
+
+    def _exits_within(pid: int, seconds: float) -> bool:
+        """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
+        synchronize, terminate, inherit_handle = 0x00100000, 0x0001, False
+        try:
+            handle = _winapi.OpenProcess(synchronize | terminate, inherit_handle, pid)
+        except OSError:
+            return True  # already gone
+        try:
+            if _winapi.WaitForSingleObject(handle, round(seconds * 1000)) == _winapi.WAIT_OBJECT_0:
+                return True
+            _winapi.TerminateProcess(handle, 1)
+            return False
+        finally:
+            _winapi.CloseHandle(handle)
+
+else:
+
+    def _exits_within(pid: int, seconds: float) -> bool:
+        """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)  # signal 0 only checks that the process exists
+            except ProcessLookupError:
+                return True
+            time.sleep(0.05)
+        os.kill(pid, signal.SIGKILL)
         return False
-    finally:
-        _winapi.CloseHandle(handle)
 
 
 def test_engine_ends_itself_when_the_app_is_killed() -> None:

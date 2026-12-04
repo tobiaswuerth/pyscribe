@@ -100,6 +100,10 @@ sequence = [
     "ruff format --check .",
     "ruff check .",
     "mypy",
+    # Type-check as on the other two OSes too, so OS-only APIs cannot slip through.
+    "mypy --platform win32",
+    "mypy --platform darwin",
+    "mypy --platform linux",
     "lint-imports",
     "pytest --cov",
 ]
