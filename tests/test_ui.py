@@ -224,6 +224,20 @@ async def test_pause_and_resume(env: Env) -> None:
     await user.should_not_see("PAUSED")
 
 
+async def test_the_entry_of_a_paused_recording_says_paused(env: Env) -> None:
+    user = env.user
+    run_id = await _start_recording(env)
+
+    user.find(marker="pause").click()
+    await settle()
+
+    badge = user.find(marker=f"status:{run_id}").elements.pop()
+    assert isinstance(badge, ui.badge)
+    assert badge.text == "Paused"
+    user.find(marker="stop").click()
+    await settle()
+
+
 async def test_device_can_be_added_while_recording(env: Env) -> None:
     user = env.user
     await _start_recording(env)

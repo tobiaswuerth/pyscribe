@@ -10,7 +10,7 @@ class DeviceKind(StrEnum):
     INPUT = "input"
     """Microphones and line inputs."""
     OUTPUT = "output"
-    """Speakers and headphones, captured through WASAPI loopback."""
+    """Speakers and headphones, recorded from what they play (loopback or monitor source)."""
 
 
 class RecorderState(StrEnum):

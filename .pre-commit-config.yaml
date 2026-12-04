@@ -1,0 +1,29 @@
+# Git hooks, run by prek (`uv run prek install` once per clone). The full gate runs before push;
+# CI runs the same gate on Windows, macOS and Linux.
+default_install_hook_types: [pre-commit, pre-push]
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --no-sync ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --no-sync ruff check --fix --exit-non-zero-on-fix
+        language: system
+        types_or: [python, pyi]
+      - id: mypy
+        name: mypy
+        entry: uv run --no-sync mypy
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+      - id: gate
+        name: gate (format, lint, types, architecture, tests, coverage)
+        entry: uv run --no-sync poe check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

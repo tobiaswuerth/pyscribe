@@ -1,5 +1,5 @@
 [project]
-name = "pyscribe"
+name = "pyscribe-app"
 version = "2.0.0"
 description = "Record microphones and speakers, then transcribe German or English speech with speaker labels."
 readme = "README.md"
@@ -15,26 +15,30 @@ dependencies = [
     "pydantic>=2.10",
     "python-multipart>=0.0.20",
     "pywebview>=6",
+    "pywebview[qt]>=6; sys_platform == 'linux'",
+    "sounddevice>=0.5; sys_platform == 'darwin'",
+    "soundcard>=0.4.6; sys_platform == 'linux'",
     "soundfile>=0.13",
     "uvicorn>=0.32",
-]
-
-[project.optional-dependencies]
-engine = [
+    # Transcription engine. Installed with `--torch-backend auto`, uv picks the CUDA, CPU or
+    # Apple build of torch for the machine; the extras below pin it for development.
     "faster-whisper>=1.2.1",
     "onnx-asr[hub]>=0.12",
     "pyannote-audio>=4.1",
+    "torch>=2.9",
+    "torchaudio>=2.9",
     "transformers>=4.57",
 ]
+
+[project.optional-dependencies]
 gpu = [
-    "pyscribe[engine]",
     "torch>=2.9",
     "torchaudio>=2.9",
     # torch's CUDA build warns without Triton and only depends on it on Linux. Keep the minor
     # version on the one torch pins there (a test checks this against uv.lock).
     "triton-windows>=3.6,<3.7; sys_platform == 'win32'",
 ]
-cpu = ["pyscribe[engine]", "torch>=2.9", "torchaudio>=2.9"]
+cpu = ["torch>=2.9", "torchaudio>=2.9"]
 
 [project.scripts]
 pyscribe = "pyscribe.app:main"
@@ -49,13 +53,18 @@ dev = [
     "poethepoet>=0.32",
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
+    "pytest-cov>=7",
     "pytest-timeout>=2.3",
+    "prek>=0.3",
     "ruff>=0.9",
 ]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pyscribe"
 
 [tool.uv]
 conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
@@ -92,7 +101,7 @@ sequence = [
     "ruff check .",
     "mypy",
     "lint-imports",
-    "pytest",
+    "pytest --cov",
 ]
 default_item_type = "cmd"
 
@@ -144,17 +153,45 @@ ban-relative-imports = "all"
 [tool.mypy]
 strict = true
 files = ["src", "tests", "scripts"]
-mypy_path = "typings"
+mypy_path = ["typings", "scripts"]
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers"
+pythonpath = ["scripts"]
+addopts = "-q --strict-markers -m 'not audio_devices'"
+markers = [
+    "audio_devices: needs real or virtual audio devices; CI runs these in its audio job",
+]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 timeout = 30
 filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+source = ["pyscribe"]
+concurrency = ["thread", "multiprocessing"]
+parallel = true
+# Adapters that need real audio hardware, real models or a native window. The audio adapters are
+# tested against virtual devices in CI (pytest -m audio_devices), the rest by `poe smoke`.
+omit = [
+    "*/pyscribe/__main__.py",
+    "*/pyscribe/audio/portaudio.py",
+    "*/pyscribe/audio/pulse.py",
+    "*/pyscribe/audio/wasapi.py",
+    "*/pyscribe/engine/diarize.py",
+    "*/pyscribe/engine/parakeet.py",
+    "*/pyscribe/engine/whisper.py",
+    "*/pyscribe/ui/native.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+# A floor, not a target: raise it when coverage rises, never lower it.
+fail_under = 92
 
 [tool.importlinter]
 root_package = "pyscribe"

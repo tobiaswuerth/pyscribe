@@ -76,7 +76,7 @@ def _locked_version(packages: list[dict[str, object]], dependency: dict[str, str
 def test_the_gpu_build_installs_the_windows_triton_matching_torch() -> None:
     """Without Triton, torch's CUDA build warns on import; on Windows it comes as triton-windows."""
     packages = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
-    [pyscribe] = [p for p in packages if p["name"] == "pyscribe"]
+    [pyscribe] = [p for p in packages if p["name"] == "pyscribe-app"]
     gpu = {d["name"]: d for d in pyscribe["optional-dependencies"]["gpu"]}
     assert gpu.get("triton-windows", {}).get("marker") == "sys_platform == 'win32'", (
         "add triton-windows to the gpu extra for Windows only"

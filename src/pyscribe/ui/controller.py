@@ -49,7 +49,8 @@ class RunView:
     info: RunInfo | None
     problem: str | None
     status: JobStatus | None
-    recording: bool
+    recording: RecorderState | None
+    """The recorder's state while it records this entry, else None."""
 
 
 class AppController:
@@ -210,9 +211,15 @@ class AppController:
 
     def runs(self) -> list[RunView]:
         statuses = self._s.jobs.statuses()
-        recording = self._s.recorder.status().run_id
+        recorder = self._s.recorder.status()
         return [
-            RunView(e.id, e.info, e.problem, statuses.get(e.id), e.id == recording)
+            RunView(
+                e.id,
+                e.info,
+                e.problem,
+                statuses.get(e.id),
+                recorder.state if e.id == recorder.run_id else None,
+            )
             for e in self._s.store.list_runs()
         ]
 

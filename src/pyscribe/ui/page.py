@@ -312,7 +312,7 @@ class Page:
                     ui.button(
                         "Abort", icon="close", on_click=lambda r=view.id: self.abort(r)
                     ).props("outline color=negative").mark(f"abort:{view.id}")
-                elif view.info is not None and not view.recording:
+                elif view.info is not None and view.recording is None:
                     if not view.info.audio_deleted:
                         self.transcribe_button(view.id, again=state is JobState.DONE)
                     self.delete_menu(view, title=format_created(view.info.created))
@@ -425,7 +425,11 @@ class Page:
         else:
             source = ", ".join(t.label for t in view.info.tracks)
         # A running recording's length is the header clock; its saved duration is from the start.
-        parts = [source] if view.recording else [format_duration(view.info.duration_s), source]
+        parts = (
+            [source]
+            if view.recording is not None
+            else [format_duration(view.info.duration_s), source]
+        )
         if view.status is not None and view.status.state is JobState.DONE and view.status.model:
             parts.append(view.status.model)
         if view.info.audio_deleted:
@@ -535,6 +539,7 @@ class Page:
             self._recorder_key = recorder_key
             self.controls.refresh()
             self.devices.refresh()
+            self.runs.refresh()  # the entry being recorded shows the recorder's state
         for device in self.c.devices:
             if device.id in status.lost - self._lost_reported:
                 ui.notify(

@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING
 
 from nicegui import app, ui
 
+from pyscribe import __version__
 from pyscribe.audio.importer import recover_interrupted
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
-from pyscribe.audio.wasapi import WasapiBackend
 from pyscribe.jobs.manager import JobManager
 from pyscribe.storage.instance import AlreadyRunningError, hold_instance_lock
 from pyscribe.storage.runs import RunStore
@@ -34,7 +35,7 @@ def local_now() -> datetime:
 def create_controller(settings_path: Path) -> AppController:
     settings_store = SettingsStore(settings_path)
     store = RunStore(settings_store.load().save_dir)
-    backend = WasapiBackend()
+    backend = default_backend()
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend),
@@ -55,6 +56,7 @@ def create_controller(settings_path: Path) -> AppController:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Record audio devices and transcribe them.")
+    parser.add_argument("--version", action="version", version=f"pyscribe {__version__}")
     parser.add_argument("--settings", type=Path, default=default_settings_path())
     parser.add_argument(
         "--mode",

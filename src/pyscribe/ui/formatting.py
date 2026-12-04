@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo
 
@@ -17,9 +18,12 @@ def format_created(created: datetime) -> str:
     return created.astimezone().strftime("%d %b %Y, %H:%M")
 
 
-def status_text(info: RunInfo | None, status: JobStatus | None, *, recording: bool) -> str:
-    if recording:
-        return "Recording"
+def status_text(
+    info: RunInfo | None, status: JobStatus | None, *, recording: RecorderState | None
+) -> str:
+    """Badge text of an entry; `recording` is the recorder's state if it is recording this one."""
+    if recording is not None:
+        return "Paused" if recording is RecorderState.PAUSED else "Recording"
     if info is None:
         return "Unreadable"
     if status is None:

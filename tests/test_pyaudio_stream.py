@@ -1,4 +1,4 @@
-from pyscribe.audio.wasapi import WasapiStream
+from pyscribe.audio.pyaudio_stream import PyAudioStream
 
 
 class _StreamOfUnpluggedDevice:
@@ -21,7 +21,7 @@ class _StreamOfUnpluggedDevice:
 def test_closing_the_stream_of_an_unplugged_device_still_releases_it() -> None:
     port_audio = _StreamOfUnpluggedDevice()
     released: list[bool] = []
-    stream = WasapiStream(port_audio, lambda: released.append(True))
+    stream = PyAudioStream(port_audio, lambda: released.append(True))
 
     stream.close()  # must not raise: stopping the recording has to finish
     stream.close()

@@ -8,10 +8,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  check:
-    # Recording needs WASAPI, so the app and its tests are Windows-only.
-    runs-on: windows-latest
+  gate:
+    name: gate (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -21,5 +29,110 @@ jobs:
           enable-cache: true
       - name: Install (CPU build of PyTorch; the tests need no GPU)
         run: uv sync --extra cpu --locked
-      - name: Gate (format, lint, types, architecture, tests)
+      - name: Gate (format, lint, types, architecture, tests, coverage)
         run: uv run poe check
+
+  audio:
+    # Windows runners have no audio service; the Windows adapter is checked on real machines.
+    name: audio devices (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            devices: "input:BlackHole 2ch"
+            output: "BlackHole 2ch"
+          - os: ubuntu-latest
+            devices: "input:PyScribe-Mic,output:PyScribe-Speaker"
+            output: "PyScribe-Speaker"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Virtual audio device (BlackHole)
+        if: runner.os == 'macOS'
+        run: |
+          brew install --cask blackhole-2ch
+          sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod
+      - name: Virtual audio devices (PulseAudio null sink and its monitor as a microphone)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=pyscribe_speaker sink_properties=device.description=PyScribe-Speaker
+          pactl load-module module-remap-source master=pyscribe_speaker.monitor source_name=pyscribe_mic source_properties=device.description=PyScribe-Mic
+      - name: Install
+        run: uv sync --extra cpu --locked
+      - name: Record a played tone through PyScribe's audio adapter
+        env:
+          PYSCRIBE_TEST_DEVICES: ${{ matrix.devices }}
+          PYSCRIBE_TEST_OUTPUT: ${{ matrix.output }}
+        run: uv run pytest -m audio_devices -v
+
+  release-plan:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [gate, audio]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Is this commit a release? (CHANGELOG dates the version, PyPI lacks it)
+        id: plan
+        run: uv run --no-project --with httpx2 python scripts/release.py plan --notes notes.md >> "$GITHUB_OUTPUT"
+      - name: Build
+        if: steps.plan.outputs.release == 'true'
+        run: uv build --no-sources
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.release == 'true'
+        with:
+          name: release
+          path: |
+            dist/
+            notes.md
+
+  publish:
+    needs: release-plan
+    if: needs.release-plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pyscribe-app
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    needs: [release-plan, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - name: Tag and GitHub release with the changelog section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release-plan.outputs.version }}
+        run: >-
+          gh release create "v$VERSION" dist/*
+          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
+          --title "PyScribe $VERSION" --notes-file notes.md

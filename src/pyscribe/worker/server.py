@@ -20,6 +20,7 @@ import uvicorn
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from pydantic import ValidationError
 
+from pyscribe import __version__
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, track_labels
 from pyscribe.domain.transcript import Transcript
@@ -174,6 +175,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=f"PyScribe transcription worker. The access token is read from {AUTH_ENV_VAR}."
     )
+    parser.add_argument("--version", action="version", version=f"pyscribe {__version__}")
     parser.add_argument("--host", default="127.0.0.1", help="Use 0.0.0.0 to accept LAN clients.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Default: %(default)s.")
     parser.add_argument(
