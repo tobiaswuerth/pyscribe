@@ -9,11 +9,15 @@ and English. Windows, macOS 14.2+ and Linux.
 
 ## Install
 
-With [uv](https://docs.astral.sh/uv/):
+PyScribe is not on PyPI yet; install it from a clone with [uv](https://docs.astral.sh/uv/):
 
 ```powershell
-uv tool install --python 3.12 --torch-backend auto pyscribe-app
+git clone https://github.com/tobiaswuerth/pyscribe.git
+cd pyscribe
+uv tool install --python 3.12 --torch-backend auto .
 ```
+
+To update, `git pull` and run the last line again with `--reinstall`.
 
 `--torch-backend auto` installs the CUDA build of PyTorch on computers with an NVIDIA GPU and the
 CPU build elsewhere. Without a GPU (and on macOS), set **Device** to *Processor (CPU)* before the
