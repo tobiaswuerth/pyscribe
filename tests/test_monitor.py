@@ -3,6 +3,7 @@ import threading
 import pytest
 from fakes import FakeBackend, FakeClock, frequent_thread_switches, make_device
 
+from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.domain.devices import DeviceKind, meter_level
 
@@ -107,3 +108,26 @@ def test_concurrent_refreshes_leave_no_stream_running(
     monitor.close()
 
     assert not [s.device.name for s in backend.opened if s.active]
+
+
+def test_a_meter_whose_device_comes_back_moves_again(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, clock = setup
+    monitor.watch([MIC])
+    backend.streams[MIC.id].active = False  # unplugged, or re-enumerated by a call app
+    backend.fail_open.add(MIC.id)
+
+    clock.advance(RECONNECT_EVERY_S)
+    monitor.revive()
+    assert MIC.id in monitor.problems()
+
+    backend.fail_open.discard(MIC.id)
+    monitor.revive()  # too soon: devices are not hammered with open attempts
+    assert MIC.id in monitor.problems()
+    clock.advance(RECONNECT_EVERY_S)
+    monitor.revive()
+    backend.streams[MIC.id].emit(0.02, at=clock.now(), value=0.1)
+
+    assert monitor.problems() == {}
+    assert monitor.levels()[MIC.id] == pytest.approx(meter_level(0.1))

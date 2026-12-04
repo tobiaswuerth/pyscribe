@@ -14,6 +14,7 @@ from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
+from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
@@ -294,6 +295,14 @@ async def test_disconnected_device_is_flagged(env: Env) -> None:
     await _until(lambda: user.notify.contains("Mic A disconnected"), deadline_s=10)
     await settle()
     await user.should_see("DISCONNECTED")
+
+    env.clock.advance(RECONNECT_EVERY_S)  # the recorder opens the device again ...
+    env.recorder.pump()
+    env.backend.emit(MIC.id, 0.1, at=env.clock.now())  # ... and audio arrives
+    env.recorder.pump()
+    await _until(lambda: user.notify.contains("Mic A is back"), deadline_s=10)
+    await settle()
+    await user.should_not_see("DISCONNECTED")
     user.find(marker="stop").click()
     await settle()
 

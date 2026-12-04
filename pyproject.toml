@@ -16,6 +16,7 @@ dependencies = [
     "python-multipart>=0.0.20",
     "pywebview>=6",
     "pywebview[qt]>=6; sys_platform == 'linux'",
+    "catap>=0.6.2; sys_platform == 'darwin'",
     "sounddevice>=0.5; sys_platform == 'darwin'",
     "soundcard>=0.4.6; sys_platform == 'linux'",
     "soundfile>=0.13",
@@ -182,6 +183,8 @@ parallel = true
 # tested against virtual devices in CI (pytest -m audio_devices), the rest by `poe smoke`.
 omit = [
     "*/pyscribe/__main__.py",
+    "*/pyscribe/audio/coretap.py",
+    "*/pyscribe/audio/macos.py",
     "*/pyscribe/audio/portaudio.py",
     "*/pyscribe/audio/pulse.py",
     "*/pyscribe/audio/wasapi.py",

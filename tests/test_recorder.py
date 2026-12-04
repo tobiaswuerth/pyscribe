@@ -6,6 +6,7 @@ import pytest
 import soundfile as sf
 from fakes import FakeBackend, FakeClock, FullDiskWriter, make_device
 
+from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.recorder import LOST_AFTER_S, Recorder
 from pyscribe.domain.devices import DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
@@ -307,6 +308,40 @@ def test_stream_that_died_is_reported_lost(
 
     assert recorder.status().lost == {out.id}
     recorder.stop()
+
+
+def test_a_device_that_comes_back_is_recorded_again_on_the_same_track(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, store = env
+    mic = backend.devices[0]
+    run_id = recorder.start([mic])
+    clock.advance(1.0)
+    backend.emit(mic.id, 1.0, at=clock.now(), value=0.5)
+    recorder.pump()
+
+    backend.streams[mic.id].active = False  # e.g. a headset dongle re-enumerated in a call
+    backend.fail_open.add(mic.id)
+    clock.advance(RECONNECT_EVERY_S)
+    recorder.pump()
+    assert recorder.status().lost == {mic.id}
+
+    backend.fail_open.discard(mic.id)
+    clock.advance(RECONNECT_EVERY_S)
+    recorder.pump()
+    assert backend.streams[mic.id].active  # opened again
+    clock.advance(1.0)
+    backend.emit(mic.id, 1.0, at=clock.now(), value=0.25)
+    recorder.pump()
+    assert recorder.status().lost == frozenset()  # back once audio arrives
+    info = recorder.stop()
+
+    [track] = info.tracks
+    frames = _frames(store, run_id, track.file)
+    assert len(frames) == round((2.0 + 2 * RECONNECT_EVERY_S) * RATE)
+    assert frames[:1000] == pytest.approx(0.5, abs=1e-3)
+    assert frames[1000:-1000] == pytest.approx(0.0)  # the gap stays aligned with silence
+    assert frames[-1000:] == pytest.approx(0.25, abs=1e-3)
 
 
 def test_status_while_recording(env: tuple[Recorder, FakeBackend, FakeClock, RunStore]) -> None:

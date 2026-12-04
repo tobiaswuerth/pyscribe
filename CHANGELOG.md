@@ -24,7 +24,8 @@ over: recordings, settings and commands are new.
   interrupted.
 - Only one instance runs per settings file.
 - Runs on Windows, macOS and Linux. On Linux, microphones and speakers are recorded through
-  PulseAudio or PipeWire; on macOS, microphones (speakers follow).
+  PulseAudio or PipeWire; on macOS (14.2 or later), microphones through Core Audio and speakers
+  through Core Audio taps, which need the System Audio Recording permission.
 - Published on PyPI as `pyscribe-app`; `pyscribe --version` and `pyscribe-worker --version`.
 - Continuous integration on Windows, macOS and Linux: the gate with a branch-coverage floor, and
   real recordings from virtual audio devices on macOS and Linux. Git hooks via prek.
@@ -33,6 +34,9 @@ over: recordings, settings and commands are new.
 
 - A device that is unplugged during a recording is flagged; the other tracks keep recording.
 - Recording never takes a device exclusively, so call apps can use the same microphone.
+- A device that drops out during a recording (unplugged, or reset when a call app starts) is
+  opened again every 2 seconds and its track continues once audio arrives; the level meters
+  recover the same way.
 - A full or vanished save drive stops the recording with a message instead of silently losing
   audio; Stop keeps what was written.
 - One damaged run folder, status file or truncated recording no longer stops the app from

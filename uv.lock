@@ -240,6 +240,20 @@ wheels = [
 ]
 
 [[package]]
+name = "catap"
+version = "0.6.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+    { name = "pyobjc-framework-coreaudio" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f7/c0/1784f3ade467e1fc91b473135d34baea536bb0e7324fdc99759ab6218955/catap-0.6.2.tar.gz", hash = "sha256:497916204e5f124f7243ca1b88af7bbd86d51ba3aa04245273bf6c4dba616d0b", size = 175199, upload-time = "2026-12-01T23:30:50.505Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/26/db/dc8274e7bef4389974eb9e8b3640cce1852f79fbdc8907d1652188bbd685/catap-0.6.2-py3-none-macosx_14_0_universal2.whl", hash = "sha256:cf12710ccc97ad3be5767a3d698a33650c4b7fcb5c3230d4b96258e481a60f26", size = 108211, upload-time = "2026-12-01T23:30:49.312Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -2254,6 +2268,19 @@ wheels = [
 ]
 
 [[package]]
+name = "pyobjc-framework-coreaudio"
+version = "13.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyobjc-core" },
+    { name = "pyobjc-framework-cocoa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d1/ca/97fb0bfe7a193ea66a198fe4b84f862dce05b09112fd2f812d566bb32d53/pyobjc_framework_coreaudio-13.1.tar.gz", hash = "sha256:60ed313619f2edcb9d0d5ba2223fd0361a9e8db136578fe3963b02822c118e81", size = 81122, upload-time = "2026-11-24T20:25:09.243Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/23/00/1b03bb1f8bbcf8dac907a3d4d0ab0f989fcc5b4cdd451a98eea21af495a8/pyobjc_framework_coreaudio-13.1-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:ba7738d35e484d95713e4ade20730a72db8855fe246a84f192d4942643723053", size = 35109, upload-time = "2026-11-24T20:15:37.283Z" },
+]
+
+[[package]]
 name = "pyobjc-framework-quartz"
 version = "13.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2379,6 +2406,7 @@ version = "2.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "av" },
+    { name = "catap", marker = "sys_platform == 'darwin'" },
     { name = "fastapi" },
     { name = "faster-whisper" },
     { name = "httpx2" },
@@ -2438,6 +2466,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "av", specifier = ">=14" },
+    { name = "catap", marker = "sys_platform == 'darwin'", specifier = ">=0.6.2" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "faster-whisper", specifier = ">=1.2.1" },
     { name = "httpx2", specifier = ">=2.16" },

@@ -44,9 +44,9 @@ STATUS_COLORS = {
 }
 
 LOST_HELP = (
-    "This device stopped delivering audio (unplugged or disabled). Its track continues with "
-    "silence so everything stays aligned. Click the tile twice (off, on) to try again; if it "
-    "does not come back, it can be recorded again after you stop."
+    "This device stopped delivering audio (unplugged, disabled, or reset by a call app). "
+    "PyScribe opens it again every few seconds and continues its track once audio arrives; "
+    "until then the track records silence, so everything stays aligned."
 )
 
 CSS = """
@@ -543,11 +543,14 @@ class Page:
         for device in self.c.devices:
             if device.id in status.lost - self._lost_reported:
                 ui.notify(
-                    f"{device.name} disconnected during the recording.",
+                    f"{device.name} disconnected during the recording. PyScribe keeps trying "
+                    "to open it again; until then its track records silence.",
                     type="warning",
                     multi_line=True,
                     timeout=10000,
                 )
+            elif device.id in (self._lost_reported - status.lost) & status.devices:
+                ui.notify(f"{device.name} is back and recorded again.", type="positive")
         self._lost_reported = status.lost
         if status.error is not None and status.error != self._error_reported:
             ui.notify(status.error, type="negative", multi_line=True, timeout=0, close_button="OK")

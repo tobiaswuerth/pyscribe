@@ -72,7 +72,8 @@ class AppController:
             self._s.monitor.watch(self.devices)
 
     def levels(self) -> dict[str, float]:
-        """Live meter level 0..1 of every device, recording or not."""
+        """Live meter level 0..1 of every device, recording or not; revives stopped meters."""
+        self._s.monitor.revive()
         return self._s.monitor.levels()
 
     def device_problems(self) -> dict[str, str]:

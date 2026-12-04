@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 ADAPTERS = {
     "win32": ("pyscribe.audio.wasapi", "WasapiBackend"),
-    "darwin": ("pyscribe.audio.portaudio", "PortAudioBackend"),
+    "darwin": ("pyscribe.audio.macos", "MacBackend"),
     "linux": ("pyscribe.audio.pulse", "PulseBackend"),
 }
 """Backend class per `sys.platform`, as (module, class name)."""

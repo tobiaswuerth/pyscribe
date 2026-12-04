@@ -40,7 +40,7 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            devices: "input:BlackHole 2ch"
+            devices: "input:BlackHole 2ch,output:BlackHole 2ch"
             output: "BlackHole 2ch"
           - os: ubuntu-latest
             devices: "input:PyScribe-Mic,output:PyScribe-Speaker"
