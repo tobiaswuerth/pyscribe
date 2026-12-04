@@ -1,4 +1,5 @@
 import json
+import shutil
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -269,7 +270,7 @@ def test_job_that_cannot_be_queued_leaves_no_folder(
 
 
 def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
-    tmp_path: Path, local_run: tuple[Path, RunInfo]
+    tmp_path: Path, local_run: tuple[Path, RunInfo], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock = [NOW]
     store = RunStore(tmp_path / "worker")
@@ -289,8 +290,16 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
         assert manager.wait_idle(timeout=60)
         [old] = manager.statuses()
         clock[0] = NOW + timedelta(days=2)
-        with (store.run_dir(old) / "01-mic.flac").open("rb"):  # e.g. a virus scanner reads it
-            runner.start(run_dir, info, TranscriptionOptions())  # purging the old job fails
+        real_rmtree = shutil.rmtree
+
+        def rmtree_with_old_folder_in_use(path: Path, *, ignore_errors: bool = False) -> None:
+            if path.name == old:  # on Windows, e.g. while a virus scanner reads a track
+                msg = f"{path} is in use"
+                raise PermissionError(msg)
+            real_rmtree(path, ignore_errors=ignore_errors)
+
+        monkeypatch.setattr(shutil, "rmtree", rmtree_with_old_folder_in_use)
+        runner.start(run_dir, info, TranscriptionOptions())  # purging the old job fails
         assert manager.wait_idle(timeout=60)
         assert old in manager.statuses()  # kept, so the next purge tries again
     finally:

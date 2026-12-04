@@ -99,8 +99,7 @@ help = "The gate: format, lint, types, architecture, tests"
 sequence = [
     "ruff format --check .",
     "ruff check .",
-    "mypy",
-    # Type-check as on the other two OSes too, so OS-only APIs cannot slip through.
+    # Type-check for every OS, so OS-only APIs cannot slip through on any machine.
     "mypy --platform win32",
     "mypy --platform darwin",
     "mypy --platform linux",
@@ -171,7 +170,12 @@ markers = [
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 timeout = 30
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # sounddevice 0.5.6 sets ndarray.shape in its audio callback; fixed on its master. Drop this
+    # once a newer sounddevice is released (the app itself only ever logs this warning).
+    "ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning:sounddevice",
+]
 
 [tool.coverage.run]
 branch = true
