@@ -400,7 +400,7 @@ def test_concurrent_deletes_of_a_finished_job_get_204_once_and_404_otherwise(
 
 
 @pytest.mark.parametrize(
-    "name", ["a" * 300, "recording.json", "transcription.json", "Recording.JSON"]
+    "name", ["a" * 129, "recording.json", "transcription.json", "Recording.JSON"]
 )
 def test_unusable_track_names_get_422(worker: Worker, name: str) -> None:
     response = _upload(worker, name)
@@ -423,3 +423,16 @@ def test_a_token_that_cannot_be_sent_is_reported_as_such(
 
     with pytest.raises(RemoteError, match=r"token contains .*paste the token again"):
         runner.start(run_dir, info, TranscriptionOptions())
+
+
+def test_the_longest_allowed_track_name_is_accepted_and_the_job_can_be_cancelled(
+    worker: Worker,
+) -> None:
+    created = _upload(worker, "a" * 124 + ".wav")  # 128 characters
+    assert created.status_code == 201
+
+    run_id = created.json()["id"]
+    cancelled = worker.client().post(f"/v1/jobs/{run_id}/cancel", headers=HEADERS)
+
+    assert cancelled.status_code == 202
+    wait_until(lambda: _finished(worker, run_id))

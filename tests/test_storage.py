@@ -295,3 +295,15 @@ def test_one_run_is_read_by_its_id_and_is_none_once_gone(tmp_path: Path) -> None
     store.delete_run(run_id)
     assert store.entry(run_id) is None
     assert store.entry("../" + run_id) is None
+
+
+def test_notes_are_stored_with_their_format_version(tmp_path: Path) -> None:
+    """Later versions read the version first, to upgrade older notes in place."""
+    store = RunStore(tmp_path)
+    run_id, _ = store.create_run_dir(CREATED)
+    store.save_info(_info(run_id))
+
+    store.save_notes(run_id, RunNotes(title="Weekly sync"))
+
+    stored = json.loads((store.run_dir(run_id) / "notes.json").read_text(encoding="utf-8"))
+    assert stored == {"version": 1, "title": "Weekly sync", "summary": None}

@@ -15,6 +15,7 @@ from fakes import (
     read_only_settings,
 )
 
+from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
@@ -37,7 +38,13 @@ MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
 
 
 @pytest.fixture
-def controller(tmp_path: Path) -> Iterator[AppController]:
+def clock() -> FakeClock:
+    """Drive the level meters' clock."""
+    return FakeClock()
+
+
+@pytest.fixture
+def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
     settings_store = SettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs", selected_devices=(MIC.id, "gone")))
     store = RunStore(tmp_path / "elsewhere")
@@ -45,7 +52,7 @@ def controller(tmp_path: Path) -> Iterator[AppController]:
     jobs = JobManager(store, now=lambda: NOW)
     services = Services(
         backend=backend,
-        monitor=LevelMonitor(backend, clock=FakeClock()),
+        monitor=LevelMonitor(backend, clock=clock),
         recorder=Recorder(
             backend, store, clock=FakeClock(), wall_clock=lambda: NOW, run_loop=False
         ),
@@ -320,12 +327,13 @@ def _summarizer(controller: AppController) -> FakeSummarizer:
 def test_a_summary_is_saved_and_names_the_entry(controller: AppController) -> None:
     run_id = _transcribed_run(controller)
 
-    controller.summarize(run_id)
+    notes = controller.summarize(run_id)
 
     [(text, model)] = _summarizer(controller).calls
     assert text == "[00:00:00] Speaker 1: Hallo zusammen\n[00:00:02] Speaker 2: Grüezi\n"
     assert model == "haiku"
     [view] = controller.runs()
+    assert view.notes == notes
     assert view.notes.title == "Plan für Q1"
     assert view.notes.summary is not None
     assert view.notes.summary.markdown == "## Summary\n\nÜbersicht."
@@ -603,3 +611,32 @@ def test_shutdown_of_an_idle_app_stops_the_jobs_without_a_recording(
 
     assert jobs_stopped == [True]
     assert controller.recorder_status().run_id is None
+
+
+def test_levels_reopen_a_meter_whose_device_came_back(
+    controller: AppController, clock: FakeClock
+) -> None:
+    backend = controller._s.backend
+    assert isinstance(backend, FakeBackend)
+    dropped = backend.streams[MIC.id]
+    dropped.active = False  # unplugged, or reset by a call app
+    clock.advance(RECONNECT_EVERY_S)
+
+    controller.levels()
+
+    assert dropped.closed
+    assert backend.streams[MIC.id] is not dropped
+    assert backend.streams[MIC.id].active
+
+
+def test_a_recording_without_transcript_has_no_words_or_speakers(
+    controller: AppController,
+) -> None:
+    controller.set_auto_transcribe(enabled=False)
+    run_id = controller.start_recording()
+    controller.stop_recording()
+
+    details = controller.details(run_id)
+
+    assert details.transcript is None
+    assert (details.words, details.speakers) == (0, 0)

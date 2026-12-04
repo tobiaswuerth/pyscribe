@@ -711,7 +711,6 @@ class Page:
         if run_id is not None:
             self.selected = run_id
         self.refresh_recorder()
-        self.refresh_runs()
 
     def pause_or_resume(self) -> None:
         self.guard(self.c.pause_or_resume)
@@ -720,7 +719,6 @@ class Page:
     def stop(self) -> None:
         self.guard(self.c.stop_recording)
         self.refresh_recorder()
-        self.refresh_runs()
 
     def transcribe(self, run_id: str, model: str | None = None) -> None:
         self.guard(lambda: self.c.transcribe(run_id, model))
@@ -796,6 +794,7 @@ class Page:
     # Live updates ------------------------------------------------------------------------------
 
     def refresh_recorder(self) -> None:
+        """Redraw everything that shows the recorder, the recordings list included."""
         self._recorder_key = ()
         self.tick()
 

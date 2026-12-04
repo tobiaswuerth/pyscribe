@@ -41,6 +41,12 @@ def test_runs_as_isolated_text_generation(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert argv[argv.index("--model") + 1] == "sonnet"
     assert argv[argv.index("--tools") + 1] == ""
     assert {"--strict-mcp-config", "--no-session-persistence", "--json-schema"} <= set(argv)
+    assert json.loads(argv[argv.index("--json-schema") + 1]) == {
+        "type": "object",
+        "properties": {"title": {"type": "string"}, "summary_markdown": {"type": "string"}},
+        "required": ["title", "summary_markdown"],
+        "additionalProperties": False,
+    }
     assert seen["cwd_entries"] == []  # an empty folder: no CLAUDE.md or settings apply
     assert seen["api_key_set"] is False
     assert seen["first_line"] == TRANSCRIPT.strip()  # the transcript went in as UTF-8 on stdin
@@ -120,13 +126,13 @@ def test_a_claude_that_takes_too_long_is_stopped_with_everything_it_started(
     command = _shim(tmp_path) if through_shim else FAKE
     started = time.monotonic()
 
-    with pytest.raises(SummaryError, match=r"did not answer within 1 second; try again\."):
+    with pytest.raises(SummaryError, match=r"did not answer within [\d.]+ min; try again\."):
         ClaudeCli(command).summarize(TRANSCRIPT, "haiku")
 
     assert time.monotonic() - started < 5
 
 
-def test_the_wait_is_reported_in_minutes_from_one_minute_on(
+def test_the_wait_is_reported_in_minutes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def spawn(argv: list[str], **_options: object) -> subprocess.Popen[bytes]:
@@ -135,7 +141,7 @@ def test_the_wait_is_reported_in_minutes_from_one_minute_on(
     monkeypatch.setattr(claude_cli, "_spawn", spawn)
     monkeypatch.setattr(claude_cli, "TIMEOUT_S", 180.0)
 
-    with pytest.raises(SummaryError, match=r"did not answer within 3 minutes; try again\."):
+    with pytest.raises(SummaryError, match=r"did not answer within 3 min; try again\."):
         ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
 
 
@@ -182,7 +188,7 @@ def test_windows_ends_the_whole_process_tree_with_taskkill(
 def test_an_answer_that_is_not_an_object_is_reported_not_crashed_on(
     answer: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("FAKE_CLAUDE_MODE", "not_object")
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "raw")
     monkeypatch.setenv("FAKE_CLAUDE_JSON", answer)
 
     with pytest.raises(SummaryError, match=r"unexpected answer.*try again"):
@@ -200,9 +206,46 @@ def test_a_title_or_summary_that_is_not_text_is_reported(
 
 
 def test_a_title_from_claude_is_one_clean_line(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FAKE_CLAUDE_MODE", "not_object")
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "raw")
     title = "Budget\n## Injected\x7f heading"
     reply = {"structured_output": {"title": title, "summary_markdown": "M"}}
     monkeypatch.setenv("FAKE_CLAUDE_JSON", json.dumps(reply))
 
     assert ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku").title == "Budget ## Injected heading"
+
+
+@pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        (
+            {"is_error": True, "result": "Budget spent", "structured_output": {"title": "T"}},
+            r"could not summarize: Budget spent$",
+        ),
+        ({"is_error": True, "subtype": "error_max_turns"}, r"summarize: error_max_turns$"),
+        ({"is_error": True}, r"could not summarize: no answer$"),
+        ({"structured_output": {"title": "T", "summary_markdown": " "}}, "empty summary"),
+    ],
+    ids=["error-with-output", "subtype-only", "no-detail", "title-without-summary"],
+)
+def test_an_error_or_half_answer_is_reported(
+    reply: dict[str, object], error: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "raw")
+    monkeypatch.setenv("FAKE_CLAUDE_JSON", json.dumps(reply))
+
+    with pytest.raises(SummaryError, match=error):
+        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+
+
+@pytest.mark.parametrize("mode", ["raw", "crash"])
+def test_long_error_details_are_cut_to_500_characters(
+    mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", mode)
+    monkeypatch.setenv("FAKE_CLAUDE_JSON", json.dumps({"is_error": True, "result": "q" * 600}))
+    monkeypatch.setenv("FAKE_CLAUDE_STDERR", "q" * 600)
+
+    with pytest.raises(SummaryError) as raised:
+        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+
+    assert str(raised.value).count("q") == 500

@@ -161,6 +161,13 @@ def test_the_turn_overlapping_most_wins_even_if_another_ends_later() -> None:
     assert assign_speakers([w(0.5, 9.5, "x")], turns) == ["A"]
 
 
+def test_a_long_turn_starting_well_before_the_word_still_counts() -> None:
+    """Equal overlap: the earlier turn wins, though a shorter turn ends later."""
+    turns = [turn(0.0, 9.0, "B"), turn(1.5, 10.0, "A"), turn(20.0, 20.05, "C")]
+
+    assert assign_speakers([w(2.0, 8.5, "x")], turns) == ["B"]
+
+
 def test_without_overlap_the_nearest_turn_wins_even_if_it_starts_later() -> None:
     turns = [turn(3.0, 4.5, "A"), turn(5.2, 6.0, "B")]
 

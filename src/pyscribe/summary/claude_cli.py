@@ -19,7 +19,6 @@ from pyscribe.domain.notes import SummaryModel, clean_title
 TIMEOUT_S = 600.0
 _REAP_S = 10.0
 """How long to wait for the pipes to close after the process tree was killed."""
-_MINUTE_S = 60
 _SIGKILL = 9
 MAX_BUDGET_USD = 2.0
 """Hard cap per summary; a two-hour meeting costs a few cents with Sonnet."""
@@ -87,7 +86,7 @@ class ClaudeCli:
             try:
                 done = _run(argv, transcript.encode("utf-8"), cwd=empty, env=env)
             except subprocess.TimeoutExpired as error:
-                msg = f"Claude did not answer within {_wait_text(TIMEOUT_S)}; try again."
+                msg = f"Claude did not answer within {TIMEOUT_S / 60:g} min; try again."
                 raise SummaryError(msg) from error
         return _notes(done)
 
@@ -99,12 +98,6 @@ class ClaudeCli:
             msg = f"The `claude` command was not found. {INSTALL_HELP}"
             raise SummaryError(msg)
         return [found]
-
-
-def _wait_text(seconds: float) -> str:
-    if seconds < _MINUTE_S:
-        return f"{seconds:.0f} second" + ("" if round(seconds) == 1 else "s")
-    return f"{seconds / _MINUTE_S:.0f} minutes"
 
 
 def _spawn(
