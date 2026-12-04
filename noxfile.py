@@ -6,8 +6,10 @@ lowest gets its own at the lowest versions the dependencies allow.
 
 import platform
 import shutil
+import stat
 import tomllib
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 import nox
@@ -39,6 +41,17 @@ def _gate(session: nox.Session, *command: str) -> None:
     env = _in(GATE) | {"PREK_HOME": str(ROOT / ".nox" / "prek")}
     torch_cpu = ("--no-group", "gpu", "--group", "cpu")
     session.run("uv", "run", "--locked", *torch_cpu, *command, env=env, external=True)
+
+
+def _remove(tree: Path) -> None:
+    """Delete a folder if it exists, including the read-only files git writes on Windows."""
+
+    def writable_then_retry(remove: Callable[[str], object], path: str, _error: object) -> None:
+        Path(path).chmod(stat.S_IWRITE)
+        remove(path)
+
+    if tree.exists():
+        shutil.rmtree(tree, onexc=writable_then_retry)
 
 
 def _said(session: nox.Session, *command: str) -> str:
@@ -79,7 +92,7 @@ def alone(session: nox.Session) -> None:
 @nox.session
 def lowest(session: nox.Session) -> None:
     """Run the tests at the lowest versions the dependency bounds allow."""
-    shutil.rmtree(LOWEST, ignore_errors=True)
+    _remove(LOWEST)
     session.run("uv", "venv", "--quiet", str(LOWEST), external=True)
     session.run(
         "uv",
@@ -100,7 +113,7 @@ def lowest(session: nox.Session) -> None:
 @nox.session
 def package(session: nox.Session) -> None:
     """Build what a release publishes, check it, and start both commands from the wheel."""
-    shutil.rmtree(DIST, ignore_errors=True)
+    _remove(DIST)
     session.run("uv", "build", "--no-sources", f"--out-dir={DIST}", external=True)
     (wheel,) = DIST.glob("*.whl")
     (sdist,) = DIST.glob("*.tar.gz")
@@ -168,7 +181,7 @@ def bench(session: nox.Session) -> None:
 def fresh(session: nox.Session) -> None:
     """Run the gate from a fresh clone of HEAD: no venv, caches or untracked files."""
     clone = Path(session.create_tmp()) / "fresh"
-    shutil.rmtree(clone, ignore_errors=True)
+    _remove(clone)
     session.run("git", "clone", "--quiet", "--no-local", str(ROOT), str(clone), external=True)
     head = _said(session, "git", "rev-parse", "HEAD")
     session.run("git", "-C", str(clone), "checkout", "--quiet", "--detach", head, external=True)
