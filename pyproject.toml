@@ -201,6 +201,8 @@ omit = [
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
+# fail_under compares the total rounded to this many decimals; with 0, 91.6 % would pass 92.
+precision = 2
 # A floor, not a target: raise it when coverage rises, never lower it.
 fail_under = 93
 
