@@ -2,6 +2,7 @@
 
 import importlib
 import multiprocessing as mp
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -115,6 +116,19 @@ def test_a_plain_uv_sync_keeps_the_cuda_build_of_torch() -> None:
     for package in ("torch", "torchaudio"):
         sources = {s["group"]: s["index"] for s in uv["sources"][package]}
         assert sources == {"cpu": "pytorch-cpu", "gpu": "pytorch-cu128"}, package
+
+
+def test_every_pytorch_package_comes_from_the_index_of_its_torch_build() -> None:
+    """PyPI's Linux torchcodec needs CUDA torch; next to the CPU build it fails to load."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    groups, sources = pyproject["dependency-groups"], pyproject["tool"]["uv"]["sources"]
+
+    for package in ("torch", "torchaudio", "torchcodec"):
+        for group in ("cpu", "gpu"):
+            named = [d for d in groups[group] if re.match(rf"{package}(?![\w.-])", d)]
+            assert named, f"add {package} to the {group} group"
+        cpu = [s for s in sources[package] if s["group"] == "cpu"]
+        assert cpu == [{"index": "pytorch-cpu", "group": "cpu"}], package
 
 
 def test_ci_runs_the_oldest_supported_python() -> None:

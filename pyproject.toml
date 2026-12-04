@@ -94,11 +94,12 @@ nox = ["nox>=2025.5"]
 gpu = [
     "torch>=2.9",
     "torchaudio>=2.9",
+    "torchcodec",
     # torch's CUDA build warns without Triton and only depends on it on Linux. Keep the minor
     # version on the one torch pins there (a test checks this against uv.lock).
     "triton-windows>=3.6,<3.7; sys_platform == 'win32'",
 ]
-cpu = ["torch>=2.9", "torchaudio>=2.9"]
+cpu = ["torch>=2.9", "torchaudio>=2.9", "torchcodec"]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]
@@ -119,6 +120,11 @@ torch = [
 torchaudio = [
     { index = "pytorch-cpu", group = "cpu" },
     { index = "pytorch-cu128", group = "gpu", marker = "sys_platform != 'darwin'" },
+]
+# pyannote's decoder. PyPI's Linux build needs CUDA torch; the CUDA index has no Windows build.
+torchcodec = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "pytorch-cu128", group = "gpu", marker = "sys_platform == 'linux'" },
 ]
 
 [[tool.uv.index]]

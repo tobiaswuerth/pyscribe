@@ -2139,7 +2139,11 @@ dependencies = [
     { name = "torchaudio", version = "2.11.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
     { name = "torchaudio", version = "2.11.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchcodec" },
+    { name = "torchcodec", version = "0.11.1+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torchcodec", version = "0.17.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'group-12-pyscribe-app-gpu' or (sys_platform == 'emscripten' or sys_platform == 'win32') and extra != 'group-12-pyscribe-app-cpu' or sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torchcodec", version = "1.0.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "torchcodec", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "torchcodec", version = "1.0.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchmetrics" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/65/d5/c5543a5285e20b1353c94b1a0bb16eaa8c910201086b1f56a7cf3b214b49/pyannote_audio-4.1.1.tar.gz", hash = "sha256:a872e46483a96e01e61977e59ac9c0ddf24e983c1b735ce757f68ce4ba7c717c", size = 9651586, upload-time = "2026-11-19T20:48:25.937Z" }
@@ -2432,6 +2436,8 @@ cpu = [
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchaudio", version = "2.11.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchaudio", version = "2.11.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "torchcodec", version = "1.0.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "torchcodec", version = "1.0.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 dev = [
     { name = "hypothesis" },
@@ -2452,6 +2458,8 @@ gpu = [
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
     { name = "torchaudio", version = "2.11.0+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
     { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torchcodec", version = "0.11.1+cu128", source = { registry = "https://download.pytorch.org/whl/cu128" }, marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torchcodec", version = "0.17.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform != 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
     { name = "triton-windows", marker = "sys_platform == 'win32'" },
 ]
 nox = [
@@ -2489,6 +2497,7 @@ requires-dist = [
 cpu = [
     { name = "torch", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "pyscribe-app", group = "cpu" } },
     { name = "torchaudio", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "pyscribe-app", group = "cpu" } },
+    { name = "torchcodec", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "pyscribe-app", group = "cpu" } },
 ]
 dev = [
     { name = "hypothesis", specifier = ">=6.120" },
@@ -2509,6 +2518,8 @@ gpu = [
     { name = "torch", marker = "sys_platform == 'darwin'", specifier = ">=2.9" },
     { name = "torchaudio", marker = "sys_platform != 'darwin'", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cu128", conflict = { package = "pyscribe-app", group = "gpu" } },
     { name = "torchaudio", marker = "sys_platform == 'darwin'", specifier = ">=2.9" },
+    { name = "torchcodec", marker = "sys_platform != 'linux'" },
+    { name = "torchcodec", marker = "sys_platform == 'linux'", index = "https://download.pytorch.org/whl/cu128", conflict = { package = "pyscribe-app", group = "gpu" } },
     { name = "triton-windows", marker = "sys_platform == 'win32'", specifier = ">=3.6,<3.7" },
 ]
 nox = [{ name = "nox", specifier = ">=2025.5" }]
@@ -3396,13 +3407,73 @@ wheels = [
 
 [[package]]
 name = "torchcodec"
+version = "0.11.1+cu128"
+source = { registry = "https://download.pytorch.org/whl/cu128" }
+resolution-markers = [
+    "sys_platform == 'linux'",
+]
+wheels = [
+    { url = "https://download.pytorch.org/whl/cu128/torchcodec-0.11.1%2Bcu128-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:2f1efd182a3728d3a858382f973afabd144f66bfb5c1d5a72c504692cf73a65b", upload-time = "2026-04-14T18:06:03Z" },
+    { url = "https://download.pytorch.org/whl/cu128/torchcodec-0.11.1%2Bcu128-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:74d692c90a5b0fbb71a6d100b792a19b0b4731c2aeb81b52cd523eb634c0c80c", upload-time = "2026-04-14T18:06:03Z" },
+]
+
+[[package]]
+name = "torchcodec"
 version = "0.17.0"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "sys_platform == 'win32'",
+    "sys_platform == 'emscripten'",
+    "sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "sys_platform == 'darwin'",
+    "sys_platform == 'linux'",
+]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e0/53/33acd60b2880ed4b0d6526436f691a0f447de7b53aceb42eb58a9719e474/torchcodec-0.17.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:3d69d30fbd2d5f9cc6d63c6d970acb5fa3aeddb5524a059f0ca538a83972f65c", size = 4219893, upload-time = "2026-09-30T12:52:54.86Z" },
     { url = "https://files.pythonhosted.org/packages/75/20/5692a1177b4be33086770970dcf83effa821376f447899cea3ba850ea2fa/torchcodec-0.17.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:81655cf25e168e74f27aee29db9fc16e37a9f5b2a188a0f7fe25cdfaab2ddd2e", size = 8854331, upload-time = "2026-09-30T12:52:56.445Z" },
     { url = "https://files.pythonhosted.org/packages/05/44/d00a4df9c8985c6ce9e6d1e3f861496cdcde8b5b4b7543358d49e03f7337/torchcodec-0.17.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:defd5f0901999c9e981f6465a0f4aac8b5a5147e38e539b77c0711c015cf5349", size = 9972897, upload-time = "2026-09-30T12:52:59.059Z" },
     { url = "https://files.pythonhosted.org/packages/f4/e4/0f2a356d6d08b1e2ece096288a02f2978806d077cac7a8340adf312b21ed/torchcodec-0.17.0-cp312-cp312-win_amd64.whl", hash = "sha256:0771bc114ff75a30f0ea8aa82cc7b259c518214eafe73fee2e606d745d77942b", size = 6810114, upload-time = "2026-09-30T12:53:00.966Z" },
+]
+
+[[package]]
+name = "torchcodec"
+version = "1.0.0"
+source = { registry = "https://download.pytorch.org/whl/cpu" }
+resolution-markers = [
+    "sys_platform == 'darwin'",
+]
+wheels = [
+    { url = "https://download.pytorch.org/whl/cpu/torchcodec-1.0.0-py3-none-macosx_14_0_arm64.whl", hash = "sha256:7c9af80d753d575d2e0afe51e8ad9d8aed450ce8900bc9015e7139c77c3318f5", upload-time = "2026-12-02T09:46:56Z" },
+]
+
+[[package]]
+name = "torchcodec"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/58/9a/98839d886486831d5cbc8ed683902882f8b1a67f65d4064fde23280cc19f/torchcodec-1.0.0-py3-none-macosx_14_0_arm64.whl", hash = "sha256:7c9af80d753d575d2e0afe51e8ad9d8aed450ce8900bc9015e7139c77c3318f5", size = 4407234, upload-time = "2026-12-02T09:48:11.923Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/2c/c443160760e5e1a77d6e4462714f6b1060e8323177419a18853e5f1954fd/torchcodec-1.0.0-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f75d205638f98528fc839e1664bedcbfc023fb85c3fb2acad45021a5a4fb3437", size = 8851824, upload-time = "2026-12-02T09:48:14.257Z" },
+    { url = "https://files.pythonhosted.org/packages/66/83/217cbee387a4c95d95eaf231944700472cd17a97d336bb3d226875f9e895/torchcodec-1.0.0-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:8c6e3b826fe8ba9250cf40887a728df15637a251edf0ee18dfee04f733b553da", size = 9981135, upload-time = "2026-12-02T09:48:17.526Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/22/145cc1c00f518ddf06c6fc3b79c9916967d3edb7c8dc208225d64e7e859e/torchcodec-1.0.0-py3-none-win_amd64.whl", hash = "sha256:fe2a6d8b82bb4f84bad97bba0e4c4750abcf073633bdf03a1a40bb9809bf7b27", size = 6392145, upload-time = "2026-12-02T09:48:20.037Z" },
+]
+
+[[package]]
+name = "torchcodec"
+version = "1.0.0+cpu"
+source = { registry = "https://download.pytorch.org/whl/cpu" }
+resolution-markers = [
+    "sys_platform == 'linux'",
+    "sys_platform == 'win32'",
+    "sys_platform == 'emscripten'",
+    "sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
+]
+wheels = [
+    { url = "https://download.pytorch.org/whl/cpu/torchcodec-1.0.0%2Bcpu-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:95ea4a1fd683cd1e36a06f48593ff0470e907f587cc71bd01f6af4aa356e3e0c", upload-time = "2026-12-02T09:46:56Z" },
+    { url = "https://download.pytorch.org/whl/cpu/torchcodec-1.0.0%2Bcpu-py3-none-manylinux_2_27_x86_64.whl", hash = "sha256:ca6c7909c2b824daabc0fc930684d7520c6560f45c51f86b4ee6881a0836d302", upload-time = "2026-12-02T09:46:56Z" },
+    { url = "https://download.pytorch.org/whl/cpu/torchcodec-1.0.0%2Bcpu-py3-none-win_amd64.whl", hash = "sha256:e31ce06c2712f4b8be91c5673c8bc8286610fa2f32b9c11b7db5075deaf66150", upload-time = "2026-12-02T09:46:56Z" },
 ]
 
 [[package]]
