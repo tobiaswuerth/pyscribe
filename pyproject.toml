@@ -97,7 +97,7 @@ gpu = [
     "torchcodec",
     # torch's CUDA build warns without Triton and only depends on it on Linux. Keep the minor
     # version on the one torch pins there (a test checks this against uv.lock).
-    "triton-windows>=3.6,<3.7; sys_platform == 'win32'",
+    "triton-windows>=3.6,<3.10; sys_platform == 'win32'",
 ]
 cpu = ["torch>=2.9", "torchaudio>=2.9", "torchcodec"]
 
