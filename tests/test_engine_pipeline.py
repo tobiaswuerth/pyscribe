@@ -17,7 +17,7 @@ from pyscribe.engine.audio_io import (
     decode_mono_16k,
     mix_down,
 )
-from pyscribe.engine.models import ensure_converted, whisper_model_path
+from pyscribe.engine.models import ensure_converted, models_dir, whisper_model_path
 from pyscribe.engine.pipeline import Diarizer, Recognizer, transcribe_tracks
 from pyscribe.engine.tokens import words_from_tokens
 
@@ -71,8 +71,24 @@ def test_words_from_tokens_joins_subwords() -> None:
     ]
 
 
+def test_words_from_tokens_drops_blank_words() -> None:
+    words = words_from_tokens([" ", " a"], [0.0, 0.5], segment_start=0.0, segment_end=1.0)
+
+    assert [(w.text, w.start, w.end) for w in words] == [("a", 0.5, 1.0)]
+
+
 def test_words_from_tokens_handles_empty_input() -> None:
     assert words_from_tokens([], [], 0.0, 1.0) == []
+
+
+def test_converted_models_live_in_the_user_cache() -> None:
+    german = preset("german-turbo")
+
+    path = Path(whisper_model_path(german))
+
+    assert path == models_dir() / "ct2" / "primeline--whisper-large-v3-turbo-german"
+    assert models_dir().name == "models"
+    assert models_dir().parent.name == "PyScribe"
 
 
 def test_conversion_is_staged_and_cached(tmp_path: Path) -> None:

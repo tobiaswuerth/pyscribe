@@ -1,0 +1,169 @@
+import logging
+import sys
+
+import numpy as np
+import pytest
+from fake_audio_libs import (
+    FakeCatapWorld,
+    FakeSoundDeviceWorld,
+    FakeTapBuffer,
+    FakeTapFormat,
+    build_backend,
+    is_active,
+    sd_device,
+)
+from fakes import FakeClock, make_device, wait_until
+
+from pyscribe.audio.backend import AudioBackend
+from pyscribe.domain.devices import DeviceKind
+
+_STEREO = np.array([[1.0, 3.0], [2.0, 4.0]], dtype=np.float32)
+
+
+def _backend(
+    monkeypatch: pytest.MonkeyPatch, tap: FakeCatapWorld, clock: FakeClock
+) -> AudioBackend:
+    sounddevice = FakeSoundDeviceWorld(
+        [
+            sd_device("Example Mic", inputs=1),
+            sd_device("Fixture Speaker", inputs=0, outputs=2, rate=48_000.0),
+            sd_device("Mono Fixture Speaker", inputs=0, outputs=1, rate=44_100.0),
+        ]
+    )
+    libraries = {"catap": tap.module, "sounddevice": sounddevice.module}
+    return build_backend(monkeypatch, "coretap", "CoreAudioTapBackend", libraries, clock)
+
+
+def test_only_devices_with_outputs_are_listed_as_speakers(monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = _backend(monkeypatch, FakeCatapWorld(), FakeClock())
+
+    devices = backend.list_devices()
+
+    assert [(d.id, d.kind, d.sample_rate, d.channels) for d in devices] == [
+        ("output:Fixture Speaker", DeviceKind.OUTPUT, 48_000, 2),
+        ("output:Mono Fixture Speaker", DeviceKind.OUTPUT, 44_100, 1),
+    ]
+
+
+def test_a_tap_delivers_mono_blocks_stamped_by_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    tap = FakeCatapWorld()
+    clock = FakeClock()
+    backend = _backend(monkeypatch, tap, clock)
+    blocks: list[tuple[list[float], float]] = []
+
+    stream = backend.open_stream(
+        backend.list_devices()[0], lambda block, t: blocks.append((block.tolist(), t))
+    )
+    tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, FakeTapFormat()))
+
+    assert tap.recorded == ["Fixture Speaker"]
+    assert blocks == [([2.0, 3.0], clock.now())]
+    assert is_active(stream)
+
+
+@pytest.mark.parametrize(
+    "fmt",
+    [FakeTapFormat(is_float=False), FakeTapFormat(bits=16), FakeTapFormat(rate=44_100.0)],
+)
+def test_a_buffer_in_an_unexpected_format_is_dropped_and_reported_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fmt: FakeTapFormat
+) -> None:
+    tap = FakeCatapWorld()
+    backend = _backend(monkeypatch, tap, FakeClock())
+    blocks: list[object] = []
+    backend.open_stream(backend.list_devices()[0], lambda block, _t: blocks.append(block))
+
+    with caplog.at_level(logging.ERROR):
+        tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, fmt))
+        tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, fmt))
+
+    assert blocks == []
+    assert [r.getMessage() for r in caplog.records] == [
+        f"Fixture Speaker delivers an unexpected format: {fmt}"
+    ]
+
+
+@pytest.mark.parametrize("failure", ["fail_record", "fail_start"])
+def test_a_tap_that_cannot_start_is_an_os_error_naming_the_device(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    tap = FakeCatapWorld()
+    backend = _backend(monkeypatch, tap, FakeClock())
+    setattr(tap, failure, True)
+
+    with pytest.raises(OSError, match=r"Cannot record what Fixture Speaker plays: "):
+        backend.open_stream(make_device("Fixture Speaker", DeviceKind.OUTPUT), lambda *_: None)
+
+
+def test_a_tap_is_active_until_it_fails_or_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    tap = FakeCatapWorld()
+    backend = _backend(monkeypatch, tap, FakeClock())
+    device = backend.list_devices()[0]
+
+    failing = backend.open_stream(device, lambda *_: None)
+    tap.sessions[0].capture_failed = True
+    assert not is_active(failing)
+
+    closed = backend.open_stream(device, lambda *_: None)
+    assert is_active(closed)
+    closed.close()
+    assert not is_active(closed)
+
+    stopped = backend.open_stream(device, lambda *_: None)
+    tap.sessions[2].is_recording = False
+    assert not is_active(stopped)
+
+
+def test_closing_a_tap_twice_destroys_it_once_and_never_raises(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    tap = FakeCatapWorld()
+    backend = _backend(monkeypatch, tap, FakeClock())
+    stream = backend.open_stream(backend.list_devices()[0], lambda *_: None)
+    tap.fail_close = True
+
+    with caplog.at_level(logging.ERROR):
+        stream.close()
+        stream.close()
+
+    assert tap.sessions[0].close_calls == 1
+    assert [r.getMessage() for r in caplog.records] == ["Core Audio tap did not close cleanly"]
+
+
+def _waiting_for_permission(monkeypatch: pytest.MonkeyPatch, tap: FakeCatapWorld) -> None:
+    """Open a tap while macOS asks for System Audio Recording and nobody answers yet."""
+    tap.start_gate.clear()
+    backend = _backend(monkeypatch, tap, FakeClock())
+    monkeypatch.setattr(sys.modules[type(backend).__module__], "START_TIMEOUT_S", 0.2)
+
+    with pytest.raises(OSError, match=r"Fixture Speaker.*Screen & System Audio Recording"):
+        backend.open_stream(backend.list_devices()[0], lambda *_: None)
+
+
+def test_a_tap_allowed_after_pyscribe_gave_up_is_closed_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tap = FakeCatapWorld()
+    _waiting_for_permission(monkeypatch, tap)
+
+    tap.start_gate.set()
+
+    wait_until(lambda: tap.sessions[0].close_calls == 1)
+    assert tap.sessions[0].is_recording  # it did start, and is not left running
+
+
+def test_a_tap_denied_after_pyscribe_gave_up_is_only_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    tap = FakeCatapWorld()
+    _waiting_for_permission(monkeypatch, tap)
+
+    with caplog.at_level(logging.ERROR):
+        tap.fail_start = True
+        tap.start_gate.set()
+        wait_until(lambda: bool(caplog.records))
+
+    assert [r.getMessage() for r in caplog.records] == [
+        "The Core Audio tap for Fixture Speaker did not start"
+    ]
+    assert tap.sessions[0].close_calls == 0

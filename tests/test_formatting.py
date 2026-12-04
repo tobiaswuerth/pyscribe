@@ -1,10 +1,13 @@
+import re
 from datetime import UTC, datetime
 
 import pytest
 
+from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo
-from pyscribe.ui.formatting import format_duration, status_text
+from pyscribe.domain.transcript import Transcript, Utterance, format_duration
+from pyscribe.ui.formatting import format_bytes, status_text, transcript_html
 
 INFO = RunInfo(
     id="2026-11-26_09-30-00",
@@ -26,23 +29,74 @@ def test_format_duration(seconds: float, text: str) -> None:
 def test_running_badge_does_not_carry_a_percentage_that_would_go_stale() -> None:
     running = JobStatus(state=JobState.RUNNING, progress=0.42)
 
-    assert status_text(INFO, running, recording=False) == "Transcribing"
+    assert status_text(INFO, running, recording=None) == "Transcribing"
 
 
 @pytest.mark.parametrize(
     ("info", "status", "recording", "text"),
     [
-        (INFO, None, True, "Recording"),
-        (None, None, False, "Unreadable"),
-        (INFO, None, False, "Recorded"),
-        (INFO.model_copy(update={"state": RecordingState.INTERRUPTED}), None, False, "Interrupted"),
-        (INFO, JobStatus(state=JobState.QUEUED), False, "Queued"),
-        (INFO, JobStatus(state=JobState.DONE), False, "Transcribed"),
-        (INFO, JobStatus(state=JobState.FAILED), False, "Failed"),
-        (INFO, JobStatus(state=JobState.CANCELLED), False, "Aborted"),
+        (INFO, None, RecorderState.RECORDING, "Recording"),
+        (INFO, None, RecorderState.PAUSED, "Paused"),
+        (None, None, None, "Unreadable"),
+        (INFO, None, None, "Recorded"),
+        (INFO.model_copy(update={"state": RecordingState.INTERRUPTED}), None, None, "Interrupted"),
+        (INFO, JobStatus(state=JobState.QUEUED), None, "Queued"),
+        (INFO, JobStatus(state=JobState.DONE), None, "Transcribed"),
+        (INFO, JobStatus(state=JobState.FAILED), None, "Failed"),
+        (INFO, JobStatus(state=JobState.CANCELLED), None, "Aborted"),
     ],
 )
 def test_status_text(
-    info: RunInfo | None, status: JobStatus | None, *, recording: bool, text: str
+    info: RunInfo | None,
+    status: JobStatus | None,
+    recording: RecorderState | None,
+    text: str,
 ) -> None:
     assert status_text(info, status, recording=recording) == text
+
+
+@pytest.mark.parametrize(
+    ("size", "text"),
+    [
+        (0, "0 B"),
+        (999, "999 B"),
+        (1_000, "1.0 kB"),
+        (1_500, "1.5 kB"),
+        (12_345_678, "12.3 MB"),
+        (2 * 10**9, "2.0 GB"),
+        (3 * 10**12, "3.0 TB"),
+        (4 * 10**15, "4000.0 TB"),  # terabytes are the largest unit
+    ],
+)
+def test_format_bytes(size: int, text: str) -> None:
+    assert format_bytes(size) == text
+
+
+def test_transcript_html_escapes_text_and_colours_each_speaker() -> None:
+    transcript = Transcript(
+        utterances=(
+            Utterance(start=1, end=2, speaker="Speaker 1", text="<b>Hallo</b> & tschüss"),
+            Utterance(start=65, end=66, speaker="Speaker 2", text="Ja"),
+            Utterance(start=70, end=71, speaker="Speaker 1", text="Gut"),
+        ),
+        model="m",
+        language="de",
+    )
+
+    html = transcript_html(transcript)
+
+    assert "&lt;b&gt;Hallo&lt;/b&gt; &amp; tschüss" in html
+    assert html.count('class="spk spk-0"') == 2
+    assert html.count('class="spk spk-1"') == 1
+    assert '<span class="ts">00:01:05</span>' in html
+
+
+def test_speakers_after_the_eighth_reuse_the_colours_from_the_first() -> None:
+    utterances = tuple(
+        Utterance(start=i, end=i + 1, speaker=f"Speaker {i + 1}", text="Ja") for i in range(9)
+    )
+
+    html = transcript_html(Transcript(utterances=utterances, model="m", language="de"))
+
+    colours = re.findall(r'class="spk (spk-\d+)">Speaker', html)
+    assert colours == [f"spk-{i}" for i in range(8)] + ["spk-0"]

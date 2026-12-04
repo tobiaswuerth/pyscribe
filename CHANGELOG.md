@@ -7,27 +7,50 @@ over: recordings, settings and commands are new.
 
 ### Added
 
-- A window with every microphone and speaker (system audio) as a tile with a live level meter.
-  Tiles can be switched on and off during a recording; each device is recorded to its own FLAC
-  track, all aligned on one clock.
+- A window in three panes: recordings on the left (searchable; older ones behind "Show older"),
+  the selected recording in the middle, and every microphone and speaker (system audio) on the
+  right with a live level meter. Devices can be switched on and off during a recording; each is
+  recorded to its own FLAC track, all aligned on one clock.
 - Record, pause, resume and stop, with a choice of save folder.
-- A list of recordings with transcription status, start and abort, the transcript, and copy to
-  the clipboard. Existing audio and video files can be added.
+- For each recording: an editable title, its status, words, speakers and audio size, and one row
+  of actions: transcribe (again, with any model), abort, summarize, copy the text, copy as
+  Markdown, delete the audio or the whole recording. Existing audio and video files can be added.
+- Summaries by Claude through the Claude Code command line (`claude`, Haiku or Sonnet): sections
+  for summary, decisions, action items and open questions; the summary also names an untitled
+  recording. Stored in `notes.json` with the title.
+- Copy as Markdown: title, summary and transcript with YAML front matter, for Obsidian or any
+  Markdown notes.
 - Transcribe a recording again with another model, without changing the default.
 - Delete the audio files of a transcribed recording (keeping the transcript), or a whole
   recording; both ask for confirmation.
-- Transcription on this PC or on a remote PyScribe worker (`pyscribe-worker`, port 41738 by default), each on the GPU
-  or the CPU, in German or English. Model presets for German (default), Swiss German,
+- Transcription on this PC or on a remote PyScribe worker (`pyscribe-worker`, port 41738 by
+  default), each on the GPU or the CPU, in German or English. Model presets for German (default), Swiss German,
   English and multilingual Whisper, plus fast CPU models, chosen by measured word error rate.
 - Speaker separation with pyannote; voices are counted automatically and named Speaker 1, 2, ...
+- First-run guidance: the start screen says when the chosen model downloads with the first
+  transcription, and how big it is. Speaker separation explains the free Hugging Face token step
+  by step in the settings, checks the token against the model's terms and stores it where
+  Hugging Face's own tools find it; a "Setup needed" button in the header leads there. A local
+  transcription that would fail for lack of the token is refused at once, with the fix.
 - Recovery after a crash: the audio up to the crash is kept and the recording shows as
   interrupted.
 - Only one instance runs per settings file.
-- Continuous integration on Windows running the gate.
+- Runs on Windows, macOS and Linux. On Linux, microphones and speakers are recorded through
+  PulseAudio or PipeWire; on macOS (14.2 or later), microphones through Core Audio and speakers
+  through Core Audio taps, which need the System Audio Recording permission.
+- Published on PyPI as `pyscribe-app`; `pyscribe --version` and `pyscribe-worker --version`.
+- Continuous integration on Windows, macOS and Linux: the gate (`uv run nox`) with 100 % line
+  and branch coverage, each test file alone, the lowest dependency versions and the built
+  package, plus real recordings from virtual audio devices on macOS and Linux. Merging a dated
+  version to main publishes it to PyPI and GitHub Releases. Git hooks via prek.
 
 ### Robustness
 
 - A device that is unplugged during a recording is flagged; the other tracks keep recording.
+- Recording never takes a device exclusively, so call apps can use the same microphone.
+- A device that drops out during a recording (unplugged, or reset when a call app starts) is
+  opened again every 2 seconds and its track continues once audio arrives; the level meters
+  recover the same way.
 - A full or vanished save drive stops the recording with a message instead of silently losing
   audio; Stop keeps what was written.
 - One damaged run folder, status file or truncated recording no longer stops the app from
@@ -38,3 +61,21 @@ over: recordings, settings and commands are new.
 - An engine process ends by itself if the app is killed, so it does not keep the GPU busy.
 - Choosing the GPU on a computer without one fails at once, before any model loads, with a
   message to choose the CPU.
+- A copied, renamed or restored recording folder is its own recording; changing it no longer
+  touches the original. Nothing written after a recording was deleted brings its folder back.
+- Settings and recording files saved with a byte order mark (as some Windows editors do) are
+  read normally. Deleting audio that another program holds names the file and can be repeated.
+- Many recordings in one second are listed in order; selecting a recording no longer reads the
+  whole folder a second time.
+
+### Security and privacy
+
+- The worker refuses a request without the right token before reading its upload, so nobody
+  without the token can fill its disk. Track names that would overwrite the job's own files are
+  refused.
+- The app answers only requests addressed to this computer (no DNS rebinding), and its pages
+  load images only from the app itself: an image link in a summary cannot call out.
+- ONNX Runtime's telemetry is turned off; on Linux it otherwise writes a device id into the cache.
+- Summaries: a hung `claude` (also one started through npm's `.cmd` shim) is ended after the
+  timeout; one summary per recording runs at a time; titles from Claude are cleaned and limited
+  like typed ones; unexpected answers give a message. Every front matter value is quoted.

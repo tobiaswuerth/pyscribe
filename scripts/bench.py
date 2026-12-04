@@ -1,8 +1,8 @@
 """Compare speech models on FLEURS clips: word error rate and speed.
 
-    uv run poe bench                                  # German presets on the GPU, 100 clips
-    uv run poe bench --language en                    # English presets
-    uv run poe bench --presets parakeet-cpu --device cpu --clips 50
+    uv run nox -s bench                                     # German presets on the GPU
+    uv run nox -s bench -- --language en                    # English presets
+    uv run nox -s bench -- --presets parakeet-cpu --device cpu --clips 50
 
 Results are printed and written to .bench/results/<language>-<preset>-<device>.json (git-ignored).
 """

@@ -2,6 +2,7 @@
 
 import importlib
 import multiprocessing as mp
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -76,10 +77,10 @@ def _locked_version(packages: list[dict[str, object]], dependency: dict[str, str
 def test_the_gpu_build_installs_the_windows_triton_matching_torch() -> None:
     """Without Triton, torch's CUDA build warns on import; on Windows it comes as triton-windows."""
     packages = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
-    [pyscribe] = [p for p in packages if p["name"] == "pyscribe"]
-    gpu = {d["name"]: d for d in pyscribe["optional-dependencies"]["gpu"]}
+    [pyscribe] = [p for p in packages if p["name"] == "pyscribe-app"]
+    gpu = {d["name"]: d for d in pyscribe["dev-dependencies"]["gpu"]}
     assert gpu.get("triton-windows", {}).get("marker") == "sys_platform == 'win32'", (
-        "add triton-windows to the gpu extra for Windows only"
+        "add triton-windows to the gpu group for Windows only"
     )
 
     [cuda_torch] = [p for p in packages if p["name"] == "torch" and "+cu" in p["version"]]
@@ -95,3 +96,46 @@ def test_the_readme_shows_the_worker_default_port() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
     assert f"http://gpu-box:{DEFAULT_PORT}" in readme, f"use port {DEFAULT_PORT} in the README"
+
+
+def test_the_coverage_floor_is_enforced_exactly() -> None:
+    """Coverage rounds to `precision` before comparing: at 0, 92.84 % passes a floor of 93."""
+    report = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
+        "coverage"
+    ]["report"]
+
+    assert report["fail_under"] > 0
+    assert report["precision"] >= 2, "set [tool.coverage.report] precision = 2"
+
+
+def test_a_plain_uv_sync_keeps_the_cuda_build_of_torch() -> None:
+    """`uv run` syncs the default groups; without gpu it swaps CUDA torch for the CPU build."""
+    uv = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]
+
+    assert "gpu" in uv["default-groups"], "keep gpu in [tool.uv] default-groups"
+    for package in ("torch", "torchaudio"):
+        sources = {s["group"]: s["index"] for s in uv["sources"][package]}
+        assert sources == {"cpu": "pytorch-cpu", "gpu": "pytorch-cu128"}, package
+
+
+def test_every_pytorch_package_comes_from_the_index_of_its_torch_build() -> None:
+    """PyPI's Linux torchcodec needs CUDA torch; next to the CPU build it fails to load."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    groups, sources = pyproject["dependency-groups"], pyproject["tool"]["uv"]["sources"]
+
+    for package in ("torch", "torchaudio", "torchcodec"):
+        for group in ("cpu", "gpu"):
+            named = [d for d in groups[group] if re.match(rf"{package}(?![\w.-])", d)]
+            assert named, f"add {package} to the {group} group"
+        cpu = [s for s in sources[package] if s["group"] == "cpu"]
+        assert cpu == [{"index": "pytorch-cpu", "group": "cpu"}], package
+
+
+def test_ci_runs_the_oldest_supported_python() -> None:
+    requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "requires-python"
+    ]
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    oldest = requires.removeprefix(">=").split(",")[0]
+    assert f'UV_PYTHON: "{oldest}"' in ci, f"set UV_PYTHON to {oldest} in ci.yml"

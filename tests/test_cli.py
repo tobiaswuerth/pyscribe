@@ -1,0 +1,39 @@
+import importlib
+import runpy
+import sys
+from collections.abc import Callable
+from importlib.metadata import version
+
+import pytest
+
+from pyscribe import app
+from pyscribe.worker import server
+
+
+@pytest.mark.parametrize("main", [app.main, server.main], ids=["pyscribe", "pyscribe-worker"])
+def test_the_commands_report_the_installed_version(
+    main: Callable[[list[str]], None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--version"])
+
+    assert exited.value.code == 0
+    assert capsys.readouterr().out.split() == ["pyscribe", version("pyscribe-app")]
+
+
+def test_python_dash_m_pyscribe_runs_the_command(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["pyscribe", "--version"])
+
+    with pytest.raises(SystemExit) as exited:
+        runpy.run_module("pyscribe.__main__", run_name="__main__")
+
+    assert exited.value.code == 0
+    assert capsys.readouterr().out.startswith("pyscribe ")
+
+
+def test_importing_the_main_module_starts_nothing() -> None:
+    module = importlib.import_module("pyscribe.__main__")
+
+    assert module.main is app.main

@@ -1,7 +1,10 @@
+from fractions import Fraction
+
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
+from pyscribe.domain import transcript
 from pyscribe.domain.transcript import (
     SpeakerTurn,
     Transcript,
@@ -54,10 +57,11 @@ def _brute_force(words: list[Word], turns: list[SpeakerTurn]) -> list[str | None
             result.append(None)
             continue
 
-        def key(t: SpeakerTurn, word: Word = word) -> tuple[float, float, float, str]:
-            overlap = min(word.end, t.end) - max(word.start, t.start)
-            distance = max(t.start - word.end, word.start - t.end, 0.0)
-            return (-max(overlap, 0.0), distance, t.start, t.speaker)
+        def key(t: SpeakerTurn, word: Word = word) -> tuple[Fraction, Fraction, float, str]:
+            start, end = Fraction(t.start), Fraction(t.end)
+            overlap = min(Fraction(word.end), end) - max(Fraction(word.start), start)
+            distance = max(start - Fraction(word.end), Fraction(word.start) - end, Fraction(0))
+            return (-max(overlap, Fraction(0)), distance, t.start, t.speaker)
 
         result.append(min(turns, key=key).speaker)
     return result
@@ -74,6 +78,12 @@ turns_st = st.lists(
 
 
 @given(words_st, turns_st)
+# Float subtraction rounds both distances to 3.0, though turn B ends nearer to the word.
+@example([w(3.0, 3.0, "x")], [turn(0.0, 0.0, "A"), turn(0.0, 2.220446049250313e-16, "B")])
+@example(
+    [w(3.0, 3.0, "x")],
+    [turn(0.0, 0.0, "A"), turn(0.0, 2.220446049250313e-16, "B"), turn(10.0, 20.0, "C")],
+)
 def test_assignment_matches_brute_force_oracle(words: list[Word], turns: list[SpeakerTurn]) -> None:
     assert assign_speakers(words, turns) == _brute_force(words, turns)
 
@@ -139,3 +149,44 @@ def test_transcript_round_trips_through_json() -> None:
     )
 
     assert Transcript.model_validate_json(transcript.model_dump_json()) == transcript
+
+
+def test_words_without_text_make_no_utterances() -> None:
+    assert build_utterances([w(0.0, 0.5, "  "), w(0.5, 1.0, "")], [None, "A"]) == []
+
+
+def test_the_turn_overlapping_most_wins_even_if_another_ends_later() -> None:
+    turns = [turn(0.0, 10.0, "A"), turn(1.0, 11.0, "B")]
+
+    assert assign_speakers([w(0.5, 9.5, "x")], turns) == ["A"]
+
+
+def test_a_long_turn_starting_well_before_the_word_still_counts() -> None:
+    """Equal overlap: the earlier turn wins, though a shorter turn ends later."""
+    turns = [turn(0.0, 9.0, "B"), turn(1.5, 10.0, "A"), turn(20.0, 20.05, "C")]
+
+    assert assign_speakers([w(2.0, 8.5, "x")], turns) == ["B"]
+
+
+def test_without_overlap_the_nearest_turn_wins_even_if_it_starts_later() -> None:
+    turns = [turn(3.0, 4.5, "A"), turn(5.2, 6.0, "B")]
+
+    assert assign_speakers([w(5.0, 5.0, "x")], turns) == ["B"]
+
+
+def test_each_word_compares_only_the_turns_near_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost driver: exact times per candidate turn, so a word must not scan every turn."""
+    made: list[object] = []
+
+    def counted(value: float) -> Fraction:
+        made.append(value)
+        return Fraction(value)
+
+    monkeypatch.setattr(transcript, "Fraction", counted)
+    turns = [turn(i, i + 0.5, "AB"[i % 2]) for i in range(2_000)]
+    words = [w(i + 0.1, i + 0.2, "x") for i in range(2_000)]
+
+    speakers = assign_speakers(words, turns)
+
+    assert speakers == ["AB"[i % 2] for i in range(2_000)]
+    assert len(made) <= 20 * len(words) + 2 * len(turns)  # scanning every turn: ~1000x more

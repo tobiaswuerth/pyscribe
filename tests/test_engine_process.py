@@ -1,13 +1,16 @@
-import _winapi
 import multiprocessing as mp
+import os
+import signal
+import sys
 import time
 
 import pytest
 from engine_targets import app_running_a_hanging_job
 
 from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine import process
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Failed, Progress
-from pyscribe.engine.process import EngineJob
+from pyscribe.engine.process import KILL_TIMEOUT_S, EngineJob
 
 REQUEST = EngineRequest(
     tracks=("a.flac", "b.flac"),
@@ -64,20 +67,37 @@ def test_cancel_kills_a_hanging_job() -> None:
     assert job.poll(timeout=0.1) is None
 
 
-def _exits_within(pid: int, seconds: float) -> bool:
-    """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
-    synchronize, terminate, inherit_handle = 0x00100000, 0x0001, False
-    try:
-        handle = _winapi.OpenProcess(synchronize | terminate, inherit_handle, pid)
-    except OSError:
-        return True  # already gone
-    try:
-        if _winapi.WaitForSingleObject(handle, round(seconds * 1000)) == _winapi.WAIT_OBJECT_0:
-            return True
-        _winapi.TerminateProcess(handle, 1)
+if sys.platform == "win32":
+    import _winapi
+
+    def _exits_within(pid: int, seconds: float) -> bool:
+        """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
+        synchronize, terminate, inherit_handle = 0x00100000, 0x0001, False
+        try:
+            handle = _winapi.OpenProcess(synchronize | terminate, inherit_handle, pid)
+        except OSError:
+            return True  # already gone
+        try:
+            if _winapi.WaitForSingleObject(handle, round(seconds * 1000)) == _winapi.WAIT_OBJECT_0:
+                return True
+            _winapi.TerminateProcess(handle, 1)
+            return False
+        finally:
+            _winapi.CloseHandle(handle)
+
+else:
+
+    def _exits_within(pid: int, seconds: float) -> bool:
+        """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)  # signal 0 only checks that the process exists
+            except ProcessLookupError:
+                return True
+            time.sleep(0.05)
+        os.kill(pid, signal.SIGKILL)
         return False
-    finally:
-        _winapi.CloseHandle(handle)
 
 
 def test_engine_ends_itself_when_the_app_is_killed() -> None:
@@ -92,3 +112,75 @@ def test_engine_ends_itself_when_the_app_is_killed() -> None:
         app.join(10)
 
     assert _exits_within(engine_pid, 5)  # otherwise it would hold the GPU until it finished
+
+
+def test_a_finished_job_can_be_cancelled_without_effect() -> None:
+    job = EngineJob(REQUEST, "engine_targets:echo")
+    _events(job)
+
+    job.cancel()
+
+    assert job.finished
+    assert job.poll(timeout=0.1) is None
+
+
+class _StubbornProcess:
+    """Ignores terminate; only kill ends it."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, float | None]] = []
+        self._alive = True
+
+    def is_alive(self) -> bool:
+        return self._alive
+
+    def terminate(self) -> None:
+        self.calls.append(("terminate", None))
+
+    def kill(self) -> None:
+        self.calls.append(("kill", None))
+        self._alive = False
+
+    def join(self, timeout: float) -> None:
+        self.calls.append(("join", timeout))
+
+
+def test_cancel_kills_a_process_that_survives_terminate(monkeypatch: pytest.MonkeyPatch) -> None:
+    stubborn = _StubbornProcess()
+    job = EngineJob(REQUEST, "engine_targets:hang")
+    real = job._process
+    monkeypatch.setattr(job, "_process", stubborn)
+    try:
+        job.cancel()
+    finally:
+        real.kill()
+        real.join(10)
+
+    assert stubborn.calls == [
+        ("terminate", None),
+        ("join", KILL_TIMEOUT_S),
+        ("kill", None),
+        ("join", KILL_TIMEOUT_S),
+        ("join", KILL_TIMEOUT_S),  # the final reaping of a finished job
+    ]
+    assert job.finished
+
+
+def test_without_a_parent_process_the_engine_watch_does_nothing() -> None:
+    process._exit_with_parent()  # in the test process there is no parent: returns at once
+
+
+def test_engine_exits_with_status_1_once_its_parent_is_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Parent:
+        def join(self) -> None:
+            exits.append("parent gone")
+
+    exits: list[str] = []
+    monkeypatch.setattr(mp, "parent_process", Parent)
+    monkeypatch.setattr(os, "_exit", lambda status: exits.append(f"exit {status}"))
+
+    process._exit_with_parent()
+
+    assert exits == ["parent gone", "exit 1"]

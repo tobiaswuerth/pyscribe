@@ -6,12 +6,17 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 
 from pyscribe.audio.backend import Block, BlockCallback
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
+from pyscribe.domain.notes import SummaryModel
+from pyscribe.engine.hub import Access, HuggingFace
+from pyscribe.storage.settings import Settings
+from pyscribe.summary.claude_cli import Notes, SummaryError
 
 
 class FakeClock:
@@ -34,9 +39,12 @@ class FakeStream:
     device: AudioDevice
     on_block: BlockCallback
     active: bool = True
+    closed: bool = False
+    """Set by close() only; `active` also drops when a test unplugs the device."""
 
     def close(self) -> None:
         self.active = False
+        self.closed = True
 
     def emit(self, seconds: float, at: float, value: float = 0.5) -> None:
         """Deliver a block of `seconds` audio whose last sample was captured at `at`."""
@@ -108,3 +116,50 @@ def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
         threading.Event().wait(0.01)
     msg = "condition not met before timeout"
     raise AssertionError(msg)
+
+
+@dataclass
+class FakeSummarizer:
+    notes: Notes = field(default_factory=lambda: Notes("Plan für Q1", "## Summary\n\nÜbersicht."))
+    error: str | None = None
+    calls: list[tuple[str, SummaryModel]] = field(default_factory=list[tuple[str, SummaryModel]])
+
+    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
+        self.calls.append((transcript, model))
+        if self.error is not None:
+            raise SummaryError(self.error)
+        return self.notes
+
+
+HUB_LOGIN = "hf_fixture"
+"""A made-up Hugging Face token."""
+
+
+@dataclass
+class FakeHub:
+    """Hugging Face without the network: a token, an access answer, and cached files."""
+
+    token: str | None = HUB_LOGIN
+    access: Access = Access.GRANTED
+    cached: set[tuple[str, str]] = field(default_factory=set[tuple[str, str]])
+    stored: list[str] = field(default_factory=list[str])
+
+    def hub(self, models_root: Path) -> HuggingFace:
+        def store(token: str) -> None:
+            self.stored.append(token)
+            self.token = token
+
+        return HuggingFace(
+            check_access=lambda _token: self.access,
+            store_token=store,
+            token=lambda: self.token,
+            cached=lambda repo, name: (repo, name) in self.cached,
+            models_root=models_root,
+        )
+
+
+def read_only_settings(settings: Settings) -> None:
+    """Stands in for saving settings to a file that cannot be written."""
+    del settings
+    msg = "settings.json is read-only"
+    raise PermissionError(msg)

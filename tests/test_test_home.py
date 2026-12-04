@@ -1,0 +1,55 @@
+"""The temporary home every test runs against (see conftest.py)."""
+
+import os
+import tempfile
+from pathlib import Path
+
+import platformdirs
+import pytest
+
+from pyscribe.engine.models import models_dir
+from pyscribe.storage.settings import Settings, default_settings_path
+
+
+def _unused_home() -> Path:
+    return Path(os.environ["HOME"]).parent
+
+
+def test_default_stores_point_into_the_unused_home() -> None:
+    home = _unused_home()
+    assert home.name.startswith("pyscribe-unused-home-")
+    assert home.parent == Path(tempfile.gettempdir())
+
+    for path in (default_settings_path(), models_dir(), Settings().save_dir):
+        assert path.is_relative_to(home), path
+    assert Path(os.environ["HF_HOME"]).is_relative_to(home)
+    assert platformdirs.user_documents_path().is_relative_to(home)
+
+
+@pytest.mark.parametrize("variable", ["MPLCONFIGDIR", "PULSE_COOKIE"])
+def test_library_files_go_to_a_test_folder_outside_the_home(variable: str) -> None:
+    """Matplotlib keeps a cache and libpulse writes its cookie wherever they are told."""
+    path = Path(os.environ[variable])
+
+    assert path.parent.name.startswith("pyscribe-test-caches-")
+    assert not path.is_relative_to(_unused_home())
+
+
+def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pytester) -> None:
+    pytester.makeconftest((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
+    pytester.makepyfile(
+        test_careless="""
+        import platformdirs
+
+
+        def test_saves_settings_in_the_default_place():
+            folder = platformdirs.user_config_path("PyScribe")
+            folder.mkdir(parents=True)
+            (folder / "settings.json").write_text("{}")
+        """
+    )
+
+    result = pytester.runpytest_subprocess("-p", "no:randomly")
+
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["*wrote into the default home*settings.json*"])

@@ -19,7 +19,14 @@ from typing import Protocol
 import numpy as np
 import soundfile as sf
 
-from pyscribe.audio.backend import AudioBackend, Block, Clock, InputStream, MonotonicClock
+from pyscribe.audio.backend import (
+    RECONNECT_EVERY_S,
+    AudioBackend,
+    Block,
+    Clock,
+    InputStream,
+    MonotonicClock,
+)
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, track_labels
@@ -63,6 +70,8 @@ class _Track:
     stream: InputStream
     heard_at: float
     """Monotonic time of the last block delivered (or of opening, before the first one)."""
+    retried_at: float
+    """Monotonic time of the last attempt to open the device (or of opening it)."""
     written: int = 0
     open: bool = True
 
@@ -211,6 +220,22 @@ class Recorder:
                     self._drain(session, track)
                     if not session.timeline.paused:
                         self._pad_to(session, track, at=now, tolerance=self._tolerance(track))
+                    due = now - track.retried_at >= RECONNECT_EVERY_S
+                    if due and not _failed(session) and track.lost(now):
+                        self._reconnect(track, now)
+
+    def _reconnect(self, track: _Track, now: float) -> None:
+        track.retried_at = now
+        blocks = track.blocks
+        try:
+            stream = self._backend.open_stream(track.device, lambda b, t: blocks.put((b, t)))
+        except OSError as error:
+            logger.info("%s is still unavailable: %s", track.device.name, error)
+            return
+        # It counts as back once audio arrives (see `lost`), so a dead device does not flap.
+        track.stream.close()
+        track.stream = stream
+        logger.info("Opened %s again", track.device.name)
 
     def _pump_forever(self) -> None:
         while not self._stop_loop.wait(PUMP_INTERVAL_S):
@@ -240,7 +265,8 @@ class Recorder:
         except BaseException:
             stream.close()
             raise
-        track = _Track(device, info, writer, blocks, stream, heard_at=self._clock.now())
+        now = self._clock.now()
+        track = _Track(device, info, writer, blocks, stream, heard_at=now, retried_at=now)
         session.tracks.append(track)
         return track
 
@@ -364,6 +390,11 @@ class Recorder:
             msg = "No recording is running."
             raise InvalidTransitionError(msg)
         return self._session
+
+
+def _failed(session: _Session) -> bool:
+    """Read anew: writing a block can fail the session in the middle of a pump."""
+    return session.failure is not None
 
 
 def _unique_kinds(session: _Session) -> list[TrackKind]:

@@ -5,21 +5,196 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_PYTHON: "3.12"
 
 jobs:
-  check:
-    # Recording needs WASAPI, so the app and its tests are Windows-only.
-    runs-on: windows-latest
+  checks:
+    name: ${{ matrix.session }}
+    strategy:
+      fail-fast: false
+      matrix:
+        session: [lint, types, alone, lowest, package]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          python-version: "3.12"
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
           enable-cache: true
-      - name: Install (CPU build of PyTorch; the tests need no GPU)
-        run: uv sync --extra cpu --locked
-      - name: Gate (format, lint, types, architecture, tests)
-        run: uv run poe check
+      - name: nox -s ${{ matrix.session }}
+        env:
+          SESSION: ${{ matrix.session }}
+        run: uv run --only-group=nox nox -s "$SESSION"
+
+  tests:
+    name: tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: true
+      - name: All tests with 100 % line and branch coverage
+        run: uv run --only-group=nox nox -s tests
+
+  audio:
+    # Windows runners have no audio service; the Windows adapter is tested with fakes and on
+    # real machines.
+    name: audio devices (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            devices: "input:BlackHole 2ch,output:BlackHole 2ch"
+            output: "BlackHole 2ch"
+          - os: ubuntu-latest
+            devices: "input:PyScribe-Mic,output:PyScribe-Speaker"
+            output: "PyScribe-Speaker"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: true
+      - name: Virtual audio device (BlackHole)
+        if: runner.os == 'macOS'
+        run: |
+          brew install --cask blackhole-2ch
+          sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod
+      - name: Allow System Audio Recording, as a user does once in System Settings
+        if: runner.os == 'macOS'
+        run: |
+          # The image grants the microphone to what the runner starts; grant system audio (Core
+          # Audio taps) to the same clients, copying whatever columns this macOS version has.
+          for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" \
+                    "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            [ -f "$db" ] || continue  # sqlite3 would create an empty one
+            sudo sqlite3 "$db" "
+              CREATE TEMP TABLE grant_copy AS
+                SELECT * FROM access WHERE service = 'kTCCServiceMicrophone';
+              UPDATE grant_copy SET service = 'kTCCServiceAudioCapture';
+              INSERT OR REPLACE INTO access SELECT * FROM grant_copy;
+              SELECT service, client FROM access
+                WHERE service IN ('kTCCServiceMicrophone', 'kTCCServiceAudioCapture');"
+          done
+          sudo killall tccd
+      - name: Virtual audio devices (PulseAudio null sink, its monitor as a microphone)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=pyscribe_speaker sink_properties=device.description=PyScribe-Speaker
+          pactl load-module module-remap-source master=pyscribe_speaker.monitor source_name=pyscribe_mic source_properties=device.description=PyScribe-Mic
+      - name: Record a played tone through PyScribe's audio adapter
+        env:
+          PYSCRIBE_TEST_DEVICES: ${{ matrix.devices }}
+          PYSCRIBE_TEST_OUTPUT: ${{ matrix.output }}
+        run: uv run --only-group=nox nox -s audio
+
+  required:
+    # The one required check: it passes only if every job above passed.
+    if: always()
+    needs: [checks, tests, audio]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          TESTS: ${{ needs.tests.result }}
+          AUDIO: ${{ needs.audio.result }}
+        run: test "$CHECKS" = success && test "$TESTS" = success && test "$AUDIO" = success
+
+  release-plan:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [required]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: false  # what is published is built without restored caches
+      - name: Is this commit a release? (CHANGELOG dates the version, PyPI lacks it)
+        id: plan
+        run: uv run --no-project --with httpx2 python scripts/release.py plan --notes notes.md >> "$GITHUB_OUTPUT"
+      - name: Build
+        if: steps.plan.outputs.release == 'true'
+        run: uv build --no-sources
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: steps.plan.outputs.release == 'true'
+        with:
+          name: release
+          path: |
+            dist/
+            notes.md
+
+  publish:
+    needs: release-plan
+    if: needs.release-plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pyscribe-app
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+
+  github-release:
+    needs: [release-plan, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release
+      - name: Tag and GitHub release with the changelog section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release-plan.outputs.version }}
+        run: >-
+          gh release create "v$VERSION" dist/*
+          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
+          --title "PyScribe $VERSION" --notes-file notes.md

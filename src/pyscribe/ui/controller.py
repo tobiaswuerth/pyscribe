@@ -1,10 +1,12 @@
 """Everything the UI can do, without any UI toolkit, so it is testable on its own."""
 
-from collections.abc import Callable
-from contextlib import ExitStack
-from dataclasses import dataclass
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Protocol
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.audio.importer import import_audio
@@ -13,8 +15,18 @@ from pyscribe.audio.recorder import Recorder, RecorderStatus
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED, JobStatus
+from pyscribe.domain.notes import (
+    TITLE_MAX,
+    RunNotes,
+    Summary,
+    SummaryModel,
+    clean_title,
+    markdown_note,
+    speaker_count,
+    word_count,
+)
 from pyscribe.domain.runs import RunInfo
-from pyscribe.domain.transcript import format_transcript
+from pyscribe.domain.transcript import Transcript, format_transcript
 from pyscribe.domain.transcription import (
     LANGUAGES,
     PRESETS,
@@ -24,11 +36,18 @@ from pyscribe.domain.transcription import (
     default_preset,
     preset,
 )
+from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL, Access, HuggingFace
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.runs import RunEntry, RunStore
 from pyscribe.storage.settings import Backend, Settings, SettingsStore, TranscriptionSettings
+from pyscribe.summary.claude_cli import ClaudeCli, Notes
+from pyscribe.ui.formatting import format_created
+
+
+class Summarizer(Protocol):
+    def summarize(self, transcript: str, model: SummaryModel) -> Notes: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +60,8 @@ class Services:
     settings_store: SettingsStore
     now: Callable[[], datetime]
     local_runner: Callable[[], Runner] = LocalRunner
+    summarizer: Summarizer = field(default_factory=ClaudeCli)
+    hub: HuggingFace = field(default_factory=HuggingFace)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +70,34 @@ class RunView:
     info: RunInfo | None
     problem: str | None
     status: JobStatus | None
-    recording: bool
+    recording: RecorderState | None
+    """The recorder's state while it records this entry, else None."""
+    notes: RunNotes = field(default_factory=RunNotes)
+
+    @property
+    def title(self) -> str:
+        if self.notes.title:
+            return self.notes.title
+        return format_created(self.info.created) if self.info else self.id
+
+
+@dataclass(frozen=True, slots=True)
+class Setup:
+    """What a local transcription still needs before it can run."""
+
+    model: ModelPreset
+    model_ready: bool
+    """The model's files are downloaded (otherwise the first transcription downloads them)."""
+    speakers_ready: bool
+    """Speaker separation is off, runs on a worker, or a Hugging Face token is stored."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunDetails:
+    transcript: Transcript | None
+    words: int
+    speakers: int
+    audio_bytes: int
 
 
 class AppController:
@@ -59,6 +107,8 @@ class AppController:
         services.store.root = self.settings.save_dir
         self.devices: list[AudioDevice] = []
         self.selected: set[str] = set(self.settings.selected_devices)
+        self._summaries = threading.Lock()
+        self._summarizing: set[str] = set()
 
     # Devices -----------------------------------------------------------------------------------
 
@@ -71,7 +121,8 @@ class AppController:
             self._s.monitor.watch(self.devices)
 
     def levels(self) -> dict[str, float]:
-        """Live meter level 0..1 of every device, recording or not."""
+        """Live meter level 0..1 of every device, recording or not; revives stopped meters."""
+        self._s.monitor.revive()
         return self._s.monitor.levels()
 
     def device_problems(self) -> dict[str, str]:
@@ -209,20 +260,68 @@ class AppController:
     # Runs --------------------------------------------------------------------------------------
 
     def runs(self) -> list[RunView]:
+        return self._views(self._s.store.list_runs())
+
+    def run(self, run_id: str) -> RunView | None:
+        """One recording, without reading the others; None once it is gone."""
+        entry = self._s.store.entry(run_id)
+        return None if entry is None else self._views([entry])[0]
+
+    def _views(self, entries: list[RunEntry]) -> list[RunView]:
         statuses = self._s.jobs.statuses()
-        recording = self._s.recorder.status().run_id
+        recorder = self._s.recorder.status()
         return [
-            RunView(e.id, e.info, e.problem, statuses.get(e.id), e.id == recording)
-            for e in self._s.store.list_runs()
+            RunView(
+                e.id,
+                e.info,
+                e.problem,
+                statuses.get(e.id),
+                recorder.state if e.id == recorder.run_id else None,
+                e.notes,
+            )
+            for e in entries
         ]
 
     def job_statuses(self) -> dict[str, JobStatus]:
         return self._s.jobs.statuses()
 
+    def setup(self) -> Setup:
+        options = self.transcription.options
+        local = self.transcription.backend == "local"
+        return Setup(
+            model=preset(options.model),
+            model_ready=self._s.hub.model_ready(preset(options.model)),
+            speakers_ready=not (local and options.diarize) or self._s.hub.token() is not None,
+        )
+
+    def connect_hugging_face(self, token: str) -> None:
+        """Check that the token may download the speaker model, then store it."""
+        token = token.strip()
+        if not token:
+            msg = f"Paste a Hugging Face access token (create one at {TOKENS_URL})."
+            raise ValueError(msg)
+        access = self._s.hub.check_access(token)
+        if access is Access.TERMS_NOT_ACCEPTED:
+            msg = (
+                "The token works, but its account has not accepted the speaker model's terms "
+                f"yet: open {TERMS_URL}, accept them, then check again."
+            )
+            raise ValueError(msg)
+        if access is Access.REJECTED:
+            msg = f"Hugging Face says this token is not valid. Create a read token at {TOKENS_URL}."
+            raise ValueError(msg)
+        self._s.hub.store_token(token)
+
     def transcribe(self, run_id: str, model: str | None = None) -> None:
         """Queue a run with the saved options, or with another model for just this run."""
         if self._s.store.load_info(run_id).audio_deleted:
             msg = "The audio of this recording was deleted, so it cannot be transcribed again."
+            raise InvalidTransitionError(msg)
+        if not self.setup().speakers_ready:
+            msg = (
+                "Separating speakers needs a free Hugging Face token. Add it under Settings, "
+                f"Speaker separation (account: {SIGNUP_URL}), or turn speaker separation off."
+            )
             raise InvalidTransitionError(msg)
         options = self.transcription.options
         if model is not None:
@@ -235,6 +334,76 @@ class AppController:
     def transcript_text(self, run_id: str) -> str | None:
         transcript = self._s.store.load_transcript(run_id)
         return None if transcript is None else format_transcript(transcript)
+
+    def details(self, run_id: str) -> RunDetails:
+        transcript = self._s.store.load_transcript(run_id)
+        return RunDetails(
+            transcript=transcript,
+            words=word_count(transcript) if transcript else 0,
+            speakers=speaker_count(transcript) if transcript else 0,
+            audio_bytes=self._s.store.audio_bytes(run_id),
+        )
+
+    def set_title(self, run_id: str, title: str) -> None:
+        """Name an entry; a blank title shows its date again."""
+        title = clean_title(title)
+        if len(title) > TITLE_MAX:
+            msg = f"Keep the title at most {TITLE_MAX} characters."
+            raise ValueError(msg)
+        notes = self._s.store.load_notes(run_id)
+        self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
+
+    @property
+    def summary_model(self) -> SummaryModel:
+        return self.settings.summary_model
+
+    def set_summary_model(self, model: SummaryModel) -> None:
+        self._save(self.settings.model_copy(update={"summary_model": model}))
+
+    def summarize(self, run_id: str) -> RunNotes:
+        """Have Claude summarize the transcript; the summary names an entry that has no title yet.
+
+        Blocks for seconds to minutes; the UI calls it off its event loop.
+        """
+        transcript = self._s.store.load_transcript(run_id)
+        if transcript is None:
+            msg = "Transcribe the recording first; Claude summarizes the transcript."
+            raise InvalidTransitionError(msg)
+        with self._summary_slot(run_id):
+            model = self.summary_model
+            written = self._s.summarizer.summarize(format_transcript(transcript), model)
+            # Read now: the title may have changed meanwhile.
+            notes = self._s.store.load_notes(run_id)
+            summary = Summary(markdown=written.markdown, model=model, created=self._s.now())
+            title = notes.title or clean_title(written.title)[:TITLE_MAX].strip() or None
+            updated = notes.model_copy(update={"summary": summary, "title": title})
+            self._s.store.save_notes(run_id, updated)
+        return updated
+
+    @contextmanager
+    def _summary_slot(self, run_id: str) -> Iterator[None]:
+        """Let one summary of a run be in flight, however many windows ask for it."""
+        with self._summaries:
+            if run_id in self._summarizing:
+                msg = "Claude is already summarizing this recording; wait for it to finish."
+                raise InvalidTransitionError(msg)
+            self._summarizing.add(run_id)
+        try:
+            yield
+        finally:
+            with self._summaries:
+                self._summarizing.discard(run_id)
+
+    def markdown(self, run_id: str) -> str:
+        """Render the entry as a Markdown note (front matter, summary, transcript)."""
+        info = self._s.store.load_info(run_id)
+        notes = self._s.store.load_notes(run_id)
+        return markdown_note(
+            title=notes.title or format_created(info.created),
+            info=info,
+            transcript=self._s.store.load_transcript(run_id),
+            summary=notes.summary,
+        )
 
     def run_dir(self, run_id: str) -> Path:
         return self._s.store.run_dir(run_id)

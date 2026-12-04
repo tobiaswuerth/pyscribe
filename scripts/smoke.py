@@ -1,7 +1,7 @@
 """End-to-end smoke test of every user-facing feature with real devices, models and HTTP.
 
-    uv run poe smoke                 # needs the gpu extra, a CUDA GPU and audio devices
-    uv run poe smoke --skip gpu cpu  # skip steps by name (see STEPS)
+    uv run nox -s smoke                    # needs a CUDA GPU and audio devices
+    uv run nox -s smoke -- --skip gpu cpu  # skip steps by name (see STEPS)
 
 Recordings go to a temporary folder that is deleted afterwards. The first run downloads the
 models and the German and English FLEURS clips (about 9 GB in total).
@@ -30,8 +30,8 @@ import uvicorn
 from fleurs import clips, normalise
 
 from pyscribe.audio.importer import import_audio
+from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
-from pyscribe.audio.wasapi import WasapiBackend
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
@@ -120,7 +120,7 @@ class Smoke:
 
 
 def step_devices(smoke: Smoke) -> None:
-    devices = WasapiBackend().list_devices()
+    devices = default_backend().list_devices()
     inputs = [d.name for d in devices if d.kind is DeviceKind.INPUT]
     outputs = [d.name for d in devices if d.kind is DeviceKind.OUTPUT]
     print(f"      microphones: {inputs or 'none connected'}; speakers: {outputs}")
@@ -131,7 +131,7 @@ def step_devices(smoke: Smoke) -> None:
 
 def step_recording(smoke: Smoke) -> None:
     """Record one microphone (if any is connected) and one speaker together."""
-    backend = WasapiBackend()
+    backend = default_backend()
     devices = backend.list_devices()
     chosen = [
         d

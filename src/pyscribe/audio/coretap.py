@@ -1,0 +1,126 @@
+"""macOS speakers through Core Audio process taps (catap; macOS 14.2 or later).
+
+A tap reads what a device plays without changing its output. macOS asks once for the "System
+Audio Recording" permission (granted to the terminal when started from one) while the tap starts;
+until it is answered the start blocks, so PyScribe gives up after START_TIMEOUT_S with the fix.
+"""
+
+import logging
+import threading
+
+import catap
+import numpy as np
+import sounddevice as sd
+
+from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock
+from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
+
+_FLOAT32_BITS = 32
+START_TIMEOUT_S = 10.0
+PERMISSION_HELP = (
+    "Allow PyScribe (or the terminal that started it) under System Settings > Privacy & Security "
+    "> Screen & System Audio Recording, then try again."
+)
+logger = logging.getLogger(__name__)
+
+
+class TapStream:
+    def __init__(self, session: catap.RecordingSession) -> None:
+        self._session = session
+        self._closed = False
+
+    @property
+    def active(self) -> bool:
+        return not self._closed and self._session.is_recording and not self._session.capture_failed
+
+    def close(self) -> None:
+        """Destroy the tap. Never raises, so stopping a recording always finishes."""
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self._session.close()
+        except Exception:
+            logger.exception("Core Audio tap did not close cleanly")
+
+
+class CoreAudioTapBackend:
+    def __init__(self, clock: Clock | None = None) -> None:
+        self._clock = clock or MonotonicClock()
+
+    def list_devices(self) -> list[AudioDevice]:
+        """Output devices as Core Audio names them; their nominal rate is the tap's rate."""
+        found: list[AudioDevice] = []
+        for info in sd.query_devices():
+            channels = int(info["max_output_channels"])
+            if channels < 1:
+                continue
+            name = str(info["name"])
+            found.append(
+                AudioDevice(
+                    id=device_id(DeviceKind.OUTPUT, name),
+                    name=name,
+                    kind=DeviceKind.OUTPUT,
+                    sample_rate=int(info["default_samplerate"]),
+                    channels=channels,
+                )
+            )
+        return found
+
+    def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> TapStream:
+        clock = self._clock
+        warned = threading.Event()
+
+        def on_buffer(buffer: catap.AudioBuffer) -> None:
+            fmt = buffer.format
+            if (
+                not fmt.is_float
+                or fmt.bits_per_sample != _FLOAT32_BITS
+                or (round(fmt.sample_rate) != device.sample_rate)
+            ):
+                if not warned.is_set():
+                    warned.set()
+                    logger.error("%s delivers an unexpected format: %s", device.name, fmt)
+                return
+            samples = np.frombuffer(buffer.data, dtype=np.float32)
+            frames = samples.reshape(buffer.frame_count, fmt.num_channels)
+            on_block(frames.mean(axis=1, dtype=np.float32), clock.now())
+
+        try:
+            session = catap.record_device(device.name, on_buffer=on_buffer)
+        except Exception as error:
+            msg = f"Cannot record what {device.name} plays: {error}"
+            raise OSError(msg) from error
+        _start(session, device.name)
+        return TapStream(session)
+
+
+def _start(session: catap.RecordingSession, name: str) -> None:
+    """Start the tap, or give up after START_TIMEOUT_S and close it whenever it does start."""
+    done, abandoned, lock = threading.Event(), threading.Event(), threading.Lock()
+    failure: list[str] = []
+
+    def run() -> None:
+        try:
+            session.start()
+        except Exception as error:
+            logger.exception("The Core Audio tap for %s did not start", name)
+            failure.append(str(error))
+        with lock:
+            if abandoned.is_set() and not failure:
+                TapStream(session).close()
+            done.set()
+
+    threading.Thread(target=run, name=f"tap-start:{name}", daemon=True).start()
+    done.wait(START_TIMEOUT_S)
+    with lock:
+        if not done.is_set():
+            abandoned.set()
+            msg = (
+                f"macOS did not let PyScribe record what {name} plays within "
+                f"{START_TIMEOUT_S:.0f} s. {PERMISSION_HELP}"
+            )
+            raise OSError(msg)
+    if failure:
+        msg = f"Cannot record what {name} plays: {failure[0]}"
+        raise OSError(msg)

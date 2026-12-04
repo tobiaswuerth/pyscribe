@@ -1,0 +1,127 @@
+"""Linux microphones and speakers through PulseAudio or PipeWire (via SoundCard).
+
+The sound server mixes streams, so other apps keep using a device while PyScribe records it.
+Speakers are recorded from their monitor source.
+"""
+
+import logging
+import threading
+from contextlib import AbstractContextManager
+from typing import Protocol
+
+import numpy as np
+import numpy.typing as npt
+import soundcard as sc
+
+from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock
+from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
+
+SAMPLE_RATE = 48_000
+"""The sound server resamples every device to this rate."""
+_BLOCK_FRAMES = SAMPLE_RATE // 50
+_MONITOR_PREFIX = "Monitor of "
+_OPEN_TIMEOUT_S = 5.0
+_CLOSE_TIMEOUT_S = 3.0
+logger = logging.getLogger(__name__)
+
+
+class _Recorder(Protocol):
+    def record(self, numframes: int) -> npt.NDArray[np.float32]: ...
+
+
+class _Source(Protocol):
+    """A SoundCard microphone or speaker monitor (its class is private)."""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def channels(self) -> int: ...
+    @property
+    def isloopback(self) -> bool: ...
+    def recorder(
+        self, samplerate: int, channels: int, blocksize: int
+    ) -> AbstractContextManager[_Recorder]: ...
+
+
+class PulseStream:
+    """Reads one source on its own thread; SoundCard only offers blocking reads."""
+
+    def __init__(
+        self, source: _Source, channels: int, on_block: BlockCallback, clock: Clock
+    ) -> None:
+        self._source = source
+        self._channels = channels
+        self._on_block = on_block
+        self._clock = clock
+        self._stop = threading.Event()
+        self._opened = threading.Event()
+        self._error: str | None = None
+        self._thread = threading.Thread(target=self._read, name=f"pulse:{source.name}", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+        if not self._opened.wait(_OPEN_TIMEOUT_S):
+            self.close()
+            msg = f"{self._source.name} did not start within {_OPEN_TIMEOUT_S:.0f} s."
+            raise OSError(msg)
+        if self._error is not None:
+            raise OSError(self._error)
+
+    @property
+    def active(self) -> bool:
+        return self._thread.is_alive() and not self._stop.is_set()
+
+    def close(self) -> None:
+        """Stop reading. Never raises; a read blocked in the sound server is left to time out."""
+        self._stop.set()
+        if self._thread.is_alive() and self._thread is not threading.current_thread():
+            self._thread.join(_CLOSE_TIMEOUT_S)
+
+    def _read(self) -> None:
+        try:
+            with self._source.recorder(
+                samplerate=SAMPLE_RATE, channels=self._channels, blocksize=_BLOCK_FRAMES
+            ) as recorder:
+                self._opened.set()
+                while not self._stop.is_set():
+                    data = recorder.record(numframes=_BLOCK_FRAMES)
+                    self._on_block(data.mean(axis=1, dtype=np.float32), self._clock.now())
+        except Exception as error:
+            # SoundCard reports sound-server failures as RuntimeError or AssertionError.
+            logger.exception("Recording from %s stopped", self._source.name)
+            self._error = f"{self._source.name}: {error}"
+        finally:
+            self._opened.set()
+
+
+class PulseBackend:
+    def __init__(self, clock: Clock | None = None) -> None:
+        self._clock = clock or MonotonicClock()
+
+    def list_devices(self) -> list[AudioDevice]:
+        return [device for device, _ in _scan()]
+
+    def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> PulseStream:
+        source = next((s for d, s in _scan() if d.id == device.id), None)
+        if source is None:
+            msg = f"Audio device {device.name!r} is no longer available. Refresh the device list."
+            raise OSError(msg)
+        stream = PulseStream(source, device.channels, on_block, self._clock)
+        stream.start()
+        return stream
+
+
+def _scan() -> list[tuple[AudioDevice, _Source]]:
+    found: list[tuple[AudioDevice, _Source]] = []
+    for source in sc.all_microphones(include_loopback=True):
+        kind = DeviceKind.OUTPUT if source.isloopback else DeviceKind.INPUT
+        name = source.name.removeprefix(_MONITOR_PREFIX) if source.isloopback else source.name
+        device = AudioDevice(
+            id=device_id(kind, name),
+            name=name,
+            kind=kind,
+            sample_rate=SAMPLE_RATE,
+            channels=int(source.channels),
+        )
+        found.append((device, source))
+    return found

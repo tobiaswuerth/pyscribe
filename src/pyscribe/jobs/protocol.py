@@ -9,15 +9,28 @@ GET    /v1/health               -> {"status": "ok"} (no token needed)
 Every other request needs `Authorization: Bearer <token>`.
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from pyscribe.domain.formats import STORED
 from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.storage.runs import (
+    INFO_FILE,
+    NOTES_FILE,
+    STATUS_FILE,
+    TRANSCRIPT_JSON,
+    TRANSCRIPT_TXT,
+)
 
 API = "/v1"
 AUTH_ENV_VAR = "PYSCRIBE_WORKER_TOKEN"
 # Unassigned at IANA and below the Windows dynamic port range (49152 and up).
 DEFAULT_PORT = 41738
+MAX_TRACK_NAME = 128
+RESERVED_TRACK_NAMES = frozenset(
+    name.casefold()
+    for name in (INFO_FILE, NOTES_FILE, STATUS_FILE, TRANSCRIPT_JSON, TRANSCRIPT_TXT)
+)
+"""Files the worker writes into a job's folder itself (compared case-insensitively)."""
 
 
 class Manifest(BaseModel):
@@ -26,6 +39,18 @@ class Manifest(BaseModel):
     options: TranscriptionOptions
     tracks: tuple[str, ...] = Field(min_length=1)
     """File names of the uploaded tracks (one `files` part each)."""
+
+    @field_validator("tracks")
+    @classmethod
+    def _usable_track_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        for name in names:
+            if len(name) > MAX_TRACK_NAME:
+                msg = f"Track file names are limited to {MAX_TRACK_NAME} characters."
+                raise ValueError(msg)
+            if name.casefold() in RESERVED_TRACK_NAMES:
+                msg = f"Track file name {name!r} is reserved for the job's own files; rename it."
+                raise ValueError(msg)
+        return names
 
 
 class Created(BaseModel):

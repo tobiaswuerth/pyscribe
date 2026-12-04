@@ -1,0 +1,179 @@
+"""Summarize a transcript with the user's own Claude Code login (`claude -p`).
+
+Runs as plain text generation: no tools, no MCP servers, no settings or memory files, nothing saved
+to Claude Code's history, in an empty folder so no project instructions apply.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Sequence
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+from pyscribe.domain.notes import SummaryModel, clean_title
+
+TIMEOUT_S = 600.0
+_REAP_S = 10.0
+"""How long to wait for the pipes to close after the process tree was killed."""
+_SIGKILL = 9
+MAX_BUDGET_USD = 2.0
+"""Hard cap per summary; a two-hour meeting costs a few cents with Sonnet."""
+_SCHEMA = {
+    "type": "object",
+    "properties": {"title": {"type": "string"}, "summary_markdown": {"type": "string"}},
+    "required": ["title", "summary_markdown"],
+    "additionalProperties": False,
+}
+SYSTEM_PROMPT = (
+    "You turn meeting and lecture transcripts into notes. Reply in the language of the "
+    "transcript. Give a title of at most eight words, and a Markdown summary with the sections "
+    "'Summary' (a few sentences), 'Decisions', 'Action items' (owner and due date when said) and "
+    "'Open questions'; leave out sections with nothing to say. Use '##' headings. Speaker labels "
+    "like 'Speaker 1' are placeholders: use names only when the transcript states them. Never "
+    "invent facts."
+)
+INSTRUCTION = "Write notes for the transcript given on standard input."
+INSTALL_HELP = (
+    "Install Claude Code (https://claude.com/claude-code) and run `claude` once to log in, "
+    "then try again."
+)
+
+
+class SummaryError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Notes:
+    title: str
+    markdown: str
+
+
+class ClaudeCli:
+    def __init__(self, command: Sequence[str] | None = None) -> None:
+        """`command` is the argv prefix that starts Claude Code; found on the PATH by default."""
+        self._command = list(command) if command is not None else None
+
+    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
+        argv = [
+            *self._resolve(),
+            "-p",
+            INSTRUCTION,
+            "--model",
+            model,
+            "--output-format",
+            "json",
+            "--json-schema",
+            json.dumps(_SCHEMA),
+            "--system-prompt",
+            SYSTEM_PROMPT,
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "",
+            "--no-session-persistence",
+            "--max-budget-usd",
+            str(MAX_BUDGET_USD),
+        ]
+        # Claude Code prefers an API key from the environment over the user's login.
+        env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+        with tempfile.TemporaryDirectory(prefix="pyscribe-summary-") as empty:
+            try:
+                done = _run(argv, transcript.encode("utf-8"), cwd=empty, env=env)
+            except subprocess.TimeoutExpired as error:
+                msg = f"Claude did not answer within {TIMEOUT_S / 60:g} min; try again."
+                raise SummaryError(msg) from error
+        return _notes(done)
+
+    def _resolve(self) -> list[str]:
+        if self._command is not None:
+            return self._command
+        found = shutil.which("claude")
+        if found is None:
+            msg = f"The `claude` command was not found. {INSTALL_HELP}"
+            raise SummaryError(msg)
+        return [found]
+
+
+def _spawn(
+    argv: list[str], *, cwd: str | None = None, env: dict[str, str] | None = None
+) -> subprocess.Popen[bytes]:
+    """Start a program with all three pipes, in a session of its own so its tree ends at once."""
+    return subprocess.Popen(  # noqa: S603 - argv list, no shell; the program is Claude Code
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=cwd,
+        env=env,
+        start_new_session=True,
+    )
+
+
+def _run(
+    argv: list[str], data: bytes, *, cwd: str, env: dict[str, str]
+) -> subprocess.CompletedProcess[bytes]:
+    """Run to the end, or after TIMEOUT_S end the program and everything it started.
+
+    A `.cmd` or shell-script shim (what an npm install gives) makes a shell the child, and killing
+    only that leaves the real program holding the pipes open.
+    """
+    process = _spawn(argv, cwd=cwd, env=env)
+    try:
+        out, err = process.communicate(data, timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        _kill_tree(process.pid)
+        process.communicate(timeout=_REAP_S)
+        raise
+    return subprocess.CompletedProcess(argv, process.returncode, out, err)
+
+
+def _kill_posix(pid: int) -> None:
+    """End the group the program leads: _spawn gave it a session, so its pid is the group id."""
+    with suppress(ProcessLookupError):
+        os.kill(-pid, _SIGKILL)
+
+
+def _kill_windows(pid: int) -> None:
+    taskkill = Path(os.environ.get("SYSTEMROOT", "C:\\Windows")) / "System32" / "taskkill.exe"
+    _spawn([str(taskkill), "/T", "/F", "/PID", str(pid)]).communicate(timeout=_REAP_S)
+
+
+_kill_tree = _kill_windows if os.name == "nt" else _kill_posix
+
+
+def _unexpected(reply: object) -> SummaryError:
+    msg = f"Claude returned an unexpected answer ({type(reply).__name__}); try again."
+    return SummaryError(msg)
+
+
+def _notes(done: subprocess.CompletedProcess[bytes]) -> Notes:
+    out = done.stdout.decode("utf-8", "replace")
+    try:
+        reply = json.loads(out)
+    except json.JSONDecodeError:
+        detail = (done.stderr.decode("utf-8", "replace") or out).strip()[:500]
+        msg = f"Claude Code failed (exit code {done.returncode}): {detail}"
+        raise SummaryError(msg) from None
+    if not isinstance(reply, dict):
+        raise _unexpected(reply)
+    structured = reply.get("structured_output")
+    if reply.get("is_error") or not isinstance(structured, dict):
+        detail = str(reply.get("result") or reply.get("subtype") or "no answer").strip()[:500]
+        msg = f"Claude could not summarize: {detail}"
+        if "login" in detail.lower():
+            msg += f" {INSTALL_HELP}"
+        raise SummaryError(msg)
+    title, markdown = structured.get("title", ""), structured.get("summary_markdown", "")
+    if not isinstance(title, str) or not isinstance(markdown, str):
+        raise _unexpected(structured)
+    title, markdown = clean_title(title), markdown.strip()
+    if not title or not markdown:
+        msg = "Claude returned an empty summary; try again."
+        raise SummaryError(msg)
+    return Notes(title=title, markdown=markdown)

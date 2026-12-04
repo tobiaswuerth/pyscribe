@@ -22,7 +22,6 @@ CONFIGS = {"de": "de_de", "en": "en_us"}
 class Clip:
     path: Path
     text: str
-    sentence_id: str
 
 
 def clips(language: str = "de", limit: int | None = None) -> list[Clip]:
@@ -33,7 +32,7 @@ def clips(language: str = "de", limit: int | None = None) -> list[Clip]:
         _download(config)
     with tsv.open(encoding="utf-8") as handle:
         rows = list(csv.reader(handle, delimiter="\t"))
-    found = [Clip(audio / r[1], r[2], r[0]) for r in rows]
+    found = [Clip(audio / r[1], r[2]) for r in rows]
     return found[:limit] if limit is not None else found
 
 

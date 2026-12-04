@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING
 
 from nicegui import app, ui
 
+from pyscribe import __version__
 from pyscribe.audio.importer import recover_interrupted
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
-from pyscribe.audio.wasapi import WasapiBackend
 from pyscribe.jobs.manager import JobManager
 from pyscribe.storage.instance import AlreadyRunningError, hold_instance_lock
 from pyscribe.storage.runs import RunStore
@@ -19,7 +20,8 @@ from pyscribe.storage.settings import SettingsError, SettingsStore, default_sett
 from pyscribe.ui.controller import AppController, Services
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
-from pyscribe.ui.page import build_page
+from pyscribe.ui.page import Page
+from pyscribe.ui.security import protect
 
 if TYPE_CHECKING:
     from pyscribe.ui.ports import Dialogs
@@ -34,7 +36,7 @@ def local_now() -> datetime:
 def create_controller(settings_path: Path) -> AppController:
     settings_store = SettingsStore(settings_path)
     store = RunStore(settings_store.load().save_dir)
-    backend = WasapiBackend()
+    backend = default_backend()
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend),
@@ -55,6 +57,7 @@ def create_controller(settings_path: Path) -> AppController:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Record audio devices and transcribe them.")
+    parser.add_argument("--version", action="version", version=f"pyscribe {__version__}")
     parser.add_argument("--settings", type=Path, default=default_settings_path())
     parser.add_argument(
         "--mode",
@@ -82,11 +85,12 @@ def main(argv: list[str] | None = None) -> None:
 
 def _serve(controller: AppController, mode: str, port: int | None) -> None:
     app.on_shutdown(controller.shutdown)
+    protect(app)
     native = mode == "window"
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
 
     def root() -> None:
-        build_page(controller, dialogs, BrowserClipboard())
+        Page(controller, dialogs, BrowserClipboard()).render()
 
     ui.run(
         root,

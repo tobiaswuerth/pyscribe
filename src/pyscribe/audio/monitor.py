@@ -12,7 +12,14 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from pyscribe.audio.backend import AudioBackend, Block, Clock, InputStream, MonotonicClock
+from pyscribe.audio.backend import (
+    RECONNECT_EVERY_S,
+    AudioBackend,
+    Block,
+    Clock,
+    InputStream,
+    MonotonicClock,
+)
 from pyscribe.domain.devices import AudioDevice, meter_level
 
 WINDOW_S = 0.3
@@ -22,6 +29,9 @@ logger = logging.getLogger(__name__)
 
 @dataclass(slots=True)
 class _Meter:
+    device: AudioDevice
+    opened_at: float
+    """Monotonic time of the last attempt to open the device."""
     stream: InputStream | None = None
     problem: str | None = None
     recent: deque[tuple[float, float]] = field(default_factory=lambda: deque(maxlen=64))
@@ -51,12 +61,34 @@ class LevelMonitor:
                 with self._lock:
                     if device.id in self._meters:
                         continue
-                    meter = self._meters[device.id] = _Meter()
-                try:
-                    meter.stream = self._backend.open_stream(device, _Listener(meter, self._lock))
-                except OSError as error:
-                    logger.warning("Cannot meter %s: %s", device.name, error)
-                    meter.problem = str(error)
+                    meter = self._meters[device.id] = _Meter(device, self._clock.now())
+                self._open(meter)
+
+    def revive(self) -> None:
+        """Open again, at most every RECONNECT_EVERY_S, the meters whose stream stopped."""
+        now = self._clock.now()
+        with self._watching:
+            with self._lock:
+                due = [
+                    m
+                    for m in self._meters.values()
+                    if (m.stream is None or not m.stream.active)
+                    and now - m.opened_at >= RECONNECT_EVERY_S
+                ]
+            for meter in due:
+                meter.opened_at = now
+                if meter.stream is not None:
+                    meter.stream.close()
+                self._open(meter)
+
+    def _open(self, meter: _Meter) -> None:
+        try:
+            meter.stream = self._backend.open_stream(meter.device, _Listener(meter, self._lock))
+        except OSError as error:
+            logger.warning("Cannot meter %s: %s", meter.device.name, error)
+            meter.stream, meter.problem = None, str(error)
+        else:
+            meter.problem = None
 
     def close(self) -> None:
         self.watch([])

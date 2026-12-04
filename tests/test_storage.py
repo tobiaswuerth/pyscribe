@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.notes import RunNotes, Summary
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.storage.atomic import write_text_atomic
@@ -192,3 +193,117 @@ def test_deleting_a_run_removes_its_folder(tmp_path: Path) -> None:
 
     assert store.list_runs() == []
     assert not store.run_dir(run_id).exists()
+
+
+def test_notes_round_trip_and_default_to_empty(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run_with_transcript(store)
+    assert store.load_notes(run_id) == RunNotes()
+
+    notes = RunNotes(
+        title="Plan für Q1",
+        summary=Summary(markdown="## Summary\n\nÜbersicht.", model="haiku", created=CREATED),
+    )
+    store.save_notes(run_id, notes)
+
+    assert store.load_notes(run_id) == notes
+    [entry] = store.list_runs()
+    assert entry.notes == notes
+
+
+def test_unreadable_notes_are_reported_and_the_run_still_listed(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run_with_transcript(store)
+    (store.run_dir(run_id) / "notes.json").write_text("{broken", encoding="utf-8")
+
+    [entry] = store.list_runs()
+
+    assert entry.info == _info(run_id)
+    assert entry.notes == RunNotes()
+    assert entry.problem is not None
+    assert "notes.json" in entry.problem
+
+
+def test_audio_size_counts_the_track_files_that_exist(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run_with_transcript(store)  # one 5-byte track
+
+    assert store.audio_bytes(run_id) == 5
+    store.delete_audio(run_id)
+    assert store.audio_bytes(run_id) == 0
+    assert store.load_notes(run_id) == RunNotes()  # deleting audio keeps the notes
+
+
+def test_a_failed_atomic_write_keeps_the_old_file_and_leaves_no_temp_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "a.json"
+    write_text_atomic(target, "alt")
+
+    def refuse(self: Path, target: Path) -> Path:
+        del self, target
+        msg = "disk detached"
+        raise OSError(msg)
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(OSError, match="disk detached"):
+        write_text_atomic(target, "neu")
+
+    assert target.read_text(encoding="utf-8") == "alt"
+    assert [p.name for p in tmp_path.iterdir()] == ["a.json"]
+
+
+def test_run_folder_names_that_are_all_taken_report_that_no_folder_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = RunStore(tmp_path)
+    created: list[Path] = []
+    real_mkdir = Path.mkdir
+
+    def taken(self: Path, *, parents: bool = False, exist_ok: bool = False) -> None:
+        if parents:
+            real_mkdir(self, parents=True, exist_ok=exist_ok)
+            return
+        created.append(self)
+        raise FileExistsError(self)
+
+    monkeypatch.setattr(Path, "mkdir", taken)
+
+    with pytest.raises(
+        RunStoreError, match=r"Could not create a run folder for 2026-11-26_09-30-00"
+    ):
+        store.create_run_dir(CREATED)
+
+    assert [p.name for p in created[:3]] == [
+        "2026-11-26_09-30-00",
+        "2026-11-26_09-30-00-2",
+        "2026-11-26_09-30-00-3",
+    ]
+    assert len(created) == 999
+
+
+def test_one_run_is_read_by_its_id_and_is_none_once_gone(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id, _ = store.create_run_dir(CREATED)
+    assert store.entry(run_id) is None  # its recording.json is not written yet
+
+    store.save_info(_info(run_id))
+    entry = store.entry(run_id)
+    assert entry is not None
+    assert entry.info == _info(run_id)
+
+    store.delete_run(run_id)
+    assert store.entry(run_id) is None
+    assert store.entry("../" + run_id) is None
+
+
+def test_notes_are_stored_with_their_format_version(tmp_path: Path) -> None:
+    """Later versions read the version first, to upgrade older notes in place."""
+    store = RunStore(tmp_path)
+    run_id, _ = store.create_run_dir(CREATED)
+    store.save_info(_info(run_id))
+
+    store.save_notes(run_id, RunNotes(title="Weekly sync"))
+
+    stored = json.loads((store.run_dir(run_id) / "notes.json").read_text(encoding="utf-8"))
+    assert stored == {"version": 1, "title": "Weekly sync", "summary": None}

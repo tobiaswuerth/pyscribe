@@ -2,6 +2,7 @@
 
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
+from fractions import Fraction
 
 from pydantic import BaseModel
 
@@ -41,6 +42,8 @@ def assign_speakers(words: Sequence[Word], turns: Sequence[SpeakerTurn]) -> list
     """Give each word the speaker whose turn overlaps it most, else the nearest turn.
 
     Ties go to the earlier turn, then the smaller speaker name, so results are deterministic.
+    Times are compared exactly, as fractions: float subtraction could round two different
+    distances to one value.
     """
     if not turns:
         return [None] * len(words)
@@ -54,7 +57,7 @@ class _TurnIndex:
     def __init__(self, turns: Sequence[SpeakerTurn]) -> None:
         self.turns = sorted(turns, key=lambda t: (t.start, t.end, t.speaker))
         self.starts = [t.start for t in self.turns]
-        self.longest = max(t.end - t.start for t in self.turns)
+        self.longest = max(Fraction(t.end) - Fraction(t.start) for t in self.turns)
         # latest[i]: among turns[0..i], the one ending last (ties: earlier start, smaller name).
         self.latest: list[SpeakerTurn] = []
         for turn in self.turns:
@@ -65,8 +68,9 @@ class _TurnIndex:
         after = bisect_right(self.starts, word.end)
         # Every turn reaching the word starts no earlier than word.start - longest.
         candidates: list[SpeakerTurn] = []
+        earliest = Fraction(word.start) - self.longest
         index = after - 1
-        while index >= 0 and self.turns[index].start >= word.start - self.longest:
+        while index >= 0 and self.turns[index].start >= earliest:
             candidates.append(self.turns[index])
             index -= 1
         if after > 0:
@@ -76,9 +80,12 @@ class _TurnIndex:
             candidates.append(self.turns[index])
             index += 1
 
-        def rank(t: SpeakerTurn) -> tuple[float, float, float, str]:
-            overlap = max(min(word.end, t.end) - max(word.start, t.start), 0.0)
-            distance = max(t.start - word.end, word.start - t.end, 0.0)
+        word_start, word_end = Fraction(word.start), Fraction(word.end)
+
+        def rank(t: SpeakerTurn) -> tuple[Fraction, Fraction, float, str]:
+            start, end = Fraction(t.start), Fraction(t.end)
+            overlap = max(min(word_end, end) - max(word_start, start), Fraction(0))
+            distance = max(start - word_end, word_start - end, Fraction(0))
             return (-overlap, distance, t.start, t.speaker)
 
         return min(candidates, key=rank).speaker
@@ -122,6 +129,13 @@ def _utterance(words: Sequence[Word], speaker: str) -> Utterance:
         speaker=speaker,
         text=" ".join(w.text for w in words),
     )
+
+
+def format_duration(seconds: float) -> str:
+    total = max(int(seconds), 0)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
 
 
 def format_timestamp(seconds: float) -> str:

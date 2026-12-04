@@ -6,6 +6,7 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 from time import monotonic
+from typing import Literal, assert_type
 
 import httpx2
 from pydantic import ValidationError
@@ -68,6 +69,12 @@ class RemoteRunner:
             options=options,
             tracks=tuple(t.file for t in info.tracks),
         )
+        if not (self._token.isascii() and self._token.isprintable()):
+            msg = (
+                "The worker token contains line breaks, control or non-ASCII characters; "
+                "paste the token again in the settings."
+            )
+            raise RemoteError(msg)
         client = self._client()
         client.headers["Authorization"] = f"Bearer {self._token}"
         try:
@@ -131,7 +138,7 @@ class RemoteJob:
             logger.exception("Cancelling the remote job %s failed", self._url)
         self._close(delete=True)
 
-    def _event(self, status: JobStatus) -> EngineEvent | None:
+    def _event(self, status: JobStatus) -> EngineEvent:
         match status.state:
             case JobState.QUEUED:
                 return Progress("Waiting on the remote worker", 0.0)
@@ -142,7 +149,9 @@ class RemoteJob:
                 return Done(Transcript.model_validate_json(body.content))
             case JobState.FAILED:
                 return Failed(f"Remote worker: {status.error}")
-            case JobState.CANCELLED:
+            case _:
+                # Fails type checking once JobState gains a state not handled above.
+                assert_type(status.state, Literal[JobState.CANCELLED])
                 return Failed("The job was cancelled on the remote worker.")
 
     def _get(self, url: str, action: str) -> httpx2.Response:
