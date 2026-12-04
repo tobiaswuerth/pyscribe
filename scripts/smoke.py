@@ -1,7 +1,7 @@
 """End-to-end smoke test of every user-facing feature with real devices, models and HTTP.
 
-    uv run poe smoke                 # needs the gpu extra, a CUDA GPU and audio devices
-    uv run poe smoke --skip gpu cpu  # skip steps by name (see STEPS)
+    uv run nox -s smoke                    # needs a CUDA GPU and audio devices
+    uv run nox -s smoke -- --skip gpu cpu  # skip steps by name (see STEPS)
 
 Recordings go to a temporary folder that is deleted afterwards. The first run downloads the
 models and the German and English FLEURS clips (about 9 GB in total).

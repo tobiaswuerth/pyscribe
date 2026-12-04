@@ -4,7 +4,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, make_device
+from fakes import (
+    FakeBackend,
+    FakeClock,
+    FakeHub,
+    FakeSummarizer,
+    make_device,
+    read_only_settings,
+)
 
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
@@ -178,12 +185,7 @@ def test_save_folder_that_cannot_be_saved_changes_nothing(
 ) -> None:
     (tmp_path / "new").mkdir()
 
-    def read_only(settings: Settings) -> None:
-        del settings
-        msg = "settings.json is read-only"
-        raise PermissionError(msg)
-
-    monkeypatch.setattr(controller._s.settings_store, "save", read_only)
+    monkeypatch.setattr(controller._s.settings_store, "save", read_only_settings)
     with pytest.raises(PermissionError):
         controller.set_save_dir(tmp_path / "new")
 

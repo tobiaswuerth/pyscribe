@@ -1,0 +1,189 @@
+"""The gate: `uv run nox` runs every default session; CI runs each one as its own job.
+
+lint, types, tests and alone share one environment (.nox/gate) with the CPU build of PyTorch;
+lowest gets its own at the lowest versions the dependencies allow.
+"""
+
+import platform
+import shutil
+import tomllib
+import zipfile
+from pathlib import Path
+
+import nox
+
+nox.options.default_venv_backend = "none"
+nox.options.error_on_missing_interpreters = True
+nox.options.stop_on_first_error = True
+nox.options.sessions = ["lint", "types", "tests", "alone", "lowest", "package"]
+
+ROOT = Path(__file__).parent
+GATE = ROOT / ".nox" / "gate"
+LOWEST = ROOT / ".nox" / "lowest"
+DIST = ROOT / ".nox" / "dist"
+PLATFORMS = ("win32", "darwin", "linux")
+COMMANDS = ("pyscribe", "pyscribe-worker")
+TWINE = "twine==6.2.0"
+WSL_CLONE = "~/pyscribe-fresh"
+PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+PYTHON = str(PROJECT["requires-python"]).removeprefix(">=").split(",")[0]
+"""The oldest supported interpreter; isolated tool runs would otherwise take the newest."""
+
+
+def _in(environment: Path) -> dict[str, str]:
+    return {"UV_PROJECT_ENVIRONMENT": str(environment)}
+
+
+def _gate(session: nox.Session, *command: str) -> None:
+    """Run a command in the shared gate environment, synced to the lock file first."""
+    env = _in(GATE) | {"PREK_HOME": str(ROOT / ".nox" / "prek")}
+    torch_cpu = ("--no-group", "gpu", "--group", "cpu")
+    session.run("uv", "run", "--locked", *torch_cpu, *command, env=env, external=True)
+
+
+def _said(session: nox.Session, *command: str) -> str:
+    output = session.run(*command, external=True, silent=True)
+    return output.strip() if isinstance(output, str) else ""
+
+
+@nox.session
+def lint(session: nox.Session) -> None:
+    """Hooks over every file, architecture rules and dead code."""
+    if untracked := _said(session, "git", "ls-files", "--others", "--exclude-standard"):
+        session.error(f"Track or ignore these; the hooks check tracked files only:\n{untracked}")
+    _gate(session, "prek", "run", "--all-files", "--show-diff-on-failure")
+    _gate(session, "lint-imports")
+    _gate(session, "vulture")
+
+
+@nox.session
+def types(session: nox.Session) -> None:
+    """Strict types, checked as on each OS, so OS-only APIs cannot slip through."""
+    for target in PLATFORMS:
+        _gate(session, "mypy", "--platform", target)
+
+
+@nox.session
+def tests(session: nox.Session) -> None:
+    """Every test, with 100 % line and branch coverage."""
+    _gate(session, "pytest", "--cov", *session.posargs)
+
+
+@nox.session
+def alone(session: nox.Session) -> None:
+    """Each test file on its own, so none depends on another having run first."""
+    for path in sorted((ROOT / "tests").glob("test_*.py")):
+        _gate(session, "pytest", "-q", "--no-header", str(path.relative_to(ROOT)))
+
+
+@nox.session
+def lowest(session: nox.Session) -> None:
+    """Run the tests at the lowest versions the dependency bounds allow."""
+    shutil.rmtree(LOWEST, ignore_errors=True)
+    session.run("uv", "venv", "--quiet", str(LOWEST), external=True)
+    session.run(
+        "uv",
+        "pip",
+        "install",
+        "--quiet",
+        f"--python={LOWEST}",
+        "--resolution=lowest-direct",
+        "--torch-backend=cpu",
+        "--group=dev",
+        "--editable",
+        ".",
+        external=True,
+    )
+    session.run("uv", "run", "--no-sync", "pytest", "-q", env=_in(LOWEST), external=True)
+
+
+@nox.session
+def package(session: nox.Session) -> None:
+    """Build what a release publishes, check it, and start both commands from the wheel."""
+    shutil.rmtree(DIST, ignore_errors=True)
+    session.run("uv", "build", "--no-sources", f"--out-dir={DIST}", external=True)
+    (wheel,) = DIST.glob("*.whl")
+    (sdist,) = DIST.glob("*.tar.gz")
+    session.run("uvx", TWINE, "check", "--strict", str(wheel), str(sdist), external=True)
+    with zipfile.ZipFile(wheel) as archive:
+        stray = [n for n in archive.namelist() if not n.startswith(("pyscribe/", "pyscribe_app-"))]
+    if stray:
+        session.error(f"The wheel holds files outside the package: {stray}")
+    version = _said(session, "uv", "version", "--short")
+    for command in COMMANDS:
+        reported = _said(
+            session,
+            "uv",
+            "tool",
+            "run",
+            "--quiet",
+            "--isolated",
+            f"--python={PYTHON}",
+            "--torch-backend=cpu",
+            f"--from={wheel}",
+            command,
+            "--version",
+        )
+        if reported != f"pyscribe {version}":
+            session.error(f"{command} --version said {reported!r}, expected 'pyscribe {version}'.")
+
+
+@nox.session
+def audio(session: nox.Session) -> None:
+    """Record from virtual devices (CI sets them up); see tests/devices/test_audio_devices.py."""
+    _gate(session, "pytest", "-m", "audio_devices", "-v", "-p", "no:cacheprovider", "tests/devices")
+
+
+@nox.session
+def smoke(session: nox.Session) -> None:
+    """End to end with real devices, models, GPU and CPU; arguments go to scripts/smoke.py."""
+    session.run(
+        "uv",
+        "run",
+        "--locked",
+        "python",
+        "scripts/smoke.py",
+        *session.posargs,
+        env=_in(ROOT / ".nox" / "smoke"),
+        external=True,
+    )
+
+
+@nox.session
+def bench(session: nox.Session) -> None:
+    """Word error rate and speed of the model presets; arguments go to scripts/bench.py."""
+    session.run(
+        "uv",
+        "run",
+        "--locked",
+        "python",
+        "scripts/bench.py",
+        *session.posargs,
+        env=_in(ROOT / ".nox" / "smoke"),
+        external=True,
+    )
+
+
+@nox.session
+def fresh(session: nox.Session) -> None:
+    """Run the gate from a fresh clone of HEAD: no venv, caches or untracked files."""
+    clone = Path(session.create_tmp()) / "fresh"
+    shutil.rmtree(clone, ignore_errors=True)
+    session.run("git", "clone", "--quiet", "--no-local", str(ROOT), str(clone), external=True)
+    head = _said(session, "git", "rev-parse", "HEAD")
+    session.run("git", "-C", str(clone), "checkout", "--quiet", "--detach", head, external=True)
+    session.run("uv", "run", "--directory", str(clone), "--only-group=nox", "nox", external=True)
+
+
+@nox.session(name="fresh-wsl")
+def fresh_wsl(session: nox.Session) -> None:
+    """Run the gate from a fresh clone in WSL, for Linux on this machine."""
+    if platform.system() != "Windows":
+        session.error("Run fresh-wsl on Windows; on Linux and macOS run fresh.")
+    head = _said(session, "git", "rev-parse", "HEAD")
+    source = _said(session, "wsl", "wslpath", "-a", ROOT.as_posix())
+    script = (
+        f"set -e; rm -rf {WSL_CLONE}; git clone --quiet --no-local {source} {WSL_CLONE}; "
+        f"cd {WSL_CLONE}; git checkout --quiet --detach {head}; uv run --only-group=nox nox"
+    )
+    session.run("wsl", "-e", "bash", "-lc", script, external=True)

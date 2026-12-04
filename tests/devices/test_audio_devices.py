@@ -1,6 +1,6 @@
 """Real audio through this OS's adapter, against virtual devices that CI sets up.
 
-Run with `pytest -m audio_devices` and these variables (see .github/workflows/ci.yml):
+Run with `nox -s audio` and these variables (see .github/workflows/ci.yml):
 PYSCRIBE_TEST_DEVICES  comma-separated device ids that hear what is played, e.g.
                        "input:BlackHole 2ch" or "input:PyScribe-Mic,output:PyScribe-Speaker"
 PYSCRIBE_TEST_OUTPUT   output device the test plays a tone into, e.g. "BlackHole 2ch"

@@ -16,6 +16,7 @@ from fakes import (
     FakeSummarizer,
     FullDiskWriter,
     make_device,
+    read_only_settings,
 )
 from nicegui import ui
 from nicegui.testing.user import User
@@ -440,12 +441,7 @@ async def test_switch_shows_the_saved_value_when_saving_fails(
     user.find(marker="settings").click()
     await settle()
 
-    def read_only(settings: Settings) -> None:
-        del settings
-        msg = "settings.json is read-only"
-        raise PermissionError(msg)
-
-    monkeypatch.setattr(env.settings_store, "save", read_only)
+    monkeypatch.setattr(env.settings_store, "save", read_only_settings)
     user.find(marker="diarize").click()
     await settle()
 

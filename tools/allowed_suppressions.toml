@@ -1,0 +1,18 @@
+# Every `noqa` and `type: ignore` in the code, with why it is right there. The suppressions check
+# fails on any suppression not listed here and on entries that no longer match the code.
+
+[[allowed]]
+path = "scripts/smoke.py"
+code = "noqa: S603"
+reason = "Starts PyScribe itself with a fixed argument list, no shell."
+
+[[allowed]]
+path = "src/pyscribe/audio/portaudio.py"
+code = "noqa: SLF001"
+count = 2
+reason = "sounddevice documents _terminate/_initialize as the way to see newly plugged devices."
+
+[[allowed]]
+path = "src/pyscribe/summary/claude_cli.py"
+code = "noqa: S603"
+reason = "Runs Claude Code with an argument list and no shell; the transcript goes in on stdin."

@@ -1,28 +1,73 @@
-# Git hooks, run by prek (`uv run prek install` once per clone). The full gate runs before push;
-# CI runs the same gate on Windows, macOS and Linux.
+# Git hooks, run by prek: `uv run prek install` once per clone. Checks on commit; the whole gate
+# (`uv run nox`) before push. The lint session runs these hooks over every file.
 default_install_hook_types: [pre-commit, pre-push]
 repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--enforce-all]
+        exclude: ^uv\.lock$  # written by uv, as large as the dependencies make it
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: fix-byte-order-marker  # Windows PowerShell 5.1 writes UTF-8 with one
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10  # frozen: v0.17.6, as in uv.lock
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/abravalheri/validate-pyproject
+    rev: 17e12779811926f000bdfa1795f9e3735dd71ac3  # frozen: 0.26
+    hooks:
+      - id: validate-pyproject
+
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: a76b92851fc9eede9f9bc4073eb55202f34eb0df  # frozen: 0.39.0
+    hooks:
+      - id: check-github-workflows
+      - id: check-dependabot
+
+  - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+    rev: 805f85e558841bf4d852335e036b33d2b26be1cc  # frozen: v1.7.12.25
+    hooks:
+      - id: actionlint
+
+  # The workflows' security: leaked credentials, input run as code, risky triggers.
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+    hooks:
+      - id: zizmor
+
+  - repo: https://github.com/codespell-project/codespell
+    rev: 57b21406f092110c18776e39b0bda50d37c945c8  # frozen: v2.4.3
+    hooks:
+      - id: codespell
+
   - repo: local
     hooks:
-      - id: ruff-format
-        name: ruff format
-        entry: uv run --no-sync ruff format
+      - id: suppressions
+        name: every noqa and type-ignore is justified
+        entry: python -m tools suppressions
         language: system
-        types_or: [python, pyi]
-      - id: ruff-check
-        name: ruff check
-        entry: uv run --no-sync ruff check --fix --exit-non-zero-on-fix
-        language: system
-        types_or: [python, pyi]
-      - id: mypy
-        name: mypy
-        entry: uv run --no-sync mypy
-        language: system
-        types_or: [python, pyi]
         pass_filenames: false
+        always_run: true
+      - id: twins
+        name: no function body written twice
+        entry: python -m tools twins
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: gate
-        name: gate (format, lint, types, architecture, tests, coverage)
-        entry: uv run --no-sync poe check
+        name: the whole gate
+        entry: uv run --only-group=nox nox
         language: system
         pass_filenames: false
         always_run: true
