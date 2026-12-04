@@ -876,3 +876,134 @@ def test_status_does_not_wait_for_a_recording_that_is_starting(
 
     assert recorder.status().state is RecorderState.RECORDING
     recorder.stop()
+
+
+def test_a_recording_can_start_again_after_the_first_one_ended(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, _, _ = env
+    mic = backend.devices[0]
+    recorder.start([mic])
+    recorder.stop()
+
+    second = recorder.start([mic])
+
+    assert recorder.status().run_id == second
+    assert recorder.status().state is RecorderState.RECORDING
+    recorder.stop()
+
+
+def test_a_recording_can_start_after_a_start_that_failed(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, _, _ = env
+    mic, out = backend.devices
+    backend.fail_open.add(out.id)
+    with pytest.raises(OSError, match="busy"):
+        recorder.start([mic, out])
+    backend.fail_open.clear()
+
+    recorder.start([mic, out])
+
+    assert recorder.status().devices == {mic.id, out.id}
+    recorder.stop()
+
+
+def test_the_status_can_be_hashed(env: tuple[Recorder, FakeBackend, FakeClock, RunStore]) -> None:
+    recorder, backend, _, _ = env
+    recorder.start([backend.devices[0]])
+
+    assert isinstance(hash(recorder.status()), int)
+    recorder.stop()
+
+
+def test_a_device_added_mid_recording_is_in_recording_json_before_stop(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, _, store = env
+    mic, out = backend.devices
+    run_id = recorder.start([mic])
+    assert len(store.load_info(run_id).tracks) == 1
+
+    recorder.add_device(out)
+
+    saved = store.load_info(run_id)
+    assert saved.state is RecordingState.RECORDING
+    assert [t.label for t in saved.tracks] == ["Mic", "System"]
+    recorder.stop()
+
+
+def test_a_track_that_cannot_be_finished_marks_the_recording_interrupted(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, _, store = env
+    mic = backend.devices[0]
+    run_id = recorder.start([mic])
+    session = recorder._session
+    assert session is not None
+    session.tracks[0].writer.close()
+    session.tracks[0].writer = FullDiskWriter()  # nothing was written: even the stub frame fails
+
+    info = recorder.stop()
+
+    assert info.state is RecordingState.INTERRUPTED
+    assert store.load_info(run_id).state is RecordingState.INTERRUPTED
+
+
+def test_a_gap_of_a_single_frame_is_padded(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, store = env
+    mic = backend.devices[0]
+    run_id = recorder.start([mic])
+    clock.advance(0.999)
+    backend.emit(mic.id, 0.999, at=clock.now())
+    recorder.pump()
+    clock.advance(0.001)
+
+    info = recorder.stop()
+
+    assert len(_frames(store, run_id, info.tracks[0].file)) == 1000
+
+
+def _reopen_in_flight(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> tuple[Recorder, FakeBackend, threading.Thread, threading.Event]:
+    """Start a pump that reopens the lost microphone and leave its open waiting in the backend."""
+    recorder, backend, clock, _ = env
+    mic = backend.devices[0]
+    recorder.start([mic])
+    backend.streams[mic.id].active = False
+    clock.advance(RECONNECT_EVERY_S)
+    backend.slow_open = release = threading.Event()
+    pump = threading.Thread(target=recorder.pump, daemon=True)
+    pump.start()
+    assert backend.opening.wait(5)
+    return recorder, backend, pump, release
+
+
+def test_a_device_reopened_after_it_was_removed_is_closed_again(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, pump, release = _reopen_in_flight(env)
+    recorder.remove_device(backend.devices[0].id)
+    release.set()
+    pump.join(5)
+
+    assert not any(s.active for s in backend.opened)
+    recorder.stop()
+
+
+def test_a_device_reopened_after_the_recording_failed_is_closed_again(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, pump, release = _reopen_in_flight(env)
+    session = recorder._session
+    assert session is not None
+    with recorder._lock:
+        recorder._fail(session, "No space left on device")
+    release.set()
+    pump.join(5)
+
+    assert not any(s.active for s in backend.opened)
+    recorder.stop()

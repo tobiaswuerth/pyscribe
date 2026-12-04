@@ -46,6 +46,21 @@ def _redirected(home: Path, folder: str) -> Callable[..., Path]:
     return path
 
 
+def _claude_guard(folder: Path) -> Path:
+    """Put a `claude` that only fails first on PATH: a test must never reach the real one.
+
+    The real command sends the transcript to Anthropic and costs money; tests pass a fake program
+    to ClaudeCli instead.
+    """
+    folder.mkdir()
+    message = "A test ran the claude command"
+    (folder / "claude.cmd").write_bytes(f"@echo {message} 1>&2\r\n@exit /b 97\r\n".encode("ascii"))
+    script = folder / "claude"
+    script.write_bytes(f"#!/bin/sh\necho {message} >&2\nexit 97\n".encode("ascii"))
+    script.chmod(0o755)
+    return folder
+
+
 def pytest_configure(config: pytest.Config) -> None:
     home = Path(tempfile.mkdtemp(prefix="pyscribe-unused-home-"))
     config.stash[_HOME] = home
@@ -55,6 +70,7 @@ def pytest_configure(config: pytest.Config) -> None:
     # Linux) its cookie. Point them at a test folder.
     os.environ["MPLCONFIGDIR"] = str(caches / "matplotlib")
     os.environ["PULSE_COOKIE"] = str(caches / "pulse-cookie")
+    os.environ["PATH"] = str(_claude_guard(caches / "bin")) + os.pathsep + os.environ["PATH"]
     for variable in _VARIABLES:
         os.environ[variable] = str(home / variable.lower())
     for folder in _FOLDERS:

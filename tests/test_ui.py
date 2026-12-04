@@ -2390,6 +2390,7 @@ async def test_why_a_device_stays_lost_is_said_once(
 
     await tick_with({})
     await tick_with({MIC.id: reason})
+    assert sum(reason in message for message in user.notify.messages) == 1
     await tick_with({MIC.id: reason})
 
     assert sum(reason in message for message in user.notify.messages) == 1
@@ -2407,3 +2408,222 @@ async def test_themed_buttons_carry_no_quasar_colour_that_would_override_the_the
         button = _element(env.user, marker, ui.button)
         assert colour in button.classes
         assert not any(c.startswith(("bg-", "text-")) for c in button.classes), marker
+
+
+# Mutation survivors: what a user sees after settings, titles and listings change ----------------
+
+
+def _hint(user: User, marker: str) -> str:
+    target = f"#{_element(user, marker, ui.button).html_id}"
+    [tooltip] = [
+        element
+        for element in user.find(kind=ui.tooltip).elements
+        if element.props["target"] == target
+    ]
+    return str(tooltip.text)
+
+
+async def _titled_and_shown(env: Env) -> tuple[ui.input, RunInfo]:
+    info = _add_run(env, 1, notes=RunNotes(title="Budget review"))
+    await _select(env, info.id)
+    return _element(env.user, f"title:{info.id}", ui.input), info
+
+
+async def test_a_title_that_was_not_touched_follows_the_one_saved_elsewhere(env: Env) -> None:
+    field, info = await _titled_and_shown(env)
+    env.controller.set_title(info.id, "Renamed elsewhere")
+
+    await env.page.refresh_runs()
+    await settle()
+
+    renamed = _element(env.user, f"title:{info.id}", ui.input)
+    assert renamed is not field
+    assert renamed.value == "Renamed elsewhere"
+
+
+async def test_a_title_field_that_was_left_follows_the_one_saved_elsewhere(env: Env) -> None:
+    field, info = await _titled_and_shown(env)
+    env.user.find(marker=f"title:{info.id}").trigger("focus").trigger("blur")
+    env.controller.set_title(info.id, "Renamed elsewhere")
+
+    await env.page.refresh_runs()
+    await settle()
+
+    renamed = _element(env.user, f"title:{info.id}", ui.input)
+    assert renamed is not field
+    assert renamed.value == "Renamed elsewhere"
+
+
+async def test_a_title_typed_for_an_unreadable_recording_is_not_saved_onto_it_later(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    field, info = await _titled_and_shown(env)
+    other = _add_run(env, 2)
+    env.user.find(marker=f"title:{info.id}").trigger("focus").type(" and more")
+    run = env.controller.run
+
+    def unreadable(_run_id: str | None) -> RunView:
+        msg = "folder unreadable"
+        raise OSError(msg)
+
+    monkeypatch.setattr(env.controller, "run", unreadable)
+    await env.page.refresh_runs()
+    await settle()
+    monkeypatch.setattr(env.controller, "run", run)
+
+    await env.page.refresh_runs()
+    env.user.find(marker=f"run:{other.id}").click()
+    await settle()
+
+    assert field.value != ""
+    assert env.store.load_notes(info.id).title == "Budget review"
+
+
+async def test_the_first_look_at_the_recorder_reports_why_a_device_is_lost(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reason = "Example Mic now runs at 44100 Hz, not the 48000 Hz of its track."
+    status = RecorderStatus(
+        state=RecorderState.RECORDING,
+        run_id="2026-11-26_09-30-00",
+        devices=frozenset({MIC.id}),
+        lost=frozenset({MIC.id}),
+        lost_reasons={MIC.id: reason},
+    )
+    monkeypatch.setattr(env.controller, "recorder_status", lambda: status)
+    await env.user.open("/")
+    assert env.user.client
+    page = env.page
+
+    with env.user.client:
+        await page.tick()
+
+    assert env.user.notify.contains(reason)
+
+
+async def test_a_job_that_already_ran_does_not_rebuild_the_list_on_the_first_look(
+    env: Env,
+) -> None:
+    info = _add_run(env, 1, status=_done())
+    await env.user.open("/")
+    assert env.user.client
+    row = _element(env.user, f"run:{info.id}", ui.element)
+
+    with env.user.client:
+        await env.page.tick()
+    await settle()
+
+    assert _element(env.user, f"run:{info.id}", ui.element) is row
+
+
+async def test_a_folder_that_cannot_be_listed_says_so_in_the_list(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable() -> None:
+        msg = "folder unreadable"
+        raise OSError(msg)
+
+    monkeypatch.setattr(env.controller, "runs", unreadable)
+
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+
+    await env.user.should_see("The recordings could not be listed. Check the folder")
+
+
+async def test_the_folder_can_only_be_changed_while_nothing_is_recorded(env: Env) -> None:
+    assert _enabled(env.user, "browse")
+
+    await _start_recording(env)
+    assert not _enabled(env.user, "browse")
+
+    env.user.find(marker="stop").click()
+    await settle()
+    assert _enabled(env.user, "browse")
+
+
+async def test_closing_the_settings_warns_when_the_worker_was_chosen_but_not_saved(
+    env: Env,
+) -> None:
+    await _choose_remote(env)
+
+    env.user.find(marker="settings-close").click()
+    await settle()
+
+    assert env.user.notify.contains("not saved yet")
+
+
+async def _saved_worker(env: Env) -> None:
+    env.controller.set_remote("http://gpu-box:41738", "abc")
+    env.user.find(marker="refresh-runs").click()
+    await _open_settings(env)
+
+
+async def test_a_changed_worker_url_is_warned_about_even_with_the_worker_chosen(env: Env) -> None:
+    await _saved_worker(env)
+    env.user.find(marker="remote-url").type("9")
+
+    env.user.find(marker="settings-close").click()
+    await settle()
+
+    assert env.user.notify.contains("not saved yet")
+
+
+async def test_a_worker_url_typed_back_to_the_saved_one_is_not_warned_about(env: Env) -> None:
+    await _saved_worker(env)
+    url = _element(env.user, "remote-url", ui.input)
+    env.user.find(marker="remote-url").type("9")
+    url.set_value("http://gpu-box:41738")
+
+    env.user.find(marker="settings-close").click()
+    await settle()
+
+    assert not env.user.notify.contains("not saved yet")
+
+
+async def test_a_worker_url_typed_with_blanks_is_no_unsaved_edit_once_saved(env: Env) -> None:
+    await _choose_remote(env)
+    env.user.find(marker="remote-url").type(" http://gpu-box:41738 ")
+    env.user.find(marker="remote-save").click()
+    await settle()
+
+    env.user.find(marker="settings-close").click()
+    await settle()
+
+    assert not env.user.notify.contains("not saved yet")
+
+
+async def test_saving_a_worker_removes_the_setup_warning_about_the_local_token(
+    env_without_token: Env,
+) -> None:
+    user = env_without_token.user
+    await user.should_see(marker="setup-needed")
+    await _choose_remote(env_without_token)
+    user.find(marker="remote-url").type("http://gpu-box:41738")
+
+    user.find(marker="remote-save").click()
+    await settle()
+
+    await user.should_not_see(marker="setup-needed")
+
+
+async def test_a_settings_change_leaves_the_other_settings_controls_as_they_are(env: Env) -> None:
+    await _open_settings(env)
+    switch = _element(env.user, "auto-transcribe", ui.switch)
+
+    env.user.find(marker="diarize").click()
+    await settle()
+
+    assert _element(env.user, "auto-transcribe", ui.switch) is switch
+
+
+async def test_the_summarize_hint_names_the_claude_model_chosen_in_the_settings(env: Env) -> None:
+    info = _add_run(env, 1, transcript=_transcript(), status=_done())
+    await _select(env, info.id)
+    await _open_settings(env)
+
+    _element(env.user, "summary-model", ui.select).set_value("sonnet")
+    await settle()
+
+    assert env.controller.summary_model == "sonnet"
+    assert "Sonnet" in _hint(env.user, f"summarize:{info.id}")

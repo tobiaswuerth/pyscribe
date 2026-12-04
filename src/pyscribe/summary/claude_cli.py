@@ -72,8 +72,7 @@ class ClaudeCli:
             _kill_tree(pid)
 
     def summarize(self, transcript: str, model: SummaryModel) -> Notes:
-        argv = [
-            *self._resolve(),
+        arguments = [
             "-p",
             INSTRUCTION,
             "--model",
@@ -97,7 +96,7 @@ class ClaudeCli:
         env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
         with tempfile.TemporaryDirectory(prefix="pyscribe-summary-") as empty:
             try:
-                done = self._run(argv, transcript.encode("utf-8"), cwd=empty, env=env)
+                done = self._run(arguments, transcript.encode("utf-8"), cwd=empty, env=env)
             except subprocess.TimeoutExpired as error:
                 msg = f"Claude did not answer within {TIMEOUT_S / 60:g} min; try again."
                 raise SummaryError(msg) from error
@@ -113,7 +112,7 @@ class ClaudeCli:
         return [found]
 
     def _run(
-        self, argv: list[str], data: bytes, *, cwd: str, env: dict[str, str]
+        self, arguments: list[str], data: bytes, *, cwd: str, env: dict[str, str]
     ) -> subprocess.CompletedProcess[bytes]:
         """Run to the end, or until the timeout or `shutdown` ends the program and its tree.
 
@@ -123,6 +122,7 @@ class ClaudeCli:
         with self._lock:
             if self._closing:
                 raise SummaryError(CLOSING)
+            argv = [*self._resolve(), *arguments]
             process = _spawn(argv, cwd=cwd, env=env)
             self._running.add(process)
         try:

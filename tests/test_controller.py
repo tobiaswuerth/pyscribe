@@ -874,3 +874,20 @@ def test_the_audio_devices_that_could_not_be_listed_are_remembered(
     backend.list_error = None
     controller.refresh_devices()
     assert controller.device_error is None
+
+
+def test_no_listing_problem_is_reported_before_the_devices_were_listed(
+    controller: AppController,
+) -> None:
+    assert AppController(controller._s).device_error is None
+
+
+def test_shutdown_closes_the_level_meters(
+    controller: AppController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[bool] = []
+    monkeypatch.setattr(controller._s.monitor, "close", lambda: closed.append(True))
+
+    controller.shutdown()
+
+    assert closed == [True]

@@ -181,6 +181,12 @@ def test_the_web_modes_serve_on_port_8080_unless_told_otherwise(launch: Launch, 
     assert launch.asked_ports == [8080]
 
 
+def test_the_lowest_port_number_is_accepted(launch: Launch) -> None:
+    options = launch.start("--mode", "server", "--port", "1")
+
+    assert options["port"] == 1
+
+
 def test_window_mode_asks_for_no_port(launch: Launch) -> None:
     launch.start()
 

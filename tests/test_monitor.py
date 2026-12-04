@@ -297,3 +297,22 @@ def test_problems_are_always_messages_while_meters_open_and_fail(
             thread.join(10)
 
     assert all(isinstance(m, str) for snapshot in snapshots for m in snapshot.values())
+
+
+def test_the_thread_that_reopens_a_device_cannot_keep_the_process_alive(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, clock = setup
+    _unplug(monitor, backend, clock)
+    before = set(threading.enumerate())
+    backend.slow_open = release = threading.Event()
+    try:
+        assert returns_within(monitor.revive)
+        assert backend.opening.wait(5)
+
+        started = [t for t in threading.enumerate() if t not in before]
+        assert started
+        assert all(t.daemon for t in started)
+    finally:
+        release.set()
+    wait_until(lambda: backend.streams[MIC.id].active)

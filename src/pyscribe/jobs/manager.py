@@ -146,7 +146,6 @@ class JobManager:
                 self._set(run_id, transition(status, JobState.CANCELLED, at=self._now()))
                 return
             signal = self._cancels[run_id]
-            self._lock.notify_all()
         signal.set()  # outside the lock: it interrupts whatever the runner is waiting for
 
     def wait_finished(self, run_id: str, timeout: float) -> bool:

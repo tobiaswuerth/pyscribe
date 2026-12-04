@@ -302,3 +302,16 @@ def test_long_error_details_are_cut_to_500_characters(
         ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
 
     assert str(raised.value).count("q") == 500
+
+
+def test_closing_the_app_leaves_a_claude_that_already_finished_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ended: list[int] = []
+    monkeypatch.setattr(claude_cli, "_kill_tree", ended.append)
+    cli = ClaudeCli(FAKE)
+    cli.summarize(TRANSCRIPT, "haiku")
+
+    cli.shutdown()
+
+    assert ended == []

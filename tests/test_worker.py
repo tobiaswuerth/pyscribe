@@ -9,10 +9,11 @@ from typing import Any
 import httpx2
 import pytest
 import uvicorn
+from fake_core import stored_run
 from fakes import wait_until
 from fastapi.testclient import TestClient
 
-from pyscribe.domain.jobs import FINISHED, JobState
+from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed
@@ -439,3 +440,37 @@ def test_the_longest_allowed_track_name_is_accepted_and_the_job_can_be_cancelled
 
     assert cancelled.status_code == 202
     wait_until(lambda: _finished(worker, run_id))
+
+
+def _finished_job_on_disk(root: Path) -> str:
+    """Leave a finished job in a worker folder, as an earlier worker process would."""
+    store, run_id = stored_run(root, NOW)
+    store.save_status(run_id, JobStatus(state=JobState.DONE, finished_at=NOW))
+    return run_id
+
+
+def test_the_worker_deletes_jobs_that_finished_long_ago_when_it_starts(tmp_path: Path) -> None:
+    root = tmp_path / "worker"
+    old = _finished_job_on_disk(root)
+    store = RunStore(root)
+    manager = JobManager(store, now=lambda: NOW)
+    manager.load_existing()
+
+    create_app(
+        store, manager, AUTH, now=lambda: NOW + timedelta(days=2), runner=lambda: LocalRunner("x")
+    )
+
+    assert not store.run_dir(old).exists()
+    assert manager.status(old) is None
+
+
+def test_the_worker_keeps_recently_finished_jobs_when_it_starts(tmp_path: Path) -> None:
+    root = tmp_path / "worker"
+    recent = _finished_job_on_disk(root)
+    store = RunStore(root)
+    manager = JobManager(store, now=lambda: NOW)
+    manager.load_existing()
+
+    create_app(store, manager, AUTH, now=lambda: NOW, runner=lambda: LocalRunner("x"))
+
+    assert store.run_dir(recent).exists()

@@ -621,3 +621,86 @@ def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_
 
             assert not starter.is_alive()
             assert [str(e) for e in outcome] == ["The upload was aborted."]
+
+
+def test_the_client_keeps_its_normal_timeout_after_an_upload(run: tuple[Path, RunInfo]) -> None:
+    wire = _Wire(lambda _request: CREATED)
+    normal = wire.client.timeout
+
+    _start(wire, run)
+
+    assert _timeouts(wire) == [{"connect": 10.0, "read": 600.0, "write": 30.0, "pool": 30.0}]
+    assert wire.client.timeout == normal
+
+
+def test_the_client_keeps_its_normal_timeout_after_deleting_an_orphan() -> None:
+    wire = _Wire(lambda _request: httpx2.Response(204))
+    normal = wire.client.timeout
+
+    RemoteRunner(URL, "fixture-token", client=lambda: wire.client).release(JOB_URL)
+
+    assert wire.client.timeout == normal
+
+
+def test_the_client_is_closed_when_the_upload_fails_for_another_reason(
+    run: tuple[Path, RunInfo],
+) -> None:
+    folder, info = run
+    (folder / info.tracks[0].file).unlink()  # the recording's file vanished
+    wire = _Wire(lambda _request: CREATED)
+
+    with pytest.raises(FileNotFoundError):
+        _start(wire, run)
+
+    assert wire.client.is_closed
+
+
+def test_the_upload_waits_between_attempts_and_stops_when_aborted(
+    run: tuple[Path, RunInfo], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(remote, "RETRY_DELAY_S", 7.5)
+    waits: list[float] = []
+
+    class Recording(CancelSignal):
+        def wait(self, timeout: float) -> bool:
+            waits.append(timeout)
+            return False
+
+    answers: list[Handler] = [_unreachable, _unreachable, lambda _request: CREATED]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return answers.pop(0)(request)
+
+    wire = _Wire(handler)
+
+    _start(wire, run, Recording())
+
+    assert waits == [7.5, 7.5]
+
+
+def test_an_upload_is_attempted_three_times_before_giving_up(run: tuple[Path, RunInfo]) -> None:
+    wire = _Wire(_unreachable)
+
+    with pytest.raises(RemoteError):
+        _start(wire, run)
+
+    assert len(wire.requests) == 3
+
+
+def test_the_upload_thread_does_not_keep_the_app_alive(run: tuple[Path, RunInfo]) -> None:
+    daemon: list[bool] = []
+
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        daemon.append(threading.current_thread().daemon)
+        return CREATED
+
+    _start(_Wire(handler), run)
+
+    assert daemon == [True]
+
+
+def test_a_reference_that_is_not_a_job_of_this_worker_is_not_released() -> None:
+    released, wire = _release(lambda _request: httpx2.Response(204), f"{URL}/v1/jobs/")
+
+    assert released is False
+    assert wire.requests == []

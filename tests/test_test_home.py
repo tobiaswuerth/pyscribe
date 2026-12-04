@@ -1,6 +1,7 @@
 """The temporary home every test runs against (see conftest.py)."""
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 
 from pyscribe.engine.models import models_dir
 from pyscribe.storage.settings import Settings, default_settings_path
+from pyscribe.summary.claude_cli import ClaudeCli, SummaryError
 
 
 def _unused_home() -> Path:
@@ -33,6 +35,16 @@ def test_library_files_go_to_a_test_folder_outside_the_home(variable: str) -> No
 
     assert path.parent.name.startswith("pyscribe-test-caches-")
     assert not path.is_relative_to(_unused_home())
+
+
+def test_the_claude_command_tests_could_reach_only_fails() -> None:
+    """The real one sends the transcript out and costs money."""
+    found = shutil.which("claude")
+    assert found is not None
+    assert Path(found).parent.parent.name.startswith("pyscribe-test-caches-")
+
+    with pytest.raises(SummaryError, match=r"exit code 97.*A test ran the claude command"):
+        ClaudeCli().summarize("[00:00:01] Speaker 1: Hallo", "haiku")
 
 
 def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pytester) -> None:

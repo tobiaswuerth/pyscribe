@@ -226,3 +226,23 @@ def test_steps_only_add_silence_or_drop_audio_and_end_near_the_clock(
         )
         last_lag = arrivals[-1].end - after
         assert last_lag <= TOLERANCE
+
+
+def test_blocks_behind_one_that_still_waits_wait_too() -> None:
+    young = Arrival(end=1500, length=20, age_s=0.0)  # may still be a catch-up
+    settled = Arrival(end=1520, length=20, age_s=SETTLE_S)  # but its own wait is over
+
+    assert _align([young, settled]) == []
+
+
+def test_a_block_that_later_blocks_show_to_be_on_the_clock_is_not_cut() -> None:
+    # Judged alone the first block is 50 frames ahead; the second says it is 30: within tolerance
+    # of the least that can be told, so nothing is dropped.
+    steps = _align(_arrivals([(100, 20), (140, 20)]), written=130)
+
+    assert steps == [Step(0, 0), Step(0, 0)]
+
+
+def test_steps_and_arrivals_are_immutable_values() -> None:
+    assert hash(Step(1, 2)) == hash(Step(1, 2))
+    assert hash(Arrival(1, 2, 0.5)) == hash(Arrival(1, 2, 0.5))

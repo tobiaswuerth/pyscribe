@@ -357,3 +357,54 @@ def test_a_staging_folder_that_cannot_be_inspected_is_left_alone(
 
     monkeypatch.undo()
     assert other.exists()
+
+
+@pytest.mark.parametrize(
+    ("folder_age_s", "file_age_s"),
+    [(60, models.STALE_PARTIAL_S + 60), (models.STALE_PARTIAL_S + 60, 60)],
+    ids=["a fresh folder with an old file", "an old folder with a fresh file"],
+)
+def test_a_staging_folder_counts_as_old_by_its_newest_file_or_folder(
+    tmp_path: Path, folder_age_s: float, file_age_s: float
+) -> None:
+    other = _partial(tmp_path, 99999, age_s=60)
+    for path, age in ((other / "model.bin.tmp", file_age_s), (other, folder_age_s)):
+        then = time.time() - age
+        os.utime(path, (then, then))
+
+    ensure_converted(preset("german-turbo"), _convert, root=tmp_path)
+
+    assert other.exists()
+
+
+@pytest.mark.parametrize(("age_h", "kept"), [(5.9, True), (6.1, False)])
+def test_a_staging_folder_is_stale_after_six_hours(
+    tmp_path: Path, age_h: float, *, kept: bool
+) -> None:
+    other = _partial(tmp_path, 99999, age_s=age_h * 3600)
+
+    ensure_converted(preset("german-turbo"), _convert, root=tmp_path)
+
+    assert other.exists() is kept
+
+
+def test_a_stale_staging_folder_that_cannot_be_deleted_does_not_stop_the_conversion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    german = preset("german-turbo")
+    other = _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)
+    real_unlink = os.unlink
+
+    def unlink(path: str, *, dir_fd: int | None = None) -> None:
+        if Path(path).name == "model.bin.tmp":  # a virus scanner holds it
+            msg = "in use by another process"
+            raise PermissionError(msg)
+        real_unlink(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "unlink", unlink)
+
+    path = ensure_converted(german, _convert, root=tmp_path)
+
+    monkeypatch.undo()
+    assert (Path(path) / "model.bin").exists()
+    assert other.exists()
