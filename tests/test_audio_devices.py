@@ -29,7 +29,6 @@ pytestmark = pytest.mark.audio_devices
 
 TONE_HZ = 440.0
 TONE_S = 2.0
-PLAY_RATE = 48_000
 DEVICES = [d for d in os.environ.get("PYSCRIBE_TEST_DEVICES", "").split(",") if d]
 
 
@@ -40,12 +39,10 @@ def _device(backend: AudioBackend, device_id: str) -> AudioDevice:
 
 
 def _play_tone() -> None:
-    t = np.arange(round(TONE_S * PLAY_RATE)) / PLAY_RATE
-    tone = (0.5 * np.sin(2 * np.pi * TONE_HZ * t)).astype(np.float32)
-    play: Callable[[npt.NDArray[np.float32], int, str], None] = importlib.import_module(
+    play: Callable[[str, float, float], None] = importlib.import_module(
         f"players_{sys.platform}"
     ).play
-    play(tone, PLAY_RATE, os.environ["PYSCRIBE_TEST_OUTPUT"])
+    play(os.environ["PYSCRIBE_TEST_OUTPUT"], TONE_HZ, TONE_S)
 
 
 def _dominant_hz(audio: npt.NDArray[np.float32], rate: int) -> float:
