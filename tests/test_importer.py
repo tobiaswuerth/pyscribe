@@ -119,6 +119,27 @@ def test_a_failed_copy_removes_the_half_made_run(
     assert list(store.root.iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    "crash", [OSError("disk full"), KeyboardInterrupt()], ids=["error", "interrupt"]
+)
+def test_an_import_that_fails_after_the_copy_leaves_no_run_folder_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crash: BaseException
+) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = _audio_file(tmp_path / "talk.wav", 1.0)
+
+    def refuse(info: RunInfo) -> None:
+        del info
+        raise crash
+
+    monkeypatch.setattr(store, "save_info", refuse)
+    with pytest.raises(type(crash)):
+        import_audio(store, source, NOW)
+
+    assert store.list_runs() == []
+    assert list(store.root.iterdir()) == []  # neither the copy nor a .partial file is left
+
+
 def test_recovery_leaves_finished_and_unreadable_runs_alone(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     imported = import_audio(store, _audio_file(tmp_path / "talk.wav", 1.0), NOW)

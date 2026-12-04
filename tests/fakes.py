@@ -62,6 +62,11 @@ class FakeBackend:
     fail_open: set[str] = field(default_factory=set[str])
     list_error: OSError | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+    slow_open: threading.Event | None = None
+    """Set to an event to make every open block until the test sets it, as a driver that takes
+    seconds does."""
+    opening: threading.Event = field(default_factory=threading.Event)
+    """Set when an open has begun, so a test knows the call is inside the backend."""
 
     def list_devices(self) -> list[AudioDevice]:
         if self.list_error is not None:
@@ -69,6 +74,9 @@ class FakeBackend:
         return list(self.devices)
 
     def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
+        if self.slow_open is not None:
+            self.opening.set()
+            assert self.slow_open.wait(10), "the test never let the open finish"
         if device.id in self.fail_open:
             msg = f"Device {device.name} is busy"
             raise OSError(msg)
@@ -116,6 +124,14 @@ def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
         threading.Event().wait(0.01)
     msg = "condition not met before timeout"
     raise AssertionError(msg)
+
+
+def returns_within(function: Callable[[], object], seconds: float = 2.0) -> bool:
+    """Whether `function` completes in time: a call stuck behind a lock or an open does not."""
+    thread = threading.Thread(target=function, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    return not thread.is_alive()
 
 
 @dataclass

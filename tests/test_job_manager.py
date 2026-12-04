@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fake_core import PlainJob, PlainRunner
 from fakes import frequent_thread_switches, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -11,7 +12,7 @@ from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Failed
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.runners import LocalRunner, RunningJob
+from pyscribe.jobs.runners import CancelSignal, LocalRunner, RunningJob
 from pyscribe.storage.runs import RunStore
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
@@ -155,13 +156,15 @@ def test_unfinished_jobs_are_failed_after_restart(tmp_path: Path) -> None:
 def test_start_failure_fails_the_job(tmp_path: Path) -> None:
     store, run_id = _store_with_run(tmp_path)
 
-    class Broken:
+    class Broken(PlainRunner):
         @property
         def name(self) -> str:
             return "broken"
 
-        def start(self, run_dir: Path, info: RunInfo, options: TranscriptionOptions) -> RunningJob:
-            del run_dir, info, options
+        def start(
+            self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
+        ) -> RunningJob:
+            del run_dir, info, options, cancel
             msg = "worker offline"
             raise ConnectionError(msg)
 
@@ -178,7 +181,7 @@ def test_start_failure_fails_the_job(tmp_path: Path) -> None:
     assert status.error == "ConnectionError: worker offline"
 
 
-class _JobThatBreaksWhilePolled:
+class _JobThatBreaksWhilePolled(PlainJob):
     finished = False
 
     def poll(self, timeout: float) -> None:
@@ -190,13 +193,15 @@ class _JobThatBreaksWhilePolled:
         self.finished = True
 
 
-class _RunnerOfBrokenJobs:
+class _RunnerOfBrokenJobs(PlainRunner):
     @property
     def name(self) -> str:
         return "flaky"
 
-    def start(self, run_dir: Path, info: RunInfo, options: TranscriptionOptions) -> RunningJob:
-        del run_dir, info, options
+    def start(
+        self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
+    ) -> RunningJob:
+        del run_dir, info, options, cancel
         return _JobThatBreaksWhilePolled()
 
 
@@ -220,7 +225,7 @@ def test_error_while_following_a_job_fails_it_and_the_queue_keeps_working(tmp_pa
     assert fine.state is JobState.DONE
 
 
-class _InstantJob:
+class _InstantJob(PlainJob):
     finished = False
 
     def poll(self, timeout: float) -> Failed:
@@ -232,13 +237,15 @@ class _InstantJob:
         self.finished = True
 
 
-class _InstantRunner:
+class _InstantRunner(PlainRunner):
     @property
     def name(self) -> str:
         return "instant"
 
-    def start(self, run_dir: Path, info: RunInfo, options: TranscriptionOptions) -> RunningJob:
-        del run_dir, info, options
+    def start(
+        self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
+    ) -> RunningJob:
+        del run_dir, info, options, cancel
         return _InstantJob()
 
 
@@ -358,8 +365,10 @@ class _JobThatCannotBeStopped(_JobThatBreaksWhilePolled):
 
 
 class _RunnerOfUnstoppableJobs(_RunnerOfBrokenJobs):
-    def start(self, run_dir: Path, info: RunInfo, options: TranscriptionOptions) -> RunningJob:
-        del run_dir, info, options
+    def start(
+        self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
+    ) -> RunningJob:
+        del run_dir, info, options, cancel
         return _JobThatCannotBeStopped()
 
 
@@ -376,3 +385,7 @@ def test_job_that_breaks_and_cannot_be_stopped_still_fails(tmp_path: Path) -> No
     assert status is not None
     assert status.state is JobState.FAILED
     assert status.error == "OSError: connection reset while fetching the transcript"
+
+
+def test_a_local_runner_owns_no_references() -> None:
+    assert ECHO.release("http://worker.example/v1/jobs/run-1") is False

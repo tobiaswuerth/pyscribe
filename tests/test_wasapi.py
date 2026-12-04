@@ -5,9 +5,10 @@ from fake_audio_libs import (
     assert_unplugged_device_is_refused,
     build_backend,
     is_active,
+    one_hot,
     wasapi_device,
 )
-from fakes import FakeClock
+from fakes import FakeClock, make_device
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.domain.devices import DeviceKind
@@ -76,12 +77,12 @@ def test_a_stream_delivers_mono_blocks_stamped_by_the_clock(
 
     stream = backend.open_stream(device, lambda block, t: blocks.append((block.tolist(), t)))
     callback = world.streams[0].callback
-    stereo = np.array([[1.0, 3.0], [2.0, 4.0]], dtype=np.float32)
+    stereo = np.array([[0.5, 0.5], [0.25, 0.25]], dtype=np.float32)
 
     results = [callback(stereo.tobytes(), 2, None, 0), callback(None, 2, None, 0)]
 
     assert results == [(None, 0), (None, 0)]
-    assert blocks == [([2.0, 3.0], clock.now())]
+    assert blocks == [([0.5, 0.25], clock.now())]
     assert world.opened[0] == {
         "format": 1,
         "channels": 2,
@@ -122,3 +123,34 @@ def test_a_stream_that_fails_to_stop_is_still_released(monkeypatch: pytest.Monke
     assert world.streams[0].calls == ["stop", "close"]
     backend.list_devices()
     assert world.instances[0].terminated  # the slot was returned: the next listing rescans
+
+
+def test_a_microphone_on_one_input_of_an_interface_is_not_recorded_quieter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signal = [0.5, -0.25, 0.125]
+    world = FakePyAudioWorld([wasapi_device("Example Interface", inputs=8)])
+    backend = _backend(monkeypatch, world, FakeClock())
+    blocks: list[list[float]] = []
+    backend.open_stream(backend.list_devices()[0], lambda block, _t: blocks.append(block.tolist()))
+
+    world.streams[0].callback(one_hot(8, 5, signal).tobytes(), len(signal), None, 0)
+
+    assert blocks == [pytest.approx(signal)]
+
+
+@pytest.mark.parametrize("error", [RuntimeError("host API gone"), KeyError("hostApi")])
+def test_any_failure_of_the_audio_library_is_an_os_error_naming_what_failed(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    world = _world()
+    backend = _backend(monkeypatch, world, FakeClock())
+    world.error = error
+
+    with pytest.raises(OSError, match=r"^Cannot list the audio devices: .*") as listing:
+        backend.list_devices()
+    with pytest.raises(OSError, match=r"^Cannot open 'Example Mic': .*") as opening:
+        backend.open_stream(make_device("Example Mic"), lambda *_: None)
+
+    assert listing.value.__cause__ is error
+    assert opening.value.__cause__ is error

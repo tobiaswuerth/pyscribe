@@ -1,7 +1,15 @@
+import logging
 import threading
 
 import pytest
-from fakes import FakeBackend, FakeClock, frequent_thread_switches, make_device
+from fakes import (
+    FakeBackend,
+    FakeClock,
+    frequent_thread_switches,
+    make_device,
+    returns_within,
+    wait_until,
+)
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.monitor import LevelMonitor
@@ -147,3 +155,145 @@ def test_dropping_a_device_that_never_opened_leaves_the_others_running(
     assert backend.streams[OUT.id].active
     assert set(monitor.levels()) == {OUT.id}
     assert monitor.problems() == {}
+
+
+def _unplug(monitor: LevelMonitor, backend: FakeBackend, clock: FakeClock) -> None:
+    monitor.watch([MIC])
+    backend.streams[MIC.id].active = False
+    clock.advance(RECONNECT_EVERY_S)
+
+
+def test_a_slow_open_does_not_hold_up_revive_levels_or_problems(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, clock = setup
+    _unplug(monitor, backend, clock)
+    unplugged = backend.streams[MIC.id]
+    backend.slow_open = release = threading.Event()
+    try:
+        assert returns_within(monitor.revive)
+        assert backend.opening.wait(5)
+
+        assert returns_within(monitor.levels)
+        assert returns_within(monitor.problems)
+        assert returns_within(monitor.revive)  # the open in flight is not started a second time
+    finally:
+        release.set()
+
+    wait_until(lambda: backend.streams[MIC.id] is not unplugged)
+    assert backend.streams[MIC.id].active
+    assert unplugged.closed
+    assert len(backend.opened) == 2
+
+
+def test_revive_does_not_wait_for_a_watch_that_is_opening(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, clock = setup
+    _unplug(monitor, backend, clock)
+    unplugged = backend.streams[MIC.id]
+    backend.slow_open = release = threading.Event()
+    watcher = threading.Thread(target=monitor.watch, args=([MIC, OUT],), daemon=True)
+    watcher.start()
+    try:
+        assert backend.opening.wait(5)
+
+        assert returns_within(monitor.revive)
+    finally:
+        release.set()
+        watcher.join(5)
+
+    wait_until(lambda: backend.streams[MIC.id] is not unplugged)
+    assert backend.streams[MIC.id].active
+    assert backend.streams[OUT.id].active
+
+
+def test_a_stream_opened_for_a_meter_that_was_dropped_meanwhile_is_closed(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, clock = setup
+    monitor.watch([MIC, OUT])
+    backend.streams[MIC.id].active = False
+    clock.advance(RECONNECT_EVERY_S)
+    backend.slow_open = release = threading.Event()
+    try:
+        monitor.revive()
+        assert backend.opening.wait(5)
+        monitor.watch([OUT])
+    finally:
+        release.set()
+
+    wait_until(lambda: len(backend.opened) == 3)  # the microphone's second stream was opened
+    wait_until(lambda: not any(s.active for s in backend.opened if s.device.id == MIC.id))
+    assert set(monitor.levels()) == {OUT.id}
+
+
+def test_a_device_that_stays_unavailable_is_warned_about_once_per_state_change(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock], caplog: pytest.LogCaptureFixture
+) -> None:
+    monitor, backend, clock = setup
+    backend.fail_open.add(MIC.id)
+
+    with caplog.at_level(logging.WARNING):
+        monitor.watch([MIC])
+        for _ in range(3):
+            clock.advance(RECONNECT_EVERY_S)
+            monitor.revive()
+        assert len(caplog.records) == 1  # not every two seconds for ever
+
+        backend.fail_open.discard(MIC.id)
+        clock.advance(RECONNECT_EVERY_S)
+        monitor.revive()
+        assert monitor.problems() == {}
+        backend.streams[MIC.id].active = False
+        backend.fail_open.add(MIC.id)
+        clock.advance(RECONNECT_EVERY_S)
+        monitor.revive()
+
+    assert [r.levelno for r in caplog.records] == [logging.WARNING, logging.WARNING]
+    assert all("Mic A" in r.message and "busy" in r.message for r in caplog.records)
+
+
+def test_a_meter_is_reopened_with_the_device_as_the_backend_lists_it_now(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, clock = setup
+    _unplug(monitor, backend, clock)
+    relisted = MIC.model_copy(update={"sample_rate": 2 * MIC.sample_rate})
+    backend.devices[0] = relisted
+
+    monitor.revive()
+
+    assert backend.streams[MIC.id].device == relisted
+
+
+def test_problems_are_always_messages_while_meters_open_and_fail(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, clock = setup
+    monitor.watch([MIC])
+    stop = threading.Event()
+    snapshots: list[dict[str, str]] = []
+
+    def toggle() -> None:
+        while not stop.is_set():
+            backend.fail_open.symmetric_difference_update({MIC.id})
+            if MIC.id in backend.streams and backend.streams[MIC.id].active:
+                backend.streams[MIC.id].active = False
+            clock.advance(RECONNECT_EVERY_S)
+            monitor.revive()
+
+    def read() -> None:
+        while not stop.is_set():
+            snapshots.append(monitor.problems())
+
+    with frequent_thread_switches():
+        threads = [threading.Thread(target=toggle), threading.Thread(target=read)]
+        for thread in threads:
+            thread.start()
+        wait_until(lambda: len(snapshots) > 2000)
+        stop.set()
+        for thread in threads:
+            thread.join(10)
+
+    assert all(isinstance(m, str) for snapshot in snapshots for m in snapshot.values())

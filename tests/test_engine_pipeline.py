@@ -1,3 +1,5 @@
+import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -9,6 +11,7 @@ from hypothesis import strategies as st
 
 from pyscribe.domain.transcript import SpeakerTurn, Word
 from pyscribe.domain.transcription import ComputeDevice, ModelPreset, TranscriptionOptions, preset
+from pyscribe.engine import models
 from pyscribe.engine.api import EngineRequest, Report
 from pyscribe.engine.audio_io import (
     SAMPLE_RATE,
@@ -122,20 +125,81 @@ def test_failed_conversion_leaves_nothing_behind(tmp_path: Path) -> None:
     assert list((tmp_path / "ct2").iterdir()) == []
 
 
+def _partial(root: Path, pid: int, age_s: float) -> Path:
+    target = Path(whisper_model_path(preset("german-turbo"), root=root))
+    folder = target.with_name(f"{target.name}.partial-{pid}")
+    folder.mkdir(parents=True)
+    (folder / "model.bin.tmp").write_bytes(b"several gigabytes, in reality")
+    then = time.time() - age_s
+    for path in (folder / "model.bin.tmp", folder):
+        os.utime(path, (then, then))
+    return folder
+
+
+def _convert(repo: str, out: Path) -> None:
+    del repo
+    (out / "model.bin").write_bytes(b"x")
+
+
 def test_conversion_left_behind_by_an_aborted_job_is_cleaned_up(tmp_path: Path) -> None:
     german = preset("german-turbo")
     target = Path(whisper_model_path(german, root=tmp_path))
-    leftover = target.with_name(f"{target.name}.partial-99999")  # its process was terminated
-    leftover.mkdir(parents=True)
-    (leftover / "model.bin.tmp").write_bytes(b"several gigabytes, in reality")
+    _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)  # its process was terminated
 
-    def convert(repo: str, out: Path) -> None:
-        del repo
-        (out / "model.bin").write_bytes(b"x")
-
-    ensure_converted(german, convert, root=tmp_path)
+    ensure_converted(german, _convert, root=tmp_path)
 
     assert sorted(p.name for p in target.parent.iterdir()) == [target.name]
+
+
+def test_a_conversion_another_engine_is_still_writing_is_left_alone(tmp_path: Path) -> None:
+    german = preset("german-turbo")
+    other = _partial(tmp_path, 99999, age_s=60)  # the worker and the app share this folder
+
+    ensure_converted(german, _convert, root=tmp_path)
+
+    assert (other / "model.bin.tmp").exists()
+
+
+def test_a_staging_folder_left_by_an_earlier_process_with_the_same_id_is_replaced(
+    tmp_path: Path,
+) -> None:
+    german = preset("german-turbo")
+    own = _partial(tmp_path, os.getpid(), age_s=60)  # a killed engine whose process id was reused
+
+    path = ensure_converted(german, _convert, root=tmp_path)
+
+    assert (Path(path) / "model.bin").read_bytes() == b"x"
+    assert not own.exists()
+
+
+def test_a_model_that_a_concurrent_engine_finished_first_is_used(tmp_path: Path) -> None:
+    german = preset("german-turbo")
+    target = Path(whisper_model_path(german, root=tmp_path))
+
+    def convert_while_another_engine_finishes(repo: str, out: Path) -> None:
+        target.mkdir(parents=True)  # the other engine renames its staging folder into place
+        (target / "model.bin").write_bytes(b"from the other engine")
+        _convert(repo, out)
+
+    path = ensure_converted(german, convert_while_another_engine_finishes, root=tmp_path)
+
+    assert path == str(target)
+    assert (target / "model.bin").read_bytes() == b"from the other engine"
+    assert sorted(p.name for p in target.parent.iterdir()) == [target.name]
+
+
+def test_a_conversion_that_could_not_be_moved_into_place_still_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(self: Path, target: Path) -> Path:
+        del self, target
+        msg = "access denied"
+        raise PermissionError(msg)
+
+    monkeypatch.setattr(Path, "replace", refuse)
+
+    with pytest.raises(PermissionError, match="access denied"):
+        ensure_converted(preset("german-turbo"), _convert, root=tmp_path)
 
 
 def test_ready_ctranslate2_repos_are_used_directly(tmp_path: Path) -> None:
@@ -273,3 +337,23 @@ def test_mix_adds_quiet_tracks_without_scaling() -> None:
     b = np.full(2, 0.5, dtype=np.float32)
 
     np.testing.assert_allclose(mix_down([a, b]), [0.75, 0.75, 0.25, 0.25])
+
+
+def test_a_staging_folder_that_cannot_be_inspected_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    german = preset("german-turbo")
+    other = _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)
+    real_stat = Path.stat
+
+    def stat(self: Path, **options: bool) -> os.stat_result:
+        if self.name == "model.bin.tmp":  # its engine deletes the file right now
+            raise FileNotFoundError(self)
+        return real_stat(self, **options)
+
+    monkeypatch.setattr(Path, "stat", stat)
+
+    ensure_converted(german, _convert, root=tmp_path)
+
+    monkeypatch.undo()
+    assert other.exists()

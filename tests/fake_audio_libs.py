@@ -53,8 +53,16 @@ def is_active(stream: InputStream) -> bool:
 
 def assert_unplugged_device_is_refused(backend: AudioBackend) -> None:
     """Check that opening a device the OS no longer lists fails with a hint to refresh."""
-    with pytest.raises(OSError, match=r"'Gone Mic' is no longer available\. Refresh"):
+    with pytest.raises(OSError, match=r"^Audio device 'Gone Mic' is no longer available\. Refresh"):
         backend.open_stream(make_device("Gone Mic"), lambda *_: None)
+
+
+def one_hot(channels: int, channel: int, signal: npt.ArrayLike) -> npt.NDArray[np.float32]:
+    """Frames of `signal` on one channel of an interface and silence on all the others."""
+    values = np.asarray(signal)
+    frames = np.zeros((len(values), channels), dtype=np.float32)
+    frames[:, channel] = values
+    return frames
 
 
 def library(name: str, **attributes: object) -> ModuleType:
@@ -122,6 +130,8 @@ class FakePyAudio:
         return {"index": WASAPI_HOST_API}
 
     def get_device_count(self) -> int:
+        if self._world.error is not None:
+            raise self._world.error
         return len(self._world.devices)
 
     def get_device_info_by_index(self, index: int) -> dict[str, Any]:
@@ -143,6 +153,8 @@ class FakePyAudioWorld:
         self.opened: list[dict[str, object]] = []
         self.streams: list[FakePaStream] = []
         self.fail_stop = False
+        self.error: Exception | None = None
+        """Raised by every device scan, as a host API that went away does."""
         self.module = library(
             "pyaudiowpatch", paWASAPI=7, paFloat32=1, paContinue=0, PyAudio=self._new
         )
@@ -208,16 +220,23 @@ class FakeSoundDeviceWorld:
         self.fail_open = False
         self.fail_start = False
         self.fail_close = False
+        self.error: Exception | None = None
+        """Raised by every device scan."""
         self.calls: list[str] = []
         self.streams: list[FakeSdStream] = []
         self.module = library(
             "sounddevice",
             PortAudioError=PortAudioError,
             InputStream=self._stream,
-            query_devices=lambda: self.devices,
+            query_devices=self._query,
             _terminate=lambda: self.calls.append("terminate"),
             _initialize=lambda: self.calls.append("initialize"),
         )
+
+    def _query(self) -> list[dict[str, Any]]:
+        if self.error is not None:
+            raise self.error
+        return self.devices
 
     def _stream(self, *, callback: Callable[..., object], **kwargs: object) -> FakeSdStream:
         stream = FakeSdStream(self, callback, **kwargs)
@@ -325,9 +344,15 @@ class FakeRecorder:
 
     def record(self, numframes: int) -> npt.NDArray[np.float32]:
         self._source.gate.wait()
+        if self._source.fail_read:
+            msg = "pulse connection lost"
+            raise RuntimeError(msg)
         self._source.record_calls.append(numframes)
         threading.Event().wait(0.001)
-        return np.full((numframes, self._channels), self._source.level, dtype=np.float32)
+        hot = self._source.hot_channel
+        if hot is None:
+            return np.full((numframes, self._channels), self._source.level, dtype=np.float32)
+        return one_hot(self._channels, hot, np.full(numframes, self._source.level))
 
 
 class FakeSource:
@@ -339,6 +364,9 @@ class FakeSource:
         self.isloopback = isloopback
         self.level = 0.5
         self.fail_open = False
+        self.fail_read = False
+        self.hot_channel: int | None = None
+        """When set, only this channel carries the level and all the others are silent."""
         self.gate = threading.Event()
         self.gate.set()
         self.entered = threading.Event()
@@ -355,9 +383,21 @@ class FakeSource:
         return FakeRecorder(self, channels)
 
 
-def soundcard_module(sources: list[FakeSource]) -> ModuleType:
-    def all_microphones(*, include_loopback: bool = False) -> list[FakeSource]:
-        assert include_loopback
-        return sources
+class SoundServer:
+    """The SoundCard library: the sources it lists, and the failure its scan raises when set."""
 
-    return library("soundcard", all_microphones=all_microphones)
+    def __init__(self, sources: list[FakeSource]) -> None:
+        self.sources = sources
+        self.error: Exception | None = None
+        """Raised by every scan, as SoundCard does while the sound server restarts."""
+        self.module = library("soundcard", all_microphones=self._all_microphones)
+
+    def _all_microphones(self, *, include_loopback: bool = False) -> list[FakeSource]:
+        assert include_loopback
+        if self.error is not None:
+            raise self.error
+        return self.sources
+
+
+def soundcard_module(sources: list[FakeSource]) -> ModuleType:
+    return SoundServer(sources).module

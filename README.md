@@ -3,21 +3,26 @@
 PyScribe records any mix of microphones and speakers (system audio) and transcribes the recording
 on your own computer or a GPU worker, with speakers separated. Claude can summarize and title it;
 the result copies as plain text or as a Markdown note. Tuned for German (including Swiss German)
-and English. Windows, macOS 14.2+ and Linux.
+and English. Windows, macOS 14.2+ (Apple Silicon) and Linux.
 
 ![PyScribe: recordings on the left, the selected recording in the middle, devices on the right](docs/screenshot.png)
 
 ## Install
 
-PyScribe is not on PyPI yet; install it from a clone with [uv](https://docs.astral.sh/uv/):
+PyScribe is not on PyPI yet; install it from a clone with [uv](https://docs.astral.sh/uv/). It
+needs Python 3.12, which uv fetches for the tool. Windows, Linux and Apple Silicon Macs are
+supported; Intel Macs are not, as PyTorch, ONNX Runtime and TorchCodec publish no builds of the
+locked versions for them. The commands in this file are the same in PowerShell, bash and zsh
+unless noted.
 
-```powershell
+```sh
 git clone https://github.com/tobiaswuerth/pyscribe.git
 cd pyscribe
 uv tool install --python 3.12 --torch-backend auto .
 ```
 
-To update, `git pull` and run the last line again with `--reinstall`.
+To update, `git pull` and run the last line again with `--reinstall`. To remove it:
+`uv tool uninstall pyscribe-app` (recordings, settings and models stay; see [Files](#files)).
 
 `--torch-backend auto` installs the CUDA build of PyTorch on computers with an NVIDIA GPU and the
 CPU build elsewhere. Without a GPU (and on macOS), set **Device** to *Processor (CPU)* before the
@@ -26,7 +31,7 @@ first transcription, or use a [remote worker](#remote-worker).
 | OS | Microphones | Speakers (system audio) | Needs |
 |---|---|---|---|
 | Windows | WASAPI, shared mode | WASAPI loopback | nothing |
-| macOS 14.2+ | Core Audio | Core Audio taps | microphone and *System Audio Recording* permission when asked |
+| macOS 14.2+, Apple Silicon | Core Audio | Core Audio taps | microphone and *System Audio Recording* permission when asked |
 | Linux | PulseAudio / PipeWire | monitor sources | PulseAudio or PipeWire (`pipewire-pulse`); Qt for the window |
 
 PyScribe never takes a device exclusively: Teams, Zoom and other apps keep using the same
@@ -35,7 +40,7 @@ microphone. A device that drops out (unplugged, or reset when a call starts) is 
 
 ## Start
 
-```powershell
+```sh
 pyscribe                             # desktop window
 pyscribe --mode browser              # in the web browser; file and folder pickers become text fields
 pyscribe --mode server --port 8080   # serve on localhost only, open nothing
@@ -68,8 +73,8 @@ speakers, words, language, model, tags), ready to paste into Obsidian.
 
 ## First run
 
-- **Models** download with the first transcription, 1 to 4 GB each; the start screen says which
-  and how big.
+- **Models** download with the first transcription, 0.7 to 6.2 GB each; the start screen says
+  which and how big.
 - **Speaker separation** uses [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1),
   which needs a free Hugging Face token. *Setup needed* in the header leads to the steps: create
   an account, accept the model's terms, create a Read token, paste it, **Check and save**. The
@@ -79,6 +84,17 @@ speakers, words, language, model, tags), ready to paste into Obsidian.
   `claude` once to log in. PyScribe calls it with no tools, no MCP servers and no saved session,
   capped at USD 2 per summary; the transcript goes to Anthropic. A summary has sections for
   summary, decisions, action items and open questions, and titles an untitled recording.
+
+## Privacy
+
+Recording, transcription and speaker separation run on your computer. What leaves it:
+
+- Model downloads from Hugging Face on first use, and the check of your Hugging Face token against
+  the speaker model's terms.
+- The transcript, to Anthropic, only when you press **Summarize** (through Claude Code).
+- The audio, to your own worker, only if **Transcribe on** is *Remote worker*.
+
+Nothing else; ONNX Runtime's telemetry is switched off.
 
 ## Settings
 
@@ -119,8 +135,9 @@ dev clips, normalised for case and punctuation (and ß as ss). GPU: 100 clips on
 
 On a computer with a GPU (installed as above):
 
-```powershell
-$env:PYSCRIBE_WORKER_TOKEN = "a long random secret"
+```sh
+export PYSCRIBE_WORKER_TOKEN="a long random secret"   # bash, zsh
+# PowerShell: $env:PYSCRIBE_WORKER_TOKEN = "a long random secret"
 pyscribe-worker --host 0.0.0.0   # port 41738; --port and --data-dir change them
 ```
 
@@ -152,9 +169,19 @@ in the settings file.
 - **macOS and Linux** capture is tested in CI against virtual devices (BlackHole, PulseAudio null
   sinks); Windows also on real hardware.
 
+## Troubleshooting
+
+- **No GPU, or a CUDA error:** set **Device** to *Processor (CPU)*, or use a remote worker.
+- **"Setup needed" in the header:** speaker separation lacks its Hugging Face token; follow the
+  steps there, or turn off *Separate speakers*.
+- **macOS records silence or nothing:** allow *Microphone* and *System Audio Recording* for the app
+  that started PyScribe (System Settings > Privacy & Security), then start PyScribe again.
+- **Linux lists no devices:** PyScribe needs a PulseAudio or PipeWire server (`pipewire-pulse`);
+  `pactl info` must answer.
+
 ## Development
 
-```powershell
+```sh
 git clone https://github.com/tobiaswuerth/pyscribe.git
 cd pyscribe
 uv sync                  # CUDA PyTorch on Windows/Linux; CPU only: uv sync --no-group gpu --group cpu
@@ -169,8 +196,11 @@ uv run nox -s bench -- --language en   # WER and speed of a language's presets
 
 CI runs the gate sessions as jobs, the tests on Windows, macOS and Linux and real recordings on
 macOS and Linux virtual devices, behind one required check.
-Merging to `main` publishes to PyPI and GitHub Releases once the top `CHANGELOG.md` section has a
-date (`## 2.1.0 - 2026-12-24`) and that version is not on PyPI yet; `unreleased` publishes nothing.
+Merging to `main` publishes to PyPI and creates the GitHub release once the top `CHANGELOG.md`
+section has a date (`## 2.1.0 - 2026-12-24`, not in the future); `unreleased` does nothing. Each
+step runs only if it is still missing, so the next run on `main` finishes one that failed.
+A weekly run (`uv run nox -s highest`) tests the newest allowed versions of every dependency.
+Rules for contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Code layout (`src/pyscribe`; dependencies point down only, enforced by import-linter):
 
@@ -185,3 +215,7 @@ Code layout (`src/pyscribe`; dependencies point down only, enforced by import-li
 
 Torch, faster-whisper, pyannote and onnx-asr load only inside the engine process; a test checks
 that the app loads none of them.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

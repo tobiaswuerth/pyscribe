@@ -1,5 +1,6 @@
 """The browser-mode path dialogs and the native-window ports, without a window or a browser."""
 
+import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +11,7 @@ from nicegui import app, ui
 from nicegui.testing.user_simulation import user_simulation
 
 from pyscribe.ui import native
-from pyscribe.ui.dialogs import TypedPathDialogs
+from pyscribe.ui.dialogs import TypedPathDialogs, typed_path
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
 from pyscribe.ui.ports import AUDIO_FILE_TYPES
 
@@ -168,3 +169,105 @@ def test_the_clipboard_writes_through_the_browser(monkeypatch: pytest.MonkeyPatc
     BrowserClipboard().copy("Hallo")
 
     assert written == ["Hallo"]
+
+
+@pytest.mark.parametrize(
+    ("typed", "path"),
+    [
+        ("typed path", Path("typed path")),
+        ('  "C:/Users/Me/Meeting notes.flac"  ', Path("C:/Users/Me/Meeting notes.flac")),
+        ("'/home/me/talk.flac'", Path("/home/me/talk.flac")),
+        ('" spaced "', Path("spaced")),
+        ("~/talks", Path.home() / "talks"),
+        ('"~/talks"', Path.home() / "talks"),
+        ('"unbalanced', Path('"unbalanced')),
+        ('"', Path('"')),
+        ("'mixed\"", Path("'mixed\"")),
+    ],
+)
+def test_a_typed_or_pasted_path_loses_its_quotes_and_expands_the_home_folder(
+    typed: str, path: Path
+) -> None:
+    assert typed_path(typed) == path
+
+
+@pytest.mark.parametrize("nothing", ["", "   ", '""', "''", None])
+def test_no_path_typed_is_no_answer(nothing: str | None) -> None:
+    assert typed_path(nothing) is None
+
+
+async def test_a_quoted_path_typed_into_the_dialog_is_cleaned() -> None:
+    answers: list[Path | None] = []
+
+    def page() -> None:
+        async def pick() -> None:
+            answers.append(await TypedPathDialogs().pick_audio_file())
+
+        ui.button("Audio", on_click=pick).mark("audio")
+
+    async with user_simulation(page) as user:
+        await user.open("/")
+        user.find(marker="audio").click()
+        await user.should_see(marker="path-input")
+        user.find(marker="path-input").type('"~/Meeting notes.flac"')
+        user.find(marker="path-ok").click()
+        await user.should_not_see(marker="path-input")
+
+    assert answers == [Path.home() / "Meeting notes.flac"]
+
+
+async def test_enter_in_the_path_field_submits_it() -> None:
+    answers: list[Path | None] = []
+
+    def page() -> None:
+        async def pick() -> None:
+            answers.append(await TypedPathDialogs().pick_folder(START))
+
+        ui.button("Folder", on_click=pick).mark("folder")
+
+    async with user_simulation(page) as user:
+        await user.open("/")
+        user.find(marker="folder").click()
+        await user.should_see(marker="path-input")
+        user.find(marker="path-input").clear().type("elsewhere").trigger("keydown.enter")
+        await user.should_not_see(marker="path-input")
+
+    assert answers == [Path("elsewhere")]
+
+
+async def test_the_dialog_and_the_typed_path_survive_a_refresh_of_the_area_it_was_opened_from() -> (
+    None
+):
+    answers: list[Path | None] = []
+    areas: list[ui.refreshable[[], None]] = []
+
+    def page() -> None:
+        async def pick() -> None:
+            answers.append(await TypedPathDialogs().pick_audio_file())
+
+        @ui.refreshable
+        def area() -> None:
+            ui.button("Audio", on_click=pick).mark("audio")
+
+        area()
+        areas.append(area)
+
+    async with user_simulation(page) as user:
+        await user.open("/")
+        user.find(marker="audio").click()
+        await user.should_see(marker="path-input")
+        [field] = user.find(marker="path-input").elements
+        assert isinstance(field, ui.input)
+        field.value = "typed path"
+
+        areas[0].refresh()  # e.g. a device came and went, and the page redrew the button's area
+        for _ in range(10):
+            await asyncio.sleep(0)
+
+        [same] = user.find(marker="path-input").elements
+        assert same is field
+        assert field.value == "typed path"
+        user.find(marker="path-ok").click()
+        await user.should_not_see(marker="path-input")
+
+    assert answers == [Path("typed path")]

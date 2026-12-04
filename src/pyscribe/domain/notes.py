@@ -5,6 +5,7 @@ while it records.
 """
 
 import json
+import re
 import unicodedata
 from datetime import datetime
 from typing import Literal
@@ -22,6 +23,7 @@ SUMMARY_MODELS: dict[SummaryModel, str] = {
     "sonnet": "Claude Sonnet (more thorough)",
 }
 TITLE_MAX = 200
+_HEADING = re.compile(r"#{1,6}[ \t]")
 
 
 def clean_title(title: str) -> str:
@@ -59,6 +61,12 @@ def _yaml(text: str) -> str:
     return json.dumps(text, ensure_ascii=False)
 
 
+def _summary_section(markdown: str) -> str:
+    """Return the summary as a note section; one that starts with its own heading keeps it."""
+    text = markdown.strip()
+    return text if _HEADING.match(text) else "## Summary\n\n" + text
+
+
 def markdown_note(
     *, title: str, info: RunInfo, transcript: Transcript | None, summary: Summary | None
 ) -> str:
@@ -79,7 +87,7 @@ def markdown_note(
     front.append("tags: [pyscribe, transcript]")
     parts = ["---\n" + "\n".join(front) + "\n---", f"# {title}"]
     if summary is not None:
-        parts.append("## Summary\n\n" + summary.markdown.strip())
+        parts.append(_summary_section(summary.markdown))
     if transcript is None:
         parts.append("## Transcript\n\nNot transcribed yet.")
     else:

@@ -9,6 +9,7 @@ conversion on next use.
 
 import os
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,6 +17,8 @@ import platformdirs
 
 from pyscribe.domain.transcription import ModelPreset
 
+STALE_PARTIAL_S = 6 * 3600.0
+"""A staging folder nothing was written to for this long was left by an engine that is gone."""
 Converter = Callable[[str, Path], None]
 """Converts the Hugging Face repo (first argument) into the given empty folder."""
 
@@ -41,15 +44,33 @@ def ensure_converted(preset: ModelPreset, convert: Converter, *, root: Path | No
     if not preset.needs_conversion or (Path(path) / "model.bin").exists():
         return path
     target = Path(path)
-    # Leftovers of engines that were aborted mid-conversion (terminated, so they never cleaned
-    # up). Only one engine converts at a time: jobs run one after another.
-    for leftover in target.parent.glob(f"{target.name}.partial-*"):
-        shutil.rmtree(leftover, ignore_errors=True)
     staging = target.with_name(f"{target.name}.partial-{os.getpid()}")
+    # Leftovers of engines that were aborted mid-conversion (terminated, so they never cleaned
+    # up). The app's and a worker's engines share this folder: only stale ones are removed.
+    for leftover in target.parent.glob(f"{target.name}.partial-*"):
+        if leftover == staging or _is_stale(leftover):
+            shutil.rmtree(leftover, ignore_errors=True)
     staging.mkdir(parents=True)
     try:
         convert(preset.source, staging)
-        staging.replace(target)
+        _move_into_place(staging, target)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return path
+
+
+def _is_stale(folder: Path) -> bool:
+    try:
+        newest = max(entry.stat().st_mtime for entry in (folder, *folder.rglob("*")))
+    except OSError:
+        return False  # its engine is changing it right now
+    return time.time() - newest > STALE_PARTIAL_S
+
+
+def _move_into_place(staging: Path, target: Path) -> None:
+    try:
+        staging.replace(target)
+    except OSError:
+        if not (target / "model.bin").exists():
+            raise
+        # Another engine converted the same model meanwhile; its result is as good as ours.

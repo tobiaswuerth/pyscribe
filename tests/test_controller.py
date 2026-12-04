@@ -1,3 +1,5 @@
+import sys
+import threading
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -13,6 +15,7 @@ from fakes import (
     FakeSummarizer,
     make_device,
     read_only_settings,
+    wait_until,
 )
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
@@ -28,13 +31,15 @@ from pyscribe.engine.hub import Access
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.runs import RunStore, RunStoreError
 from pyscribe.storage.settings import Settings, SettingsStore
-from pyscribe.summary.claude_cli import Notes, SummaryError
-from pyscribe.ui.controller import AppController, Services
+from pyscribe.summary.claude_cli import ClaudeCli, Notes, SummaryError
+from pyscribe.ui.controller import MISSING_TRANSCRIPT, AppController, Services
 
 NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
+SPEAKERS = make_device("Speakers B", DeviceKind.OUTPUT, 1000)
+WORKER = "http://gpu-box:41738"
 
 
 @pytest.fixture
@@ -61,6 +66,7 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
         settings_store=settings_store,
         now=lambda: NOW,
         summarizer=FakeSummarizer(),
+        stop_summaries=lambda: None,
         hub=FakeHub().hub(tmp_path / "models"),
     )
     controller = AppController(services)
@@ -112,7 +118,7 @@ def test_where_and_device_are_chosen_independently(
     controller: AppController, device: ComputeDevice
 ) -> None:
     controller.set_device(device)
-    controller.set_backend("remote")
+    controller.set_remote(WORKER, "")
     assert (controller.transcription.backend, controller.transcription.options.device) == (
         "remote",
         device,
@@ -130,20 +136,39 @@ def test_where_and_device_are_chosen_independently(
 
 
 def test_remote_runner_uses_saved_url(controller: AppController) -> None:
-    controller.set_backend("remote")
-    controller.set_remote(" http://gpu-box:41738 ", " key ")
+    controller.set_remote(f" {WORKER} ", " key ")
 
-    assert controller.transcription.remote_url == "http://gpu-box:41738"
+    assert controller.transcription.remote_url == WORKER
+    assert controller.transcription.backend == "remote"
     assert isinstance(controller.runner(), RemoteRunner)
 
 
 def test_invalid_remote_url_is_rejected_when_saved(controller: AppController) -> None:
-    controller.set_backend("remote")
-
     with pytest.raises(ValueError, match="http"):
         controller.set_remote("gpu-box", "key")
 
     assert controller.transcription.remote_url == ""
+    assert controller.transcription.backend == "local"
+
+
+@pytest.mark.parametrize("url", ["", "   "])
+def test_the_remote_worker_needs_a_url(controller: AppController, url: str) -> None:
+    with pytest.raises(ValueError, match="Enter the worker's URL"):
+        controller.set_remote(url, "key")
+    with pytest.raises(ValueError, match="Enter the worker's URL"):
+        controller.set_backend("remote")
+
+    assert controller.transcription.backend == "local"
+    assert controller.transcription.remote_token == ""
+
+
+def test_the_remote_backend_can_be_chosen_once_a_url_is_saved(controller: AppController) -> None:
+    controller.set_remote(WORKER, "")
+    controller.set_backend("local")
+
+    controller.set_backend("remote")
+
+    assert controller.transcription.backend == "remote"
 
 
 def test_failed_refresh_keeps_the_meters_running(controller: AppController) -> None:
@@ -248,9 +273,8 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
     controller.set_model("multilingual-large-v3")
     controller.set_diarize(enabled=False)
     controller.set_auto_transcribe(enabled=False)
-    controller.set_backend("remote")
     controller.set_device(ComputeDevice.CPU)
-    controller.set_remote("http://gpu-box:41738", "fixture-token")
+    controller.set_remote(WORKER, "fixture-token")
     controller.toggle_device(MIC.id)
 
     restarted = AppController(controller._s)  # a new session reads the same settings file
@@ -267,7 +291,7 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
         False,
     )
     assert not restarted.transcription.auto_transcribe
-    assert restarted.transcription.remote_url == "http://gpu-box:41738"
+    assert restarted.transcription.remote_url == WORKER
 
 
 def test_audio_can_be_deleted_once_a_transcript_exists(controller: AppController) -> None:
@@ -451,7 +475,8 @@ def test_the_markdown_note_carries_title_summary_and_transcript(controller: AppC
     note = controller.markdown(run_id)
 
     assert note.startswith('---\ntitle: "Plan für Q1"\n')
-    assert "## Summary\n\n## Summary\n\nÜbersicht." in note
+    assert note.count("## Summary") == 1  # the summary brings its own heading
+    assert "# Plan für Q1\n\n## Summary\n\nÜbersicht.\n\n## Transcript" in note
     assert note.endswith("**Speaker 2** · 00:00:02\nGrüezi\n")
 
 
@@ -492,7 +517,7 @@ def test_a_remote_worker_brings_its_own_hugging_face_token(
 ) -> None:
     controller = _with_hub(controller, FakeHub(token=None), tmp_path)
     controller.set_auto_transcribe(enabled=False)
-    controller.set_backend("remote")
+    controller.set_remote(WORKER, "")
     run_id = controller.start_recording()
     controller.stop_recording()
 
@@ -548,13 +573,33 @@ def test_setup_says_whether_the_model_is_downloaded(
 
 
 def test_a_device_can_be_unticked_while_recording(controller: AppController) -> None:
+    backend = controller._s.backend
+    assert isinstance(backend, FakeBackend)
+    backend.devices.append(SPEAKERS)
+    controller.refresh_devices()
     controller.start_recording()
+    controller.toggle_device(SPEAKERS.id)
 
     controller.toggle_device(MIC.id)
 
-    assert controller.recorder_status().devices == set()
+    assert controller.recorder_status().devices == {SPEAKERS.id}
     assert MIC.id not in controller.selected
     controller.stop_recording()
+
+
+def test_the_last_recording_device_cannot_be_unticked_while_recording(
+    controller: AppController,
+) -> None:
+    run_id = controller.start_recording()
+
+    with pytest.raises(InvalidTransitionError, match=r"at least one device.*Stop the recording"):
+        controller.toggle_device(MIC.id)
+
+    assert controller.recorder_status().devices == {MIC.id}
+    assert MIC.id in controller.selected
+    assert controller.stop_recording().info.id == run_id
+    controller.toggle_device(MIC.id)  # between recordings nothing is refused
+    assert MIC.id not in controller.selected
 
 
 def test_recording_needs_a_selected_device(controller: AppController) -> None:
@@ -579,13 +624,16 @@ def test_folder_cannot_change_while_a_transcription_is_queued(
     assert controller.save_dir == tmp_path / "runs"
 
 
-def test_a_cleared_worker_url_is_saved_without_checking_it(controller: AppController) -> None:
-    controller.set_backend("remote")
-    controller.set_remote("http://gpu-box:41738", "key")
+def test_a_worker_url_cannot_be_cleared_while_the_worker_is_in_use(
+    controller: AppController,
+) -> None:
+    controller.set_remote(WORKER, "key")
 
-    controller.set_remote("  ", "")
+    with pytest.raises(ValueError, match="Enter the worker's URL"):
+        controller.set_remote("  ", "")
 
-    assert (controller.transcription.remote_url, controller.transcription.remote_token) == ("", "")
+    assert controller.transcription.remote_url == WORKER
+    assert controller.transcription.backend == "remote"
 
 
 @pytest.mark.parametrize("auto", [True, False])
@@ -596,9 +644,10 @@ def test_an_imported_file_is_transcribed_only_when_automatic(
     sf.write(source, np.zeros(1600, dtype=np.float32), 16_000, format="FLAC")
     controller.set_auto_transcribe(enabled=auto)
 
-    info = controller.import_file(source)
+    saved = controller.import_file(source)
 
-    assert (info.id in controller.job_statuses()) is auto
+    assert (saved.info.id in controller.job_statuses()) is auto
+    assert saved.problem is None
 
 
 def test_shutdown_of_an_idle_app_stops_the_jobs_without_a_recording(
@@ -640,3 +689,188 @@ def test_a_recording_without_transcript_has_no_words_or_speakers(
 
     assert details.transcript is None
     assert (details.words, details.speakers) == (0, 0)
+
+
+def test_shutdown_ends_a_running_summary_first(
+    controller: AppController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+    controller._s = replace(controller._s, stop_summaries=lambda: order.append("summaries"))
+    controller.start_recording()
+
+    def disk_full() -> RunInfo:
+        order.append("recording")
+        msg = "No space left on device"
+        raise OSError(msg)
+
+    monkeypatch.setattr(controller._s.recorder, "stop", disk_full)
+
+    with pytest.raises(OSError, match="No space"):
+        controller.shutdown()
+
+    assert order == ["summaries", "recording"]
+
+
+def test_closing_the_app_ends_a_summary_that_is_still_running(
+    controller: AppController, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run_id = _transcribed_run(controller)
+    started = tmp_path / "started"
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
+    monkeypatch.setenv("FAKE_CLAUDE_STARTED", str(started))
+    claude = ClaudeCli([sys.executable, str(Path(__file__).with_name("fake_claude.py"))])
+    controller._s = replace(controller._s, summarizer=claude, stop_summaries=claude.shutdown)
+    errors: list[SummaryError] = []
+
+    def summarize() -> None:
+        try:
+            controller.summarize(run_id)
+        except SummaryError as error:
+            errors.append(error)
+
+    worker = threading.Thread(target=summarize)
+    worker.start()
+    wait_until(started.exists)
+
+    controller.shutdown()
+    worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert [str(e) for e in errors] == [
+        "PyScribe is closing; the summary was stopped. Summarize again after the next start."
+    ]
+    assert controller.runs()[0].notes.summary is None
+
+
+def test_a_remote_worker_downloads_no_model_on_this_pc(
+    controller: AppController, tmp_path: Path
+) -> None:
+    controller = _with_hub(controller, FakeHub(), tmp_path)
+    assert not controller.setup().model_ready
+
+    controller.set_remote(WORKER, "")
+
+    assert controller.setup().model_ready
+    controller.set_backend("local")
+    assert not controller.setup().model_ready
+
+
+@pytest.mark.parametrize("how", ["stop", "import"])
+def test_a_refused_transcription_still_reports_the_audio_as_saved(
+    controller: AppController, tmp_path: Path, how: str
+) -> None:
+    controller = _with_hub(controller, FakeHub(token=None), tmp_path)
+    source = tmp_path / "Vortrag.flac"
+    sf.write(source, np.zeros(1600, dtype=np.float32), 16_000, format="FLAC")
+    if how == "stop":
+        controller.start_recording()
+        saved = controller.stop_recording()
+    else:
+        saved = controller.import_file(source)
+
+    assert saved.problem is not None
+    assert saved.problem.startswith("The audio is saved but was not transcribed. ")
+    assert "Hugging Face token" in saved.problem
+    assert saved.problem.endswith(" Then press Transcribe.")
+    [view] = controller.runs()
+    assert view.id == saved.info.id
+    assert view.info is not None
+    assert view.status is None  # nothing was queued
+
+
+def test_a_blank_worker_url_is_explained_when_the_audio_is_saved(
+    controller: AppController,
+) -> None:
+    remote = controller.transcription.model_copy(update={"backend": "remote"})
+    controller._save(controller.settings.model_copy(update={"transcription": remote}))
+    controller.start_recording()
+
+    saved = controller.stop_recording()
+
+    assert saved.problem == (
+        "The audio is saved but was not transcribed. Enter the worker's URL under Settings, "
+        "or transcribe on this PC. Then press Transcribe."
+    )
+    with pytest.raises(InvalidTransitionError, match="Enter the worker's URL"):
+        controller.transcribe(saved.info.id)
+
+
+def test_a_transcription_that_cannot_be_queued_is_reported_with_the_saved_audio(
+    controller: AppController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disk_full(run_id: str, status: object) -> None:
+        del run_id, status
+        msg = "No space left on device"
+        raise OSError(msg)
+
+    controller.start_recording()
+    monkeypatch.setattr(controller._s.store, "save_status", disk_full)
+
+    saved = controller.stop_recording()
+
+    assert saved.problem is not None
+    assert "audio is saved" in saved.problem
+    assert "No space left on device" in saved.problem
+
+
+def _corrupt(controller: AppController, run_id: str, name: str) -> None:
+    (controller.run_dir(run_id) / name).write_text("{broken", encoding="utf-8")
+
+
+def test_an_unreadable_notes_file_is_found_before_claude_is_paid(
+    controller: AppController,
+) -> None:
+    run_id = _transcribed_run(controller)
+    _corrupt(controller, run_id, "notes.json")
+
+    with pytest.raises(RunStoreError) as raised:
+        controller.summarize(run_id)
+
+    assert _summarizer(controller).calls == []
+    message = str(raised.value)
+    assert "notes.json" in message
+    assert str(controller.run_dir(run_id)) in message
+    assert "fix or delete it" in message
+    assert "validation" not in message
+    with pytest.raises(RunStoreError, match=r"notes\.json"):
+        controller.set_title(run_id, "Weekly sync")
+    with pytest.raises(RunStoreError, match=r"notes\.json"):
+        controller.markdown(run_id)
+
+
+def test_an_unreadable_transcript_is_explained_without_calling_claude(
+    controller: AppController,
+) -> None:
+    run_id = _transcribed_run(controller)
+    _corrupt(controller, run_id, "transcript.json")
+
+    for read in (controller.summarize, controller.transcript_text, controller.details):
+        with pytest.raises(RunStoreError, match=r"transcript\.json.*fix or delete it"):
+            read(run_id)
+
+    assert _summarizer(controller).calls == []
+
+
+def test_a_missing_transcript_cannot_be_copied(controller: AppController) -> None:
+    run_id = _transcribed_run(controller)
+    (controller.run_dir(run_id) / "transcript.json").unlink()
+
+    with pytest.raises(RunStoreError, match=MISSING_TRANSCRIPT):
+        controller.transcript_text(run_id)
+
+
+def test_the_audio_devices_that_could_not_be_listed_are_remembered(
+    controller: AppController,
+) -> None:
+    backend = controller._s.backend
+    assert isinstance(backend, FakeBackend)
+    assert [controller.device_error] == [None]
+    backend.list_error = OSError("sound server is down")
+
+    with pytest.raises(OSError, match="sound server"):
+        controller.refresh_devices()
+    assert controller.device_error == "sound server is down"
+
+    backend.list_error = None
+    controller.refresh_devices()
+    assert controller.device_error is None

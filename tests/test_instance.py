@@ -20,6 +20,16 @@ def test_a_second_instance_with_the_same_settings_is_refused(tmp_path: Path) -> 
     other_profile.close()
 
 
+def test_the_message_for_a_refused_lock_can_be_given_by_the_caller(tmp_path: Path) -> None:
+    held = hold_instance_lock(tmp_path / "worker.json")
+
+    with pytest.raises(AlreadyRunningError) as refused:
+        hold_instance_lock(tmp_path / "worker.json", already_running="Another worker is here.")
+
+    assert str(refused.value) == "Another worker is here."
+    held.close()
+
+
 class _FakeLockModule(ModuleType):
     """Stands in for msvcrt or fcntl, which exist on one family of operating systems only."""
 

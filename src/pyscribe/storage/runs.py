@@ -4,20 +4,23 @@ RunStore is the only writer of the metadata files. Its lock serialises reads and
 Windows replacing a file fails while another thread has it open.
 """
 
+import json
+import logging
 import re
 import shutil
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from pydantic import ValidationError
 
-from pyscribe.domain.jobs import JobStatus
+from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript, format_transcript
-from pyscribe.storage.atomic import write_text_atomic
+from pyscribe.storage.atomic import sweep_stale_temps, write_text_atomic
 
 INFO_FILE = "recording.json"
 STATUS_FILE = "transcription.json"
@@ -26,8 +29,11 @@ TRANSCRIPT_TXT = "transcript.txt"
 NOTES_FILE = "notes.json"
 """Title and summary; written by the app only, never by the recorder."""
 
+_TOMBSTONE = ".deleting-"
+"""Prefix of a deleted run's folder while its files are removed (see `RunStore.delete_run`)."""
 _STAMP_LENGTH = len("2026-11-26_09-30-00")
 _RUN_ID = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(-\d+)?$")
+logger = logging.getLogger(__name__)
 
 
 def _sort_key(run_id: str) -> tuple[str, int]:
@@ -52,6 +58,8 @@ class RunStore:
     def __init__(self, root: Path) -> None:
         self.root = root
         self._lock = threading.RLock()
+        self._swept: set[Path] = set()
+        """Folders cleaned of leftovers of killed processes by this process."""
 
     def run_dir(self, run_id: str) -> Path:
         if not _RUN_ID.fullmatch(run_id):
@@ -77,12 +85,23 @@ class RunStore:
     def list_runs(self) -> list[RunEntry]:
         if not self.root.is_dir():
             return []
+        self._sweep_deleted_runs()
         entries = [
             self._entry(path.name)
             for path in self.root.iterdir()
             if path.is_dir() and _RUN_ID.fullmatch(path.name) and (path / INFO_FILE).exists()
         ]
         return sorted(entries, key=lambda e: _sort_key(e.id), reverse=True)
+
+    def folders(self) -> list[str]:
+        """Ids of all run folders, also those without metadata (an upload that was killed)."""
+        if not self.root.is_dir():
+            return []
+        return [p.name for p in self.root.iterdir() if p.is_dir() and _RUN_ID.fullmatch(p.name)]
+
+    def modified_at(self, run_id: str) -> datetime:
+        """When the run's folder last changed."""
+        return datetime.fromtimestamp(self.run_dir(run_id).stat().st_mtime, UTC)
 
     def entry(self, run_id: str) -> RunEntry | None:
         """One run as `list_runs` lists it; None once it is gone."""
@@ -91,6 +110,7 @@ class RunStore:
         return self._entry(run_id)
 
     def _entry(self, run_id: str) -> RunEntry:
+        self._sweep_temps(self.run_dir(run_id))
         try:
             info = self.load_info(run_id)
         except (OSError, UnicodeDecodeError, ValidationError) as error:
@@ -118,7 +138,7 @@ class RunStore:
     def load_status(self, run_id: str) -> JobStatus | None:
         if not (self.run_dir(run_id) / STATUS_FILE).exists():
             return None
-        return JobStatus.model_validate_json(self._read(run_id, STATUS_FILE))
+        return _parse_status(self._read(run_id, STATUS_FILE))
 
     def save_transcript(self, run_id: str, transcript: Transcript) -> None:
         with self._lock:
@@ -129,6 +149,14 @@ class RunStore:
         if not (self.run_dir(run_id) / TRANSCRIPT_JSON).exists():
             return None
         return Transcript.model_validate_json(self._read(run_id, TRANSCRIPT_JSON))
+
+    def transcript_saved_at(self, run_id: str) -> datetime | None:
+        """When the transcript was written, or None if the run has none."""
+        try:
+            modified = (self.run_dir(run_id) / TRANSCRIPT_JSON).stat().st_mtime
+        except FileNotFoundError:
+            return None
+        return datetime.fromtimestamp(modified, UTC)
 
     def save_notes(self, run_id: str, notes: RunNotes) -> None:
         self._write(run_id, NOTES_FILE, notes.model_dump_json(indent=2))
@@ -168,8 +196,40 @@ class RunStore:
         return True
 
     def delete_run(self, run_id: str) -> None:
+        """Delete a run's folder, all or nothing.
+
+        The folder is renamed first, which fails cleanly while another program (a player) holds a
+        file in it; the renamed folder is then emptied. What cannot be removed from it is left for
+        the next start to sweep; the run is gone either way.
+        """
         with self._lock:
-            shutil.rmtree(self.run_dir(run_id))
+            folder = self.run_dir(run_id)
+            tombstone = self.root / f"{_TOMBSTONE}{run_id}-{uuid4().hex[:8]}"
+            try:
+                folder.rename(tombstone)
+            except OSError as error:
+                msg = (
+                    f"Could not delete {folder}: {error}. Close whatever uses its files (a "
+                    "player?), then delete the recording again."
+                )
+                raise RunStoreError(msg) from error
+            _remove_tree(tombstone)
+
+    def _sweep_deleted_runs(self) -> None:
+        """Finish the deletions that a crash or a locked file interrupted (once per folder)."""
+        with self._lock:
+            if self.root in self._swept:
+                return
+            self._swept.add(self.root)
+            for path in self.root.iterdir():
+                if path.name.startswith(_TOMBSTONE) and path.is_dir():
+                    _remove_tree(path)
+
+    def _sweep_temps(self, run_dir: Path) -> None:
+        with self._lock:
+            if run_dir not in self._swept:
+                self._swept.add(run_dir)
+                sweep_stale_temps(run_dir)
 
     def _write(self, run_id: str, name: str, text: str) -> None:
         with self._lock:
@@ -177,8 +237,41 @@ class RunStore:
             if not run_dir.is_dir():
                 msg = f"Run {run_id} no longer exists (it was deleted); nothing was saved."
                 raise RunStoreError(msg)
+            self._sweep_temps(run_dir)
             write_text_atomic(run_dir / name, text)
 
     def _read(self, run_id: str, name: str) -> str:
         with self._lock:
             return (self.run_dir(run_id) / name).read_text(encoding="utf-8-sig")
+
+
+def _remove_tree(folder: Path) -> None:
+    stuck: list[str] = []
+    shutil.rmtree(folder, onexc=lambda _function, path, _error: stuck.append(str(path)))
+    if stuck:
+        logger.warning(
+            "Could not remove %s from %s; it is removed when PyScribe starts next.",
+            stuck[0],
+            folder,
+        )
+
+
+def _parse_status(text: str) -> JobStatus:
+    """Read a stored status; a state this version does not know is shown as a failure.
+
+    A newer PyScribe may add job states. The run stays visible, with a message that says why it
+    cannot be shown as it is, instead of being reported as damaged.
+    """
+    try:
+        return JobStatus.model_validate_json(text)
+    except ValidationError as error:
+        [problem, *others] = error.errors()
+        unknown_state = problem["loc"] == ("state",) and problem["type"] == "enum"
+        if others or not unknown_state or not isinstance(problem["input"], str):
+            raise
+    stored = json.loads(text)
+    message = (
+        f"This run's {STATUS_FILE} says {stored['state']!r}, which only a newer PyScribe knows. "
+        "Update PyScribe to see it, or transcribe again to replace it."
+    )
+    return JobStatus.model_validate({**stored, "state": JobState.FAILED, "error": message})

@@ -13,7 +13,8 @@ import numpy as np
 import numpy.typing as npt
 import soundcard as sc
 
-from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock
+from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock, device_errors
+from pyscribe.audio.mixdown import downmix
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 
 SAMPLE_RATE = 48_000
@@ -85,7 +86,7 @@ class PulseStream:
                 self._opened.set()
                 while not self._stop.is_set():
                     data = recorder.record(numframes=_BLOCK_FRAMES)
-                    self._on_block(data.mean(axis=1, dtype=np.float32), self._clock.now())
+                    self._on_block(downmix(data), self._clock.now())
         except Exception as error:
             # SoundCard reports sound-server failures as RuntimeError or AssertionError.
             logger.exception("Recording from %s stopped", self._source.name)
@@ -99,10 +100,12 @@ class PulseBackend:
         self._clock = clock or MonotonicClock()
 
     def list_devices(self) -> list[AudioDevice]:
-        return [device for device, _ in _scan()]
+        with device_errors("Cannot list the audio devices"):
+            return [device for device, _ in _scan()]
 
     def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> PulseStream:
-        source = next((s for d, s in _scan() if d.id == device.id), None)
+        with device_errors(f"Cannot open {device.name!r}"):
+            source = next((s for d, s in _scan() if d.id == device.id), None)
         if source is None:
             msg = f"Audio device {device.name!r} is no longer available. Refresh the device list."
             raise OSError(msg)

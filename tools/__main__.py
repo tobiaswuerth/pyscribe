@@ -1,4 +1,4 @@
-"""Run one check: `python -m tools suppressions` or `python -m tools twins`."""
+"""Run checks by name: `python -m tools suppressions settings twins dependencies`."""
 
 import sys
 

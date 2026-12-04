@@ -1,15 +1,20 @@
 import importlib
 import logging
 import threading
+from datetime import UTC, datetime
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 import pytest
-from fake_audio_libs import FakeSource, build_backend, is_active, soundcard_module
+from fake_audio_libs import FakeSource, SoundServer, build_backend, is_active, soundcard_module
 from fakes import FakeClock, make_device, wait_until
 
-from pyscribe.audio.backend import AudioBackend, InputStream
+from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend, InputStream
+from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
+from pyscribe.domain.runs import RecordingState
+from pyscribe.storage.runs import RunStore
 
 
 def _sources() -> list[FakeSource]:
@@ -92,7 +97,7 @@ def test_a_stream_can_be_closed_from_its_own_block_callback(
 def test_an_unplugged_device_is_reported_with_a_hint(monkeypatch: pytest.MonkeyPatch) -> None:
     backend = _backend(monkeypatch, _sources())
 
-    with pytest.raises(OSError, match=r"'Gone Mic' is no longer available\. Refresh"):
+    with pytest.raises(OSError, match=r"^Audio device 'Gone Mic' is no longer available\. Refresh"):
         backend.open_stream(make_device("Gone Mic"), lambda *_: None)
 
 
@@ -127,3 +132,81 @@ def test_a_device_that_never_opens_times_out_and_is_stopped(
 
     assert sources[0].left.wait(5)
     assert sources[0].record_calls == []
+
+
+def test_a_microphone_on_one_input_of_an_interface_is_not_recorded_quieter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    interface = FakeSource("Example Interface", channels=8)
+    interface.hot_channel = 5
+    backend = _backend(monkeypatch, [interface])
+    got = threading.Event()
+    levels: list[float] = []
+
+    def on_block(block: npt.NDArray[np.float32], _t: float) -> None:
+        levels.append(float(block[0]))
+        got.set()
+
+    stream = backend.open_stream(backend.list_devices()[0], on_block)
+    assert got.wait(5)
+    stream.close()
+
+    assert levels[0] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize(
+    "error", [RuntimeError("pulse connection refused"), AssertionError("pa_context_get_state")]
+)
+def test_a_sound_server_that_restarts_makes_listing_and_opening_fail_as_os_errors(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    server = SoundServer(_sources())
+    backend = build_backend(monkeypatch, "pulse", "PulseBackend", {"soundcard": server.module})
+    device = backend.list_devices()[0]
+    server.error = error
+
+    with pytest.raises(OSError, match=r"^Cannot list the audio devices: ") as listing:
+        backend.list_devices()
+    with pytest.raises(OSError, match=r"^Cannot open 'Example Mic': ") as opening:
+        backend.open_stream(device, lambda *_: None)
+
+    assert listing.value.__cause__ is error
+    assert opening.value.__cause__ is error
+
+
+def test_a_sound_server_restart_loses_one_track_not_the_recording(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sources = [FakeSource("Example Mic", channels=1), FakeSource("Other Mic", channels=1)]
+    server = SoundServer(sources)
+    clock = FakeClock()
+    backend = build_backend(
+        monkeypatch, "pulse", "PulseBackend", {"soundcard": server.module}, clock
+    )
+    recorder = Recorder(
+        backend,
+        RunStore(tmp_path),
+        clock=clock,
+        wall_clock=lambda: datetime(2026, 11, 26, tzinfo=UTC),
+        run_loop=False,
+    )
+    mic, other = backend.list_devices()
+    recorder.start([mic, other])
+
+    sources[0].fail_read = True  # the connection to the sound server dropped
+    server.error = RuntimeError("pulse connection refused")  # and it is still restarting
+    wait_until(lambda: recorder.status().lost == {mic.id})
+    clock.advance(RECONNECT_EVERY_S)
+    recorder.pump()
+
+    status = recorder.status()
+    assert status.error is None  # the recording goes on
+    assert status.lost == {mic.id}
+    assert other.id in status.devices
+
+    sources[0].fail_read = False
+    server.error = None
+    clock.advance(RECONNECT_EVERY_S)
+    recorder.pump()  # the server is back: the microphone's track continues
+    wait_until(lambda: recorder.status().lost == frozenset())
+    assert recorder.stop().state is RecordingState.COMPLETE

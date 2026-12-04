@@ -5,7 +5,7 @@ length in the header) and every format a user might import (mp3, m4a, mp4, ogg, 
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Final
 
@@ -23,13 +23,20 @@ class AudioDecodeError(RuntimeError):
 
 
 def decode_mono_16k(path: Path) -> Audio:
+    """Decode a whole file into one array (see `_decoded_chunks`)."""
+    chunks = list(_decoded_chunks(path))
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32, copy=False)
+
+
+def _decoded_chunks(path: Path) -> Iterator[Audio]:
     """Decode a file packet by packet.
 
     A recording killed mid-write ends in a partial frame; that packet is dropped (and logged)
     instead of losing the whole file.
     """
     resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
-    chunks: list[Audio] = []
     damaged = 0
     try:
         with av.open(str(path)) as container:
@@ -43,16 +50,13 @@ def decode_mono_16k(path: Path) -> Audio:
                     damaged += 1
                     continue
                 for frame in frames:
-                    chunks.extend(_samples(out) for out in resampler.resample(frame))
-            chunks.extend(_samples(out) for out in resampler.resample(None))
+                    yield from (_samples(out) for out in resampler.resample(frame))
+            yield from (_samples(out) for out in resampler.resample(None))
     except av.FFmpegError as error:
         msg = f"Cannot decode {path}: {error}"
         raise AudioDecodeError(msg) from error
     if damaged:
         logger.warning("Skipped %d damaged audio packet(s) in %s", damaged, path)
-    if not chunks:
-        return np.zeros(0, dtype=np.float32)
-    return np.concatenate(chunks).astype(np.float32, copy=False)
 
 
 def mix_down(tracks: Iterable[Audio]) -> Audio:
@@ -86,12 +90,17 @@ def probe(path: Path) -> tuple[float, int]:
     except av.FFmpegError as error:
         msg = f"Cannot read {path}: {error}"
         raise AudioDecodeError(msg) from error
-    return len(decode_mono_16k(path)) / SAMPLE_RATE, rate
+    return _decoded_samples(path) / SAMPLE_RATE, rate
 
 
 def decoded_duration(path: Path) -> float:
     """Exact duration by decoding; works for truncated files whose headers lie."""
-    return len(decode_mono_16k(path)) / SAMPLE_RATE
+    return _decoded_samples(path) / SAMPLE_RATE
+
+
+def _decoded_samples(path: Path) -> int:
+    """Count the samples while decoding, so a long recording never sits in memory."""
+    return sum(len(chunk) for chunk in _decoded_chunks(path))
 
 
 def _samples(frame: av.AudioFrame) -> Audio:

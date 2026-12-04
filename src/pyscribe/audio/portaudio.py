@@ -9,7 +9,8 @@ import numpy as np
 import numpy.typing as npt
 import sounddevice as sd
 
-from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock
+from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock, device_errors
+from pyscribe.audio.mixdown import downmix
 from pyscribe.audio.owned import OwnedStream
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 
@@ -23,7 +24,7 @@ class PortAudioBackend:
         self._open_streams = 0
 
     def list_devices(self) -> list[AudioDevice]:
-        with self._lock:
+        with self._lock, device_errors("Cannot list the audio devices"):
             if self._open_streams == 0:
                 _rescan()
             return [device for device, _ in _scan()]
@@ -34,27 +35,24 @@ class PortAudioBackend:
         def callback(
             data: npt.NDArray[np.float32], _frames: int, _time: object, _status: object
         ) -> None:
-            on_block(data.mean(axis=1, dtype=np.float32), clock.now())
+            on_block(downmix(data), clock.now())
 
-        with self._lock:
+        with self._lock, device_errors(f"Cannot open {device.name!r}"):
             index = next((i for d, i in _scan() if d.id == device.id), None)
             if index is None:
                 msg = (
                     f"Audio device {device.name!r} is no longer available. Refresh the device list."
                 )
                 raise OSError(msg)
-            try:
-                stream = sd.InputStream(
-                    samplerate=device.sample_rate,
-                    blocksize=round(device.sample_rate * _BUFFER_S),
-                    device=index,
-                    channels=device.channels,
-                    dtype="float32",
-                    callback=callback,
-                )
-                stream.start()
-            except sd.PortAudioError as error:
-                raise OSError(str(error)) from error
+            stream = sd.InputStream(
+                samplerate=device.sample_rate,
+                blocksize=round(device.sample_rate * _BUFFER_S),
+                device=index,
+                channels=device.channels,
+                dtype="float32",
+                callback=callback,
+            )
+            stream.start()
             self._open_streams += 1
 
         def shut() -> None:

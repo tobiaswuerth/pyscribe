@@ -1,16 +1,20 @@
 """Checks on the repository itself and on import side effects."""
 
+import ast
 import importlib
 import multiprocessing as mp
 import re
 import sys
 import tomllib
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+import nox
 import pytest
 
+from pyscribe.domain.transcription import PRESETS
 from pyscribe.jobs.protocol import DEFAULT_PORT
+from tools.checks import CHECKS
 
 if TYPE_CHECKING:
     from multiprocessing.queues import Queue
@@ -139,3 +143,105 @@ def test_ci_runs_the_oldest_supported_python() -> None:
 
     oldest = requires.removeprefix(">=").split(",")[0]
     assert f'UV_PYTHON: "{oldest}"' in ci, f"set UV_PYTHON to {oldest} in ci.yml"
+
+
+def _pyproject() -> dict[str, Any]:
+    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def _text(*parts: str) -> str:
+    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+
+def test_the_readme_states_the_download_sizes_of_the_presets() -> None:
+    sizes = [preset.download_gb for preset in PRESETS]
+    stated = re.search(r"(\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) GB", _text("README.md"))
+
+    assert stated, "state the model download sizes in the README as 'N to M GB'"
+    assert (float(stated[1]), float(stated[2])) == (min(sizes), max(sizes)), (
+        f"the README says {stated[0]}; the presets range from {min(sizes)} to {max(sizes)} GB"
+    )
+
+
+def test_the_typed_classifier_is_backed_by_a_marker_file() -> None:
+    assert "Typing :: Typed" in _pyproject()["project"]["classifiers"]
+    assert (ROOT / "src" / "pyscribe" / "py.typed").read_bytes() == b""
+
+
+def test_torch_floors_agree_between_the_dependencies_and_the_groups() -> None:
+    config = _pyproject()
+    requirements = {
+        "project": config["project"]["dependencies"],
+        "cpu": config["dependency-groups"]["cpu"],
+        "gpu": config["dependency-groups"]["gpu"],
+    }
+    floors = {
+        (place, match[1]): match[2]
+        for place, listed in requirements.items()
+        for requirement in listed
+        if (match := re.match(r"(torch|torchaudio)>=([\d.]+)$", requirement))
+    }
+
+    assert len(floors) == 6, "list torch and torchaudio with a minimum in all three places"
+    for package in ("torch", "torchaudio"):
+        assert {floors[place, package] for place in requirements} == {floors["project", package]}
+
+
+def test_the_ruff_hook_is_the_ruff_in_the_lock_file() -> None:
+    config = _text(".pre-commit-config.yaml")
+    hook = re.search(r"ruff-pre-commit\s+rev: \w+\s+# frozen: v([\d.]+)", config)
+    packages = tomllib.loads(_text("uv.lock"))["package"]
+    [locked] = [p["version"] for p in packages if p["name"] == "ruff"]
+
+    assert hook, "keep the '# frozen: vX.Y.Z' comment on the ruff-pre-commit rev"
+    assert hook[1] == locked, f"set the ruff-pre-commit rev to ruff {locked}, as in uv.lock"
+
+
+def test_local_hooks_run_in_the_project_environment_and_every_check_has_one() -> None:
+    entries = re.findall(r"^\s+entry: (.+)$", _text(".pre-commit-config.yaml"), re.MULTILINE)
+
+    assert all(entry.startswith("uv run ") for entry in entries), "start entries with 'uv run'"
+    for name in CHECKS:
+        assert f"uv run --no-sync python -m tools {name}" in entries, f"add a hook for {name}"
+
+
+def test_dependabot_leaves_the_pytorch_packages_to_the_pytorch_indexes() -> None:
+    config = _pyproject()
+    gpu = config["dependency-groups"]["gpu"]
+    triton = [re.split(r"[^\w-]", d, maxsplit=1)[0] for d in gpu if d.startswith("triton")]
+    held_back = {*config["tool"]["uv"]["sources"], *triton}
+    ignored = set(re.findall(r'dependency-name: "?([\w-]+)"?', _text(".github", "dependabot.yml")))
+
+    assert {"torch", "torchaudio", "torchcodec", "triton-windows"} <= held_back
+    assert held_back <= ignored, f"add {sorted(held_back - ignored)} to dependabot's ignore list"
+
+
+def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() -> None:
+    importlib.import_module("noxfile")  # registers the sessions
+    workflow = _text(".github", "workflows", "highest.yml")
+
+    assert "highest" in nox.registry.get()
+    assert "highest" not in (nox.options.sessions or ())
+    assert re.search(r"schedule:\s+- cron: ", workflow)
+    assert "nox -s highest" in workflow
+
+
+def test_every_script_keeps_the_line_breaks_of_its_description_in_the_help() -> None:
+    for script in sorted((ROOT / "scripts").glob("*.py")):
+        calls = [
+            node
+            for node in ast.walk(ast.parse(script.read_text(encoding="utf-8")))
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == "argparse.ArgumentParser"
+        ]
+        for call in calls:
+            formatter = {k.arg: ast.unparse(k.value) for k in call.keywords}.get("formatter_class")
+            assert formatter == "argparse.RawDescriptionHelpFormatter", (
+                f"{script.name}: pass formatter_class=argparse.RawDescriptionHelpFormatter"
+            )
+
+
+def test_what_tools_and_editors_write_into_the_folder_is_ignored() -> None:
+    ignored = set(_text(".gitignore").split())
+
+    wanted = {".claude/", ".idea/", ".DS_Store", "build/", "*.egg-info/", ".env", ".venv/", ".nox/"}
+    assert wanted <= ignored, f"add {sorted(wanted - ignored)} to .gitignore"

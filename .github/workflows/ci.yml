@@ -141,7 +141,8 @@ jobs:
     permissions:
       contents: read
     outputs:
-      release: ${{ steps.plan.outputs.release }}
+      publish: ${{ steps.plan.outputs.publish }}
+      github_release: ${{ steps.plan.outputs.github_release }}
       version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -150,14 +151,17 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: false  # what is published is built without restored caches
-      - name: Is this commit a release? (CHANGELOG dates the version, PyPI lacks it)
+      - name: What is left to release? (CHANGELOG dates the version; PyPI or GitHub lack it)
         id: plan
-        run: uv run --no-project --with httpx2 python scripts/release.py plan --notes notes.md >> "$GITHUB_OUTPUT"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        # Only the standard library runs here, before anything is built.
+        run: uv run --no-project python scripts/release.py plan --notes notes.md >> "$GITHUB_OUTPUT"
       - name: Build
-        if: steps.plan.outputs.release == 'true'
+        if: steps.plan.outputs.publish == 'true'
         run: uv build --no-sources
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        if: steps.plan.outputs.release == 'true'
+        if: steps.plan.outputs.publish == 'true' || steps.plan.outputs.github_release == 'true'
         with:
           name: release
           path: |
@@ -166,7 +170,7 @@ jobs:
 
   publish:
     needs: release-plan
-    if: needs.release-plan.outputs.release == 'true'
+    if: needs.release-plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -181,7 +185,10 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
 
   github-release:
+    # Independent of publish: a run whose publish worked and whose release failed is finished by
+    # the next run, which finds the version on PyPI and the release missing.
     needs: [release-plan, publish]
+    if: ${{ !cancelled() && !failure() && needs.release-plan.outputs.github_release == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -194,7 +201,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.release-plan.outputs.version }}
-        run: >-
-          gh release create "v$VERSION" dist/*
-          --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
-          --title "PyScribe $VERSION" --notes-file notes.md
+        run: |
+          # The files are attached when this run published them; a later run has none to attach.
+          files=()
+          if [ -d dist ]; then files=(dist/*); fi
+          gh release create "v$VERSION" "${files[@]}" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "PyScribe $VERSION" --notes-file notes.md

@@ -59,8 +59,11 @@ def test_the_default_backend_is_the_adapter_of_the_operating_system(
     assert backend.list_devices() == []
 
 
-def test_the_monotonic_clock_follows_time_monotonic() -> None:
-    before = time.monotonic()
-    now = MonotonicClock().now()
+def test_the_clock_is_the_high_resolution_monotonic_counter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # time.monotonic ticks every 15.6 ms on Windows: too coarse to stamp 20 ms audio blocks.
+    monkeypatch.setattr(time, "perf_counter", lambda: 123.5)
+    monkeypatch.setattr(time, "monotonic", lambda: 7.0)
 
-    assert before <= now <= time.monotonic()
+    assert MonotonicClock().now() == 123.5

@@ -1,8 +1,9 @@
 """Stands in for the `claude` command: answers like `claude -p --output-format json` would.
 
 FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, overloaded, empty, crash, hang (no
-answer, for the timeout), raw (replies with the JSON text in FAKE_CLAUDE_JSON), string_title or
-list_summary. crash writes FAKE_CLAUDE_STDERR to stderr if set.
+answer, for the timeout; it touches the file FAKE_CLAUDE_STARTED once it runs), raw (replies with
+the JSON text in FAKE_CLAUDE_JSON), string_title or list_summary. crash writes FAKE_CLAUDE_STDERR
+to stderr if set.
 """
 
 import json
@@ -23,6 +24,8 @@ if mode == "crash":
     sys.stderr.write(os.environ.get("FAKE_CLAUDE_STDERR", "claude: fatal error\n"))
     sys.exit(3)
 if mode == "hang":
+    if "FAKE_CLAUDE_STARTED" in os.environ:
+        Path(os.environ["FAKE_CLAUDE_STARTED"]).touch()
     time.sleep(8)
     sys.exit(0)
 if mode == "raw":

@@ -2,6 +2,9 @@
 
 The monitor holds its own shared-mode stream per device (WASAPI allows several), so meters keep
 moving while the recorder opens and closes its streams. Nothing it hears is stored.
+
+Opening a device can take seconds, so streams are opened without holding the lock that `levels`
+and `problems` need, and `revive`, which the UI calls on every tick, never waits for one.
 """
 
 import logging
@@ -19,11 +22,14 @@ from pyscribe.audio.backend import (
     Clock,
     InputStream,
     MonotonicClock,
+    relisted,
 )
 from pyscribe.domain.devices import AudioDevice, meter_level
 
 WINDOW_S = 0.3
 """A meter shows the loudest block of this last moment, so it neither flickers nor sticks."""
+REVIVE_WAIT_S = 0.1
+"""How long `revive` waits for the devices it reopens before it leaves them to finish alone."""
 logger = logging.getLogger(__name__)
 
 
@@ -62,33 +68,58 @@ class LevelMonitor:
                     if device.id in self._meters:
                         continue
                     meter = self._meters[device.id] = _Meter(device, self._clock.now())
-                self._open(meter)
+                self._open(meter, device)
 
     def revive(self) -> None:
-        """Open again, at most every RECONNECT_EVERY_S, the meters whose stream stopped."""
+        """Open again, at most every RECONNECT_EVERY_S, the meters whose stream stopped.
+
+        The reopening runs on its own thread; this waits briefly for it, so a device that opens
+        at once is metering when it returns, and a slow one does not stall the caller.
+        """
         now = self._clock.now()
-        with self._watching:
-            with self._lock:
-                due = [
-                    m
-                    for m in self._meters.values()
-                    if (m.stream is None or not m.stream.active)
-                    and now - m.opened_at >= RECONNECT_EVERY_S
-                ]
+        with self._lock:
+            due = [
+                m
+                for m in self._meters.values()
+                if (m.stream is None or not m.stream.active)
+                and now - m.opened_at >= RECONNECT_EVERY_S
+            ]
+            if not due:
+                return
             for meter in due:
                 meter.opened_at = now
-                if meter.stream is not None:
-                    meter.stream.close()
-                self._open(meter)
+            reviver = threading.Thread(
+                target=self._reopen, args=(due,), name="meter-revive", daemon=True
+            )
+            reviver.start()
+        reviver.join(REVIVE_WAIT_S)
 
-    def _open(self, meter: _Meter) -> None:
+    def _reopen(self, meters: list[_Meter]) -> None:
+        for meter in meters:
+            if meter.stream is not None:
+                meter.stream.close()
+            self._open(meter, relisted(self._backend, meter.device))
+
+    def _open(self, meter: _Meter, device: AudioDevice) -> None:
+        """Open the device, then hand the stream to the meter, unless it was dropped meanwhile."""
         try:
-            meter.stream = self._backend.open_stream(meter.device, _Listener(meter, self._lock))
+            stream = self._backend.open_stream(device, _Listener(meter, self._lock))
         except OSError as error:
-            logger.warning("Cannot meter %s: %s", meter.device.name, error)
-            meter.stream, meter.problem = None, str(error)
-        else:
-            meter.problem = None
+            self._report(meter, str(error))
+            return
+        with self._lock:
+            current = self._meters.get(meter.device.id) is meter
+            if current:
+                meter.stream, meter.problem, meter.device = stream, None, device
+        if not current:
+            stream.close()
+
+    def _report(self, meter: _Meter, problem: str) -> None:
+        with self._lock:
+            changed = meter.problem != problem
+            meter.stream, meter.problem = None, problem
+        if changed:
+            logger.warning("Cannot meter %s: %s", meter.device.name, problem)
 
     def close(self) -> None:
         self.watch([])
@@ -103,7 +134,7 @@ class LevelMonitor:
 
     def problems(self) -> dict[str, str]:
         with self._lock:
-            return {i: m.problem for i, m in self._meters.items() if m.problem is not None}
+            return {i: p for i, m in self._meters.items() if (p := m.problem) is not None}
 
 
 class _Listener:

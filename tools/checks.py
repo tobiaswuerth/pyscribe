@@ -1,24 +1,50 @@
-"""Repository checks: every suppression is justified, and no function body is written twice."""
+"""Repository checks that keep suppressions, settings, duplicates and dependencies honest."""
 
 import ast
+import copy
 import re
 import sys
 import tomllib
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = "pyscribe"
 SKIPPED = {"__pycache__", "recordings", "build", "dist"}
 """Folders never checked, besides hidden ones (.venv, .git, .nox, caches)."""
 SUPPRESSION = re.compile(
-    r"#\s*(?P<code>noqa(?::\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?"
-    r"|type:\s*ignore(?:\[[^\]]*\])?|pragma:\s*no\s*cover)"
+    r"#\s*(?P<keyword>(?:ruff:\s*|flake8:\s*)?noqa|type:\s*ignore|pyright:\s*ignore"
+    r"|pragma:\s*no\s*(?:cover|branch)|mypy:\s*ignore-errors|fmt:\s*(?:off|skip)|nosec)\b"
+    r"(?P<detail>:\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*|\[[^\]]*\])?",
+    re.IGNORECASE,
 )
+ALLOWED_PER_FILE_IGNORES: Mapping[str, frozenset[str]] = {
+    "tests/**": frozenset({"S101", "PLR2004", "SLF001", "INP001"}),
+    "scripts/**": frozenset({"INP001", "T201"}),
+    "typings/**": frozenset({"N816", "A002"}),
+}
+"""The ruff rules pyproject.toml may switch off per file, and where; changing it needs the owner."""
+HIDING_COVERAGE = {
+    "run": ("omit",),
+    "report": ("omit", "exclude_lines", "exclude_also", "partial_branches"),
+}
+"""Coverage settings that take code out of the measurement."""
 TWIN_MIN_STATEMENTS = 3
 """Shorter bodies (a return, a delegation) may repeat; longer ones belong in one function."""
+IMPORT_NAMES = {
+    "webview": "pywebview",
+    "pyannote": "pyannote-audio",
+    "onnx_asr": "onnx-asr",
+    "multipart": "python-multipart",
+}
+"""Distributions whose import name is not their name with dashes for underscores."""
+WHEEL_PREFIXES = ("pyscribe/", "pyscribe_app-")
+WHEEL_REQUIRED = "pyscribe/py.typed"
 
 Check = Callable[[Path], list[str]]
+Toml = Mapping[str, Any]
 
 
 def python_files(root: Path) -> list[Path]:
@@ -29,13 +55,19 @@ def python_files(root: Path) -> list[Path]:
     return found
 
 
+def _suppression_code(match: re.Match[str]) -> str:
+    """Spell a suppression one way whatever its case and spacing, as the allowlist does."""
+    keyword = " ".join(match["keyword"].lower().split())
+    detail = " ".join((match["detail"] or "").split())
+    return keyword + (detail.upper() if ":" in detail else detail)
+
+
 def found_suppressions(root: Path, files: Iterable[Path]) -> Counter[tuple[str, str]]:
     found: Counter[tuple[str, str]] = Counter()
     for path in files:
         for line in path.read_text(encoding="utf-8").splitlines():
             for match in SUPPRESSION.finditer(line):
-                code = " ".join(match["code"].split()).rstrip(" -")
-                found[(path.relative_to(root).as_posix(), code)] += 1
+                found[(path.relative_to(root).as_posix(), _suppression_code(match))] += 1
     return found
 
 
@@ -74,11 +106,110 @@ def suppressions(root: Path) -> list[str]:
     )
 
 
+def loosened_settings(config: Toml) -> list[str]:
+    """Name every setting that hides code from coverage or silences type or lint errors."""
+    tool = config.get("tool", {})
+    problems = [
+        f"pyproject.toml: [tool.coverage.{section}] {key} hides code from coverage; "
+        "test the code instead."
+        for section, keys in HIDING_COVERAGE.items()
+        for key in keys
+        if key in tool.get("coverage", {}).get(section, {})
+    ]
+    mypy = tool.get("mypy", {})
+    if mypy.get("ignore_errors"):
+        problems.append(
+            "pyproject.toml: [tool.mypy] ignore_errors silences type errors; fix them instead."
+        )
+    problems += [
+        f"pyproject.toml: [[tool.mypy.overrides]] for {override.get('module')} sets "
+        "ignore_errors; fix the errors instead."
+        for override in mypy.get("overrides", [])
+        if override.get("ignore_errors")
+    ]
+    lint = tool.get("ruff", {}).get("lint", {})
+    for key in ("per-file-ignores", "extend-per-file-ignores"):
+        for glob, codes in lint.get(key, {}).items():
+            extra = sorted(set(codes) - ALLOWED_PER_FILE_IGNORES.get(glob, frozenset()))
+            if extra:
+                problems.append(
+                    f'pyproject.toml: [tool.ruff.lint.{key}] "{glob}" ignores {", ".join(extra)}; '
+                    "fix the code instead, or ask to add it to ALLOWED_PER_FILE_IGNORES in "
+                    "tools/checks.py."
+                )
+    return problems
+
+
+def settings(root: Path) -> list[str]:
+    return loosened_settings(tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8")))
+
+
+class _RenameLocals(ast.NodeTransformer):
+    """Give every name a function binds the number of its first appearance, parameters first."""
+
+    def __init__(self, parameters: Sequence[str], local: set[str]) -> None:
+        self._local = local
+        self._numbers: dict[str, str] = {}
+        for name in parameters:
+            self._number(name)
+
+    def _number(self, name: str) -> str:
+        return self._numbers.setdefault(name, f"<local {len(self._numbers)}>")
+
+    def visit_Name(self, node: ast.Name) -> ast.Name:
+        if node.id in self._local:
+            node.id = self._number(node.id)
+        return node
+
+    def visit_arg(self, node: ast.arg) -> ast.arg:
+        node.arg = self._number(node.arg)
+        return node
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
+        if node.name:
+            node.name = self._number(node.name)
+        return self.generic_visit(node)
+
+    def _rename_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
+        node.name = self._number(node.name)
+        return self.generic_visit(node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+        return self._rename_function(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
+        return self._rename_function(node)
+
+
+def _bound_names(tree: ast.AST) -> set[str]:
+    """Names assigned, caught, passed in or defined inside the tree: its local variables."""
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store | ast.Del):
+            bound.add(node.id)
+        elif isinstance(node, ast.arg):
+            bound.add(node.arg)
+        elif isinstance(node, ast.ExceptHandler | ast.FunctionDef | ast.AsyncFunctionDef) and (
+            node.name
+        ):
+            bound.add(node.name)
+    return bound
+
+
+def _parameters(arguments: ast.arguments) -> list[str]:
+    named = [*arguments.posonlyargs, *arguments.args, arguments.vararg, *arguments.kwonlyargs]
+    return [a.arg for a in [*named, arguments.kwarg] if a is not None]
+
+
 def _body_shape(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    """Dump the body without its docstring and with local names numbered, so copies match."""
     body = function.body
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
         body = body[1:]  # the docstring
-    return ast.dump(ast.Module(body=body, type_ignores=[]), annotate_fields=False)
+    module = copy.deepcopy(ast.Module(body=body, type_ignores=[]))
+    parameters = _parameters(function.args)
+    renamed = _RenameLocals(parameters, _bound_names(module) | set(parameters)).visit(module)
+    return ast.dump(renamed, annotate_fields=False)
 
 
 def twin_functions(sources: Mapping[str, str]) -> list[str]:
@@ -105,7 +236,71 @@ def twins(root: Path) -> list[str]:
     return twin_functions(sources)
 
 
-CHECKS: dict[str, Check] = {"suppressions": suppressions, "twins": twins}
+def _distribution(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def declared_dependencies(config: Toml) -> set[str]:
+    """Return the normalised names of [project] dependencies, without extras and markers."""
+    return {
+        _distribution(re.split(r"[\s\[<>=!~;@(]", requirement)[0])
+        for requirement in config["project"]["dependencies"]
+    }
+
+
+def _imported_modules(source: str) -> set[str]:
+    modules: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            modules |= {alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            modules.add(node.module.split(".")[0])
+    return modules
+
+
+def undeclared_imports(sources: Mapping[str, str], declared: set[str]) -> list[str]:
+    users: defaultdict[str, list[str]] = defaultdict(list)
+    for name, source in sorted(sources.items()):
+        for module in _imported_modules(source) - sys.stdlib_module_names - {PACKAGE}:
+            distribution = IMPORT_NAMES.get(module, _distribution(module))
+            if distribution not in declared:
+                users[distribution].append(name)
+    return [
+        f"{distribution} is imported in {', '.join(files)} but not declared; add "
+        f"'{distribution}' to [project] dependencies in pyproject.toml."
+        for distribution, files in sorted(users.items())
+    ]
+
+
+def dependencies(root: Path) -> list[str]:
+    package = root / "src" / PACKAGE
+    sources = {
+        p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
+        for p in python_files(package)
+        if p.suffix == ".py"
+    }
+    config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    return undeclared_imports(sources, declared_dependencies(config))
+
+
+def wheel_problems(names: Iterable[str]) -> list[str]:
+    """Name what is wrong with the files of a built wheel."""
+    files = list(names)
+    stray = [name for name in files if not name.startswith(WHEEL_PREFIXES)]
+    problems = [f"The wheel holds files outside the package: {stray}"] if stray else []
+    if WHEEL_REQUIRED not in files:
+        problems.append(
+            f"The wheel lacks {WHEEL_REQUIRED}, which the 'Typing :: Typed' classifier promises."
+        )
+    return problems
+
+
+CHECKS: dict[str, Check] = {
+    "suppressions": suppressions,
+    "settings": settings,
+    "twins": twins,
+    "dependencies": dependencies,
+}
 
 
 def run(checks: Mapping[str, Check], names: Sequence[str], root: Path = ROOT) -> int:

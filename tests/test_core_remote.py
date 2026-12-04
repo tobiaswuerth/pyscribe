@@ -1,17 +1,23 @@
 import logging
+import socket
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
 import pytest
+from fakes import wait_until
 
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.engine.api import Failed, Progress
+from pyscribe.engine.api import Done, Failed, Progress
 from pyscribe.jobs import remote
+from pyscribe.jobs.protocol import Created
 from pyscribe.jobs.remote import RemoteError, RemoteJob, RemoteRunner
+from pyscribe.jobs.runners import CancelSignal
 
 URL = "http://worker.example"
 JOB_URL = f"{URL}/v1/jobs/run-1"
@@ -50,6 +56,7 @@ def _unreachable(request: httpx2.Request) -> httpx2.Response:
 @pytest.fixture(autouse=True)
 def _check_every_poll(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(remote, "STATUS_EVERY_S", 0.0)
+    monkeypatch.setattr(remote, "RETRY_DELAY_S", 0.0)
 
 
 def test_the_runner_is_called_remote() -> None:
@@ -218,7 +225,399 @@ def test_a_worker_that_cannot_take_the_job_is_reported_and_the_client_closed(
     runner = RemoteRunner(URL, "fixture-token", client=lambda: wire.client)
 
     with pytest.raises(RemoteError, match=rf"Cannot reach the remote worker at {URL}/v1: "):
-        runner.start(*run, TranscriptionOptions())
+        runner.start(*run, TranscriptionOptions(), CancelSignal())
 
     assert wire.client.is_closed
     assert wire.requests[0].headers["authorization"] == "Bearer fixture-token"
+
+
+TRANSCRIPT = Transcript(utterances=(), model="tiny", language="de")
+CREATED = httpx2.Response(201, content=Created(id="run-1").model_dump_json())
+
+
+def _done_worker(request: httpx2.Request) -> httpx2.Response:
+    if request.method == "DELETE":
+        return httpx2.Response(204)
+    if request.url.path.endswith("/transcript"):
+        return httpx2.Response(200, content=TRANSCRIPT.model_dump_json())
+    return _status(JobState.DONE)
+
+
+def test_a_finished_transcript_stays_on_the_worker_until_it_is_acknowledged() -> None:
+    wire = _Wire(_done_worker)
+    job = RemoteJob(wire.client, JOB_URL)
+
+    assert job.poll(0.0) == Done(TRANSCRIPT)
+
+    assert wire.sent == ["GET /v1/jobs/run-1", "GET /v1/jobs/run-1/transcript"]
+    finished_before, reference_before = job.finished, job.reference
+    assert (finished_before, reference_before) == (False, JOB_URL)
+    assert wire.client.is_closed is False
+
+    job.acknowledge()
+
+    assert wire.sent[2:] == ["DELETE /v1/jobs/run-1"]
+    assert job.finished
+    assert job.reference is None
+    assert wire.client.is_closed
+
+
+def test_a_delivered_transcript_is_not_downloaded_again_while_waiting_for_the_acknowledgement() -> (
+    None
+):
+    wire = _Wire(_done_worker)
+    job = RemoteJob(wire.client, JOB_URL)
+    job.poll(0.0)
+    asked = len(wire.requests)
+
+    assert job.poll(0.0) is None
+
+    assert len(wire.requests) == asked
+
+
+def test_acknowledging_twice_or_a_job_without_transcript_changes_nothing() -> None:
+    wire = _Wire(lambda _request: _status(JobState.QUEUED))
+    job = RemoteJob(wire.client, JOB_URL)
+    job.poll(0.0)
+
+    job.acknowledge()
+
+    assert wire.sent == ["GET /v1/jobs/run-1"]
+    assert not job.finished
+
+
+def test_a_transcript_that_could_not_be_saved_stays_on_the_worker_when_the_job_is_stopped() -> None:
+    wire = _Wire(_done_worker)
+    job = RemoteJob(wire.client, JOB_URL)
+    job.poll(0.0)
+    asked = len(wire.requests)
+
+    job.cancel()
+
+    assert len(wire.requests) == asked  # no cancel, no delete: it can be fetched by hand
+    assert job.finished
+    assert job.reference == JOB_URL
+    assert wire.client.is_closed
+
+
+def test_a_job_the_worker_would_not_delete_keeps_its_reference_for_a_later_cleanup() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "DELETE":
+            return httpx2.Response(409, json={"detail": "The job is still stopping; retry."})
+        return _status(JobState.FAILED, error="x")
+
+    wire = _Wire(handler)
+    job = RemoteJob(wire.client, JOB_URL)
+
+    assert job.poll(0.0) == Failed("Remote worker: x")
+
+    assert job.reference == JOB_URL
+
+
+def test_a_job_that_is_already_gone_from_the_worker_has_nothing_left_to_clean_up() -> None:
+    wire = _Wire(
+        lambda request: (
+            _status(JobState.FAILED, error="x") if request.method == "GET" else httpx2.Response(404)
+        )
+    )
+    job = RemoteJob(wire.client, JOB_URL)
+
+    job.poll(0.0)
+
+    assert job.reference is None
+
+
+def test_a_worker_that_lost_the_job_says_so_and_what_to_do() -> None:
+    wire = _Wire(lambda _request: httpx2.Response(404, json={"detail": "No job run-1."}))
+    job = RemoteJob(wire.client, JOB_URL)
+
+    with pytest.raises(RemoteError) as raised:
+        job.poll(0.0)
+
+    message = str(raised.value)
+    assert "restarted or cleaned up" in message
+    assert "Transcribe again" in message
+    assert "HTTP 404" not in message
+    assert "No job run-1" not in message
+
+
+def _timeouts(wire: _Wire) -> list[dict[str, float | None]]:
+    return [dict(r.extensions["timeout"]) for r in wire.requests]
+
+
+def test_cancelling_bounds_its_requests_so_abort_never_waits_for_the_normal_timeouts() -> None:
+    wire = _Wire(lambda _request: httpx2.Response(202))
+    job = RemoteJob(wire.client, JOB_URL)
+
+    job.cancel()
+
+    bound = {"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0}
+    assert wire.sent == ["POST /v1/jobs/run-1/cancel", "DELETE /v1/jobs/run-1"]
+    assert _timeouts(wire) == [bound, bound]
+    assert remote.CANCEL_TIMEOUT.read == 5.0
+
+
+def test_cancelling_an_unreachable_worker_asks_once_not_twice() -> None:
+    wire = _Wire(_unreachable)
+    job = RemoteJob(wire.client, JOB_URL)
+
+    job.cancel()
+
+    assert wire.sent == ["POST /v1/jobs/run-1/cancel"]
+    assert _timeouts(wire)[0]["connect"] == 5.0
+    assert job.finished
+    assert job.reference == JOB_URL  # the worker still has it: cleaned up at the next start
+
+
+def test_cancelling_after_the_worker_refused_does_not_try_to_delete() -> None:
+    wire = _Wire(lambda _request: httpx2.Response(401))
+    job = RemoteJob(wire.client, JOB_URL)
+
+    job.cancel()
+
+    assert wire.sent == ["POST /v1/jobs/run-1/cancel"]
+
+
+# Uploads ------------------------------------------------------------------------------------
+
+
+def _start(wire: _Wire, run: tuple[Path, RunInfo], cancel: CancelSignal | None = None) -> RemoteJob:
+    runner = RemoteRunner(URL, "fixture-token", client=lambda: wire.client)
+    return runner.start(*run, TranscriptionOptions(), cancel or CancelSignal())
+
+
+def test_an_upload_that_fails_on_the_network_is_tried_again_with_the_files(
+    run: tuple[Path, RunInfo], caplog: pytest.LogCaptureFixture
+) -> None:
+    answers: list[Handler] = [
+        _unreachable,
+        _write_failed,
+        lambda _request: CREATED,
+    ]
+    bodies: list[bytes] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(request.read())
+        return answers.pop(0)(request)
+
+    wire = _Wire(handler)
+
+    with caplog.at_level(logging.WARNING):
+        job = _start(wire, run)
+
+    assert wire.sent == ["POST /v1/jobs"] * 3
+    assert all(b"audio" in body for body in bodies)  # every attempt sent the file again
+    assert job.reference == JOB_URL
+    assert not wire.client.is_closed
+    assert caplog.text.count("Upload to http://worker.example/v1 failed") == 2
+
+
+def _write_failed(request: httpx2.Request) -> httpx2.Response:
+    msg = "connection reset while sending"
+    raise httpx2.WriteError(msg, request=request)
+
+
+def test_an_upload_gives_up_after_a_bounded_number_of_attempts(run: tuple[Path, RunInfo]) -> None:
+    wire = _Wire(_unreachable)
+
+    with pytest.raises(RemoteError, match=rf"Cannot reach the remote worker at {URL}/v1: "):
+        _start(wire, run)
+
+    assert wire.sent == ["POST /v1/jobs"] * remote.UPLOAD_ATTEMPTS
+    assert wire.client.is_closed
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        lambda request: _raise(httpx2.ReadTimeout("no answer", request=request)),
+        lambda _request: httpx2.Response(500, text="boom"),
+        lambda _request: httpx2.Response(401),
+    ],
+    ids=["no answer after the upload", "server error", "token rejected"],
+)
+def test_an_upload_the_worker_may_have_received_is_not_repeated(
+    handler: Handler, run: tuple[Path, RunInfo]
+) -> None:
+    wire = _Wire(handler)
+
+    with pytest.raises(RemoteError):
+        _start(wire, run)
+
+    assert wire.sent == ["POST /v1/jobs"]  # a second job on the worker would run for nothing
+
+
+def _raise(error: Exception) -> httpx2.Response:
+    raise error
+
+
+def test_an_abort_between_two_attempts_ends_the_upload(run: tuple[Path, RunInfo]) -> None:
+    cancel = CancelSignal()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        cancel.set()
+        return _unreachable(request)
+
+    wire = _Wire(handler)
+
+    with pytest.raises(RemoteError):
+        _start(wire, run, cancel)
+
+    wait_until(lambda: wire.client.is_closed)
+    assert wire.sent == ["POST /v1/jobs"]
+
+
+def test_abort_does_not_wait_for_an_upload_and_the_job_it_creates_is_deleted(
+    run: tuple[Path, RunInfo],
+) -> None:
+    uploading, answered = threading.Event(), threading.Event()
+    seen: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(f"{request.method} {request.url.path}")
+        if request.method == "POST":
+            uploading.set()
+            assert answered.wait(30)
+            return CREATED
+        return httpx2.Response(204)
+
+    def new_client() -> httpx2.Client:
+        return httpx2.Client(transport=httpx2.MockTransport(handler))
+
+    cancel = CancelSignal()
+    outcome: list[RemoteError] = []
+
+    def start() -> None:
+        try:
+            RemoteRunner(URL, "fixture-token", client=new_client).start(
+                *run, TranscriptionOptions(), cancel
+            )
+        except RemoteError as error:
+            outcome.append(error)
+
+    starter = threading.Thread(target=start)
+    starter.start()
+    assert uploading.wait(30)
+    cancel.set()
+    starter.join(10)
+
+    assert not starter.is_alive()  # Abort did not wait for the worker's answer
+    assert [str(e) for e in outcome] == ["The upload was aborted."]
+
+    answered.set()  # the worker accepts the upload after all
+    wait_until(lambda: "DELETE /v1/jobs/run-1" in seen)
+
+
+# Jobs a crashed app left on the worker -------------------------------------------------------
+
+
+def _release(handler: Handler, reference: str) -> tuple[bool, _Wire]:
+    wire = _Wire(handler)
+    runner = RemoteRunner(URL, "fixture-token", client=lambda: wire.client)
+    return runner.release(reference), wire
+
+
+def test_an_orphaned_job_is_deleted_on_the_worker_with_a_bounded_request() -> None:
+    released, wire = _release(lambda _request: httpx2.Response(204), JOB_URL)
+
+    assert released
+    assert wire.sent == ["DELETE /v1/jobs/run-1"]
+    assert wire.requests[0].headers["authorization"] == "Bearer fixture-token"
+    assert _timeouts(wire) == [{"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0}]
+    assert wire.client.is_closed
+
+
+def test_an_orphaned_job_the_worker_no_longer_has_is_released_too() -> None:
+    released, _ = _release(lambda _request: httpx2.Response(404), JOB_URL)
+
+    assert released
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "http://other-worker.example/v1/jobs/run-1",
+        f"{URL}/v1/jobs/../health",
+        f"{URL}/v1/jobs/",
+        f"{URL}/v1/health",
+        "",
+    ],
+)
+def test_a_reference_to_somewhere_else_is_left_alone_and_never_gets_the_token(
+    reference: str,
+) -> None:
+    released, wire = _release(lambda _request: httpx2.Response(204), reference)
+
+    assert not released
+    assert wire.requests == []
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [_unreachable, lambda _request: httpx2.Response(409), lambda _request: httpx2.Response(401)],
+)
+def test_an_orphan_that_cannot_be_deleted_now_raises_so_it_is_kept(handler: Handler) -> None:
+    with pytest.raises((httpx2.HTTPError, RemoteError)):
+        _release(handler, JOB_URL)
+
+
+def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_and_closed(
+    run: tuple[Path, RunInfo], caplog: pytest.LogCaptureFixture
+) -> None:
+    uploading, answered = threading.Event(), threading.Event()
+    clients: list[httpx2.Client] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "POST":
+            uploading.set()
+            assert answered.wait(30)
+            return CREATED
+        return httpx2.Response(500, text="boom")
+
+    def new_client() -> httpx2.Client:
+        clients.append(httpx2.Client(transport=httpx2.MockTransport(handler)))
+        return clients[-1]
+
+    cancel = CancelSignal()
+
+    def start() -> None:
+        with pytest.raises(RemoteError):
+            RemoteRunner(URL, "t", client=new_client).start(*run, TranscriptionOptions(), cancel)
+
+    starter = threading.Thread(target=start)
+    starter.start()
+    assert uploading.wait(30)
+    cancel.set()
+    starter.join(10)
+
+    with caplog.at_level(logging.WARNING):
+        answered.set()
+        wait_until(lambda: all(c.is_closed for c in clients) and len(clients) == 2)
+
+    assert "Could not delete the aborted job on the worker" in caplog.text
+
+
+def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_answers(
+    run: tuple[Path, RunInfo],
+) -> None:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(30)
+        url = f"http://127.0.0.1:{server.getsockname()[1]}"
+        cancel = CancelSignal()
+        outcome: list[RemoteError] = []
+
+        def start() -> None:
+            try:
+                RemoteRunner(url, "fixture-token").start(*run, TranscriptionOptions(), cancel)
+            except RemoteError as error:
+                outcome.append(error)
+
+        starter = threading.Thread(target=start)
+        starter.start()
+        connection, _ = server.accept()  # the worker takes the upload and never replies
+        with connection:
+            cancel.set()
+            starter.join(10)
+
+            assert not starter.is_alive()
+            assert [str(e) for e in outcome] == ["The upload was aborted."]

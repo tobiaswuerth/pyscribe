@@ -6,7 +6,8 @@ import threading
 import numpy as np
 import pyaudiowpatch as pa
 
-from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock
+from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock, device_errors
+from pyscribe.audio.mixdown import downmix
 from pyscribe.audio.owned import OwnedStream
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 
@@ -23,7 +24,7 @@ class WasapiBackend:
         self._open_streams = 0
 
     def list_devices(self) -> list[AudioDevice]:
-        with self._lock:
+        with self._lock, device_errors("Cannot list the audio devices"):
             # PortAudio only sees devices plugged in after a re-initialisation.
             if self._open_streams == 0 and self._pa is not None:
                 self._pa.terminate()
@@ -38,10 +39,10 @@ class WasapiBackend:
         ) -> tuple[None, int]:
             if data:
                 samples = np.frombuffer(data, dtype=np.float32).reshape(frames, channels)
-                on_block(samples.mean(axis=1, dtype=np.float32), clock.now())
+                on_block(downmix(samples), clock.now())
             return None, pa.paContinue
 
-        with self._lock:
+        with self._lock, device_errors(f"Cannot open {device.name!r}"):
             audio = self._instance()
             index = next((i for d, i in self._scan(audio) if d.id == device.id), None)
             if index is None:

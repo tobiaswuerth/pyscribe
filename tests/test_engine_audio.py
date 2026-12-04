@@ -1,6 +1,7 @@
 """Audio decoding and probing against fake PyAV containers (and real files where simple)."""
 
 import logging
+import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 
@@ -95,6 +96,25 @@ def test_probe_decodes_when_the_header_has_no_duration(monkeypatch: pytest.Monke
 
     assert duration == pytest.approx(FRAME_SAMPLES / SAMPLE_RATE)
     assert rate == 44_100
+
+
+def test_probe_of_a_file_without_a_duration_does_not_hold_the_decoded_audio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frames = 3_000  # 12 MB of float32 samples if all of it were kept
+    packets = [FakePacket([audio_frame()]) for _ in range(frames)]
+    _open_returning(monkeypatch, FakeContainer(packets, rates=[SAMPLE_RATE], duration=None))
+    frame_bytes = FRAME_SAMPLES * 4
+
+    tracemalloc.start()
+    try:
+        duration, _ = probe(Path("live.flac"))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert duration == pytest.approx(frames * FRAME_SAMPLES / SAMPLE_RATE)
+    assert peak < 100 * frame_bytes  # a few frames at a time, not all 3000
 
 
 def test_probe_reports_an_unknown_rate_as_zero(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,7 +1,9 @@
 """The job queue. One background thread runs jobs one at a time (GPU memory is the limit).
 
 Statuses live in memory for the UI and are persisted to each run's transcription.json, so they
-survive restarts; jobs that were unfinished at exit are marked failed on the next start.
+survive restarts; jobs that were unfinished at exit are marked failed on the next start (or done,
+if their transcript had been saved). A job that runs on a remote worker is recorded with the run,
+so the next remote job can delete what a crash left on the worker.
 """
 
 import logging
@@ -17,7 +19,7 @@ from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus, recover_after_restart, transition
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, Failed, Progress
-from pyscribe.jobs.runners import Runner, RunningJob
+from pyscribe.jobs.runners import CancelSignal, Runner, RunningJob
 from pyscribe.storage.runs import STATUS_FILE, RunStore
 
 POLL_S = 0.2
@@ -33,7 +35,10 @@ class JobManager:
         self._statuses: dict[str, JobStatus] = {}
         self._pending: dict[str, tuple[TranscriptionOptions, Runner]] = {}
         self._queue: deque[str] = deque()
-        self._cancel: set[str] = set()
+        self._cancels: dict[str, CancelSignal] = {}
+        """The abort signal of the running job."""
+        self._orphans: dict[str, str] = {}
+        """Jobs a crashed PyScribe left on a worker, by run id."""
         self._running: str | None = None
         self._stopping = False
         self._thread: threading.Thread | None = None
@@ -53,6 +58,7 @@ class JobManager:
                 msg = "Wait for the running transcriptions to finish or abort them first."
                 raise InvalidTransitionError(msg)
             self._statuses.clear()
+            self._orphans.clear()
         for entry in self._store.list_runs():
             try:
                 status = self._store.load_status(entry.id)
@@ -62,11 +68,30 @@ class JobManager:
                 continue
             if status is None:
                 continue
-            recovered = recover_after_restart(status, at=self._now())
+            recovered = self._recover(entry.id, status)
             if recovered != status:
-                self._store.save_status(entry.id, recovered)
+                self._save_quietly(entry.id, recovered, "the recovered status")
             with self._lock:
                 self._statuses[entry.id] = recovered
+                if recovered.remote_job is not None:
+                    self._orphans[entry.id] = recovered.remote_job
+
+    def _recover(self, run_id: str, status: JobStatus) -> JobStatus:
+        """Work out what a status left by an earlier process really was.
+
+        A job whose transcript was saved after it started did finish; only the write of its final
+        status failed.
+        """
+        saved_at = self._store.transcript_saved_at(run_id)
+        started_at = status.started_at
+        if (
+            status.state is JobState.RUNNING
+            and saved_at is not None
+            and started_at is not None
+            and saved_at >= started_at
+        ):
+            return transition(status, JobState.DONE, at=saved_at)
+        return recover_after_restart(status, at=self._now())
 
     def _unreadable(self, error: Exception) -> JobStatus:
         """Shown for a run whose status file is damaged; transcribing again replaces the file."""
@@ -80,9 +105,10 @@ class JobManager:
     def shutdown(self, timeout: float = 10.0) -> None:
         with self._lock:
             self._stopping = True
-            if self._running is not None:
-                self._cancel.add(self._running)
+            running = self._cancels[self._running] if self._running is not None else None
             self._lock.notify_all()
+        if running is not None:
+            running.set()
         if self._thread is not None:
             self._thread.join(timeout)
 
@@ -118,9 +144,10 @@ class JobManager:
                 self._queue.remove(run_id)
                 del self._pending[run_id]
                 self._set(run_id, transition(status, JobState.CANCELLED, at=self._now()))
-            else:
-                self._cancel.add(run_id)
-                self._lock.notify_all()
+                return
+            signal = self._cancels[run_id]
+            self._lock.notify_all()
+        signal.set()  # outside the lock: it interrupts whatever the runner is waiting for
 
     def wait_finished(self, run_id: str, timeout: float) -> bool:
         end = monotonic() + timeout
@@ -169,46 +196,91 @@ class JobManager:
                 run_id = self._queue.popleft()
                 options, runner = self._pending.pop(run_id)
                 self._running = run_id
+                cancel = self._cancels[run_id] = CancelSignal()
                 status = transition(self._statuses[run_id], JobState.RUNNING, at=self._now())
                 self._statuses[run_id] = status.model_copy(update={"backend": runner.name})
             try:
-                self._run(run_id, options, runner)
+                self._run(run_id, options, runner, cancel)
             except Exception:
                 # Even saving the failure can fail (disk full); keep serving the queue regardless.
                 logger.exception("Could not record the outcome of %s", run_id)
             finally:
                 with self._lock:
                     self._running = None
-                    self._cancel.discard(run_id)
+                    del self._cancels[run_id]
                     self._lock.notify_all()
 
-    def _run(self, run_id: str, options: TranscriptionOptions, runner: Runner) -> None:
+    def _run(
+        self, run_id: str, options: TranscriptionOptions, runner: Runner, cancel: CancelSignal
+    ) -> None:
         """Run one job. Whatever goes wrong fails this job only; the queue thread must survive."""
         job: RunningJob | None = None
         with self._lock:
             running = self._statuses[run_id]
         try:
             self._store.save_status(run_id, running)
-            job = runner.start(self._store.run_dir(run_id), self._store.load_info(run_id), options)
-            self._follow(run_id, job)
+            self._release_orphans(runner, cancel)
+            job = runner.start(
+                self._store.run_dir(run_id), self._store.load_info(run_id), options, cancel
+            )
+            self._remember_reference(run_id, job)
+            self._follow(run_id, job, cancel)
         except Exception as error:
-            logger.exception("Transcription of %s failed", run_id)
+            aborted = cancel.is_set()
+            level = logging.INFO if aborted else logging.ERROR
+            logger.log(level, "Transcription of %s ended early", run_id, exc_info=True)
             if job is not None and not job.finished:
                 try:
                     job.cancel()
                 except Exception:
                     # The job's own failure is what the user needs to see, not this one.
                     logger.exception("Could not stop the failed job of %s", run_id)
-            self._finish(run_id, JobState.FAILED, error=f"{type(error).__name__}: {error}")
+            if aborted:
+                self._finish(run_id, JobState.CANCELLED, job=job)
+            else:
+                self._finish(run_id, JobState.FAILED, f"{type(error).__name__}: {error}", job)
 
-    def _follow(self, run_id: str, job: RunningJob) -> None:
+    def _release_orphans(self, runner: Runner, cancel: CancelSignal) -> None:
+        """Delete the jobs a crash left on the backend, if this runner is the one that owns them."""
+        with self._lock:
+            orphans = dict(self._orphans)
+        for run_id, reference in orphans.items():
+            if cancel.is_set():
+                return
+            try:
+                released = runner.release(reference)
+            except Exception:
+                logger.warning("Could not release the job %s", reference, exc_info=True)
+                continue
+            if released:
+                self._forget_orphan(run_id, reference)
+
+    def _forget_orphan(self, run_id: str, reference: str) -> None:
+        with self._lock:
+            self._orphans.pop(run_id, None)
+            status = self._statuses.get(run_id)
+            if status is None or status.remote_job != reference:
+                return
+            status = status.model_copy(update={"remote_job": None})
+            self._statuses[run_id] = status
+        self._save_quietly(run_id, status, "the status without the released job")
+
+    def _remember_reference(self, run_id: str, job: RunningJob) -> None:
+        """Record where a remote job runs, so that a crash cannot leave it behind unnoticed."""
+        reference = job.reference
+        if reference is None:
+            return
+        with self._lock:
+            status = self._statuses[run_id].model_copy(update={"remote_job": reference})
+            self._statuses[run_id] = status
+        self._save_quietly(run_id, status, "where the job runs")
+
+    def _follow(self, run_id: str, job: RunningJob, cancel: CancelSignal) -> None:
         last_save = 0.0
         while True:
-            with self._lock:
-                cancel = run_id in self._cancel
-            if cancel:
+            if cancel.is_set():
                 job.cancel()
-                self._finish(run_id, JobState.CANCELLED)
+                self._finish(run_id, JobState.CANCELLED, job=job)
                 return
             event = job.poll(POLL_S)
             if isinstance(event, Progress):
@@ -217,29 +289,45 @@ class JobManager:
                     self._statuses[run_id] = status
                 if monotonic() - last_save >= SAVE_PROGRESS_EVERY_S:
                     last_save = monotonic()
-                    self._save_progress(run_id, status)
+                    self._save_quietly(run_id, status, "the progress")
             elif isinstance(event, Done):
                 self._store.save_transcript(run_id, event.transcript)
-                self._finish(run_id, JobState.DONE)
+                self._acknowledge(run_id, job)
+                self._finish(run_id, JobState.DONE, job=job)
                 return
             elif isinstance(event, Failed):
-                self._finish(run_id, JobState.FAILED, error=event.error)
+                self._finish(run_id, JobState.FAILED, event.error, job)
                 return
 
-    def _save_progress(self, run_id: str, status: JobStatus) -> None:
-        """Save a progress snapshot if possible; only the start and outcome of a job must be saved.
+    def _acknowledge(self, run_id: str, job: RunningJob) -> None:
+        """Tell the backend the transcript is safe here. The result is saved: this may fail."""
+        try:
+            job.acknowledge()
+        except Exception:
+            logger.warning("Could not delete the finished job of %s", run_id, exc_info=True)
 
-        Progress is saved so a restart can tell what was running. A snapshot that cannot be
-        written (a virus scanner or sync client holds the file) is not worth failing hours of
-        work over.
+    def _save_quietly(self, run_id: str, status: JobStatus, what: str) -> None:
+        """Save a status if possible.
+
+        A file held by a virus scanner or sync client is not worth failing hours of work (or the
+        start of the app) over: the in-memory status is what counts.
         """
         try:
             self._store.save_status(run_id, status)
         except OSError:
-            logger.warning("Could not save the progress of %s", run_id, exc_info=True)
+            logger.warning("Could not save %s of %s", what, run_id, exc_info=True)
 
-    def _finish(self, run_id: str, state: JobState, error: str | None = None) -> None:
+    def _finish(
+        self,
+        run_id: str,
+        state: JobState,
+        error: str | None = None,
+        job: RunningJob | None = None,
+    ) -> None:
         with self._lock:
-            self._set(
-                run_id, transition(self._statuses[run_id], state, at=self._now(), error=error)
-            )
+            status = transition(self._statuses[run_id], state, at=self._now(), error=error)
+            if job is not None:
+                status = status.model_copy(update={"remote_job": job.reference})
+            self._statuses[run_id] = status
+            # Saved before anyone waiting for the end can see it, so that they may delete the run.
+            self._save_quietly(run_id, status, "the status")

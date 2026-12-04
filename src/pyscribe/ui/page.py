@@ -6,16 +6,19 @@ microphones and speakers on the right.
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass, replace
+from functools import partial
 from typing import Literal
 
 from nicegui import run, ui
+from nicegui.events import ValueChangeEventArguments
 from pydantic import ValidationError
 
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.jobs import JobState
-from pyscribe.domain.notes import SUMMARY_MODELS
+from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.notes import SUMMARY_MODELS, clean_title
 from pyscribe.domain.transcript import format_duration
 from pyscribe.domain.transcription import LANGUAGES, ComputeDevice, preset
 from pyscribe.engine.audio_io import AudioDecodeError
@@ -25,10 +28,16 @@ from pyscribe.jobs.remote import RemoteError
 from pyscribe.storage.runs import RunStoreError
 from pyscribe.storage.settings import Backend, SettingsError
 from pyscribe.summary.claude_cli import SummaryError
-from pyscribe.ui.controller import AppController, RunDetails, RunView
-from pyscribe.ui.formatting import format_bytes, format_created, status_text, transcript_html
+from pyscribe.ui.controller import MISSING_TRANSCRIPT, AppController, RunDetails, RunView, Saved
+from pyscribe.ui.formatting import (
+    count_label,
+    format_bytes,
+    format_created,
+    status_text,
+    transcript_html,
+)
 from pyscribe.ui.ports import Clipboard, Dialogs
-from pyscribe.ui.theme import CSS
+from pyscribe.ui.theme import CSS, badge_class
 
 TICK_S = 0.2
 PAGE_SIZE = 12
@@ -48,22 +57,27 @@ USER_ERRORS = (
 BACKEND_LABELS: dict[Backend, str] = {"local": "This PC", "remote": "Remote worker"}
 DEVICE_LABELS = {ComputeDevice.CUDA: "Graphics card (GPU)", ComputeDevice.CPU: "Processor (CPU)"}
 MODEL_NAMES: dict[str, str] = dict(SUMMARY_MODELS.items())
-STATUS_COLORS = {
-    "Recording": "red",
-    "Paused": "orange",
-    "Queued": "blue-grey",
-    "Transcribing": "primary",
-    "Transcribed": "positive",
-    "Failed": "negative",
-    "Aborted": "orange",
-    "Interrupted": "orange",
-    "Unreadable": "negative",
-}
 LOST_HELP = (
     "This device stopped delivering audio (unplugged, disabled, or reset by a call app). "
     "PyScribe opens it again every few seconds and continues its track once audio arrives; "
     "until then the track records silence, so everything stays aligned."
 )
+LISTING_FAILED = "The recordings could not be listed. Check the folder, then press Reload."
+UNSAVED_WORKER = "The worker URL and token are not saved yet. Open Settings and press Save."
+Kind = Literal["positive", "negative", "warning", "info"]
+
+
+@dataclass(slots=True)
+class TitleEdit:
+    """The title field of the shown recording, and whether the user is in the middle of it."""
+
+    run_id: str
+    saved: str
+    field: ui.input
+    focused: bool = False
+
+    def busy(self) -> bool:
+        return self.focused or str(self.field.value or "") != self.saved
 
 
 class Page:
@@ -74,29 +88,45 @@ class Page:
         self.levels: dict[str, ui.linear_progress] = {}
         self.progress: tuple[str, ui.linear_progress, ui.label] | None = None
         self.selected: str | None = None
-        self.shown = PAGE_SIZE
+        self.shown: RunView | None = None
+        self.views: list[RunView] = []
+        self.listing_failed = False
+        self.items: dict[str, ui.element] = {}
+        self.rows: dict[str, ui.element] = {}
+        self.title: TitleEdit | None = None
+        self.shown_count = PAGE_SIZE
         self.query = ""
         self.summarizing: set[str] = set()
+        self.remote_pending = False
+        """The user chose the remote worker but has not saved its URL yet."""
+        self.remote_draft: tuple[str, str] | None = None
+        """URL and token as typed, until they are saved."""
+        self.reading = 0
+        """Folder reads in flight; the window shows the older state until they are done."""
+        self._reloads = 0
         self._recorder_key: tuple[object, ...] = ()
         self._jobs_key: tuple[object, ...] = ()
         self._lost_reported: frozenset[str] = frozenset()
+        self._reasons_reported: dict[str, str] = {}
         self._error_reported: str | None = None
         self._confirmed: Callable[[], None] | None = None
 
     # Layout ------------------------------------------------------------------------------------
 
-    def render(self) -> None:
+    async def render(self) -> None:
         ui.add_css(CSS)
-        views = self.guard(self.c.runs) or []
-        self.selected = views[0].id if views else None
+        self.client = ui.context.client
+        self.show_list(await self.read_runs())
+        self.selected = self.views[0].id if self.views else None
+        self.shown = self.read_selected()
         with ui.left_drawer(bordered=True).props("width=320").classes("ps-drawer") as self.left:
             self.recordings()
         with ui.right_drawer(bordered=True).props("width=300").classes("ps-drawer") as self.right:
             self.sources()
         with ui.header().classes("ps-header items-center gap-2 px-3 py-2"):
-            ui.button(icon="menu", on_click=self.left.toggle).props("flat round dense").tooltip(
-                "Recordings"
-            )
+            ui.button(icon="menu", on_click=self.left.toggle).props(
+                'flat round dense aria-label="Show or hide the recordings"'
+            ).tooltip("Recordings")
             ui.label("PyScribe").classes("text-lg font-semibold tracking-tight mr-4")
             self.controls()
             self.clock = (
@@ -106,16 +136,21 @@ class Page:
             )
             ui.space()
             self.setup_chip()
-            ui.button(icon="tune", on_click=self.open_settings).props("flat round").mark(
-                "settings"
-            ).tooltip("Settings")
+            ui.button(icon="tune", on_click=self.open_settings).props(
+                'flat round aria-label="Settings"'
+            ).mark("settings").tooltip("Settings")
             ui.button(icon="graphic_eq", on_click=self.right.toggle).props(
-                "flat round dense"
+                'flat round dense aria-label="Show or hide the microphones and speakers"'
             ).tooltip("Microphones and speakers")
         with ui.column().classes("w-full max-w-5xl mx-auto px-6 py-5 gap-4") as self.main:
+            self.title_field()
             self.detail()
         self.settings_dialog()
         self.confirmation()
+        if self.c.device_error:
+            self.notify(self.device_problem(), kind="negative", timeout=0, close_button="OK")
+        self._recorder_key = self.recorder_key(self.c.recorder_status())
+        self._jobs_key = self.jobs_key(self.c.job_statuses())
         ui.timer(TICK_S, self.tick)
 
     @ui.refreshable_method
@@ -138,48 +173,54 @@ class Page:
     @ui.refreshable_method
     def setup_chip(self) -> None:
         if not self.c.setup().speakers_ready:
-            ui.button("Setup needed", icon="warning", on_click=self.open_settings).props(
-                "flat no-caps color=warning"
-            ).mark("setup-needed").tooltip("Speaker separation needs a Hugging Face token")
+            ui.button(
+                "Setup needed", icon="warning", color=None, on_click=self.open_settings
+            ).props("flat no-caps").classes("ps-warning").mark("setup-needed").tooltip(
+                "Speaker separation needs a Hugging Face token"
+            )
 
     # Recordings (left) -------------------------------------------------------------------------
 
-    @ui.refreshable_method
     def recordings(self) -> None:
         with ui.column().classes("w-full h-full gap-2 no-wrap"):
             with ui.row().classes("items-center w-full no-wrap"):
                 ui.label("Recordings").classes("ps-section")
                 ui.space()
                 ui.button(icon="refresh", on_click=self.refresh_runs).props(
-                    "flat round dense size=sm"
+                    'flat round dense size=sm aria-label="Reload the folder"'
                 ).mark("refresh-runs").tooltip("Reload the folder")
                 ui.button(icon="upload_file", on_click=self.add_file).props(
-                    "flat round dense size=sm"
+                    'flat round dense size=sm aria-label="Add an audio or video file"'
                 ).mark("add-file").tooltip("Add an audio or video file")
             ui.input(
                 placeholder="Search",
                 value=self.query,
                 on_change=lambda e: self.search(str(e.value or "")),
-            ).props("dense outlined clearable debounce=250").classes("w-full").mark("search")
-            views = self.guard(self.c.runs)
+            ).props('dense outlined clearable debounce=250 aria-label="Search recordings"').classes(
+                "w-full"
+            ).mark("search")
             with ui.column().classes("w-full gap-1 grow overflow-auto no-wrap"):
-                if views is not None:
-                    self.run_list(views)
+                self.run_list()
             self.folder()
 
-    def run_list(self, views: list[RunView]) -> None:
-        if not views:
+    @ui.refreshable_method
+    def run_list(self) -> None:
+        self.items.clear()
+        if self.listing_failed:
+            ui.label(LISTING_FAILED).classes("text-sm ps-error p-2")
+            return
+        if not self.views:
             ui.label("Nothing recorded yet. Pick devices on the right and press Record.").classes(
                 "text-sm ps-muted p-2"
             )
             return
         needle = self.query.casefold()
-        matches = [v for v in views if needle in self.searchable(v)]
+        matches = [v for v in self.views if needle in self.searchable(v)]
         if not matches:
             ui.label("No recording matches.").classes("text-sm ps-muted p-2")
-        for view in matches[: self.shown]:
+        for view in matches[: self.shown_count]:
             self.run_item(view)
-        hidden = len(matches) - self.shown
+        hidden = len(matches) - self.shown_count
         if hidden > 0:
             ui.button(f"Show {min(hidden, PAGE_SIZE)} older", on_click=self.show_more).props(
                 "flat dense no-caps"
@@ -187,17 +228,19 @@ class Page:
 
     def run_item(self, view: RunView) -> None:
         text = status_text(view.info, view.status, recording=view.recording)
-        classes = "run-item selected" if view.id == self.selected else "run-item"
-        item = ui.element("div").classes(classes).mark(f"run:{view.id}")
-        item.on("click", lambda _, r=view.id: self.select(r))
+        item = ui.element("div").classes("run-item").mark(f"run:{view.id}")
+        self.operable(item, partial(self.select, view.id), role="button")
+        self.mark_selected(item, selected=view.id == self.selected)
+        self.items[view.id] = item
         with item, ui.row().classes("items-center no-wrap gap-2 w-full"):
             with ui.column().classes("gap-0 min-w-0 flex-1"):
                 ui.label(view.title).classes("run-title ellipsis w-full").tooltip(view.title)
                 ui.label(self.when(view)).classes("text-xs ps-muted")
-            ui.badge(text, color=STATUS_COLORS.get(text, "grey")).props("rounded").mark(
+            ui.badge(text, color=None).props("rounded").classes(badge_class(text)).mark(
                 f"status:{view.id}"
             )
 
+    @ui.refreshable_method
     def folder(self) -> None:
         with ui.row().classes("items-center w-full no-wrap gap-1 pt-2"):
             ui.icon("folder").classes("ps-muted")
@@ -215,6 +258,9 @@ class Page:
     def sources(self) -> None:
         status = self.c.recorder_status()
         self.levels.clear()
+        self.rows.clear()
+        if self.c.device_error:
+            ui.label(self.device_problem()).classes("text-sm ps-error").mark("device-error")
         for kind, title, icon in (
             (DeviceKind.INPUT, "Microphones", "mic"),
             (DeviceKind.OUTPUT, "Speakers (system audio)", "volume_up"),
@@ -224,7 +270,7 @@ class Page:
                 ui.space()
                 if kind is DeviceKind.INPUT:
                     ui.button(icon="refresh", on_click=self.refresh_devices).props(
-                        "flat round dense size=sm"
+                        'flat round dense size=sm aria-label="Look for new devices"'
                     ).mark("refresh-devices").tooltip("Look for new devices")
             devices = self.c.devices_of(kind)
             with ui.column().classes("w-full gap-1"):
@@ -232,6 +278,9 @@ class Page:
                     ui.label("No devices found.").classes("text-sm ps-muted")
                 for device in devices:
                     self.device_row(device, status, icon)
+
+    def device_problem(self) -> str:
+        return f"The audio devices could not be listed: {self.c.device_error}"
 
     def device_row(self, device: AudioDevice, status: RecorderStatus, icon: str) -> None:
         live = device.id in status.devices
@@ -242,7 +291,9 @@ class Page:
         if live:
             classes += ["lost"] if lost else ["paused"] if paused else ["recording"]
         row = ui.element("div").classes(" ".join(classes)).mark(device_marker(device.id))
-        row.on("click", lambda _, d=device.id: self.toggle(d))
+        self.operable(row, partial(self.toggle, device.id), role="checkbox")
+        row.props(f"aria-checked={str(chosen).lower()}")
+        self.rows[device.id] = row
         with row:
             with ui.row().classes("items-center no-wrap gap-2 w-full"):
                 ui.icon("check_box" if chosen else "check_box_outline_blank").classes(
@@ -253,7 +304,7 @@ class Page:
                     device.name
                 )
                 if lost:
-                    ui.label("DISCONNECTED").classes("text-xs font-bold text-negative").tooltip(
+                    ui.label("DISCONNECTED").classes("text-xs font-bold ps-error").tooltip(
                         LOST_HELP
                     )
                 elif live:
@@ -269,17 +320,42 @@ class Page:
             )
             problem = self.c.device_problems().get(device.id)
             if problem:
-                ui.label(f"No level: {problem}").classes("text-xs text-negative ellipsis").tooltip(
+                ui.label(f"No level: {problem}").classes("text-xs ps-error ellipsis").tooltip(
                     problem
                 )
+
+    @staticmethod
+    def operable(element: ui.element, action: Callable[[], object], *, role: str) -> None:
+        """Make a plain element a control: focusable, with a role, operable by Enter or Space."""
+        element.props(f"role={role} tabindex=0")
+        element.on("click", action)
+        element.on("keydown.enter", action)
+        element.on("keydown.space.prevent", action)
 
     # Selected recording (middle) ---------------------------------------------------------------
 
     @ui.refreshable_method
+    def title_field(self) -> None:
+        view = self.shown
+        self.title = None
+        if view is None:
+            return
+        saved = view.notes.title or ""
+        field = (
+            ui.input(value=saved, placeholder=view.title)
+            .props('borderless dense aria-label="Title"')
+            .classes("title-input w-full -mb-3")
+            .mark(f"title:{view.id}")
+        )
+        edit = self.title = TitleEdit(view.id, saved, field)
+        field.on("focus", lambda: setattr(edit, "focused", True))
+        field.on("blur", lambda: self.rename(edit))
+        field.on("keydown.enter", lambda: field.run_method("blur"))
+
+    @ui.refreshable_method
     def detail(self) -> None:
         self.progress = None
-        selected = self.selected
-        view = self.guard(lambda: self.c.run(selected)) if selected is not None else None
+        view = self.shown
         if view is None:
             self.welcome()
             return
@@ -294,11 +370,11 @@ class Page:
                 stage = ui.label(status.stage).classes("text-xs ps-muted")
             self.progress = (view.id, bar.props("rounded"), stage)
         if status is not None and status.error and state is JobState.FAILED:
-            ui.label(status.error).classes("text-sm text-negative whitespace-pre-wrap").mark(
+            ui.label(status.error).classes("text-sm ps-error whitespace-pre-wrap").mark(
                 f"error:{view.id}"
             )
         if view.problem:
-            ui.label(view.problem).classes("text-sm text-negative")
+            ui.label(view.problem).classes("text-sm ps-error")
         self.summary(view)
         if state is JobState.DONE or (details is not None and details.transcript is not None):
             self.transcript(view.id, details)
@@ -320,22 +396,19 @@ class Page:
 
     def heading(self, view: RunView, details: RunDetails | None) -> None:
         with ui.column().classes("w-full gap-1"):
-            title = (
-                ui.input(value=view.notes.title or "", placeholder=view.title)
-                .props("borderless dense")
-                .classes("title-input w-full")
-                .mark(f"title:{view.id}")
-            )
-            title.on("blur", lambda _, r=view.id, t=title: self.rename(r, str(t.value or "")))
-            title.on("keydown.enter", lambda _, t=title: t.run_method("blur"))
             ui.label(self.meta(view)).classes("text-sm ps-muted")
             with ui.row().classes("gap-2 pt-1"):
                 text = status_text(view.info, view.status, recording=view.recording)
                 self.stat("radio_button_checked", text)
                 if details is not None and details.transcript is not None:
-                    self.stat("notes", f"{details.words:,} words")
-                    self.stat("group", f"{details.speakers} speakers")
-                if details is not None and view.info is not None and not view.info.audio_deleted:
+                    self.stat("notes", count_label(details.words, "word"))
+                    self.stat("group", count_label(details.speakers, "speaker"))
+                if (
+                    details is not None
+                    and view.info is not None
+                    and not view.info.audio_deleted
+                    and view.recording is None  # the size of a growing file would be stale
+                ):
                     self.stat("save", format_bytes(details.audio_bytes))
 
     @staticmethod
@@ -349,37 +422,41 @@ class Page:
         transcribed = details is not None and details.transcript is not None
         with ui.row().classes("w-full items-center gap-2 py-1"):
             if state in {JobState.QUEUED, JobState.RUNNING}:
-                ui.button("Abort", icon="close", on_click=lambda r=view.id: self.abort(r)).props(
-                    "outline color=negative no-caps"
-                ).mark(f"abort:{view.id}")
-            elif view.info is not None and view.recording is None:
-                if not view.info.audio_deleted:
-                    self.transcribe_button(view.id, again=state is JobState.DONE)
-                if transcribed:
-                    ui.button(
-                        "Summarize",
-                        icon="auto_awesome",
-                        on_click=lambda r=view.id: self.summarize(r),
-                    ).props(
-                        "unelevated no-caps color=deep-purple"
-                        + (" loading" if view.id in self.summarizing else "")
-                    ).mark(f"summarize:{view.id}").tooltip(
-                        f"Write a summary and a title with {MODEL_NAMES[self.c.summary_model]}"
-                    )
-                    ui.button(
-                        "Copy text",
-                        icon="content_copy",
-                        on_click=lambda r=view.id: self.copy_transcript(r),
-                    ).props("flat no-caps").mark(f"copy:{view.id}")
                 ui.button(
-                    "Copy Markdown",
-                    icon="description",
-                    on_click=lambda r=view.id: self.copy_markdown(r),
-                ).props("flat no-caps").mark(f"copy-md:{view.id}").tooltip(
-                    "Title, summary and transcript as a Markdown note, e.g. for Obsidian"
-                )
+                    "Abort", icon="close", color=None, on_click=lambda r=view.id: self.abort(r)
+                ).props("outline no-caps").classes("ps-error").mark(f"abort:{view.id}")
+            elif view.recording is None:
+                if view.info is not None:
+                    self.run_actions(view, transcribed=transcribed, state=state)
                 ui.space()
                 self.delete_buttons(view, transcribed=transcribed)
+
+    def run_actions(self, view: RunView, *, transcribed: bool, state: JobState | None) -> None:
+        if view.info is not None and not view.info.audio_deleted:
+            self.transcribe_button(view.id, again=state is JobState.DONE)
+        if transcribed:
+            ui.button(
+                "Summarize",
+                icon="auto_awesome",
+                on_click=lambda r=view.id: self.summarize(r),
+            ).props(
+                "unelevated no-caps color=deep-purple"
+                + (" loading" if view.id in self.summarizing else "")
+            ).mark(f"summarize:{view.id}").tooltip(
+                f"Write a summary and a title with {MODEL_NAMES[self.c.summary_model]}"
+            )
+            ui.button(
+                "Copy text",
+                icon="content_copy",
+                on_click=lambda r=view.id: self.copy_transcript(r),
+            ).props("flat no-caps").mark(f"copy:{view.id}")
+        ui.button(
+            "Copy Markdown",
+            icon="description",
+            on_click=lambda r=view.id: self.copy_markdown(r),
+        ).props("flat no-caps").mark(f"copy-md:{view.id}").tooltip(
+            "Title, summary and transcript as a Markdown note, e.g. for Obsidian"
+        )
 
     def delete_buttons(self, view: RunView, *, transcribed: bool) -> None:
         run_id, title = view.id, view.title
@@ -387,21 +464,23 @@ class Page:
             ui.button(
                 "Delete audio",
                 icon="music_off",
+                color=None,
                 on_click=lambda: self.ask(
                     f"Delete the audio files of '{title}'? The transcript stays, but the "
                     "recording cannot be transcribed again. This cannot be undone.",
                     lambda: self.c.delete_audio(run_id),
                 ),
-            ).props("flat no-caps color=grey-7").mark(f"delete-audio:{run_id}")
+            ).props("flat no-caps").classes("ps-muted").mark(f"delete-audio:{run_id}")
         ui.button(
             "Delete",
             icon="delete",
+            color=None,
             on_click=lambda: self.ask(
                 f"Delete the recording '{title}' with its audio and transcript? "
                 "This cannot be undone.",
                 lambda: self.c.delete_run(run_id),
             ),
-        ).props("flat no-caps color=negative").mark(f"delete:{run_id}")
+        ).props("flat no-caps").classes("ps-error").mark(f"delete:{run_id}")
 
     def transcribe_button(self, run_id: str, *, again: bool) -> None:
         """Transcribe with the model from the settings, or pick another one from the arrow."""
@@ -426,7 +505,8 @@ class Page:
             return
         with ui.column().classes("ps-card w-full p-4 gap-1").mark(f"summary:{view.id}"):
             with ui.row().classes("items-center w-full no-wrap"):
-                ui.label("Summary").classes("ps-section")
+                # The model's own sections ('Summary', 'Decisions', ...) follow, so no second one.
+                ui.label("Notes").classes("ps-section")
                 model = MODEL_NAMES.get(summary.model, summary.model)
                 ui.label(f"{model} · {format_created(summary.created)}").classes(
                     "text-xs ps-muted ml-2"
@@ -435,18 +515,16 @@ class Page:
                 ui.button(
                     icon="content_copy",
                     on_click=lambda: self.copy(summary.markdown, "Summary"),
-                ).props("flat round dense size=sm").mark(f"copy-summary:{view.id}").tooltip(
-                    "Copy the summary"
-                )
+                ).props('flat round dense size=sm aria-label="Copy the summary"').mark(
+                    f"copy-summary:{view.id}"
+                ).tooltip("Copy the summary")
             ui.markdown(summary.markdown).classes("summary w-full")
 
     def transcript(self, run_id: str, details: RunDetails | None) -> None:
         with ui.column().classes("w-full gap-2 pt-2"):
             ui.label("Transcript").classes("ps-section")
             if details is None or details.transcript is None:
-                ui.label("The transcript file is missing or unreadable.").classes(
-                    "text-sm text-negative"
-                )
+                ui.label(MISSING_TRANSCRIPT).classes("text-sm ps-error")
                 return
             ui.html(transcript_html(details.transcript)).classes("transcript w-full").mark(
                 f"text:{run_id}"
@@ -460,26 +538,38 @@ class Page:
                 ui.label("Settings").classes("text-lg font-semibold")
                 ui.space()
                 ui.button(icon="close", on_click=self.settings_box.close).props(
-                    "flat round dense"
+                    'flat round dense aria-label="Close the settings"'
                 ).mark("settings-close")
             self.settings()
+        self.settings_box.on_value_change(self.settings_toggled)
 
     def open_settings(self) -> None:
         self.settings.refresh()
         self.settings_box.open()
 
+    def settings_toggled(self, event: ValueChangeEventArguments[bool]) -> None:
+        if not event.value and self.worker_unsaved():
+            self.notify(UNSAVED_WORKER, kind="warning", timeout=8000)
+
+    def worker_unsaved(self) -> bool:
+        saved = self.c.transcription
+        return self.remote_pending or (
+            self.remote_draft is not None
+            and self.remote_draft != (saved.remote_url, saved.remote_token)
+        )
+
     @ui.refreshable_method
     def settings(self) -> None:
         settings = self.c.transcription
         options = settings.options
-        remote = settings.backend == "remote"
+        remote = settings.backend == "remote" or self.remote_pending
         ui.label("Transcription").classes("ps-section")
         with ui.row().classes("w-full gap-4 items-end"):
             ui.select(
                 dict(BACKEND_LABELS),
-                value=settings.backend,
+                value="remote" if remote else "local",
                 label="Transcribe on",
-                on_change=lambda e: self.change(lambda: self.c.set_backend(e.value), rerender=True),
+                on_change=lambda e: self.choose_backend(e.value),
             ).classes("w-40").mark("backend")
             ui.select(
                 dict(DEVICE_LABELS),
@@ -561,36 +651,58 @@ class Page:
         try:
             await run.io_bound(self.c.connect_hugging_face, token)  # asks Hugging Face
         except USER_ERRORS as error:
-            self.notify_later(str(error), kind="negative", timeout=0, close_button="OK")
+            self.notify(str(error), kind="negative", timeout=0, close_button="OK")
             return
-        self.notify_later("Speaker separation is ready.", kind="positive")
+        self.notify("Speaker separation is ready.", kind="positive")
         self.settings.refresh()
         self.setup_chip.refresh()
 
     def remote_fields(self) -> None:
-        settings = self.c.transcription
+        saved = self.c.transcription
+        url_text, token_text = self.remote_draft or (saved.remote_url, saved.remote_token)
         with ui.row().classes("w-full gap-4 items-end"):
             url = ui.input(
-                "Worker URL",
-                value=settings.remote_url,
-                placeholder=f"http://gpu-box:{DEFAULT_PORT}",
+                "Worker URL", value=url_text, placeholder=f"http://gpu-box:{DEFAULT_PORT}"
             )
             url.classes("flex-1").mark("remote-url")
             token = (
-                ui.input(
-                    "Token",
-                    value=settings.remote_token,
-                    password=True,
-                    password_toggle_button=True,
-                )
+                ui.input("Token", value=token_text, password=True, password_toggle_button=True)
                 .classes("w-56")
                 .mark("remote-token")
             )
+
+            def keep() -> None:
+                self.remote_draft = (str(url.value or ""), str(token.value or ""))
+
+            url.on_value_change(keep)
+            token.on_value_change(keep)
             # No re-render on failure here: the typed text must stay for correcting.
-            ui.button(
-                "Save",
-                on_click=lambda: self.guard(lambda: self.c.set_remote(url.value, token.value)),
-            ).props("flat").mark("remote-save")
+            ui.button("Save", on_click=lambda: self.save_remote(url.value, token.value)).props(
+                "flat"
+            ).mark("remote-save")
+        if self.remote_pending:
+            ui.label("Enter the worker's URL and press Save to transcribe on the worker.").classes(
+                "text-xs ps-muted"
+            )
+
+    def save_remote(self, url: str, token: str) -> None:
+        if not self.ok(lambda: self.c.set_remote(url, token)):
+            return
+        self.remote_pending = False
+        self.remote_draft = None
+        self.notify("Remote worker saved.", kind="positive")
+        self.settings.refresh()
+        self.setup_chip.refresh()
+        self.detail.refresh()
+
+    def choose_backend(self, backend: Backend) -> None:
+        """Switch where to transcribe; the worker needs its URL first, so it waits for Save."""
+        if backend == "remote" and not self.c.transcription.remote_url:
+            self.remote_pending = True
+            self.settings.refresh()
+            return
+        self.remote_pending = False
+        self.change(lambda: self.c.set_backend(backend), rerender=True)
 
     # Confirmation ------------------------------------------------------------------------------
 
@@ -607,12 +719,12 @@ class Page:
         self.confirm_text.set_text(question)
         self.confirm_dialog.open()
 
-    def confirm(self) -> None:
+    async def confirm(self) -> None:
         self.confirm_dialog.close()
         action, self._confirmed = self._confirmed, None
         if action is not None:
             self.guard(action)
-        self.refresh_runs()
+        await self.refresh_runs()
 
     # Text --------------------------------------------------------------------------------------
 
@@ -652,77 +764,174 @@ class Page:
 
     # Actions -----------------------------------------------------------------------------------
 
+    def notify(
+        self,
+        message: str,
+        *,
+        kind: Kind,
+        timeout: int = 5000,
+        close_button: str | bool = False,
+    ) -> None:
+        """Notify from anywhere, also after an `await`: the page's client says which window."""
+        with self.client:
+            ui.notify(
+                message, type=kind, multi_line=True, timeout=timeout, close_button=close_button
+            )
+
     def guard[T](self, action: Callable[[], T]) -> T | None:
         """Run a user action; expected failures become a notification instead of a crash."""
         try:
             return action()
         except USER_ERRORS as error:
-            ui.notify(str(error), type="negative", multi_line=True, timeout=8000)
+            self.notify(str(error), kind="negative", timeout=8000)
             return None
 
-    def change(self, action: Callable[[], None], *, rerender: bool = False) -> None:
-        """Apply a settings change; if it fails, re-render so the controls show what is saved."""
+    def ok(self, action: Callable[[], object]) -> bool:
+        """Run a user action that returns nothing; say whether it worked."""
 
         def apply() -> bool:
             action()
             return True
 
-        if self.guard(apply) is None or rerender:
+        return self.guard(apply) is True
+
+    def change(self, action: Callable[[], None], *, rerender: bool = False) -> None:
+        """Apply a settings change; if it fails, re-render so the controls show what is saved."""
+        if not self.ok(action) or rerender:
             self.settings.refresh()
         self.setup_chip.refresh()
+        self.detail.refresh()
 
     def select(self, run_id: str) -> None:
+        self.choose(run_id)
+        self.show_run()
+
+    def choose(self, run_id: str) -> None:
+        """Mark a recording as selected; the list is not rebuilt, so it keeps its scroll."""
+        if self.title is not None:
+            self.rename(self.title)  # what is typed belongs to the recording being left
+        for key, selected in ((self.selected, False), (run_id, True)):
+            item = self.items.get(key or "")
+            if item is not None:
+                self.mark_selected(item, selected=selected)
         self.selected = run_id
-        self.refresh_runs()
+
+    @staticmethod
+    def mark_selected(item: ui.element, *, selected: bool) -> None:
+        if selected:
+            item.classes(add="selected")
+        else:
+            item.classes(remove="selected")
+        item.props(f"aria-current={str(selected).lower()}")
 
     def search(self, query: str) -> None:
         self.query = query.strip()
-        self.shown = PAGE_SIZE
-        self.recordings.refresh()
+        self.shown_count = PAGE_SIZE
+        self.run_list.refresh()
 
     def show_more(self) -> None:
-        self.shown += PAGE_SIZE
-        self.recordings.refresh()
+        self.shown_count += PAGE_SIZE
+        self.run_list.refresh()
 
-    def refresh_runs(self) -> None:
-        self.recordings.refresh()
+    async def read_runs(self) -> list[RunView] | None:
+        """List the recordings off the event loop, which a big folder would block; None on error."""
+        self.reading += 1
+        try:
+            return await run.io_bound(self.c.runs)
+        except USER_ERRORS as error:
+            self.notify(str(error), kind="negative", timeout=8000)
+            return None
+        finally:
+            self.reading -= 1
+
+    def show_list(self, views: list[RunView] | None) -> None:
+        self.listing_failed = views is None
+        self.views = views or []
+
+    def read_selected(self) -> RunView | None:
+        selected = self.selected
+        return self.guard(lambda: self.c.run(selected)) if selected is not None else None
+
+    async def refresh_runs(self) -> None:
+        """Read the folder again, then redraw the list and the selected recording."""
+        self._reloads += 1
+        ticket = self._reloads
+        views = await self.read_runs()
+        if ticket != self._reloads:  # a newer read is on its way; this one may be out of date
+            return
+        self.show_list(views)
+        self.run_list.refresh()
+        self.show_run()
+
+    def show_run(self) -> None:
+        """Redraw the selected recording; a title field in use keeps its text and focus."""
+        self.shown = view = self.read_selected()
+        edit = self.title
+        if not (edit and view and edit.run_id == view.id and edit.busy()):
+            self.title_field.refresh()
         self.detail.refresh()
 
-    def rename(self, run_id: str, title: str) -> None:
-        self.guard(lambda: self.c.set_title(run_id, title))
-        self.refresh_runs()
+    def rename(self, edit: TitleEdit) -> None:
+        """Save the typed title if it differs from the saved one, and show what is saved."""
+        edit.focused = False
+        typed = clean_title(str(edit.field.value or ""))
+        if typed != edit.saved and self.ok(lambda: self.c.set_title(edit.run_id, typed)):
+            edit.saved = typed
+            self.retitle(edit.run_id, typed)
+        edit.field.set_value(edit.saved)
 
-    def toggle(self, device_id: str) -> None:
+    def retitle(self, run_id: str, title: str) -> None:
+        """Show a new title in the list at once, without reading the folder."""
+        self.views = [
+            replace(view, notes=view.notes.model_copy(update={"title": title or None}))
+            if view.id == run_id
+            else view
+            for view in self.views
+        ]
+        self.run_list.refresh()
+
+    async def toggle(self, device_id: str) -> None:
         self.guard(lambda: self.c.toggle_device(device_id))
-        self.refresh_recorder()
+        await self.refresh_recorder()
+        row = self.rows.get(device_id)
+        if row is not None:  # the rows were rebuilt; keep the keyboard where it was
+            row.run_method("focus")
 
     async def refresh_devices(self) -> None:
         if self.c.recorder_status().state is not RecorderState.IDLE:
-            ui.notify("Newly plugged devices show up once the recording is stopped.")
+            self.notify("Newly plugged devices show up once the recording is stopped.", kind="info")
         try:
             # Reopening every device's meter takes a moment; keep the page responsive meanwhile.
             await run.io_bound(self.c.refresh_devices)
         except USER_ERRORS as error:
-            self.notify_later(str(error), kind="negative", timeout=8000)
+            self.notify(str(error), kind="negative", timeout=8000)
         self.sources.refresh()
 
-    def start(self) -> None:
+    async def start(self) -> None:
         run_id = self.guard(self.c.start_recording)
         if run_id is not None:
-            self.selected = run_id
-        self.refresh_recorder()
+            self.choose(run_id)
+        await self.refresh_recorder()
 
-    def pause_or_resume(self) -> None:
+    async def pause_or_resume(self) -> None:
         self.guard(self.c.pause_or_resume)
-        self.refresh_recorder()
+        await self.refresh_recorder()
 
-    def stop(self) -> None:
-        self.guard(self.c.stop_recording)
-        self.refresh_recorder()
+    async def stop(self) -> None:
+        saved = self.guard(self.c.stop_recording)
+        if saved is not None:
+            self.show_saved(saved)
+        await self.refresh_recorder()
 
-    def transcribe(self, run_id: str, model: str | None = None) -> None:
+    def show_saved(self, saved: Saved) -> None:
+        """Show a stored recording as done, and what to fix if it was not transcribed."""
+        self.choose(saved.info.id)
+        if saved.problem:
+            self.notify(saved.problem, kind="warning", timeout=0, close_button="OK")
+
+    async def transcribe(self, run_id: str, model: str | None = None) -> None:
         self.guard(lambda: self.c.transcribe(run_id, model))
-        self.refresh_runs()
+        await self.refresh_runs()
 
     def abort(self, run_id: str) -> None:
         self.guard(lambda: self.c.abort(run_id))
@@ -735,94 +944,83 @@ class Page:
             # Claude takes seconds to minutes; the window stays usable meanwhile.
             await run.io_bound(self.c.summarize, run_id)
         except USER_ERRORS as error:
-            self.notify_later(str(error), kind="negative", timeout=0, close_button="OK")
+            self.notify(str(error), kind="negative", timeout=0, close_button="OK")
         else:
-            self.notify_later("Summary ready.", kind="positive")
+            self.notify("Summary ready.", kind="positive")
         finally:
             if not shown:
                 self.summarizing.discard(run_id)
-        self.refresh_runs()
+        await self.refresh_runs()
 
     def copy_transcript(self, run_id: str) -> None:
         text = self.guard(lambda: self.c.transcript_text(run_id))
-        if text is None:
-            ui.notify("The transcript file is missing or unreadable.", type="negative")
-            return
-        self.copy(text, "Transcript")
+        if text is not None:
+            self.copy(text, "Transcript")
 
     def copy_markdown(self, run_id: str) -> None:
         note = self.guard(lambda: self.c.markdown(run_id))
         if note is not None:
             self.copy(note, "Markdown note")
 
-    def notify_later(
-        self,
-        message: str,
-        *,
-        kind: Literal["positive", "negative"],
-        timeout: int = 5000,
-        close_button: str | bool = False,
-    ) -> None:
-        """Notify after an `await`: the page's own element tells NiceGUI which window it is."""
-        with self.main:
-            ui.notify(
-                message, type=kind, multi_line=True, timeout=timeout, close_button=close_button
-            )
-
     def copy(self, text: str, what: str) -> None:
         self.clipboard.copy(text)
-        ui.notify(f"{what} copied to the clipboard.", type="positive")
+        self.notify(f"{what} copied to the clipboard.", kind="positive")
 
     async def browse(self) -> None:
         folder = await self.dialogs.pick_folder(self.c.save_dir)
         if folder is not None:
             self.guard(lambda: self.c.set_save_dir(folder))
-            self.refresh_runs()
+            self.folder.refresh()
+            await self.refresh_runs()
 
     async def add_file(self) -> None:
         source = await self.dialogs.pick_audio_file()
         if source is None:
             return
+        with self.client:
+            adding = ui.notification(f"Adding {source.name} ...", spinner=True, timeout=None)
         try:
-            info = await run.io_bound(self.c.import_file, source)
+            saved = await run.io_bound(self.c.import_file, source)
         except USER_ERRORS as error:
-            self.notify_later(str(error), kind="negative", timeout=8000)
+            self.notify(str(error), kind="negative", timeout=8000)
         else:
-            self.selected = info.id
-        self.refresh_runs()
+            self.choose(saved.info.id)
+            self.notify(
+                f"Added {source.name}. {saved.problem or ''}".strip(),
+                kind="warning" if saved.problem else "positive",
+                timeout=0 if saved.problem else 5000,
+                close_button="OK" if saved.problem else False,
+            )
+        finally:
+            adding.dismiss()
+        await self.refresh_runs()
 
     # Live updates ------------------------------------------------------------------------------
 
-    def refresh_recorder(self) -> None:
+    async def refresh_recorder(self) -> None:
         """Redraw everything that shows the recorder, the recordings list included."""
         self._recorder_key = ()
-        self.tick()
+        await self.tick()
 
-    def tick(self) -> None:
+    async def tick(self) -> None:
         status = self.c.recorder_status()
-        recorder_key = (
-            status.state,
-            status.devices,
-            status.lost,
-            status.error,
-            frozenset(self.c.selected),
-            status.run_id,
-        )
-        if recorder_key != self._recorder_key:
+        recorder_key = self.recorder_key(status)
+        recorder_changed = recorder_key != self._recorder_key
+        if recorder_changed:
             self._recorder_key = recorder_key
             self.controls.refresh()
             self.sources.refresh()
-            self.refresh_runs()  # the entry being recorded shows the recorder's state
+            self.folder.refresh()
         self.report_devices(status)
         levels = self.c.levels()
         for device_id, bar in self.levels.items():
             bar.set_value(levels.get(device_id, 0.0))
         self.clock.set_text(self.clock_text(status))
         statuses = self.c.job_statuses()
-        jobs_key = tuple(sorted((run_id, s.state) for run_id, s in statuses.items()))
-        if jobs_key != self._jobs_key:
+        jobs_key = self.jobs_key(statuses)
+        if recorder_changed or jobs_key != self._jobs_key:  # the entry shows both states
             self._jobs_key = jobs_key
-            self.refresh_runs()
+            await self.refresh_runs()
         if self.progress is not None:
             run_id, bar, stage = self.progress
             current = statuses.get(run_id)
@@ -830,21 +1028,38 @@ class Page:
                 bar.set_value(current.progress)
                 stage.set_text(current.stage)
 
+    def recorder_key(self, status: RecorderStatus) -> tuple[object, ...]:
+        return (
+            status.state,
+            status.devices,
+            status.lost,
+            status.error,
+            frozenset(self.c.selected),
+            status.run_id,
+        )
+
+    @staticmethod
+    def jobs_key(statuses: dict[str, JobStatus]) -> tuple[object, ...]:
+        return tuple(sorted((run_id, s.state) for run_id, s in statuses.items()))
+
     def report_devices(self, status: RecorderStatus) -> None:
         for device in self.c.devices:
             if device.id in status.lost - self._lost_reported:
-                ui.notify(
+                self.notify(
                     f"{device.name} disconnected during the recording. PyScribe keeps trying "
                     "to open it again; until then its track records silence.",
-                    type="warning",
-                    multi_line=True,
+                    kind="warning",
                     timeout=10000,
                 )
             elif device.id in (self._lost_reported - status.lost) & status.devices:
-                ui.notify(f"{device.name} is back and recorded again.", type="positive")
+                self.notify(f"{device.name} is back and recorded again.", kind="positive")
         self._lost_reported = status.lost
+        for device_id, reason in status.lost_reasons.items():
+            if self._reasons_reported.get(device_id) != reason:
+                self.notify(reason, kind="warning", timeout=0, close_button="OK")
+        self._reasons_reported = dict(status.lost_reasons)
         if status.error is not None and status.error != self._error_reported:
-            ui.notify(status.error, type="negative", multi_line=True, timeout=0, close_button="OK")
+            self.notify(status.error, kind="negative", timeout=0, close_button="OK")
         self._error_reported = status.error
 
     @staticmethod

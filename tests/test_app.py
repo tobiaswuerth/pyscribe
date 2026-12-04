@@ -1,9 +1,13 @@
+import asyncio
 import logging
-from collections.abc import Callable, Iterator
+import re
+import socket
+from collections.abc import Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fakes import FakeBackend, make_device
@@ -16,6 +20,7 @@ from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.storage.instance import hold_instance_lock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
+from pyscribe.summary.claude_cli import SummaryError
 from pyscribe.ui.controller import AppController
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
@@ -57,16 +62,21 @@ class Launch:
     """PyScribe started without a web server: records what it asked NiceGUI to do."""
 
     settings: Path
-    runs: list[tuple[Callable[[], None], dict[str, object]]] = field(default_factory=list)
+    runs: list[tuple[Callable[[], Coroutine[Any, Any, None]], dict[str, object]]] = field(
+        default_factory=list
+    )
     shutdown_handlers: list[Callable[[], None]] = field(default_factory=list)
     middleware: list[type] = field(default_factory=list)
     pages: list[tuple[AppController, Dialogs, Clipboard]] = field(default_factory=list)
     rendered: int = 0
+    backend: FakeBackend = field(default_factory=lambda: FakeBackend(devices=[MIC]))
+    busy_ports: set[int] = field(default_factory=set)
+    asked_ports: list[int] = field(default_factory=list)
 
     def start(self, *args: str) -> dict[str, object]:
         main(["--settings", str(self.settings), *args])
         root, options = self.runs[-1]
-        root()
+        asyncio.run(root())
         return options
 
     @property
@@ -81,7 +91,7 @@ def launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Launch]:
     SettingsStore(settings).save(Settings(save_dir=tmp_path / "runs"))
     started = Launch(settings)
 
-    def run(root: Callable[[], None], **options: object) -> None:
+    def run(root: Callable[[], Coroutine[Any, Any, None]], **options: object) -> None:
         started.runs.append((root, options))
 
     class RecordingPage:
@@ -90,11 +100,15 @@ def launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Launch]:
         ) -> None:
             started.pages.append((controller, dialogs, clipboard))
 
-        def render(self) -> None:
+        async def render(self) -> None:
             started.rendered += 1
 
-    backend = FakeBackend(devices=[MIC])
-    monkeypatch.setattr(app_module, "default_backend", lambda: backend)
+    def port_is_free(port: int) -> bool:
+        started.asked_ports.append(port)
+        return port not in started.busy_ports
+
+    monkeypatch.setattr(app_module, "default_backend", lambda: started.backend)
+    monkeypatch.setattr(app_module, "port_is_free", port_is_free)
     monkeypatch.setattr(app_module, "ui", SimpleNamespace(run=run))
 
     def add_middleware(middleware: type, **_options: object) -> None:
@@ -148,6 +162,7 @@ def test_browser_mode_opens_the_browser_with_typed_path_dialogs(launch: Launch) 
 
     assert (options["native"], options["show"], options["window_size"]) == (False, True, None)
     assert options["port"] == 8123
+    assert launch.asked_ports == [8123]
     assert isinstance(launch.pages[-1][1], TypedPathDialogs)
 
 
@@ -158,11 +173,122 @@ def test_server_mode_serves_without_opening_anything(launch: Launch) -> None:
     assert isinstance(launch.pages[-1][1], TypedPathDialogs)
 
 
+@pytest.mark.parametrize("mode", ["browser", "server"])
+def test_the_web_modes_serve_on_port_8080_unless_told_otherwise(launch: Launch, mode: str) -> None:
+    options = launch.start("--mode", mode)
+
+    assert options["port"] == 8080
+    assert launch.asked_ports == [8080]
+
+
+def test_window_mode_asks_for_no_port(launch: Launch) -> None:
+    launch.start()
+
+    assert launch.asked_ports == []
+
+
+@pytest.mark.parametrize("port", ["0", "70000", "-5", "http", "8080.5"])
+def test_a_port_out_of_range_is_an_argument_error(
+    launch: Launch, capsys: pytest.CaptureFixture[str], port: str
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", str(launch.settings), "--mode", "server", "--port", port])
+
+    assert exited.value.code == 2
+    assert "must be a number from 1 to 65535" in capsys.readouterr().err
+    assert launch.runs == []
+
+
+def test_the_port_is_refused_in_window_mode_where_it_would_be_ignored(
+    launch: Launch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", str(launch.settings), "--port", "8123"])
+
+    assert exited.value.code == 2
+    assert "--port only applies with --mode browser or --mode server" in capsys.readouterr().err
+    assert launch.runs == []
+
+
+def test_a_busy_port_is_named_before_anything_starts(
+    launch: Launch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    launch.busy_ports.add(8123)
+
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", str(launch.settings), "--mode", "server", "--port", "8123"])
+
+    assert exited.value.code == 1
+    error = capsys.readouterr().err
+    assert "Port 8123 is already in use" in error
+    assert "--port" in error
+    assert launch.runs == []
+    assert launch.shutdown_handlers == []
+
+
+def test_a_busy_default_port_says_how_to_choose_another(
+    launch: Launch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    launch.busy_ports.add(8080)
+
+    with pytest.raises(SystemExit):
+        main(["--settings", str(launch.settings), "--mode", "browser"])
+
+    assert "Port 8080 is already in use. Choose another one with --port" in capsys.readouterr().err
+
+
+def test_a_port_is_free_until_something_listens_on_it() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as listening:
+        port = int(listening.getsockname()[1])
+
+        assert not app_module.port_is_free(port)
+
+    assert app_module.port_is_free(port)
+
+
+def test_the_help_states_the_default_port_and_where_it_applies(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--help"])
+
+    assert exited.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "--port PORT" in help_text
+    assert "Port for --mode browser and --mode server (default: 8080)" in help_text
+    assert re.search(
+        r"--settings SETTINGS Settings file to use \(default: .*settings\.json\)", help_text
+    )
+
+
+def test_the_app_starts_and_shows_the_problem_when_the_sound_server_is_down(
+    launch: Launch,
+) -> None:
+    launch.backend.list_error = OSError("sound server is down")
+
+    launch.start()
+
+    assert launch.rendered == 1
+    assert launch.controller.device_error == "sound server is down"
+    assert launch.controller.devices == []
+
+
 def test_the_page_gets_the_controller_of_the_saved_settings(launch: Launch, tmp_path: Path) -> None:
     launch.start()
 
     assert launch.controller.save_dir == tmp_path / "runs"
     assert [d.id for d in launch.controller.devices] == [MIC.id]
+
+
+def test_closing_the_app_ends_a_running_summary(launch: Launch) -> None:
+    launch.start()
+    [shutdown] = launch.shutdown_handlers
+
+    shutdown()
+
+    with pytest.raises(SummaryError, match="PyScribe is closing"):
+        launch.controller._s.summarizer.summarize("[00:00:01] Speaker 1: Hallo", "haiku")
+    launch.shutdown_handlers.clear()  # already shut down
 
 
 def test_closing_the_app_saves_the_recording(launch: Launch) -> None:

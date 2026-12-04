@@ -7,9 +7,7 @@ from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, format_timestamp
-
-SPEAKER_COLOURS = 8
-"""CSS classes spk-0 .. spk-7; further speakers reuse them."""
+from pyscribe.ui.theme import SPEAKER_COLOURS
 
 
 def format_created(created: datetime) -> str:
@@ -33,6 +31,10 @@ def status_text(
         JobState.FAILED: "Failed",
         JobState.CANCELLED: "Aborted",
     }[status.state]
+
+
+def count_label(count: int, noun: str) -> str:
+    return f"{count:,} {noun}" + ("" if count == 1 else "s")
 
 
 _BYTE_UNITS = ("B", "kB", "MB", "GB", "TB")

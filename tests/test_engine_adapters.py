@@ -321,7 +321,11 @@ def test_diarizer_explains_how_to_get_access_when_loading_fails(
 
     message = str(raised.value)
     assert f"Cannot load {DIARIZATION_REPO}: {error}" in message
-    assert "hf auth login" in message
+    assert "Accept the model's terms" in message
+    assert "token in PyScribe's settings (Speaker separation)" in message
+    assert "on the worker computer" in message
+    assert "hf auth login" not in message
+    assert "uv run" not in message
     assert raised.value.__cause__ is error
 
 

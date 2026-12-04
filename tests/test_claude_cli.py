@@ -3,10 +3,12 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
+from fakes import wait_until
 
 from pyscribe.summary import claude_cli
 from pyscribe.summary.claude_cli import ClaudeCli, Notes, SummaryError
@@ -130,6 +132,57 @@ def test_a_claude_that_takes_too_long_is_stopped_with_everything_it_started(
         ClaudeCli(command).summarize(TRANSCRIPT, "haiku")
 
     assert time.monotonic() - started < 5
+
+
+def _summarize_in_background(cli: ClaudeCli) -> tuple[threading.Thread, list[SummaryError]]:
+    errors: list[SummaryError] = []
+
+    def run() -> None:
+        try:
+            cli.summarize(TRANSCRIPT, "haiku")
+        except SummaryError as error:
+            errors.append(error)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    return worker, errors
+
+
+@pytest.mark.parametrize("through_shim", [False, True], ids=["program", "shell-script"])
+def test_closing_the_app_ends_a_running_claude_with_everything_it_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, through_shim: bool
+) -> None:
+    started = tmp_path / "started"
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
+    monkeypatch.setenv("FAKE_CLAUDE_STARTED", str(started))
+    cli = ClaudeCli(_shim(tmp_path) if through_shim else FAKE)
+    worker, errors = _summarize_in_background(cli)
+    wait_until(started.exists)
+    closed = time.monotonic()
+
+    cli.shutdown()
+    worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert time.monotonic() - closed < 5
+    [error] = errors
+    assert "PyScribe is closing" in str(error)
+    assert "Summarize again" in str(error)
+
+
+def test_no_claude_is_started_once_the_app_is_closing() -> None:
+    cli = ClaudeCli(FAKE)
+    cli.shutdown()
+
+    with pytest.raises(SummaryError, match="PyScribe is closing"):
+        cli.summarize(TRANSCRIPT, "haiku")
+
+
+def test_closing_the_app_with_nothing_running_is_harmless() -> None:
+    cli = ClaudeCli(FAKE)
+
+    cli.shutdown()
+    cli.shutdown()
 
 
 def test_the_wait_is_reported_in_minutes(

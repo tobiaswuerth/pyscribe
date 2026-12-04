@@ -70,6 +70,13 @@ class EngineJob:
     def finished(self) -> bool:
         return self._finished
 
+    @property
+    def reference(self) -> str | None:
+        return None
+
+    def acknowledge(self) -> None:
+        """Nothing to delete: an engine process keeps nothing once it has ended."""
+
     def poll(self, timeout: float) -> EngineEvent | None:
         """Next event, or None if none arrived within timeout. Ends with exactly one Done/Failed."""
         if self._finished:
@@ -84,13 +91,16 @@ class EngineJob:
         return event
 
     def cancel(self) -> None:
+        self._stop()
+        self._finish()
+
+    def _stop(self) -> None:
         if self._process.is_alive():
             self._process.terminate()
             self._process.join(KILL_TIMEOUT_S)
         if self._process.is_alive():
             self._process.kill()
             self._process.join(KILL_TIMEOUT_S)
-        self._finish()
 
     def _next(self, timeout: float) -> EngineEvent | None:
         try:
@@ -103,5 +113,6 @@ class EngineJob:
             return
         self._finished = True
         self._process.join(KILL_TIMEOUT_S)
+        self._stop()  # an engine that hangs after its last event would keep its GPU memory
         self._events.close()
         self._events.cancel_join_thread()

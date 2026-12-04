@@ -10,6 +10,7 @@ from fake_audio_libs import (
     FakeTapFormat,
     build_backend,
     is_active,
+    one_hot,
     sd_device,
 )
 from fakes import FakeClock, make_device, wait_until
@@ -17,19 +18,26 @@ from fakes import FakeClock, make_device, wait_until
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.domain.devices import DeviceKind
 
-_STEREO = np.array([[1.0, 3.0], [2.0, 4.0]], dtype=np.float32)
+_STEREO = np.array([[0.5, 0.5], [0.25, 0.25]], dtype=np.float32)
 
 
-def _backend(
-    monkeypatch: pytest.MonkeyPatch, tap: FakeCatapWorld, clock: FakeClock
-) -> AudioBackend:
-    sounddevice = FakeSoundDeviceWorld(
+def _speakers() -> FakeSoundDeviceWorld:
+    return FakeSoundDeviceWorld(
         [
             sd_device("Example Mic", inputs=1),
             sd_device("Fixture Speaker", inputs=0, outputs=2, rate=48_000.0),
             sd_device("Mono Fixture Speaker", inputs=0, outputs=1, rate=44_100.0),
         ]
     )
+
+
+def _backend(
+    monkeypatch: pytest.MonkeyPatch,
+    tap: FakeCatapWorld,
+    clock: FakeClock,
+    sounddevice: FakeSoundDeviceWorld | None = None,
+) -> AudioBackend:
+    sounddevice = sounddevice or _speakers()
     libraries = {"catap": tap.module, "sounddevice": sounddevice.module}
     return build_backend(monkeypatch, "coretap", "CoreAudioTapBackend", libraries, clock)
 
@@ -57,7 +65,7 @@ def test_a_tap_delivers_mono_blocks_stamped_by_the_clock(monkeypatch: pytest.Mon
     tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, FakeTapFormat()))
 
     assert tap.recorded == ["Fixture Speaker"]
-    assert blocks == [([2.0, 3.0], clock.now())]
+    assert blocks == [([0.5, 0.25], clock.now())]
     assert is_active(stream)
 
 
@@ -71,7 +79,7 @@ def test_a_buffer_in_an_unexpected_format_is_dropped_and_reported_once(
     tap = FakeCatapWorld()
     backend = _backend(monkeypatch, tap, FakeClock())
     blocks: list[object] = []
-    backend.open_stream(backend.list_devices()[0], lambda block, _t: blocks.append(block))
+    stream = backend.open_stream(backend.list_devices()[0], lambda block, _t: blocks.append(block))
 
     with caplog.at_level(logging.ERROR):
         tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, fmt))
@@ -81,6 +89,27 @@ def test_a_buffer_in_an_unexpected_format_is_dropped_and_reported_once(
     assert [r.getMessage() for r in caplog.records] == [
         f"Fixture Speaker delivers an unexpected format: {fmt}"
     ]
+    assert not is_active(stream)  # so the recorder shows the device as lost and reopens it
+
+
+def test_a_tap_reopened_after_a_format_change_follows_the_rate_the_device_has_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tap, world = FakeCatapWorld(), _speakers()
+    backend = _backend(monkeypatch, tap, FakeClock(), world)
+    blocks: list[list[float]] = []
+    device = backend.list_devices()[0]
+    stale = backend.open_stream(device, lambda *_: None)
+    tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, FakeTapFormat(rate=44_100.0)))
+    assert not is_active(stale)
+
+    world.devices[1]["default_samplerate"] = 44_100.0  # the speakers were switched to 44.1 kHz
+    [now] = [d for d in backend.list_devices() if d.name == device.name]
+    backend.open_stream(now, lambda block, _t: blocks.append(block.tolist()))
+    tap.sessions[1].on_buffer(FakeTapBuffer(_STEREO, FakeTapFormat(rate=44_100.0)))
+
+    assert now.sample_rate == 44_100
+    assert blocks == [[0.5, 0.25]]
 
 
 @pytest.mark.parametrize("failure", ["fail_record", "fail_start"])
@@ -167,3 +196,33 @@ def test_a_tap_denied_after_pyscribe_gave_up_is_only_logged(
         "The Core Audio tap for Fixture Speaker did not start"
     ]
     assert tap.sessions[0].close_calls == 0
+
+
+def test_a_signal_on_one_output_channel_of_an_interface_is_not_recorded_quieter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signal = [0.5, -0.25, 0.125]
+    tap = FakeCatapWorld()
+    world = FakeSoundDeviceWorld(
+        [sd_device("Example Interface", inputs=0, outputs=8, rate=48_000.0)]
+    )
+    backend = _backend(monkeypatch, tap, FakeClock(), world)
+    blocks: list[list[float]] = []
+    backend.open_stream(backend.list_devices()[0], lambda block, _t: blocks.append(block.tolist()))
+
+    tap.sessions[0].on_buffer(FakeTapBuffer(one_hot(8, 6, signal), FakeTapFormat(channels=8)))
+
+    assert blocks == [pytest.approx(signal)]
+
+
+def test_a_failure_of_the_audio_library_while_listing_is_an_os_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _speakers()
+    backend = _backend(monkeypatch, FakeCatapWorld(), FakeClock(), world)
+    world.error = RuntimeError("PortAudio is not initialised")
+
+    with pytest.raises(OSError, match=r"^Cannot list the audio devices: PortAudio") as listing:
+        backend.list_devices()
+
+    assert listing.value.__cause__ is world.error

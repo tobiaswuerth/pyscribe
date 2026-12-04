@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ SYSTEM_PROMPT = (
     "invent facts."
 )
 INSTRUCTION = "Write notes for the transcript given on standard input."
+CLOSING = "PyScribe is closing; the summary was stopped. Summarize again after the next start."
 INSTALL_HELP = (
     "Install Claude Code (https://claude.com/claude-code) and run `claude` once to log in, "
     "then try again."
@@ -57,6 +59,17 @@ class ClaudeCli:
     def __init__(self, command: Sequence[str] | None = None) -> None:
         """`command` is the argv prefix that starts Claude Code; found on the PATH by default."""
         self._command = list(command) if command is not None else None
+        self._lock = threading.Lock()
+        self._running: set[subprocess.Popen[bytes]] = set()
+        self._closing = False
+
+    def shutdown(self) -> None:
+        """End every running Claude with everything it started, and refuse to start another."""
+        with self._lock:
+            self._closing = True
+            pids = [process.pid for process in self._running]
+        for pid in pids:
+            _kill_tree(pid)
 
     def summarize(self, transcript: str, model: SummaryModel) -> Notes:
         argv = [
@@ -84,7 +97,7 @@ class ClaudeCli:
         env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
         with tempfile.TemporaryDirectory(prefix="pyscribe-summary-") as empty:
             try:
-                done = _run(argv, transcript.encode("utf-8"), cwd=empty, env=env)
+                done = self._run(argv, transcript.encode("utf-8"), cwd=empty, env=env)
             except subprocess.TimeoutExpired as error:
                 msg = f"Claude did not answer within {TIMEOUT_S / 60:g} min; try again."
                 raise SummaryError(msg) from error
@@ -98,6 +111,32 @@ class ClaudeCli:
             msg = f"The `claude` command was not found. {INSTALL_HELP}"
             raise SummaryError(msg)
         return [found]
+
+    def _run(
+        self, argv: list[str], data: bytes, *, cwd: str, env: dict[str, str]
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Run to the end, or until the timeout or `shutdown` ends the program and its tree.
+
+        A `.cmd` or shell-script shim (what an npm install gives) makes a shell the child, and
+        killing only that leaves the real program holding the pipes open.
+        """
+        with self._lock:
+            if self._closing:
+                raise SummaryError(CLOSING)
+            process = _spawn(argv, cwd=cwd, env=env)
+            self._running.add(process)
+        try:
+            out, err = process.communicate(data, timeout=TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            _kill_tree(process.pid)
+            process.communicate(timeout=_REAP_S)
+            raise
+        finally:
+            with self._lock:
+                self._running.discard(process)
+        if self._closing:
+            raise SummaryError(CLOSING)
+        return subprocess.CompletedProcess(argv, process.returncode, out, err)
 
 
 def _spawn(
@@ -113,24 +152,6 @@ def _spawn(
         env=env,
         start_new_session=True,
     )
-
-
-def _run(
-    argv: list[str], data: bytes, *, cwd: str, env: dict[str, str]
-) -> subprocess.CompletedProcess[bytes]:
-    """Run to the end, or after TIMEOUT_S end the program and everything it started.
-
-    A `.cmd` or shell-script shim (what an npm install gives) makes a shell the child, and killing
-    only that leaves the real program holding the pipes open.
-    """
-    process = _spawn(argv, cwd=cwd, env=env)
-    try:
-        out, err = process.communicate(data, timeout=TIMEOUT_S)
-    except subprocess.TimeoutExpired:
-        _kill_tree(process.pid)
-        process.communicate(timeout=_REAP_S)
-        raise
-    return subprocess.CompletedProcess(argv, process.returncode, out, err)
 
 
 def _kill_posix(pid: int) -> None:
