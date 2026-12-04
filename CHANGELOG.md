@@ -7,17 +7,24 @@ over: recordings, settings and commands are new.
 
 ### Added
 
-- A window with every microphone and speaker (system audio) as a tile with a live level meter.
-  Tiles can be switched on and off during a recording; each device is recorded to its own FLAC
-  track, all aligned on one clock.
+- A window in three panes: recordings on the left (searchable; older ones behind "Show older"),
+  the selected recording in the middle, and every microphone and speaker (system audio) on the
+  right with a live level meter. Devices can be switched on and off during a recording; each is
+  recorded to its own FLAC track, all aligned on one clock.
 - Record, pause, resume and stop, with a choice of save folder.
-- A list of recordings with transcription status, start and abort, the transcript, and copy to
-  the clipboard. Existing audio and video files can be added.
+- For each recording: an editable title, its status, words, speakers and audio size, and one row
+  of actions: transcribe (again, with any model), abort, summarize, copy the text, copy as
+  Markdown, delete the audio or the whole recording. Existing audio and video files can be added.
+- Summaries by Claude through the Claude Code command line (`claude`, Haiku or Sonnet): sections
+  for summary, decisions, action items and open questions; the summary also names an untitled
+  recording. Stored in `notes.json` with the title.
+- Copy as Markdown: title, summary and transcript with YAML front matter, for Obsidian or any
+  Markdown notes.
 - Transcribe a recording again with another model, without changing the default.
 - Delete the audio files of a transcribed recording (keeping the transcript), or a whole
   recording; both ask for confirmation.
-- Transcription on this PC or on a remote PyScribe worker (`pyscribe-worker`, port 41738 by default), each on the GPU
-  or the CPU, in German or English. Model presets for German (default), Swiss German,
+- Transcription on this PC or on a remote PyScribe worker (`pyscribe-worker`, port 41738 by
+  default), each on the GPU or the CPU, in German or English. Model presets for German (default), Swiss German,
   English and multilingual Whisper, plus fast CPU models, chosen by measured word error rate.
 - Speaker separation with pyannote; voices are counted automatically and named Speaker 1, 2, ...
 - Recovery after a crash: the audio up to the crash is kept and the recording shows as

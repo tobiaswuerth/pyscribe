@@ -5,7 +5,8 @@ import pytest
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo
-from pyscribe.ui.formatting import format_duration, status_text
+from pyscribe.domain.transcript import Transcript, Utterance, format_duration
+from pyscribe.ui.formatting import format_bytes, status_text, transcript_html
 
 INFO = RunInfo(
     id="2026-11-26_09-30-00",
@@ -51,3 +52,30 @@ def test_status_text(
     text: str,
 ) -> None:
     assert status_text(info, status, recording=recording) == text
+
+
+@pytest.mark.parametrize(
+    ("size", "text"),
+    [(0, "0 B"), (999, "999 B"), (1_500, "1.5 kB"), (12_345_678, "12.3 MB"), (2 * 10**9, "2.0 GB")],
+)
+def test_format_bytes(size: int, text: str) -> None:
+    assert format_bytes(size) == text
+
+
+def test_transcript_html_escapes_text_and_colours_each_speaker() -> None:
+    transcript = Transcript(
+        utterances=(
+            Utterance(start=1, end=2, speaker="Speaker 1", text="<b>Hallo</b> & tschüss"),
+            Utterance(start=65, end=66, speaker="Speaker 2", text="Ja"),
+            Utterance(start=70, end=71, speaker="Speaker 1", text="Gut"),
+        ),
+        model="m",
+        language="de",
+    )
+
+    html = transcript_html(transcript)
+
+    assert "&lt;b&gt;Hallo&lt;/b&gt; &amp; tschüss" in html
+    assert html.count('class="spk spk-0"') == 2
+    assert html.count('class="spk spk-1"') == 1
+    assert '<span class="ts">00:01:05</span>' in html

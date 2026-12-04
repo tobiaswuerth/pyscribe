@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from fakes import FakeBackend, FakeClock, FullDiskWriter, make_device
+from fakes import FakeBackend, FakeClock, FakeSummarizer, FullDiskWriter, make_device
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
@@ -19,14 +19,15 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState
-from pyscribe.domain.runs import RecordingState
+from pyscribe.domain.notes import RunNotes
+from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.controller import AppController, Services
-from pyscribe.ui.page import build_page, device_marker
+from pyscribe.ui.page import PAGE_SIZE, build_page, device_marker
 
 NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
@@ -66,6 +67,7 @@ class Env:
     clipboard: FakeClipboard
     settings_store: SettingsStore
     recorder: Recorder
+    summarizer: FakeSummarizer
 
 
 async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
@@ -76,6 +78,7 @@ async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
     clock = FakeClock()
     recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, run_loop=False)
     jobs = JobManager(store, now=lambda: NOW)
+    summarizer = FakeSummarizer()
 
     def runner() -> Runner:
         return LocalRunner(target)
@@ -89,6 +92,7 @@ async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
         settings_store=settings_store,
         now=lambda: NOW,
         local_runner=runner,
+        summarizer=summarizer,
     )
     controller = AppController(services)
     controller.refresh_devices()
@@ -108,6 +112,7 @@ async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
                 clipboard,
                 settings_store,
                 recorder,
+                summarizer,
             )
     finally:
         jobs.shutdown()
@@ -197,8 +202,6 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
     info = env.store.load_info(run_id)
     assert [t.label for t in info.tracks] == ["Mic", "System"]
 
-    user.find(marker=f"transcript:{run_id}").trigger("update:model-value", args=True)
-    await settle()
     await user.should_see(marker=f"copy:{run_id}")
     user.find(marker=f"copy:{run_id}").click()
     await settle()
@@ -355,7 +358,7 @@ async def test_abort_running_transcription(hanging_env: Env) -> None:
 
 async def test_settings_switch_to_remote_worker(env: Env) -> None:
     user = env.user
-    user.find(marker="settings").trigger("update:model-value", args=True)
+    user.find(marker="settings").click()
     await settle()
     user.find(marker="backend").click()
     user.find("Remote worker").click()
@@ -379,7 +382,7 @@ async def test_settings_switch_to_remote_worker(env: Env) -> None:
 
 async def test_remote_worker_and_device_are_chosen_separately(env: Env) -> None:
     user = env.user
-    user.find(marker="settings").trigger("update:model-value", args=True)
+    user.find(marker="settings").click()
     await settle()
     user.find(marker="backend").click()
     user.find("Remote worker").click()
@@ -426,7 +429,7 @@ async def test_switch_shows_the_saved_value_when_saving_fails(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = env.user
-    user.find(marker="settings").trigger("update:model-value", args=True)
+    user.find(marker="settings").click()
     await settle()
 
     def read_only(settings: Settings) -> None:
@@ -449,7 +452,7 @@ async def test_missing_transcript_is_explained_instead_of_copied(env: Env) -> No
     run_id = await _transcribed_recording(env)
     (env.store.run_dir(run_id) / "transcript.json").unlink()  # e.g. deleted in Explorer
 
-    user.find(marker=f"transcript:{run_id}").trigger("update:model-value", args=True)
+    user.find(marker=f"run:{run_id}").click()
     await settle()
 
     await user.should_see("transcript file is missing")
@@ -513,14 +516,14 @@ async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
     env.clock.advance(5.0)
 
     await user.should_see("REC")
-    await user.should_not_see("0:00 - Mic")  # the clock in the header is the live duration
+    await user.should_not_see("0:00 · Mic")  # the clock in the header is the live duration
     user.find(marker="stop").click()
     await settle()
 
 
 async def test_invalid_worker_url_is_explained_and_kept_for_fixing(env: Env) -> None:
     user = env.user
-    user.find(marker="settings").trigger("update:model-value", args=True)
+    user.find(marker="settings").click()
     await settle()
     user.find(marker="backend").click()
     user.find("Remote worker").click()
@@ -535,3 +538,107 @@ async def test_invalid_worker_url_is_explained_and_kept_for_fixing(env: Env) -> 
     [field] = user.find(marker="remote-url").elements
     assert isinstance(field, ui.input)
     assert field.value == "gpu-box:41738"  # still there to correct
+
+
+async def test_a_summary_names_the_entry_and_can_be_copied(env: Env) -> None:
+    user = env.user
+    run_id = await _transcribed_recording(env)
+
+    user.find(marker=f"summarize:{run_id}").click()
+
+    await _until(lambda: user.notify.contains("Summary ready"), deadline_s=10)
+    await settle()
+    await user.should_see("Plan für Q1")  # the title, in the list and the heading
+    await user.should_see(marker=f"summary:{run_id}")
+    user.find(marker=f"copy-summary:{run_id}").click()
+    await settle()
+    assert env.clipboard.texts[-1] == "## Summary\n\nÜbersicht."
+
+
+async def test_a_failed_summary_explains_why(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+    env.summarizer.error = "Not logged in · Please run /login"
+
+    env.user.find(marker=f"summarize:{run_id}").click()
+
+    await _until(lambda: env.user.notify.contains("Not logged in"), deadline_s=10)
+    assert env.store.load_notes(run_id).summary is None
+
+
+async def test_the_markdown_note_is_copied(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+
+    env.user.find(marker=f"copy-md:{run_id}").click()
+    await settle()
+
+    note = env.clipboard.texts[-1]
+    assert note.startswith("---\ntitle: ")
+    assert "## Transcript\n\n**Speaker 1**" in note
+    assert env.user.notify.contains("Markdown note copied")
+
+
+async def test_an_entry_can_be_renamed(env: Env) -> None:
+    user = env.user
+    run_id = await _transcribed_recording(env)
+
+    title = user.find(marker=f"title:{run_id}")
+    title.type("Weekly sync")
+    title.trigger("blur")
+    await settle()
+
+    assert env.store.load_notes(run_id).title == "Weekly sync"
+    await user.should_see("Weekly sync")
+
+
+def _old_runs(env: Env, count: int) -> list[str]:
+    ids = []
+    for day in range(count):
+        created = NOW.replace(day=1 + day)
+        run_id, _ = env.store.create_run_dir(created)
+        env.store.save_info(
+            RunInfo(
+                id=run_id,
+                created=created,
+                duration_s=60,
+                state=RecordingState.COMPLETE,
+                tracks=(),
+            )
+        )
+        ids.append(run_id)
+    return ids
+
+
+async def test_older_recordings_are_behind_show_more(env: Env) -> None:
+    user = env.user
+    ids = _old_runs(env, PAGE_SIZE + 3)
+    user.find(marker="refresh-runs").click()
+    await settle()
+
+    oldest = ids[0]
+    await user.should_not_see(marker=f"run:{oldest}")
+    user.find(marker="show-more").click()
+    await settle()
+
+    await user.should_see(marker=f"run:{oldest}")
+    await user.should_not_see(marker="show-more")
+
+
+async def test_search_narrows_the_list(env: Env) -> None:
+    user = env.user
+    first, second = _old_runs(env, 2)
+    env.store.save_notes(second, RunNotes(title="Budget review"))
+    user.find(marker="refresh-runs").click()
+    await settle()
+
+    user.find(marker="search").type("budget")
+    await _until(lambda: _shown(user, first) is False, deadline_s=5)
+
+    await user.should_see(marker=f"run:{second}")
+
+
+def _shown(user: User, run_id: str) -> bool:
+    try:
+        user.find(marker=f"run:{run_id}")
+    except AssertionError:
+        return False
+    return True

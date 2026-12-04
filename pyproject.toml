@@ -202,7 +202,7 @@ omit = [
 show_missing = true
 skip_covered = true
 # A floor, not a target: raise it when coverage rises, never lower it.
-fail_under = 92
+fail_under = 93
 
 [tool.importlinter]
 root_package = "pyscribe"
@@ -214,7 +214,7 @@ type = "layers"
 layers = [
     "pyscribe.app",
     "pyscribe.ui | pyscribe.worker",
-    "pyscribe.jobs | pyscribe.audio",
+    "pyscribe.jobs | pyscribe.audio | pyscribe.summary",
     "pyscribe.engine | pyscribe.storage",
     "pyscribe.domain",
 ]

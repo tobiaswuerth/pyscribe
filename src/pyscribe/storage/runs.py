@@ -7,13 +7,14 @@ Windows replacing a file fails while another thread has it open.
 import re
 import shutil
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from pyscribe.domain.jobs import JobStatus
+from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript, format_transcript
 from pyscribe.storage.atomic import write_text_atomic
@@ -22,6 +23,8 @@ INFO_FILE = "recording.json"
 STATUS_FILE = "transcription.json"
 TRANSCRIPT_JSON = "transcript.json"
 TRANSCRIPT_TXT = "transcript.txt"
+NOTES_FILE = "notes.json"
+"""Title and summary; written by the app only, never by the recorder."""
 
 _RUN_ID = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(-\d+)?$")
 
@@ -35,6 +38,7 @@ class RunEntry:
     id: str
     info: RunInfo | None
     problem: str | None = None
+    notes: RunNotes = field(default_factory=RunNotes)
 
 
 class RunStore:
@@ -75,10 +79,18 @@ class RunStore:
 
     def _entry(self, run_id: str) -> RunEntry:
         try:
-            return RunEntry(run_id, self.load_info(run_id))
+            info = self.load_info(run_id)
         except (OSError, UnicodeDecodeError, ValidationError) as error:
             problem = f"{INFO_FILE} in {self.run_dir(run_id)} cannot be read: {error}"
             return RunEntry(run_id, None, problem)
+        try:
+            return RunEntry(run_id, info, notes=self.load_notes(run_id))
+        except (OSError, UnicodeDecodeError, ValidationError) as error:
+            problem = (
+                f"{NOTES_FILE} in {self.run_dir(run_id)} cannot be read ({error}); "
+                "fix or delete it to keep the title and summary."
+            )
+            return RunEntry(run_id, info, problem)
 
     def save_info(self, info: RunInfo) -> None:
         self._write(info.id, INFO_FILE, info.model_dump_json(indent=2))
@@ -103,6 +115,21 @@ class RunStore:
         if not (self.run_dir(run_id) / TRANSCRIPT_JSON).exists():
             return None
         return Transcript.model_validate_json(self._read(run_id, TRANSCRIPT_JSON))
+
+    def save_notes(self, run_id: str, notes: RunNotes) -> None:
+        self._write(run_id, NOTES_FILE, notes.model_dump_json(indent=2))
+
+    def load_notes(self, run_id: str) -> RunNotes:
+        if not (self.run_dir(run_id) / NOTES_FILE).exists():
+            return RunNotes()
+        return RunNotes.model_validate_json(self._read(run_id, NOTES_FILE))
+
+    def audio_bytes(self, run_id: str) -> int:
+        """Disk space taken by the run's track files."""
+        with self._lock:
+            info = self.load_info(run_id)
+            paths = [self.run_dir(run_id) / t.file for t in info.tracks]
+            return sum(p.stat().st_size for p in paths if p.exists())
 
     def delete_audio(self, run_id: str) -> RunInfo:
         """Delete a run's track files, keeping its metadata and transcript."""

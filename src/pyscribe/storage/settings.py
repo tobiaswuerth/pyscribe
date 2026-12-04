@@ -10,6 +10,7 @@ import platformdirs
 from pydantic import BaseModel, ValidationError
 
 from pyscribe.domain.formats import STORED
+from pyscribe.domain.notes import SummaryModel
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.storage.atomic import write_text_atomic
 
@@ -47,6 +48,7 @@ class Settings(BaseModel):
     save_dir: Path = default_save_dir()
     selected_devices: tuple[str, ...] = ()
     transcription: TranscriptionSettings = TranscriptionSettings()
+    summary_model: SummaryModel = "haiku"
 
 
 class SettingsStore:

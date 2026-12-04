@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.notes import RunNotes, Summary
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.storage.atomic import write_text_atomic
@@ -192,3 +193,42 @@ def test_deleting_a_run_removes_its_folder(tmp_path: Path) -> None:
 
     assert store.list_runs() == []
     assert not store.run_dir(run_id).exists()
+
+
+def test_notes_round_trip_and_default_to_empty(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run_with_transcript(store)
+    assert store.load_notes(run_id) == RunNotes()
+
+    notes = RunNotes(
+        title="Plan für Q1",
+        summary=Summary(markdown="## Summary\n\nÜbersicht.", model="haiku", created=CREATED),
+    )
+    store.save_notes(run_id, notes)
+
+    assert store.load_notes(run_id) == notes
+    [entry] = store.list_runs()
+    assert entry.notes == notes
+
+
+def test_unreadable_notes_are_reported_and_the_run_still_listed(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run_with_transcript(store)
+    (store.run_dir(run_id) / "notes.json").write_text("{broken", encoding="utf-8")
+
+    [entry] = store.list_runs()
+
+    assert entry.info == _info(run_id)
+    assert entry.notes == RunNotes()
+    assert entry.problem is not None
+    assert "notes.json" in entry.problem
+
+
+def test_audio_size_counts_the_track_files_that_exist(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run_with_transcript(store)  # one 5-byte track
+
+    assert store.audio_bytes(run_id) == 5
+    store.delete_audio(run_id)
+    assert store.audio_bytes(run_id) == 0
+    assert store.load_notes(run_id) == RunNotes()  # deleting audio keeps the notes

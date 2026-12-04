@@ -2,9 +2,10 @@
 
 from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Protocol
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.audio.importer import import_audio
@@ -13,8 +14,17 @@ from pyscribe.audio.recorder import Recorder, RecorderStatus
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED, JobStatus
+from pyscribe.domain.notes import (
+    TITLE_MAX,
+    RunNotes,
+    Summary,
+    SummaryModel,
+    markdown_note,
+    speaker_count,
+    word_count,
+)
 from pyscribe.domain.runs import RunInfo
-from pyscribe.domain.transcript import format_transcript
+from pyscribe.domain.transcript import Transcript, format_transcript
 from pyscribe.domain.transcription import (
     LANGUAGES,
     PRESETS,
@@ -29,6 +39,12 @@ from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Backend, Settings, SettingsStore, TranscriptionSettings
+from pyscribe.summary.claude_cli import ClaudeCli, Notes
+from pyscribe.ui.formatting import format_created
+
+
+class Summarizer(Protocol):
+    def summarize(self, transcript: str, model: SummaryModel) -> Notes: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +57,7 @@ class Services:
     settings_store: SettingsStore
     now: Callable[[], datetime]
     local_runner: Callable[[], Runner] = LocalRunner
+    summarizer: Summarizer = field(default_factory=ClaudeCli)
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +68,21 @@ class RunView:
     status: JobStatus | None
     recording: RecorderState | None
     """The recorder's state while it records this entry, else None."""
+    notes: RunNotes = field(default_factory=RunNotes)
+
+    @property
+    def title(self) -> str:
+        if self.notes.title:
+            return self.notes.title
+        return format_created(self.info.created) if self.info else self.id
+
+
+@dataclass(frozen=True, slots=True)
+class RunDetails:
+    transcript: Transcript | None
+    words: int
+    speakers: int
+    audio_bytes: int
 
 
 class AppController:
@@ -220,6 +252,7 @@ class AppController:
                 e.problem,
                 statuses.get(e.id),
                 recorder.state if e.id == recorder.run_id else None,
+                e.notes,
             )
             for e in self._s.store.list_runs()
         ]
@@ -243,6 +276,61 @@ class AppController:
     def transcript_text(self, run_id: str) -> str | None:
         transcript = self._s.store.load_transcript(run_id)
         return None if transcript is None else format_transcript(transcript)
+
+    def details(self, run_id: str) -> RunDetails:
+        transcript = self._s.store.load_transcript(run_id)
+        return RunDetails(
+            transcript=transcript,
+            words=word_count(transcript) if transcript else 0,
+            speakers=speaker_count(transcript) if transcript else 0,
+            audio_bytes=self._s.store.audio_bytes(run_id),
+        )
+
+    def set_title(self, run_id: str, title: str) -> None:
+        """Name an entry; a blank title shows its date again."""
+        title = " ".join(title.split())
+        if len(title) > TITLE_MAX:
+            msg = f"Keep the title at most {TITLE_MAX} characters."
+            raise ValueError(msg)
+        notes = self._s.store.load_notes(run_id)
+        self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
+
+    @property
+    def summary_model(self) -> SummaryModel:
+        return self.settings.summary_model
+
+    def set_summary_model(self, model: SummaryModel) -> None:
+        self._save(self.settings.model_copy(update={"summary_model": model}))
+
+    def summarize(self, run_id: str) -> RunNotes:
+        """Have Claude summarize the transcript; the summary names an entry that has no title yet.
+
+        Blocks for seconds to minutes; the UI calls it off its event loop.
+        """
+        transcript = self._s.store.load_transcript(run_id)
+        if transcript is None:
+            msg = "Transcribe the recording first; Claude summarizes the transcript."
+            raise InvalidTransitionError(msg)
+        model = self.summary_model
+        written = self._s.summarizer.summarize(format_transcript(transcript), model)
+        notes = self._s.store.load_notes(run_id)  # read now: the title may have changed meanwhile
+        summary = Summary(markdown=written.markdown, model=model, created=self._s.now())
+        updated = notes.model_copy(
+            update={"summary": summary, "title": notes.title or written.title}
+        )
+        self._s.store.save_notes(run_id, updated)
+        return updated
+
+    def markdown(self, run_id: str) -> str:
+        """Render the entry as a Markdown note (front matter, summary, transcript)."""
+        info = self._s.store.load_info(run_id)
+        notes = self._s.store.load_notes(run_id)
+        return markdown_note(
+            title=notes.title or format_created(info.created),
+            info=info,
+            transcript=self._s.store.load_transcript(run_id),
+            summary=notes.summary,
+        )
 
     def run_dir(self, run_id: str) -> Path:
         return self._s.store.run_dir(run_id)

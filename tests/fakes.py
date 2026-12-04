@@ -12,6 +12,8 @@ import numpy.typing as npt
 
 from pyscribe.audio.backend import Block, BlockCallback
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
+from pyscribe.domain.notes import SummaryModel
+from pyscribe.summary.claude_cli import Notes, SummaryError
 
 
 class FakeClock:
@@ -108,3 +110,16 @@ def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
         threading.Event().wait(0.01)
     msg = "condition not met before timeout"
     raise AssertionError(msg)
+
+
+@dataclass
+class FakeSummarizer:
+    notes: Notes = field(default_factory=lambda: Notes("Plan für Q1", "## Summary\n\nÜbersicht."))
+    error: str | None = None
+    calls: list[tuple[str, SummaryModel]] = field(default_factory=list[tuple[str, SummaryModel]])
+
+    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
+        self.calls.append((transcript, model))
+        if self.error is not None:
+            raise SummaryError(self.error)
+        return self.notes

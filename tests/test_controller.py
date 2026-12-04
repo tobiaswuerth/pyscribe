@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fakes import FakeBackend, FakeClock, make_device
+from fakes import FakeBackend, FakeClock, FakeSummarizer, make_device
 
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
@@ -40,6 +40,7 @@ def controller(tmp_path: Path) -> Iterator[AppController]:
         jobs=jobs,
         settings_store=settings_store,
         now=lambda: NOW,
+        summarizer=FakeSummarizer(),
     )
     controller = AppController(services)
     controller.refresh_devices()
@@ -286,3 +287,91 @@ def test_entry_cannot_be_deleted_while_recording_or_transcribing(controller: App
 
     assert controller.runs() == []
     assert run_id not in controller.job_statuses()
+
+
+def _transcribed_run(controller: AppController) -> str:
+    controller.set_auto_transcribe(enabled=False)
+    run_id = controller.start_recording()
+    controller.stop_recording()
+    utterances = (
+        Utterance(start=0, end=1, speaker="Speaker 1", text="Hallo zusammen"),
+        Utterance(start=2, end=3, speaker="Speaker 2", text="Grüezi"),
+    )
+    transcript = Transcript(utterances=utterances, model="german-turbo", language="de")
+    controller._s.store.save_transcript(run_id, transcript)
+    return run_id
+
+
+def _summarizer(controller: AppController) -> FakeSummarizer:
+    summarizer = controller._s.summarizer
+    assert isinstance(summarizer, FakeSummarizer)
+    return summarizer
+
+
+def test_a_summary_is_saved_and_names_the_entry(controller: AppController) -> None:
+    run_id = _transcribed_run(controller)
+
+    controller.summarize(run_id)
+
+    [(text, model)] = _summarizer(controller).calls
+    assert text == "[00:00:00] Speaker 1: Hallo zusammen\n[00:00:02] Speaker 2: Grüezi\n"
+    assert model == "haiku"
+    [view] = controller.runs()
+    assert view.notes.title == "Plan für Q1"
+    assert view.notes.summary is not None
+    assert view.notes.summary.markdown == "## Summary\n\nÜbersicht."
+    assert (view.notes.summary.model, view.notes.summary.created) == ("haiku", NOW)
+
+
+def test_a_summary_keeps_a_title_the_user_gave(controller: AppController) -> None:
+    run_id = _transcribed_run(controller)
+    controller.set_title(run_id, "  Weekly sync  ")
+    controller.set_summary_model("sonnet")
+
+    controller.summarize(run_id)
+
+    [view] = controller.runs()
+    assert view.notes.title == "Weekly sync"
+    assert _summarizer(controller).calls[0][1] == "sonnet"
+
+
+def test_a_blank_title_clears_it_and_a_long_one_is_refused(controller: AppController) -> None:
+    run_id = _transcribed_run(controller)
+    controller.set_title(run_id, "Call")
+    controller.set_title(run_id, "   ")
+
+    assert controller.runs()[0].notes.title is None
+    with pytest.raises(ValueError, match="at most 200"):
+        controller.set_title(run_id, "x" * 201)
+
+
+def test_summarizing_needs_a_transcript(controller: AppController) -> None:
+    controller.set_auto_transcribe(enabled=False)
+    run_id = controller.start_recording()
+    controller.stop_recording()
+
+    with pytest.raises(InvalidTransitionError, match="Transcribe"):
+        controller.summarize(run_id)
+
+
+def test_the_markdown_note_carries_title_summary_and_transcript(controller: AppController) -> None:
+    run_id = _transcribed_run(controller)
+    controller.summarize(run_id)
+
+    note = controller.markdown(run_id)
+
+    assert note.startswith('---\ntitle: "Plan für Q1"\n')
+    assert "## Summary\n\n## Summary\n\nÜbersicht." in note
+    assert note.endswith("**Speaker 2** · 00:00:02\nGrüezi\n")
+
+
+def test_details_count_words_speakers_and_audio(controller: AppController) -> None:
+    run_id = _transcribed_run(controller)
+    [track] = controller._s.store.load_info(run_id).tracks
+    (controller.run_dir(run_id) / track.file).write_bytes(bytes(1234))
+
+    details = controller.details(run_id)
+
+    assert (details.words, details.speakers) == (3, 2)
+    assert details.audio_bytes == 1234
+    assert details.transcript is not None
