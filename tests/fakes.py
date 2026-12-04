@@ -12,6 +12,7 @@ import numpy.typing as npt
 
 from pyscribe.audio.backend import Block, BlockCallback
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
+from pyscribe.storage.settings import Settings
 
 
 class FakeClock:
@@ -108,3 +109,10 @@ def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
         threading.Event().wait(0.01)
     msg = "condition not met before timeout"
     raise AssertionError(msg)
+
+
+def read_only_settings(settings: Settings) -> None:
+    """Stands in for saving settings to a file that cannot be written."""
+    del settings
+    msg = "settings.json is read-only"
+    raise PermissionError(msg)

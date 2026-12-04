@@ -1,0 +1,74 @@
+"""Every test runs against a temporary home, and the run fails if any test used it.
+
+The default settings, documents, caches and the Hugging Face folder all point into a folder that
+no test may write to; tests that need such a place use their own tmp_path.
+"""
+
+import os
+import shutil
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+import platformdirs
+import pytest
+
+pytest_plugins = ["pytester"]
+
+_HOME = pytest.StashKey[Path]()
+_CACHES = pytest.StashKey[Path]()
+_VARIABLES = (
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "HF_HOME",
+)
+"""Read by the OS-specific code paths and by Hugging Face; Windows' known folders are patched."""
+_FOLDERS = (
+    "user_cache_path",
+    "user_config_path",
+    "user_data_path",
+    "user_documents_path",
+    "user_log_path",
+    "user_state_path",
+)
+
+
+def _redirected(home: Path, folder: str) -> Callable[..., Path]:
+    def path(appname: str | None = None, *_args: object, **_options: object) -> Path:
+        return home / folder / (appname or "")
+
+    return path
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    home = Path(tempfile.mkdtemp(prefix="pyscribe-unused-home-"))
+    config.stash[_HOME] = home
+    caches = Path(tempfile.mkdtemp(prefix="pyscribe-test-caches-"))
+    config.stash[_CACHES] = caches
+    # Libraries the engine imports keep caches of their own: point them at a test folder.
+    os.environ["MPLCONFIGDIR"] = str(caches / "matplotlib")
+    for variable in _VARIABLES:
+        os.environ[variable] = str(home / variable.lower())
+    for folder in _FOLDERS:
+        setattr(platformdirs, folder, _redirected(home, folder))
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    home = session.config.stash[_HOME]
+    used = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.rmtree(session.config.stash[_CACHES], ignore_errors=True)
+    if used:
+        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+        if reporter is not None:
+            reporter.write_line(
+                "A test wrote into the default home instead of its tmp_path: " + ", ".join(used),
+                red=True,
+            )
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED

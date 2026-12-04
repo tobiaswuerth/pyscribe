@@ -5,40 +5,17 @@ Core Audio shares input devices, so Teams or Zoom can use a microphone while PyS
 
 import logging
 import threading
-from collections.abc import Callable
 
 import numpy as np
 import numpy.typing as npt
 import sounddevice as sd
 
 from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock
+from pyscribe.audio.owned import OwnedStream
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 
 _BUFFER_S = 0.02
 logger = logging.getLogger(__name__)
-
-
-class PortAudioStream:
-    def __init__(self, stream: sd.InputStream, release: Callable[[], None]) -> None:
-        self._stream = stream
-        self._release = release
-        self._closed = False
-
-    @property
-    def active(self) -> bool:
-        return not self._closed and self._stream.active
-
-    def close(self) -> None:
-        """Release the stream. Never raises, so stopping a recording always finishes."""
-        if self._closed:
-            return
-        self._closed = True
-        try:
-            self._stream.close(ignore_errors=True)
-        except sd.PortAudioError:
-            logger.warning("Audio stream did not close cleanly", exc_info=True)
-        finally:
-            self._release()
 
 
 class PortAudioBackend:
@@ -53,7 +30,7 @@ class PortAudioBackend:
                 _rescan()
             return [device for device, _ in _scan()]
 
-    def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> PortAudioStream:
+    def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> OwnedStream:
         clock = self._clock
 
         def callback(
@@ -81,7 +58,14 @@ class PortAudioBackend:
             except sd.PortAudioError as error:
                 raise OSError(str(error)) from error
             self._open_streams += 1
-        return PortAudioStream(stream, self._release)
+
+        def shut() -> None:
+            try:
+                stream.close(ignore_errors=True)
+            except sd.PortAudioError as error:
+                raise OSError(str(error)) from error
+
+        return OwnedStream(active=lambda: stream.active, shut=(shut,), release=self._release)
 
     def _release(self) -> None:
         with self._lock:

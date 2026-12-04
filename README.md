@@ -21,10 +21,10 @@ PyScribe uses [uv](https://docs.astral.sh/uv/) and Python 3.12.
 ```powershell
 git clone https://github.com/tobiaswuerth/pyscribe.git
 cd pyscribe
-uv sync --extra gpu        # NVIDIA GPU (PyTorch CUDA 12.8); use --extra cpu on machines without one
+uv sync                    # NVIDIA GPU (PyTorch CUDA 12.8); without one: uv sync --no-group gpu --group cpu
 ```
 
-With `--extra cpu`, set **Device** to *Processor (CPU)* before the first transcription; the default
+With the CPU build, set **Device** to *Processor (CPU)* before the first transcription; the default
 is the GPU.
 
 Speaker separation uses [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1),
@@ -96,14 +96,14 @@ RTX 4090; CPU rows: 30 clips on an i9-14900K.
 - Tested and not adopted: Qwen3-ASR-1.7B (German 4.10 % at 6.6x, conflicting dependencies),
   Whisper large-v3-turbo for English (4.44 %, slower than Distil), Parakeet v3 for English (14 %).
 - FLEURS is read speech; meetings score worse with every model. Re-measure with
-  `uv run poe bench [--language en]`.
+  `uv run nox -s bench -- --language en`.
 
 ### Remote worker
 
 On a machine with a GPU:
 
 ```powershell
-uv sync --extra gpu
+uv sync
 $env:PYSCRIBE_WORKER_TOKEN = "a long random secret"
 uv run pyscribe-worker --host 0.0.0.0   # port 41738; change it with --port
 ```
@@ -142,10 +142,13 @@ The save folder defaults to `Documents\PyScribe`.
 ## Development
 
 ```powershell
-uv sync --extra gpu
-uv run poe check    # the gate: ruff format + lint, mypy --strict, import-linter, pytest
-uv run poe smoke    # end to end: real devices, GPU, CPU, English, remote worker, app server
-uv run poe bench    # WER and speed of the presets of a language
+uv sync
+uv run prek install      # git hooks: checks on commit, the whole gate before push
+uv run nox               # the gate: hooks, types per OS, tests at 100 % coverage, each test
+                         # file alone, lowest dependency versions, the built package
+uv run nox -s fresh      # the gate from a fresh clone (fresh-wsl: the same in WSL)
+uv run nox -s smoke      # end to end: real devices, GPU, CPU, English, remote worker, app server
+uv run nox -s bench      # WER and speed of the presets of a language
 ```
 
 Code layout (`src/pyscribe`; dependencies only point down, enforced by import-linter):

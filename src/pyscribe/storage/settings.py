@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 import platformdirs
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from pyscribe.domain.formats import STORED
 from pyscribe.domain.transcription import TranscriptionOptions
@@ -44,7 +44,7 @@ class Settings(BaseModel):
     model_config = STORED
 
     version: Literal[1] = 1
-    save_dir: Path = default_save_dir()
+    save_dir: Path = Field(default_factory=default_save_dir)
     selected_devices: tuple[str, ...] = ()
     transcription: TranscriptionSettings = TranscriptionSettings()
 

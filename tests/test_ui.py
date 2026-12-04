@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from fakes import FakeBackend, FakeClock, FullDiskWriter, make_device
+from fakes import FakeBackend, FakeClock, FullDiskWriter, make_device, read_only_settings
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
@@ -420,12 +420,7 @@ async def test_switch_shows_the_saved_value_when_saving_fails(
     user.find(marker="settings").trigger("update:model-value", args=True)
     await settle()
 
-    def read_only(settings: Settings) -> None:
-        del settings
-        msg = "settings.json is read-only"
-        raise PermissionError(msg)
-
-    monkeypatch.setattr(env.settings_store, "save", read_only)
+    monkeypatch.setattr(env.settings_store, "save", read_only_settings)
     user.find(marker="diarize").click()
     await settle()
 

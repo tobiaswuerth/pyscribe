@@ -1,4 +1,4 @@
-from pyscribe.audio.pyaudio_stream import PyAudioStream
+from pyscribe.audio.owned import OwnedStream
 
 
 class _StreamOfUnpluggedDevice:
@@ -19,13 +19,26 @@ class _StreamOfUnpluggedDevice:
 
 
 def test_closing_the_stream_of_an_unplugged_device_still_releases_it() -> None:
-    port_audio = _StreamOfUnpluggedDevice()
+    native = _StreamOfUnpluggedDevice()
     released: list[bool] = []
-    stream = PyAudioStream(port_audio, lambda: released.append(True))
+    stream = OwnedStream(
+        active=native.is_active,
+        shut=(native.stop_stream, native.close),
+        release=lambda: released.append(True),
+    )
 
     stream.close()  # must not raise: stopping the recording has to finish
     stream.close()
 
-    assert port_audio.closed
-    assert released == [True]  # released once, so PortAudio can rescan for devices again
+    assert native.closed
+    assert released == [True]  # released once, so the backend can rescan for devices again
+    assert not stream.active
+
+
+def test_an_open_stream_reports_what_the_device_says() -> None:
+    states = [True]
+    stream = OwnedStream(active=lambda: states[-1], shut=(), release=lambda: None)
+
+    assert stream.active
+    states.append(False)
     assert not stream.active
