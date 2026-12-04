@@ -51,8 +51,10 @@ def pytest_configure(config: pytest.Config) -> None:
     config.stash[_HOME] = home
     caches = Path(tempfile.mkdtemp(prefix="pyscribe-test-caches-"))
     config.stash[_CACHES] = caches
-    # Libraries the engine imports keep caches of their own: point them at a test folder.
+    # Libraries keep files of their own: the engine's a cache, libpulse (audio device tests on
+    # Linux) its cookie. Point them at a test folder.
     os.environ["MPLCONFIGDIR"] = str(caches / "matplotlib")
+    os.environ["PULSE_COOKIE"] = str(caches / "pulse-cookie")
     for variable in _VARIABLES:
         os.environ[variable] = str(home / variable.lower())
     for folder in _FOLDERS:

@@ -87,6 +87,23 @@ jobs:
         run: |
           brew install --cask blackhole-2ch
           sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod
+      - name: Allow System Audio Recording, as a user does once in System Settings
+        if: runner.os == 'macOS'
+        run: |
+          # The image grants the microphone to what the runner starts; grant system audio (Core
+          # Audio taps) to the same clients, copying whatever columns this macOS version has.
+          for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" \
+                    "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            [ -f "$db" ] || continue  # sqlite3 would create an empty one
+            sudo sqlite3 "$db" "
+              CREATE TEMP TABLE grant_copy AS
+                SELECT * FROM access WHERE service = 'kTCCServiceMicrophone';
+              UPDATE grant_copy SET service = 'kTCCServiceAudioCapture';
+              INSERT OR REPLACE INTO access SELECT * FROM grant_copy;
+              SELECT service, client FROM access
+                WHERE service IN ('kTCCServiceMicrophone', 'kTCCServiceAudioCapture');"
+          done
+          sudo killall tccd
       - name: Virtual audio devices (PulseAudio null sink, its monitor as a microphone)
         if: runner.os == 'Linux'
         run: |

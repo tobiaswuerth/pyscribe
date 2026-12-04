@@ -1,8 +1,8 @@
 """macOS speakers through Core Audio process taps (catap; macOS 14.2 or later).
 
 A tap reads what a device plays without changing its output. macOS asks once for the "System
-Audio Recording" permission (granted to the terminal when started from one); without it every
-buffer is silent.
+Audio Recording" permission (granted to the terminal when started from one) while the tap starts;
+until it is answered the start blocks, so PyScribe gives up after START_TIMEOUT_S with the fix.
 """
 
 import logging
@@ -16,6 +16,11 @@ from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 
 _FLOAT32_BITS = 32
+START_TIMEOUT_S = 10.0
+PERMISSION_HELP = (
+    "Allow PyScribe (or the terminal that started it) under System Settings > Privacy & Security "
+    "> Screen & System Audio Recording, then try again."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -83,8 +88,39 @@ class CoreAudioTapBackend:
 
         try:
             session = catap.record_device(device.name, on_buffer=on_buffer)
-            session.start()
         except Exception as error:
             msg = f"Cannot record what {device.name} plays: {error}"
             raise OSError(msg) from error
+        _start(session, device.name)
         return TapStream(session)
+
+
+def _start(session: catap.RecordingSession, name: str) -> None:
+    """Start the tap, or give up after START_TIMEOUT_S and close it whenever it does start."""
+    done, abandoned, lock = threading.Event(), threading.Event(), threading.Lock()
+    failure: list[str] = []
+
+    def run() -> None:
+        try:
+            session.start()
+        except Exception as error:
+            logger.exception("The Core Audio tap for %s did not start", name)
+            failure.append(str(error))
+        with lock:
+            if abandoned.is_set() and not failure:
+                TapStream(session).close()
+            done.set()
+
+    threading.Thread(target=run, name=f"tap-start:{name}", daemon=True).start()
+    done.wait(START_TIMEOUT_S)
+    with lock:
+        if not done.is_set():
+            abandoned.set()
+            msg = (
+                f"macOS did not let PyScribe record what {name} plays within "
+                f"{START_TIMEOUT_S:.0f} s. {PERMISSION_HELP}"
+            )
+            raise OSError(msg)
+    if failure:
+        msg = f"Cannot record what {name} plays: {failure[0]}"
+        raise OSError(msg)

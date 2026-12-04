@@ -1,4 +1,5 @@
 import logging
+import sys
 
 import numpy as np
 import pytest
@@ -11,7 +12,7 @@ from fake_audio_libs import (
     is_active,
     sd_device,
 )
-from fakes import FakeClock, make_device
+from fakes import FakeClock, make_device, wait_until
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.domain.devices import DeviceKind
@@ -127,3 +128,42 @@ def test_closing_a_tap_twice_destroys_it_once_and_never_raises(
 
     assert tap.sessions[0].close_calls == 1
     assert [r.getMessage() for r in caplog.records] == ["Core Audio tap did not close cleanly"]
+
+
+def _waiting_for_permission(monkeypatch: pytest.MonkeyPatch, tap: FakeCatapWorld) -> None:
+    """Open a tap while macOS asks for System Audio Recording and nobody answers yet."""
+    tap.start_gate.clear()
+    backend = _backend(monkeypatch, tap, FakeClock())
+    monkeypatch.setattr(sys.modules[type(backend).__module__], "START_TIMEOUT_S", 0.2)
+
+    with pytest.raises(OSError, match=r"Fixture Speaker.*Screen & System Audio Recording"):
+        backend.open_stream(backend.list_devices()[0], lambda *_: None)
+
+
+def test_a_tap_allowed_after_pyscribe_gave_up_is_closed_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tap = FakeCatapWorld()
+    _waiting_for_permission(monkeypatch, tap)
+
+    tap.start_gate.set()
+
+    wait_until(lambda: tap.sessions[0].close_calls == 1)
+    assert tap.sessions[0].is_recording  # it did start, and is not left running
+
+
+def test_a_tap_denied_after_pyscribe_gave_up_is_only_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    tap = FakeCatapWorld()
+    _waiting_for_permission(monkeypatch, tap)
+
+    with caplog.at_level(logging.ERROR):
+        tap.fail_start = True
+        tap.start_gate.set()
+        wait_until(lambda: bool(caplog.records))
+
+    assert [r.getMessage() for r in caplog.records] == [
+        "The Core Audio tap for Fixture Speaker did not start"
+    ]
+    assert tap.sessions[0].close_calls == 0

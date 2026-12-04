@@ -262,6 +262,7 @@ class FakeTapSession:
         self._world = world
 
     def start(self) -> None:
+        assert self._world.start_gate.wait(10), "the test never let start() finish"
         if self._world.fail_start:
             msg = "permission denied"
             raise RuntimeError(msg)
@@ -276,6 +277,9 @@ class FakeTapSession:
 
 class FakeCatapWorld:
     def __init__(self) -> None:
+        self.start_gate = threading.Event()
+        """Clear it to hold start() the way an unanswered macOS permission prompt does."""
+        self.start_gate.set()
         self.fail_start = False
         self.fail_close = False
         self.fail_record = False

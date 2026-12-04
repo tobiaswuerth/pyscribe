@@ -26,6 +26,15 @@ def test_default_stores_point_into_the_unused_home() -> None:
     assert platformdirs.user_documents_path().is_relative_to(home)
 
 
+@pytest.mark.parametrize("variable", ["MPLCONFIGDIR", "PULSE_COOKIE"])
+def test_library_files_go_to_a_test_folder_outside_the_home(variable: str) -> None:
+    """Matplotlib keeps a cache and libpulse writes its cookie wherever they are told."""
+    path = Path(os.environ[variable])
+
+    assert path.parent.name.startswith("pyscribe-test-caches-")
+    assert not path.is_relative_to(_unused_home())
+
+
 def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pytester) -> None:
     pytester.makeconftest((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
     pytester.makepyfile(
