@@ -42,6 +42,9 @@ jobs:
           - os: macos-latest
             devices: "input:BlackHole 2ch"
             output: "BlackHole 2ch"
+          - os: macos-15
+            devices: "input:BlackHole 2ch"
+            output: "BlackHole 2ch"
           - os: ubuntu-latest
             devices: "input:PyScribe-Mic,output:PyScribe-Speaker"
             output: "PyScribe-Speaker"
@@ -58,6 +61,17 @@ jobs:
         run: |
           brew install --cask blackhole-2ch
           sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod
+      - name: Diagnose macOS audio permissions (temporary)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          sw_vers
+          ls -la /usr/local/opt/runner/provisioner/ | head -5
+          for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            echo "== $db"
+            sudo sqlite3 "$db" "select service, client, client_type, auth_value from access where service in ('kTCCServiceMicrophone', 'kTCCServiceAudioCapture')"
+          done
+          ps -o pid,ppid,command -ax | grep -iE "provisioner|Runner\.(Listener|Worker)" | grep -v grep | cut -c1-160
       - name: Virtual audio devices (PulseAudio null sink and its monitor as a microphone)
         if: runner.os == 'Linux'
         run: |
