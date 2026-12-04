@@ -232,3 +232,51 @@ def test_audio_size_counts_the_track_files_that_exist(tmp_path: Path) -> None:
     store.delete_audio(run_id)
     assert store.audio_bytes(run_id) == 0
     assert store.load_notes(run_id) == RunNotes()  # deleting audio keeps the notes
+
+
+def test_a_failed_atomic_write_keeps_the_old_file_and_leaves_no_temp_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "a.json"
+    write_text_atomic(target, "alt")
+
+    def refuse(self: Path, target: Path) -> Path:
+        del self, target
+        msg = "disk detached"
+        raise OSError(msg)
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(OSError, match="disk detached"):
+        write_text_atomic(target, "neu")
+
+    assert target.read_text(encoding="utf-8") == "alt"
+    assert [p.name for p in tmp_path.iterdir()] == ["a.json"]
+
+
+def test_run_folder_names_that_are_all_taken_report_that_no_folder_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = RunStore(tmp_path)
+    created: list[Path] = []
+    real_mkdir = Path.mkdir
+
+    def taken(self: Path, *, parents: bool = False, exist_ok: bool = False) -> None:
+        if parents:
+            real_mkdir(self, parents=True, exist_ok=exist_ok)
+            return
+        created.append(self)
+        raise FileExistsError(self)
+
+    monkeypatch.setattr(Path, "mkdir", taken)
+
+    with pytest.raises(
+        RunStoreError, match=r"Could not create a run folder for 2026-11-26_09-30-00"
+    ):
+        store.create_run_dir(CREATED)
+
+    assert [p.name for p in created[:3]] == [
+        "2026-11-26_09-30-00",
+        "2026-11-26_09-30-00-2",
+        "2026-11-26_09-30-00-3",
+    ]
+    assert len(created) == 999

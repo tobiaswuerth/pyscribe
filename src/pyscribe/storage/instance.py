@@ -7,21 +7,38 @@ process ends, even after a crash, so a leftover file is harmless.
 """
 
 import sys
+from importlib import import_module
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Protocol
 
-if sys.platform == "win32":
-    import msvcrt
 
-    def _lock(handle: BinaryIO) -> None:
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+class _Msvcrt(Protocol):
+    LK_NBLCK: int
 
-else:
-    import fcntl
+    def locking(self, fd: int, mode: int, nbytes: int, /) -> None: ...
 
-    def _lock(handle: BinaryIO) -> None:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+class _Fcntl(Protocol):
+    LOCK_EX: int
+    LOCK_NB: int
+
+    def flock(self, fd: int, operation: int, /) -> None: ...
+
+
+def _lock_windows(handle: BinaryIO) -> None:
+    msvcrt: _Msvcrt = import_module("msvcrt")
+    handle.seek(0)
+    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+
+def _lock_posix(handle: BinaryIO) -> None:
+    fcntl: _Fcntl = import_module("fcntl")
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _lock(handle: BinaryIO) -> None:
+    lock = _lock_windows if sys.platform == "win32" else _lock_posix
+    lock(handle)
 
 
 class AlreadyRunningError(RuntimeError):

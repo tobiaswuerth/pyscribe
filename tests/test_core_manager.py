@@ -1,0 +1,155 @@
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from fake_core import ScriptedJob, ScriptedRunner
+from fakes import wait_until
+
+from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.domain.transcript import Transcript
+from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine.api import Done, EngineEvent, Progress
+from pyscribe.jobs.manager import JobManager
+from pyscribe.storage.runs import RunStore
+
+NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
+OPTIONS = TranscriptionOptions()
+
+
+def _run(store: RunStore) -> str:
+    run_id, _ = store.create_run_dir(NOW)
+    track = TrackInfo(
+        file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000
+    )
+    store.save_info(
+        RunInfo(
+            id=run_id, created=NOW, duration_s=1, state=RecordingState.COMPLETE, tracks=(track,)
+        )
+    )
+    return run_id
+
+
+def _running(tmp_path: Path) -> tuple[JobManager, RunStore, str, ScriptedJob]:
+    """Start a manager whose one job is running and stays so until it is cancelled."""
+    store = RunStore(tmp_path)
+    run_id = _run(store)
+    manager = JobManager(store, now=lambda: NOW)
+    manager.start()
+    job = ScriptedJob()
+    manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
+    wait_until(lambda: (s := manager.status(run_id)) is not None and s.state is JobState.RUNNING)
+    return manager, store, run_id, job
+
+
+def test_statuses_cannot_be_reloaded_while_a_job_is_running(tmp_path: Path) -> None:
+    manager, _, run_id, _ = _running(tmp_path)
+    try:
+        with pytest.raises(InvalidTransitionError, match="Wait for the running transcriptions"):
+            manager.load_existing()
+        status = manager.status(run_id)
+    finally:
+        manager.cancel(run_id)
+        manager.shutdown()
+
+    assert status is not None
+    assert status.state is JobState.RUNNING
+
+
+def test_runs_that_were_never_transcribed_have_no_status(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    _run(store)
+    manager = JobManager(store, now=lambda: NOW)
+
+    manager.load_existing()
+
+    assert manager.statuses() == {}
+
+
+def test_waiting_for_a_running_job_gives_up_at_the_timeout(tmp_path: Path) -> None:
+    manager, _, run_id, _ = _running(tmp_path)
+    try:
+        finished = manager.wait_finished(run_id, timeout=0.05)
+        idle = manager.wait_idle(timeout=0.05)
+        manager.cancel(run_id)
+        finished_after_cancel = manager.wait_finished(run_id, timeout=30)
+    finally:
+        manager.shutdown()
+
+    assert (finished, idle) == (False, False)
+    assert finished_after_cancel is True
+
+
+def test_a_running_job_cannot_be_forgotten_but_a_finished_one_can(tmp_path: Path) -> None:
+    manager, _, run_id, _ = _running(tmp_path)
+    try:
+        with pytest.raises(
+            InvalidTransitionError, match=rf"Cannot forget run {run_id} while it is"
+        ):
+            manager.forget(run_id)
+        manager.cancel(run_id)
+        assert manager.wait_idle(timeout=30)
+        manager.forget(run_id)
+    finally:
+        manager.shutdown()
+
+    assert manager.status(run_id) is None
+
+
+class _CountingStore(RunStore):
+    """Remembers the progress of every status saved while a job was running."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.saved_progress: list[float] = []
+
+    def save_status(self, run_id: str, status: JobStatus) -> None:
+        self.saved_progress.append(status.progress)
+        super().save_status(run_id, status)
+
+
+def test_progress_is_saved_at_most_once_a_second(tmp_path: Path) -> None:
+    store = _CountingStore(tmp_path)
+    run_id = _run(store)
+    manager = JobManager(store, now=lambda: NOW)
+    manager.start()
+    events: list[EngineEvent] = [
+        Progress("Mic", 0.25),
+        Progress("Mic", 0.5),
+        Done(Transcript(utterances=(), model="tiny", language="de")),
+    ]
+    try:
+        manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
+        assert manager.wait_idle(timeout=30)
+    finally:
+        manager.shutdown()
+
+    status = manager.status(run_id)
+    assert status is not None
+    assert status.state is JobState.DONE
+    # queued, running, one progress snapshot (the second came within a second), done
+    assert len(store.saved_progress) == 4
+    assert store.saved_progress[2] == pytest.approx(0.25)
+
+
+def test_shutting_down_a_manager_that_never_started_does_nothing(tmp_path: Path) -> None:
+    manager = JobManager(RunStore(tmp_path), now=lambda: NOW)
+
+    manager.shutdown()
+
+    assert not manager.busy
+
+
+def test_cancelling_an_unknown_or_finished_run_changes_nothing(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run(store)
+    finished = JobStatus(state=JobState.DONE, finished_at=NOW)
+    store.save_status(run_id, finished)
+    manager = JobManager(store, now=lambda: NOW)
+    manager.load_existing()
+
+    manager.cancel("2026-01-01_00-00-00")
+    manager.cancel(run_id)
+
+    assert manager.statuses() == {run_id: finished}

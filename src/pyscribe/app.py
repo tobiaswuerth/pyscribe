@@ -20,7 +20,7 @@ from pyscribe.storage.settings import SettingsError, SettingsStore, default_sett
 from pyscribe.ui.controller import AppController, Services
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
-from pyscribe.ui.page import build_page
+from pyscribe.ui.page import Page
 
 if TYPE_CHECKING:
     from pyscribe.ui.ports import Dialogs
@@ -88,7 +88,7 @@ def _serve(controller: AppController, mode: str, port: int | None) -> None:
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
 
     def root() -> None:
-        build_page(controller, dialogs, BrowserClipboard())
+        Page(controller, dialogs, BrowserClipboard()).render()
 
     ui.run(
         root,

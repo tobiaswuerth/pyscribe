@@ -6,6 +6,7 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 from time import monotonic
+from typing import Literal, assert_type
 
 import httpx2
 from pydantic import ValidationError
@@ -131,7 +132,7 @@ class RemoteJob:
             logger.exception("Cancelling the remote job %s failed", self._url)
         self._close(delete=True)
 
-    def _event(self, status: JobStatus) -> EngineEvent | None:
+    def _event(self, status: JobStatus) -> EngineEvent:
         match status.state:
             case JobState.QUEUED:
                 return Progress("Waiting on the remote worker", 0.0)
@@ -142,7 +143,9 @@ class RemoteJob:
                 return Done(Transcript.model_validate_json(body.content))
             case JobState.FAILED:
                 return Failed(f"Remote worker: {status.error}")
-            case JobState.CANCELLED:
+            case _:
+                # Fails type checking once JobState gains a state not handled above.
+                assert_type(status.state, Literal[JobState.CANCELLED])
                 return Failed("The job was cancelled on the remote worker.")
 
     def _get(self, url: str, action: str) -> httpx2.Response:

@@ -1,6 +1,6 @@
 """Stands in for the `claude` command: answers like `claude -p --output-format json` would.
 
-FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, empty or crash.
+FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, overloaded, empty or crash.
 """
 
 import json
@@ -21,6 +21,8 @@ if mode == "crash":
     sys.exit(3)
 if mode == "not_logged_in":
     reply = {"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}
+elif mode == "overloaded":
+    reply = {"is_error": True, "result": "Overloaded, retry later"}
 elif mode == "empty":
     reply = {"is_error": False, "structured_output": {"title": " ", "summary_markdown": ""}}
 else:

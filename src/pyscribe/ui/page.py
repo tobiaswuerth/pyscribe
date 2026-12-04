@@ -862,7 +862,3 @@ class Page:
 def device_marker(device_id: str) -> str:
     """Test marker for a device row; markers are space-separated, so device names are folded."""
     return "device-" + re.sub(r"\W+", "_", device_id)
-
-
-def build_page(controller: AppController, dialogs: Dialogs, clipboard: Clipboard) -> None:
-    Page(controller, dialogs, clipboard).render()

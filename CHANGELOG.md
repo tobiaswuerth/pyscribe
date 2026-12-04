@@ -39,8 +39,10 @@ over: recordings, settings and commands are new.
   PulseAudio or PipeWire; on macOS (14.2 or later), microphones through Core Audio and speakers
   through Core Audio taps, which need the System Audio Recording permission.
 - Published on PyPI as `pyscribe-app`; `pyscribe --version` and `pyscribe-worker --version`.
-- Continuous integration on Windows, macOS and Linux: the gate with a branch-coverage floor, and
-  real recordings from virtual audio devices on macOS and Linux. Git hooks via prek.
+- Continuous integration on Windows, macOS and Linux: the gate (`uv run nox`) with 100 % line
+  and branch coverage, each test file alone, the lowest dependency versions and the built
+  package, plus real recordings from virtual audio devices on macOS and Linux. Merging a dated
+  version to main publishes it to PyPI and GitHub Releases. Git hooks via prek.
 
 ### Robustness
 

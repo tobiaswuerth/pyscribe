@@ -48,6 +48,7 @@ def test_runs_as_isolated_text_generation(monkeypatch: pytest.MonkeyPatch, tmp_p
     ("mode", "error"),
     [
         ("not_logged_in", r"Not logged in.*Install Claude Code"),
+        ("overloaded", r"could not summarize: Overloaded, retry later$"),
         ("empty", "empty summary"),
         ("crash", r"exit code 3.*fatal error"),
     ],
@@ -66,3 +67,33 @@ def test_a_missing_claude_command_explains_how_to_install_it(
 
     with pytest.raises(SummaryError, match=r"not found.*Install Claude Code"):
         ClaudeCli().summarize(TRANSCRIPT, "haiku")
+
+
+def test_the_command_found_on_the_path_runs_with_the_summary_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ran: list[list[str]] = []
+
+    def run(argv: list[str], **_options: object) -> subprocess.CompletedProcess[bytes]:
+        ran.append(argv)
+        reply = {"structured_output": {"title": "T", "summary_markdown": "M"}}
+        return subprocess.CompletedProcess(argv, 0, json.dumps(reply).encode(), b"")
+
+    monkeypatch.setattr(shutil, "which", lambda _name: "/opt/example/claude")
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert ClaudeCli().summarize(TRANSCRIPT, "haiku") == Notes("T", "M")
+    assert ran[0][:2] == ["/opt/example/claude", "-p"]
+
+
+def test_a_claude_that_takes_too_long_is_reported_with_the_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run(argv: list[str], **options: object) -> subprocess.CompletedProcess[bytes]:
+        raise subprocess.TimeoutExpired(argv, float(str(options["timeout"])))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(claude_cli, "TIMEOUT_S", 180.0)
+
+    with pytest.raises(SummaryError, match=r"did not answer within 3 minutes; try again\."):
+        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")

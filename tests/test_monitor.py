@@ -131,3 +131,17 @@ def test_a_meter_whose_device_comes_back_moves_again(
 
     assert monitor.problems() == {}
     assert monitor.levels()[MIC.id] == pytest.approx(meter_level(0.1))
+
+
+def test_dropping_a_device_that_never_opened_leaves_the_others_running(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, _ = setup
+    backend.fail_open.add(MIC.id)
+    monitor.watch([MIC, OUT])
+
+    monitor.watch([OUT])
+
+    assert backend.streams[OUT.id].active
+    assert set(monitor.levels()) == {OUT.id}
+    assert monitor.problems() == {}

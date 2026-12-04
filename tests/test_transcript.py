@@ -1,5 +1,7 @@
+from fractions import Fraction
+
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from pyscribe.domain.transcript import (
@@ -54,10 +56,11 @@ def _brute_force(words: list[Word], turns: list[SpeakerTurn]) -> list[str | None
             result.append(None)
             continue
 
-        def key(t: SpeakerTurn, word: Word = word) -> tuple[float, float, float, str]:
-            overlap = min(word.end, t.end) - max(word.start, t.start)
-            distance = max(t.start - word.end, word.start - t.end, 0.0)
-            return (-max(overlap, 0.0), distance, t.start, t.speaker)
+        def key(t: SpeakerTurn, word: Word = word) -> tuple[Fraction, Fraction, float, str]:
+            start, end = Fraction(t.start), Fraction(t.end)
+            overlap = min(Fraction(word.end), end) - max(Fraction(word.start), start)
+            distance = max(start - Fraction(word.end), Fraction(word.start) - end, Fraction(0))
+            return (-max(overlap, Fraction(0)), distance, t.start, t.speaker)
 
         result.append(min(turns, key=key).speaker)
     return result
@@ -74,6 +77,12 @@ turns_st = st.lists(
 
 
 @given(words_st, turns_st)
+# Float subtraction rounds both distances to 3.0, though turn B ends nearer to the word.
+@example([w(3.0, 3.0, "x")], [turn(0.0, 0.0, "A"), turn(0.0, 2.220446049250313e-16, "B")])
+@example(
+    [w(3.0, 3.0, "x")],
+    [turn(0.0, 0.0, "A"), turn(0.0, 2.220446049250313e-16, "B"), turn(10.0, 20.0, "C")],
+)
 def test_assignment_matches_brute_force_oracle(words: list[Word], turns: list[SpeakerTurn]) -> None:
     assert assign_speakers(words, turns) == _brute_force(words, turns)
 
@@ -139,3 +148,7 @@ def test_transcript_round_trips_through_json() -> None:
     )
 
     assert Transcript.model_validate_json(transcript.model_dump_json()) == transcript
+
+
+def test_words_without_text_make_no_utterances() -> None:
+    assert build_utterances([w(0.0, 0.5, "  "), w(0.5, 1.0, "")], [None, "A"]) == []

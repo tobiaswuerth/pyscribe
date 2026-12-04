@@ -3,7 +3,9 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile as sf
 from fakes import (
     FakeBackend,
     FakeClock,
@@ -460,3 +462,69 @@ def test_setup_says_whether_the_model_is_downloaded(
     setup = controller.setup()
     assert setup.model_ready
     assert setup.model.download_gb == 1.5
+
+
+def test_a_device_can_be_unticked_while_recording(controller: AppController) -> None:
+    controller.start_recording()
+
+    controller.toggle_device(MIC.id)
+
+    assert controller.recorder_status().devices == set()
+    assert MIC.id not in controller.selected
+    controller.stop_recording()
+
+
+def test_recording_needs_a_selected_device(controller: AppController) -> None:
+    controller.toggle_device(MIC.id)
+
+    with pytest.raises(ValueError, match="Select at least one"):
+        controller.start_recording()
+
+    assert controller.recorder_status().run_id is None
+
+
+def test_folder_cannot_change_while_a_transcription_is_queued(
+    controller: AppController, tmp_path: Path
+) -> None:
+    controller.start_recording()
+    controller.stop_recording()  # queues the transcription (the queue is not running here)
+    (tmp_path / "new").mkdir()
+
+    with pytest.raises(InvalidTransitionError, match="Wait for transcriptions"):
+        controller.set_save_dir(tmp_path / "new")
+
+    assert controller.save_dir == tmp_path / "runs"
+
+
+def test_a_cleared_worker_url_is_saved_without_checking_it(controller: AppController) -> None:
+    controller.set_backend("remote")
+    controller.set_remote("http://gpu-box:41738", "key")
+
+    controller.set_remote("  ", "")
+
+    assert (controller.transcription.remote_url, controller.transcription.remote_token) == ("", "")
+
+
+@pytest.mark.parametrize("auto", [True, False])
+def test_an_imported_file_is_transcribed_only_when_automatic(
+    controller: AppController, tmp_path: Path, *, auto: bool
+) -> None:
+    source = tmp_path / "Vortrag.flac"
+    sf.write(source, np.zeros(1600, dtype=np.float32), 16_000, format="FLAC")
+    controller.set_auto_transcribe(enabled=auto)
+
+    info = controller.import_file(source)
+
+    assert (info.id in controller.job_statuses()) is auto
+
+
+def test_shutdown_of_an_idle_app_stops_the_jobs_without_a_recording(
+    controller: AppController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs_stopped: list[bool] = []
+    monkeypatch.setattr(controller._s.jobs, "shutdown", lambda: jobs_stopped.append(True))
+
+    controller.shutdown()
+
+    assert jobs_stopped == [True]
+    assert controller.recorder_status().run_id is None

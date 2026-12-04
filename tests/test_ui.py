@@ -30,12 +30,13 @@ from pyscribe.domain.jobs import JobState
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcription import ComputeDevice
+from pyscribe.engine.hub import Access
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner, Runner
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.runs import INFO_FILE, RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.controller import AppController, Services
-from pyscribe.ui.page import PAGE_SIZE, build_page, device_marker
+from pyscribe.ui.page import PAGE_SIZE, Page, device_marker
 
 NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
@@ -76,6 +77,7 @@ class Env:
     settings_store: SettingsStore
     recorder: Recorder
     summarizer: FakeSummarizer
+    page: Page
 
 
 async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> AsyncIterator[Env]:
@@ -107,8 +109,14 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
     controller.refresh_devices()
     jobs.start()
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
+    pages: list[Page] = []
+
+    def build() -> None:
+        pages.append(Page(controller, dialogs, clipboard))
+        pages[-1].render()
+
     try:
-        async with user_simulation(lambda: build_page(controller, dialogs, clipboard)) as user:
+        async with user_simulation(build) as user:
             await user.open("/")
             yield Env(
                 user,
@@ -122,6 +130,7 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
                 settings_store,
                 recorder,
                 summarizer,
+                pages[-1],
             )
     finally:
         jobs.shutdown()
@@ -675,3 +684,233 @@ async def test_a_missing_hugging_face_token_is_flagged_and_fixed_in_settings(
 async def test_the_first_model_download_is_announced(env: Env) -> None:
     await env.user.should_see(marker="model-download")
     await env.user.should_see("about 1.6 GB")
+
+
+@pytest.fixture
+async def failing_env(tmp_path: Path) -> AsyncIterator[Env]:
+    async for e in _env(tmp_path, "engine_targets:boom"):
+        yield e
+
+
+async def test_a_failed_transcription_shows_its_error(failing_env: Env) -> None:
+    env = failing_env
+    run_id = await _start_recording(env)
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+
+    env.user.find(marker="stop").click()
+    await settle()
+
+    await _until(lambda: (s := env.jobs.status(run_id)) is not None and s.state is JobState.FAILED)
+    await env.user.should_see(marker=f"error:{run_id}")
+    await env.user.should_see("Grafikkarte überhitzt")
+    await env.user.should_see("Failed")
+
+
+async def test_an_unreadable_entry_is_listed_with_its_problem(env: Env) -> None:
+    user = env.user
+    run_id, path = env.store.create_run_dir(NOW)
+    (path / INFO_FILE).write_text("{broken", encoding="utf-8")
+    user.find(marker="refresh-runs").click()
+    await settle()
+
+    user.find(marker=f"run:{run_id}").click()
+    await settle()
+
+    await user.should_see(f"{INFO_FILE} in")
+    await user.should_see("cannot be read")
+    labels = [e for e in user.find(run_id).elements if type(e) is ui.label and e.text == run_id]
+    assert len(labels) == 3  # title and date in the list, the heading line
+
+
+async def test_a_search_without_a_hit_says_so(env: Env) -> None:
+    _old_runs(env, 1)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+
+    env.user.find(marker="search").type("zzz")
+
+    await env.user.should_see("No recording matches.")
+
+
+async def test_missing_devices_are_said_to_be_missing(env: Env) -> None:
+    env.backend.devices.clear()
+
+    env.user.find(marker="refresh-devices").click()
+
+    await env.user.should_see("No devices found.")
+    await env.user.should_not_see("Mic A")
+
+
+async def test_a_device_that_cannot_be_metered_shows_why(env: Env) -> None:
+    env.backend.fail_open.add(MIC.id)
+
+    env.user.find(marker="refresh-devices").click()
+
+    await env.user.should_see("No level: Device Mic A is busy")
+
+
+async def test_a_folder_that_cannot_be_listed_is_explained(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable() -> None:
+        msg = "folder unreadable"
+        raise OSError(msg)
+
+    monkeypatch.setattr(env.controller, "runs", unreadable)
+
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+
+    assert env.user.notify.contains("folder unreadable")
+    await env.user.should_not_see("Nothing recorded yet")
+
+
+@pytest.fixture
+async def env_with_model(tmp_path: Path) -> AsyncIterator[Env]:
+    cached = {("distil-whisper/distil-large-v3.5-ct2", "model.bin")}
+    async for e in _env(tmp_path, "engine_targets:echo", FakeHub(cached=cached)):
+        yield e
+
+
+async def test_no_download_is_announced_for_a_model_that_is_there(env_with_model: Env) -> None:
+    env = env_with_model
+    await env.user.should_see(marker="model-download")  # the default model is not downloaded
+
+    env.controller.set_language("en")
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+
+    await env.user.should_not_see(marker="model-download")
+    await env.user.should_see("Ready to record")
+
+
+@pytest.fixture
+def rejecting_hub() -> FakeHub:
+    return FakeHub(token=None, access=Access.REJECTED)
+
+
+@pytest.fixture
+async def env_rejecting_token(tmp_path: Path, rejecting_hub: FakeHub) -> AsyncIterator[Env]:
+    async for e in _env(tmp_path, "engine_targets:echo", rejecting_hub):
+        yield e
+
+
+async def test_a_rejected_hugging_face_token_is_explained_and_not_stored(
+    env_rejecting_token: Env, rejecting_hub: FakeHub
+) -> None:
+    user = env_rejecting_token.user
+    user.find(marker="setup-needed").click()
+    await settle()
+    user.find(marker="hf-token").type("hf_mistyped")
+
+    user.find(marker="hf-save").click()
+
+    await _until(lambda: user.notify.contains("not valid"), deadline_s=10)
+    assert rejecting_hub.stored == []
+    await user.should_see(marker="setup-needed")
+
+
+async def test_confirming_with_nothing_pending_deletes_nothing(env: Env) -> None:
+    [run_id] = _old_runs(env, 1)
+
+    env.page.confirm()
+    await settle()
+
+    assert env.store.run_dir(run_id).exists()
+
+
+async def test_new_devices_wait_for_the_end_of_a_recording(env: Env) -> None:
+    await _start_recording(env)
+
+    env.user.find(marker="refresh-devices").click()
+
+    await _until(lambda: env.user.notify.contains("Newly plugged devices"), deadline_s=10)
+    assert env.controller.recorder_status().run_id is not None
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_a_failing_device_search_is_reported(env: Env) -> None:
+    env.backend.list_error = OSError("audio service down")
+
+    env.user.find(marker="refresh-devices").click()
+
+    await _until(lambda: env.user.notify.contains("audio service down"), deadline_s=10)
+
+
+async def test_a_second_summary_request_is_ignored_while_one_runs(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+
+    await asyncio.gather(env.page.summarize(run_id), env.page.summarize(run_id))
+
+    assert len(env.summarizer.calls) == 1
+    assert env.store.load_notes(run_id).summary is not None
+
+
+async def test_a_transcript_that_vanished_is_not_copied(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+    (env.store.run_dir(run_id) / "transcript.json").unlink()
+
+    env.user.find(marker=f"copy:{run_id}").click()
+    await settle()
+
+    assert env.user.notify.contains("missing or unreadable")
+    assert env.clipboard.texts == []
+
+
+async def test_a_note_that_cannot_be_built_is_explained_instead_of_copied(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = await _transcribed_recording(env)
+
+    def unreadable(run_id: str) -> str:
+        msg = f"cannot read {run_id}"
+        raise OSError(msg)
+
+    monkeypatch.setattr(env.controller, "markdown", unreadable)
+    env.user.find(marker=f"copy-md:{run_id}").click()
+    await settle()
+
+    assert env.user.notify.contains(f"cannot read {run_id}")
+    assert env.clipboard.texts == []
+
+
+async def test_cancelled_dialogs_change_nothing(env: Env, tmp_path: Path) -> None:
+    env.user.find(marker="browse").click()
+    await settle()
+    env.user.find(marker="add-file").click()
+    await settle()
+
+    assert env.controller.save_dir == tmp_path / "runs"
+    assert env.store.list_runs() == []
+
+
+async def test_a_file_that_cannot_be_read_is_explained(env: Env, tmp_path: Path) -> None:
+    broken = tmp_path / "kaputt.flac"
+    broken.write_bytes(b"not audio")
+    env.dialogs.audio = broken
+
+    env.user.find(marker="add-file").click()
+
+    await _until(lambda: env.user.notify.contains("kaputt.flac"), deadline_s=10)
+    assert env.store.list_runs() == []
+
+
+async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
+    hanging_env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = hanging_env
+    run_id = await _start_recording(env)
+    env.user.find(marker="stop").click()
+    await settle()
+    await _until(lambda: (s := env.jobs.status(run_id)) is not None and s.stage == "Hanging")
+    await env.user.should_see("Hanging")
+
+    monkeypatch.setattr(env.controller, "job_statuses", dict)
+    env.page.tick()
+    await settle()
+
+    await env.user.should_see("Hanging")
+    env.user.find(marker=f"abort:{run_id}").click()
+    await settle()

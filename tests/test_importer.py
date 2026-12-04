@@ -1,3 +1,4 @@
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -5,8 +6,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from pyscribe.audio.importer import recover_interrupted
+from pyscribe.audio.importer import import_audio, recover_interrupted
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.engine.audio_io import AudioDecodeError
 from pyscribe.storage.runs import RunStore
 
 NOW = datetime(2026, 11, 26, 8, tzinfo=UTC)
@@ -57,3 +59,72 @@ def test_an_unreadable_track_does_not_stop_the_recovery(tmp_path: Path) -> None:
     assert store.load_info(broken).duration_s == pytest.approx(1.5, abs=0.05)
     assert store.load_info(garbage_only).state is RecordingState.INTERRUPTED
     assert store.load_info(garbage_only).duration_s == 0
+
+
+def _audio_file(path: Path, seconds: float) -> Path:
+    sf.write(path, np.full(round(seconds * RATE), 0.1, dtype=np.float32), RATE)
+    return path
+
+
+def test_an_imported_file_becomes_a_complete_run_with_a_copy_of_the_audio(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = _audio_file(tmp_path / "Talk.WAV", 1.5)
+
+    info = import_audio(store, source, NOW)
+
+    assert info.state is RecordingState.COMPLETE
+    assert info.source == "import"
+    assert info.duration_s == pytest.approx(1.5, abs=0.05)
+    (track,) = info.tracks
+    assert (track.file, track.kind, track.device_name, track.sample_rate) == (
+        "01-audio.wav",
+        TrackKind.FILE,
+        "Talk.WAV",
+        RATE,
+    )
+    assert (store.run_dir(info.id) / track.file).read_bytes() == source.read_bytes()
+    assert store.load_info(info.id) == info
+    assert sorted(p.name for p in store.run_dir(info.id).iterdir()) == [
+        "01-audio.wav",
+        "recording.json",
+    ]
+
+
+def test_a_file_without_audio_is_refused_and_creates_no_run(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = _audio_file(tmp_path / "empty.wav", 0)
+
+    with pytest.raises(AudioDecodeError, match=r"empty\.wav contains no audio\."):
+        import_audio(store, source, NOW)
+
+    assert store.list_runs() == []
+
+
+def test_a_failed_copy_removes_the_half_made_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = _audio_file(tmp_path / "talk.wav", 1.0)
+
+    def refuse(src: Path, dst: Path) -> None:
+        del src, dst
+        msg = "disk full"
+        raise OSError(msg)
+
+    monkeypatch.setattr(shutil, "copyfile", refuse)
+    with pytest.raises(OSError, match="disk full"):
+        import_audio(store, source, NOW)
+
+    assert store.list_runs() == []
+    assert list(store.root.iterdir()) == []
+
+
+def test_recovery_leaves_finished_and_unreadable_runs_alone(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    imported = import_audio(store, _audio_file(tmp_path / "talk.wav", 1.0), NOW)
+    _, broken_dir = store.create_run_dir(NOW.replace(hour=9))
+    (broken_dir / "recording.json").write_text("{not json", encoding="utf-8")
+
+    assert recover_interrupted(store) == []
+
+    assert store.load_info(imported.id) == imported
