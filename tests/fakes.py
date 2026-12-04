@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
@@ -13,6 +14,7 @@ import numpy.typing as npt
 from pyscribe.audio.backend import Block, BlockCallback
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 from pyscribe.domain.notes import SummaryModel
+from pyscribe.engine.hub import Access, HuggingFace
 from pyscribe.summary.claude_cli import Notes, SummaryError
 
 
@@ -123,3 +125,30 @@ class FakeSummarizer:
         if self.error is not None:
             raise SummaryError(self.error)
         return self.notes
+
+
+HUB_LOGIN = "hf_fixture"
+"""A made-up Hugging Face token."""
+
+
+@dataclass
+class FakeHub:
+    """Hugging Face without the network: a token, an access answer, and cached files."""
+
+    token: str | None = HUB_LOGIN
+    access: Access = Access.GRANTED
+    cached: set[tuple[str, str]] = field(default_factory=set[tuple[str, str]])
+    stored: list[str] = field(default_factory=list[str])
+
+    def hub(self, models_root: Path) -> HuggingFace:
+        def store(token: str) -> None:
+            self.stored.append(token)
+            self.token = token
+
+        return HuggingFace(
+            check_access=lambda _token: self.access,
+            store_token=store,
+            token=lambda: self.token,
+            cached=lambda repo, name: (repo, name) in self.cached,
+            models_root=models_root,
+        )

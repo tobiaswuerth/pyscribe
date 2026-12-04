@@ -10,12 +10,11 @@ from pyannote.audio import Pipeline
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
 
 from pyscribe.domain.transcript import SpeakerTurn
-from pyscribe.domain.transcription import ComputeDevice
+from pyscribe.domain.transcription import DIARIZATION_REPO, ComputeDevice
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 
-DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"
 _ACCESS_HELP = (
-    f"Accept the model's terms at https://huggingface.co/{DIARIZATION_MODEL}, log in with "
+    f"Accept the model's terms at https://huggingface.co/{DIARIZATION_REPO}, log in with "
     "`uv run hf auth login` (or set HF_TOKEN), or turn off speaker separation in the settings."
 )
 
@@ -27,12 +26,12 @@ class DiarizationUnavailableError(RuntimeError):
 class PyannoteDiarizer:
     def __init__(self, device: ComputeDevice) -> None:
         try:
-            pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL)
+            pipeline = Pipeline.from_pretrained(DIARIZATION_REPO)
         except (OSError, ValueError, HfHubHTTPError) as error:
-            msg = f"Cannot load {DIARIZATION_MODEL}: {error}\n{_ACCESS_HELP}"
+            msg = f"Cannot load {DIARIZATION_REPO}: {error}\n{_ACCESS_HELP}"
             raise DiarizationUnavailableError(msg) from error
         if pipeline is None:
-            msg = f"Cannot load {DIARIZATION_MODEL}.\n{_ACCESS_HELP}"
+            msg = f"Cannot load {DIARIZATION_REPO}.\n{_ACCESS_HELP}"
             raise DiarizationUnavailableError(msg)
         self._pipeline = pipeline.to(torch.device(device.value))
 
@@ -42,7 +41,7 @@ class PyannoteDiarizer:
             {"waveform": torch.from_numpy(audio)[None], "sample_rate": SAMPLE_RATE}
         )
         if not isinstance(output, DiarizeOutput):
-            msg = f"{DIARIZATION_MODEL} returned {type(output).__name__}, expected DiarizeOutput."
+            msg = f"{DIARIZATION_REPO} returned {type(output).__name__}, expected DiarizeOutput."
             raise TypeError(msg)
         return [
             SpeakerTurn(start=float(segment.start), end=float(segment.end), speaker=str(label))

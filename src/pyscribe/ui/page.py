@@ -19,6 +19,7 @@ from pyscribe.domain.notes import SUMMARY_MODELS
 from pyscribe.domain.transcript import format_duration
 from pyscribe.domain.transcription import LANGUAGES, ComputeDevice, preset
 from pyscribe.engine.audio_io import AudioDecodeError
+from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL, HubError
 from pyscribe.jobs.protocol import DEFAULT_PORT
 from pyscribe.jobs.remote import RemoteError
 from pyscribe.storage.runs import RunStoreError
@@ -42,6 +43,7 @@ USER_ERRORS = (
     RunStoreError,
     ValidationError,
     SummaryError,
+    HubError,
 )
 BACKEND_LABELS: dict[Backend, str] = {"local": "This PC", "remote": "Remote worker"}
 DEVICE_LABELS = {ComputeDevice.CUDA: "Graphics card (GPU)", ComputeDevice.CPU: "Processor (CPU)"}
@@ -103,6 +105,7 @@ class Page:
                 .mark("clock")
             )
             ui.space()
+            self.setup_chip()
             ui.button(icon="tune", on_click=self.open_settings).props("flat round").mark(
                 "settings"
             ).tooltip("Settings")
@@ -131,6 +134,13 @@ class Page:
         ui.button("Stop", icon="stop", on_click=self.stop).props("outline rounded no-caps").mark(
             "stop"
         ).set_enabled(not idle)
+
+    @ui.refreshable_method
+    def setup_chip(self) -> None:
+        if not self.c.setup().speakers_ready:
+            ui.button("Setup needed", icon="warning", on_click=self.open_settings).props(
+                "flat no-caps color=warning"
+            ).mark("setup-needed").tooltip("Speaker separation needs a Hugging Face token")
 
     # Recordings (left) -------------------------------------------------------------------------
 
@@ -301,6 +311,12 @@ class Page:
                 "Tick the microphones and speakers to record on the right, then press Record. "
                 "Recordings are transcribed when you stop."
             ).classes("ps-muted max-w-md")
+            setup = self.c.setup()
+            if not setup.model_ready:
+                ui.label(
+                    f"{setup.model.label} downloads with the first transcription "
+                    f"(about {setup.model.download_gb:.1f} GB)."
+                ).classes("text-sm ps-muted").mark("model-download")
 
     def heading(self, view: RunView, details: RunDetails | None) -> None:
         with ui.column().classes("w-full gap-1"):
@@ -502,6 +518,7 @@ class Page:
                     lambda: self.c.set_auto_transcribe(enabled=e.value)
                 ),
             ).mark("auto-transcribe")
+        self.speaker_setup()
         ui.label("Summaries").classes("ps-section pt-2")
         ui.select(
             dict(SUMMARY_MODELS),
@@ -513,6 +530,42 @@ class Page:
             "Summaries run through your Claude Code login (the `claude` command); the transcript "
             "is sent to Claude."
         ).classes("text-xs ps-muted")
+
+    def speaker_setup(self) -> None:
+        if self.c.setup().speakers_ready:
+            return
+        with ui.column().classes("ps-card w-full p-3 gap-2").mark("speaker-setup"):
+            ui.label("Speaker separation needs a free Hugging Face token").classes("font-medium")
+            with ui.column().classes("gap-1 text-sm"):
+                with ui.row().classes("gap-1"):
+                    ui.label("1. Create an account:")
+                    ui.link("huggingface.co/join", SIGNUP_URL, new_tab=True)
+                with ui.row().classes("gap-1"):
+                    ui.label("2. Accept the model's terms:")
+                    ui.link("pyannote speaker model", TERMS_URL, new_tab=True)
+                with ui.row().classes("gap-1"):
+                    ui.label("3. Create a token with Read access:")
+                    ui.link("Access tokens", TOKENS_URL, new_tab=True)
+            with ui.row().classes("w-full items-end gap-2 no-wrap"):
+                token = (
+                    ui.input("Token", password=True, password_toggle_button=True)
+                    .classes("flex-1")
+                    .mark("hf-token")
+                )
+                ui.button(
+                    "Check and save", on_click=lambda: self.connect_hugging_face(token.value)
+                ).props("unelevated no-caps").mark("hf-save")
+            ui.label("Or turn off 'Separate speakers' above.").classes("text-xs ps-muted")
+
+    async def connect_hugging_face(self, token: str) -> None:
+        try:
+            await run.io_bound(self.c.connect_hugging_face, token)  # asks Hugging Face
+        except USER_ERRORS as error:
+            self.notify_later(str(error), kind="negative", timeout=0, close_button="OK")
+            return
+        self.notify_later("Speaker separation is ready.", kind="positive")
+        self.settings.refresh()
+        self.setup_chip.refresh()
 
     def remote_fields(self) -> None:
         settings = self.c.transcription
@@ -616,6 +669,7 @@ class Page:
 
         if self.guard(apply) is None or rerender:
             self.settings.refresh()
+        self.setup_chip.refresh()
 
     def select(self, run_id: str) -> None:
         self.selected = run_id

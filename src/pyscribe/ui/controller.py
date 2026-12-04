@@ -34,6 +34,7 @@ from pyscribe.domain.transcription import (
     default_preset,
     preset,
 )
+from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL, Access, HuggingFace
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
@@ -58,6 +59,7 @@ class Services:
     now: Callable[[], datetime]
     local_runner: Callable[[], Runner] = LocalRunner
     summarizer: Summarizer = field(default_factory=ClaudeCli)
+    hub: HuggingFace = field(default_factory=HuggingFace)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +77,17 @@ class RunView:
         if self.notes.title:
             return self.notes.title
         return format_created(self.info.created) if self.info else self.id
+
+
+@dataclass(frozen=True, slots=True)
+class Setup:
+    """What a local transcription still needs before it can run."""
+
+    model: ModelPreset
+    model_ready: bool
+    """The model's files are downloaded (otherwise the first transcription downloads them)."""
+    speakers_ready: bool
+    """Speaker separation is off, runs on a worker, or a Hugging Face token is stored."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,10 +273,43 @@ class AppController:
     def job_statuses(self) -> dict[str, JobStatus]:
         return self._s.jobs.statuses()
 
+    def setup(self) -> Setup:
+        options = self.transcription.options
+        local = self.transcription.backend == "local"
+        return Setup(
+            model=preset(options.model),
+            model_ready=self._s.hub.model_ready(preset(options.model)),
+            speakers_ready=not (local and options.diarize) or self._s.hub.token() is not None,
+        )
+
+    def connect_hugging_face(self, token: str) -> None:
+        """Check that the token may download the speaker model, then store it."""
+        token = token.strip()
+        if not token:
+            msg = f"Paste a Hugging Face access token (create one at {TOKENS_URL})."
+            raise ValueError(msg)
+        access = self._s.hub.check_access(token)
+        if access is Access.TERMS_NOT_ACCEPTED:
+            msg = (
+                "The token works, but its account has not accepted the speaker model's terms "
+                f"yet: open {TERMS_URL}, accept them, then check again."
+            )
+            raise ValueError(msg)
+        if access is Access.REJECTED:
+            msg = f"Hugging Face says this token is not valid. Create a read token at {TOKENS_URL}."
+            raise ValueError(msg)
+        self._s.hub.store_token(token)
+
     def transcribe(self, run_id: str, model: str | None = None) -> None:
         """Queue a run with the saved options, or with another model for just this run."""
         if self._s.store.load_info(run_id).audio_deleted:
             msg = "The audio of this recording was deleted, so it cannot be transcribed again."
+            raise InvalidTransitionError(msg)
+        if not self.setup().speakers_ready:
+            msg = (
+                "Separating speakers needs a free Hugging Face token. Add it under Settings, "
+                f"Speaker separation (account: {SIGNUP_URL}), or turn speaker separation off."
+            )
             raise InvalidTransitionError(msg)
         options = self.transcription.options
         if model is not None:

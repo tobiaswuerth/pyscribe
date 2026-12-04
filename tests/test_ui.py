@@ -9,7 +9,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from fakes import FakeBackend, FakeClock, FakeSummarizer, FullDiskWriter, make_device
+from fakes import (
+    FakeBackend,
+    FakeClock,
+    FakeHub,
+    FakeSummarizer,
+    FullDiskWriter,
+    make_device,
+)
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
@@ -70,7 +77,7 @@ class Env:
     summarizer: FakeSummarizer
 
 
-async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
+async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> AsyncIterator[Env]:
     settings_store = SettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs"))
     store = RunStore(tmp_path / "runs")
@@ -93,6 +100,7 @@ async def _env(tmp_path: Path, target: str) -> AsyncIterator[Env]:
         now=lambda: NOW,
         local_runner=runner,
         summarizer=summarizer,
+        hub=(hub or FakeHub()).hub(tmp_path / "models"),
     )
     controller = AppController(services)
     controller.refresh_devices()
@@ -642,3 +650,32 @@ def _shown(user: User, run_id: str) -> bool:
     except AssertionError:
         return False
     return True
+
+
+@pytest.fixture
+async def env_without_token(tmp_path: Path) -> AsyncIterator[Env]:
+    async for e in _env(tmp_path, "engine_targets:echo", FakeHub(token=None)):
+        yield e
+
+
+async def test_a_missing_hugging_face_token_is_flagged_and_fixed_in_settings(
+    env_without_token: Env,
+) -> None:
+    user = env_without_token.user
+    await user.should_see(marker="setup-needed")
+
+    user.find(marker="setup-needed").click()
+    await settle()
+    await user.should_see(marker="speaker-setup")
+    user.find(marker="hf-token").type("hf_fixture")
+    user.find(marker="hf-save").click()
+
+    await _until(lambda: user.notify.contains("Speaker separation is ready"), deadline_s=10)
+    await settle()
+    await user.should_not_see(marker="setup-needed")
+    await user.should_not_see(marker="speaker-setup")
+
+
+async def test_the_first_model_download_is_announced(env: Env) -> None:
+    await env.user.should_see(marker="model-download")
+    await env.user.should_see("about 1.6 GB")

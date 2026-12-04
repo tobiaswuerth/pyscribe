@@ -1,9 +1,10 @@
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fakes import FakeBackend, FakeClock, FakeSummarizer, make_device
+from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, make_device
 
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
@@ -12,6 +13,7 @@ from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.domain.transcription import ComputeDevice, preset
+from pyscribe.engine.hub import Access
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner
@@ -41,6 +43,7 @@ def controller(tmp_path: Path) -> Iterator[AppController]:
         settings_store=settings_store,
         now=lambda: NOW,
         summarizer=FakeSummarizer(),
+        hub=FakeHub().hub(tmp_path / "models"),
     )
     controller = AppController(services)
     controller.refresh_devices()
@@ -375,3 +378,83 @@ def test_details_count_words_speakers_and_audio(controller: AppController) -> No
     assert (details.words, details.speakers) == (3, 2)
     assert details.audio_bytes == 1234
     assert details.transcript is not None
+
+
+def _with_hub(controller: AppController, fake: FakeHub, tmp_path: Path) -> AppController:
+    rebuilt = AppController(replace(controller._s, hub=fake.hub(tmp_path / "models")))
+    rebuilt.refresh_devices()
+    return rebuilt
+
+
+def test_speaker_separation_needs_a_hugging_face_token_before_queuing(
+    controller: AppController, tmp_path: Path
+) -> None:
+    controller = _with_hub(controller, FakeHub(token=None), tmp_path)
+    controller.set_auto_transcribe(enabled=False)
+    run_id = controller.start_recording()
+    controller.stop_recording()
+
+    with pytest.raises(InvalidTransitionError, match=r"Hugging Face token.*Settings"):
+        controller.transcribe(run_id)
+    controller.set_diarize(enabled=False)
+    controller.transcribe(run_id)  # without speaker separation no token is needed
+
+
+def test_a_remote_worker_brings_its_own_hugging_face_token(
+    controller: AppController, tmp_path: Path
+) -> None:
+    controller = _with_hub(controller, FakeHub(token=None), tmp_path)
+    controller.set_auto_transcribe(enabled=False)
+    controller.set_backend("remote")
+    run_id = controller.start_recording()
+    controller.stop_recording()
+
+    assert controller.setup().speakers_ready  # nothing to set up on this PC
+    assert run_id
+
+
+@pytest.mark.parametrize(
+    ("access", "error"),
+    [
+        (Access.TERMS_NOT_ACCEPTED, r"accept.*huggingface\.co/pyannote/speaker-diarization"),
+        (Access.REJECTED, r"not valid.*huggingface\.co/settings/tokens"),
+    ],
+)
+def test_a_token_without_access_is_explained_and_not_stored(
+    controller: AppController, tmp_path: Path, access: Access, error: str
+) -> None:
+    fake = FakeHub(token=None, access=access)
+    controller = _with_hub(controller, fake, tmp_path)
+
+    with pytest.raises(ValueError, match=error):
+        controller.connect_hugging_face(" hf_fixture ")
+    assert fake.stored == []
+
+
+def test_a_working_token_is_stored_and_speakers_are_ready(
+    controller: AppController, tmp_path: Path
+) -> None:
+    fake = FakeHub(token=None)
+    controller = _with_hub(controller, fake, tmp_path)
+    assert not controller.setup().speakers_ready
+
+    controller.connect_hugging_face(" hf_fixture ")
+
+    assert fake.stored == ["hf_fixture"]
+    assert controller.setup().speakers_ready
+    with pytest.raises(ValueError, match="Paste"):
+        controller.connect_hugging_face("   ")
+
+
+def test_setup_says_whether_the_model_is_downloaded(
+    controller: AppController, tmp_path: Path
+) -> None:
+    fake = FakeHub()
+    controller = _with_hub(controller, fake, tmp_path)
+    controller.set_language("en")  # english-distil: downloaded as is, no conversion
+
+    assert not controller.setup().model_ready
+    fake.cached.add(("distil-whisper/distil-large-v3.5-ct2", "model.bin"))
+    setup = controller.setup()
+    assert setup.model_ready
+    assert setup.model.download_gb == 1.5

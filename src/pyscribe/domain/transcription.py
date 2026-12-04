@@ -15,6 +15,8 @@ class AsrEngine(StrEnum):
 
 LANGUAGES = {"de": "German", "en": "English"}
 """Languages PyScribe offers, by Whisper language code."""
+DIARIZATION_REPO = "pyannote/speaker-diarization-community-1"
+"""Speaker separation model; gated on Hugging Face (free account, accepted terms, token)."""
 
 
 class ComputeDevice(StrEnum):
@@ -32,6 +34,12 @@ class ModelPreset(BaseModel):
     """Hugging Face repo (Whisper, converted to CTranslate2 on first use) or onnx-asr model name."""
     languages: tuple[str, ...]
     """Languages from LANGUAGES this model transcribes well."""
+    download_gb: float
+    """Approximate size of the first download."""
+    cache_repo: str = ""
+    """Hugging Face repo the files land in, if it differs from `source`."""
+    cache_file: str = "model.bin"
+    """A file whose presence in the Hugging Face cache means the model is downloaded."""
     needs_conversion: bool = False
     note: str = ""
 
@@ -43,6 +51,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         engine=AsrEngine.WHISPER,
         source="primeline/whisper-large-v3-turbo-german",
         languages=("de",),
+        download_gb=1.6,
         needs_conversion=True,
         note="Best German accuracy measured (FLEURS); about 90x real time on a GPU, 3x on a "
         "desktop CPU. Writes 'ss' for 'ß'.",
@@ -53,6 +62,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         engine=AsrEngine.WHISPER,
         source="matildecs/whisper-large-stt4sg",
         languages=("de",),
+        download_gb=6.2,
         needs_conversion=True,
         note="Dialect speech written as Standard German. Expect rougher output.",
     ),
@@ -62,6 +72,9 @@ PRESETS: tuple[ModelPreset, ...] = (
         engine=AsrEngine.PARAKEET,
         source="nemo-parakeet-tdt-0.6b-v3",
         languages=("de",),
+        download_gb=0.7,
+        cache_repo="istupakov/parakeet-tdt-0.6b-v3-onnx",
+        cache_file="encoder-model.int8.onnx",
         note="About 14x real time on a CPU but less accurate; for slow machines. Always runs "
         "on the CPU.",
     ),
@@ -71,6 +84,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         engine=AsrEngine.WHISPER,
         source="distil-whisper/distil-large-v3.5-ct2",
         languages=("en",),
+        download_gb=1.5,
         note="Best English speed for its accuracy (FLEURS); about 100x real time on a GPU, "
         "2.7x on a desktop CPU.",
     ),
@@ -80,6 +94,9 @@ PRESETS: tuple[ModelPreset, ...] = (
         engine=AsrEngine.PARAKEET,
         source="nemo-parakeet-tdt-0.6b-v2",
         languages=("en",),
+        download_gb=0.7,
+        cache_repo="istupakov/parakeet-tdt-0.6b-v2-onnx",
+        cache_file="encoder-model.int8.onnx",
         note="About 12x real time on a CPU but less accurate; writes numbers as words and keeps "
         "filler words. Always runs on the CPU.",
     ),
@@ -89,6 +106,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         engine=AsrEngine.WHISPER,
         source="Systran/faster-whisper-large-v3",
         languages=("de", "en"),
+        download_gb=3.1,
         note="Original OpenAI model, slightly more accurate in English than Distil but a third "
         "of its speed. Writes 'ß'.",
     ),

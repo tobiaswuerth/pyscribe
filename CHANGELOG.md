@@ -27,6 +27,11 @@ over: recordings, settings and commands are new.
   default), each on the GPU or the CPU, in German or English. Model presets for German (default), Swiss German,
   English and multilingual Whisper, plus fast CPU models, chosen by measured word error rate.
 - Speaker separation with pyannote; voices are counted automatically and named Speaker 1, 2, ...
+- First-run guidance: the start screen says when the chosen model downloads with the first
+  transcription, and how big it is. Speaker separation explains the free Hugging Face token step
+  by step in the settings, checks the token against the model's terms and stores it where
+  Hugging Face's own tools find it; a "Setup needed" button in the header leads there. A local
+  transcription that would fail for lack of the token is refused at once, with the fix.
 - Recovery after a crash: the audio up to the crash is kept and the recording shows as
   interrupted.
 - Only one instance runs per settings file.
