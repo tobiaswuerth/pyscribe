@@ -26,6 +26,7 @@ def _backend(
         [
             sd_device("Example Mic", inputs=1),
             sd_device("Fixture Speaker", inputs=0, outputs=2, rate=48_000.0),
+            sd_device("Mono Fixture Speaker", inputs=0, outputs=1, rate=44_100.0),
         ]
     )
     libraries = {"catap": tap.module, "sounddevice": sounddevice.module}
@@ -38,7 +39,8 @@ def test_only_devices_with_outputs_are_listed_as_speakers(monkeypatch: pytest.Mo
     devices = backend.list_devices()
 
     assert [(d.id, d.kind, d.sample_rate, d.channels) for d in devices] == [
-        ("output:Fixture Speaker", DeviceKind.OUTPUT, 48_000, 2)
+        ("output:Fixture Speaker", DeviceKind.OUTPUT, 48_000, 2),
+        ("output:Mono Fixture Speaker", DeviceKind.OUTPUT, 44_100, 1),
     ]
 
 

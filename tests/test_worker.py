@@ -1,8 +1,11 @@
+import asyncio
 import json
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterator, MutableMapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
@@ -10,7 +13,7 @@ import uvicorn
 from fakes import wait_until
 from fastapi.testclient import TestClient
 
-from pyscribe.domain.jobs import JobState
+from pyscribe.domain.jobs import FINISHED, JobState
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed
@@ -24,6 +27,7 @@ from pyscribe.worker.server import create_app, main
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
+HEADERS = {"Authorization": f"Bearer {AUTH}"}
 
 
 class Worker:
@@ -322,3 +326,100 @@ def test_the_worker_serves_on_its_own_port_by_default(
     main(["--data-dir", str(tmp_path)])
 
     assert served == {"host": "127.0.0.1", "port": 41738}
+
+
+def _upload(worker: Worker, track: str) -> httpx2.Response:
+    manifest = {"options": {}, "tracks": [track]}
+    return worker.client().post(
+        "/v1/jobs",
+        headers=HEADERS,
+        data={"manifest": json.dumps(manifest)},
+        files=[("files", (track, b"x"))],
+    )
+
+
+def _finished(worker: Worker, run_id: str) -> bool:
+    current = worker.manager.status(run_id)
+    return current is not None and current.state in FINISHED
+
+
+def _post_without_token(worker: Worker, chunks: int) -> tuple[int, int]:
+    """Feed body chunks straight to the ASGI app; return (status, chunks it read)."""
+    boundary = "x"
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/v1/jobs",
+        "raw_path": b"/v1/jobs",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"content-type", f"multipart/form-data; boundary={boundary}".encode())],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+    }
+    read = 0
+    sent: list[MutableMapping[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        nonlocal read
+        read += 1
+        return {"type": "http.request", "body": b"-" * 1024, "more_body": read < chunks}
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(worker.app(scope, receive, send))
+    return sent[0]["status"], read
+
+
+def test_unauthenticated_upload_is_refused_without_reading_the_body(worker: Worker) -> None:
+    status, read = _post_without_token(worker, chunks=1000)
+
+    assert status == 401
+    assert read < 5
+    assert list(worker.store.root.glob("*")) == []
+
+
+def test_concurrent_deletes_of_a_finished_job_get_204_once_and_404_otherwise(
+    worker: Worker,
+) -> None:
+    created = _upload(worker, "a.flac")
+    run_id = created.json()["id"]
+    wait_until(lambda: _finished(worker, run_id), 60)
+
+    def delete(_: int) -> int:
+        return worker.client().delete(f"/v1/jobs/{run_id}", headers=HEADERS).status_code
+
+    with ThreadPoolExecutor(8) as pool:
+        codes = sorted(pool.map(delete, range(8)))
+
+    assert codes == [204] + [404] * 7
+
+
+@pytest.mark.parametrize(
+    "name", ["a" * 300, "recording.json", "transcription.json", "Recording.JSON"]
+)
+def test_unusable_track_names_get_422(worker: Worker, name: str) -> None:
+    response = _upload(worker, name)
+
+    assert response.status_code == 422
+    assert list(worker.store.root.glob("*")) == []
+
+
+@pytest.mark.parametrize("token", ["bad\ntoken", "bad\x00token", "tökén"])
+def test_a_token_that_cannot_be_sent_is_reported_as_such(
+    worker: Worker, tmp_path: Path, token: str
+) -> None:
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    track = TrackInfo(
+        file="a.flac", label="Mic", kind=TrackKind.INPUT, device_name="m", sample_rate=1
+    )
+    info = RunInfo.model_construct(tracks=(track,))
+    runner = RemoteRunner("http://testserver", token, client=worker.client)
+
+    with pytest.raises(RemoteError, match=r"token contains .*paste the token again"):
+        runner.start(run_dir, info, TranscriptionOptions())

@@ -21,6 +21,7 @@ from pyscribe.ui.controller import AppController, Services
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
 from pyscribe.ui.page import Page
+from pyscribe.ui.security import protect
 
 if TYPE_CHECKING:
     from pyscribe.ui.ports import Dialogs
@@ -84,6 +85,7 @@ def main(argv: list[str] | None = None) -> None:
 
 def _serve(controller: AppController, mode: str, port: int | None) -> None:
     app.on_shutdown(controller.shutdown)
+    protect(app)
     native = mode == "window"
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
 

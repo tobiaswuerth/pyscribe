@@ -69,6 +69,12 @@ class RemoteRunner:
             options=options,
             tracks=tuple(t.file for t in info.tracks),
         )
+        if not (self._token.isascii() and self._token.isprintable()):
+            msg = (
+                "The worker token contains line breaks, control or non-ASCII characters; "
+                "paste the token again in the settings."
+            )
+            raise RemoteError(msg)
         client = self._client()
         client.headers["Authorization"] = f"Bearer {self._token}"
         try:

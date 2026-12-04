@@ -334,9 +334,14 @@ def test_a_device_that_comes_back_is_recorded_again_on_the_same_track(
     assert recorder.status().lost == {mic.id}
 
     backend.fail_open.discard(mic.id)
-    clock.advance(RECONNECT_EVERY_S)
+    unplugged, attempts = backend.streams[mic.id], len(backend.opened)
+    clock.advance(RECONNECT_EVERY_S / 2)
+    recorder.pump()
+    assert len(backend.opened) == attempts  # too soon after the failed attempt
+    clock.advance(RECONNECT_EVERY_S / 2)
     recorder.pump()
     assert backend.streams[mic.id].active  # opened again
+    assert unplugged.closed
     clock.advance(1.0)
     backend.emit(mic.id, 1.0, at=clock.now(), value=0.25)
     recorder.pump()

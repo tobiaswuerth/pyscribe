@@ -1,0 +1,181 @@
+import shutil
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from pyscribe.audio.importer import recover_interrupted
+from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.notes import RunNotes
+from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.domain.transcript import Transcript
+from pyscribe.storage.runs import RunStore, RunStoreError
+from pyscribe.storage.settings import Settings, SettingsStore
+
+CREATED = datetime(2026, 11, 26, 9, 30, 0, tzinfo=UTC)
+BOM = b"\xef\xbb\xbf"
+
+
+def _track(file: str) -> TrackInfo:
+    return TrackInfo(
+        file=file, label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16_000
+    )
+
+
+def _info(run_id: str, state: RecordingState = RecordingState.COMPLETE) -> RunInfo:
+    return RunInfo(
+        id=run_id,
+        created=CREATED,
+        duration_s=3.0,
+        state=state,
+        tracks=(_track("01-mic.flac"), _track("02-sys.flac")),
+    )
+
+
+def _run(store: RunStore, created: datetime = CREATED) -> str:
+    run_id, path = store.create_run_dir(created)
+    store.save_info(_info(run_id))
+    (path / "01-mic.flac").write_bytes(b"a")
+    (path / "02-sys.flac").write_bytes(b"b")
+    return run_id
+
+
+def test_a_copied_run_folder_is_its_own_run_and_deleting_its_audio_leaves_the_original(
+    tmp_path: Path,
+) -> None:
+    store = RunStore(tmp_path)
+    original = _run(store)
+    copy = "2026-11-27_10-00-00"
+    shutil.copytree(store.run_dir(original), store.run_dir(copy))
+
+    assert store.load_info(copy).id == copy
+    store.delete_audio(copy)
+
+    assert store.load_info(copy).audio_deleted
+    assert not store.load_info(original).audio_deleted
+    assert [e.id for e in store.list_runs()] == [copy, original]
+    assert [e.info.id for e in store.list_runs() if e.info] == [copy, original]
+
+
+def test_recovering_a_copied_interrupted_run_marks_the_copy_only(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    original, path = store.create_run_dir(CREATED)
+    store.save_info(_info(original, RecordingState.RECORDING))
+    copy = "2026-11-27_10-00-00"
+    shutil.copytree(path, store.run_dir(copy))
+    (store.run_dir(copy) / "recording.json").write_bytes(
+        (path / "recording.json").read_bytes().replace(original.encode(), b"other")
+    )
+
+    assert sorted(recover_interrupted(store)) == [original, copy]
+
+    assert store.load_info(copy).state is RecordingState.INTERRUPTED
+    assert store.load_info(original).state is RecordingState.INTERRUPTED
+    assert not (tmp_path / "other").exists()
+
+
+@pytest.mark.parametrize("write", ["info", "status", "transcript", "notes"])
+def test_writing_to_a_deleted_run_fails_and_does_not_recreate_the_folder(
+    tmp_path: Path, write: str
+) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run(store)
+    info = store.load_info(run_id)
+    store.delete_run(run_id)
+
+    writes = {
+        "info": lambda: store.save_info(info),
+        "status": lambda: store.save_status(run_id, JobStatus(state=JobState.DONE, progress=1.0)),
+        "transcript": lambda: store.save_transcript(
+            run_id, Transcript(utterances=(), model="m", language="de")
+        ),
+        "notes": lambda: store.save_notes(run_id, RunNotes(title="Late")),
+    }
+    with pytest.raises(RunStoreError, match=rf"{run_id}.*no longer exists"):
+        writes[write]()
+
+    assert not store.run_dir(run_id).exists()
+
+
+def test_files_with_a_utf8_bom_are_read(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run(store)
+    store.save_notes(run_id, RunNotes(title="Plan"))
+    for name in ("recording.json", "notes.json"):
+        file = store.run_dir(run_id) / name
+        file.write_bytes(BOM + file.read_bytes())
+
+    [entry] = store.list_runs()
+
+    assert entry.problem is None
+    assert entry.info == _info(run_id)
+    assert entry.notes.title == "Plan"
+
+
+def test_status_and_transcript_with_a_bom_are_read(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run(store)
+    store.save_status(run_id, JobStatus(state=JobState.DONE, progress=1.0))
+    transcript = Transcript(utterances=(), model="m", language="de")
+    store.save_transcript(run_id, transcript)
+    for name in ("transcription.json", "transcript.json"):
+        file = store.run_dir(run_id) / name
+        file.write_bytes(BOM + file.read_bytes())
+
+    assert store.load_status(run_id) == JobStatus(state=JobState.DONE, progress=1.0)
+    assert store.load_transcript(run_id) == transcript
+
+
+def test_settings_with_a_utf8_bom_are_read_and_saved_without_one(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_bytes(BOM + b'{"version": 1, "summary_model": "haiku"}')
+
+    settings = SettingsStore(path).load()
+    SettingsStore(path).save(settings)
+
+    assert settings == Settings(summary_model="haiku", save_dir=settings.save_dir)
+    assert not path.read_bytes().startswith(BOM)
+
+
+def _refuse_second_track(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    blocked = [True]
+    real_unlink = Path.unlink
+
+    def unlink(self: Path, *, missing_ok: bool = False) -> None:
+        if self.name == "02-sys.flac" and blocked[0]:
+            msg = "read-only"
+            raise PermissionError(msg)
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    return blocked
+
+
+def test_a_failed_audio_delete_names_the_file_and_a_retry_finishes_the_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run(store)
+    blocked = _refuse_second_track(monkeypatch)
+
+    with pytest.raises(RunStoreError, match=r"(?s)02-sys\.flac.*Close whatever.*again"):
+        store.delete_audio(run_id)
+    assert not store.load_info(run_id).audio_deleted
+
+    blocked[0] = False
+    info = store.delete_audio(run_id)
+
+    assert info.audio_deleted
+    assert store.audio_bytes(run_id) == 0
+
+
+def test_runs_created_in_the_same_second_sort_by_their_number(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    ids = [_run(store) for _ in range(12)]
+    later = _run(store, CREATED + timedelta(seconds=1))
+    earlier = _run(store, CREATED - timedelta(seconds=1))
+
+    listed = [e.id for e in store.list_runs()]
+
+    assert listed == [later, *reversed(ids), earlier]
+    assert listed[1] == "2026-11-26_09-30-00-12"

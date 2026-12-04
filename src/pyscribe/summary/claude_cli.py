@@ -10,11 +10,17 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
+from pathlib import Path
 
-from pyscribe.domain.notes import SummaryModel
+from pyscribe.domain.notes import SummaryModel, clean_title
 
 TIMEOUT_S = 600.0
+_REAP_S = 10.0
+"""How long to wait for the pipes to close after the process tree was killed."""
+_MINUTE_S = 60
+_SIGKILL = 9
 MAX_BUDGET_USD = 2.0
 """Hard cap per summary; a two-hour meeting costs a few cents with Sonnet."""
 _SCHEMA = {
@@ -79,17 +85,9 @@ class ClaudeCli:
         env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
         with tempfile.TemporaryDirectory(prefix="pyscribe-summary-") as empty:
             try:
-                done = subprocess.run(  # noqa: S603 - argv list, no shell; the program is Claude Code
-                    argv,
-                    input=transcript.encode("utf-8"),
-                    capture_output=True,
-                    cwd=empty,
-                    env=env,
-                    timeout=TIMEOUT_S,
-                    check=False,
-                )
+                done = _run(argv, transcript.encode("utf-8"), cwd=empty, env=env)
             except subprocess.TimeoutExpired as error:
-                msg = f"Claude did not answer within {TIMEOUT_S / 60:.0f} minutes; try again."
+                msg = f"Claude did not answer within {_wait_text(TIMEOUT_S)}; try again."
                 raise SummaryError(msg) from error
         return _notes(done)
 
@@ -103,6 +101,64 @@ class ClaudeCli:
         return [found]
 
 
+def _wait_text(seconds: float) -> str:
+    if seconds < _MINUTE_S:
+        return f"{seconds:.0f} second" + ("" if round(seconds) == 1 else "s")
+    return f"{seconds / _MINUTE_S:.0f} minutes"
+
+
+def _spawn(
+    argv: list[str], *, cwd: str | None = None, env: dict[str, str] | None = None
+) -> subprocess.Popen[bytes]:
+    """Start a program with all three pipes, in a session of its own so its tree ends at once."""
+    return subprocess.Popen(  # noqa: S603 - argv list, no shell; the program is Claude Code
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=cwd,
+        env=env,
+        start_new_session=True,
+    )
+
+
+def _run(
+    argv: list[str], data: bytes, *, cwd: str, env: dict[str, str]
+) -> subprocess.CompletedProcess[bytes]:
+    """Run to the end, or after TIMEOUT_S end the program and everything it started.
+
+    A `.cmd` or shell-script shim (what an npm install gives) makes a shell the child, and killing
+    only that leaves the real program holding the pipes open.
+    """
+    process = _spawn(argv, cwd=cwd, env=env)
+    try:
+        out, err = process.communicate(data, timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        _kill_tree(process.pid)
+        process.communicate(timeout=_REAP_S)
+        raise
+    return subprocess.CompletedProcess(argv, process.returncode, out, err)
+
+
+def _kill_posix(pid: int) -> None:
+    """End the group the program leads: _spawn gave it a session, so its pid is the group id."""
+    with suppress(ProcessLookupError):
+        os.kill(-pid, _SIGKILL)
+
+
+def _kill_windows(pid: int) -> None:
+    taskkill = Path(os.environ.get("SYSTEMROOT", "C:\\Windows")) / "System32" / "taskkill.exe"
+    _spawn([str(taskkill), "/T", "/F", "/PID", str(pid)]).communicate(timeout=_REAP_S)
+
+
+_kill_tree = _kill_windows if os.name == "nt" else _kill_posix
+
+
+def _unexpected(reply: object) -> SummaryError:
+    msg = f"Claude returned an unexpected answer ({type(reply).__name__}); try again."
+    return SummaryError(msg)
+
+
 def _notes(done: subprocess.CompletedProcess[bytes]) -> Notes:
     out = done.stdout.decode("utf-8", "replace")
     try:
@@ -111,6 +167,8 @@ def _notes(done: subprocess.CompletedProcess[bytes]) -> Notes:
         detail = (done.stderr.decode("utf-8", "replace") or out).strip()[:500]
         msg = f"Claude Code failed (exit code {done.returncode}): {detail}"
         raise SummaryError(msg) from None
+    if not isinstance(reply, dict):
+        raise _unexpected(reply)
     structured = reply.get("structured_output")
     if reply.get("is_error") or not isinstance(structured, dict):
         detail = str(reply.get("result") or reply.get("subtype") or "no answer").strip()[:500]
@@ -118,8 +176,10 @@ def _notes(done: subprocess.CompletedProcess[bytes]) -> Notes:
         if "login" in detail.lower():
             msg += f" {INSTALL_HELP}"
         raise SummaryError(msg)
-    title = str(structured.get("title", "")).strip()
-    markdown = str(structured.get("summary_markdown", "")).strip()
+    title, markdown = structured.get("title", ""), structured.get("summary_markdown", "")
+    if not isinstance(title, str) or not isinstance(markdown, str):
+        raise _unexpected(structured)
+    title, markdown = clean_title(title), markdown.strip()
     if not title or not markdown:
         msg = "Claude returned an empty summary; try again."
         raise SummaryError(msg)

@@ -58,7 +58,7 @@ def test_a_stream_delivers_mono_blocks_until_it_is_closed(monkeypatch: pytest.Mo
     stream.close()
 
     assert not is_active(stream)
-    assert sources[1].left.wait(5)
+    assert sources[1].left.is_set()  # close waits for the reader to leave the sound server
     assert blocks[0] == ([0.5, 0.5], clock.now())
     assert sources[1].recorder_args == {"samplerate": 48_000, "channels": 2, "blocksize": 960}
     assert set(sources[1].record_calls) == {960}
@@ -72,16 +72,19 @@ def test_a_stream_can_be_closed_from_its_own_block_callback(
     backend = _backend(monkeypatch, sources)
     streams: list[InputStream] = []
     closed = threading.Event()
+    active_after_close: list[bool] = []
 
     def on_block(_block: object, _t: float) -> None:
         while not streams:  # the stream is registered right after open_stream returns
             threading.Event().wait(0.001)
         streams[0].close()
+        active_after_close.append(is_active(streams[0]))  # its reader is still running here
         closed.set()
 
     streams.append(backend.open_stream(backend.list_devices()[0], on_block))
 
     assert closed.wait(5)
+    assert active_after_close == [False]
     assert sources[0].left.wait(5)
     wait_until(lambda: not streams[0].active)
 

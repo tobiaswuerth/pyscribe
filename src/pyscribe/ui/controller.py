@@ -1,7 +1,8 @@
 """Everything the UI can do, without any UI toolkit, so it is testable on its own."""
 
-from collections.abc import Callable
-from contextlib import ExitStack
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -19,6 +20,7 @@ from pyscribe.domain.notes import (
     RunNotes,
     Summary,
     SummaryModel,
+    clean_title,
     markdown_note,
     speaker_count,
     word_count,
@@ -38,7 +40,7 @@ from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL, Access, Huggi
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.runs import RunEntry, RunStore
 from pyscribe.storage.settings import Backend, Settings, SettingsStore, TranscriptionSettings
 from pyscribe.summary.claude_cli import ClaudeCli, Notes
 from pyscribe.ui.formatting import format_created
@@ -105,6 +107,8 @@ class AppController:
         services.store.root = self.settings.save_dir
         self.devices: list[AudioDevice] = []
         self.selected: set[str] = set(self.settings.selected_devices)
+        self._summaries = threading.Lock()
+        self._summarizing: set[str] = set()
 
     # Devices -----------------------------------------------------------------------------------
 
@@ -256,6 +260,14 @@ class AppController:
     # Runs --------------------------------------------------------------------------------------
 
     def runs(self) -> list[RunView]:
+        return self._views(self._s.store.list_runs())
+
+    def run(self, run_id: str) -> RunView | None:
+        """One recording, without reading the others; None once it is gone."""
+        entry = self._s.store.entry(run_id)
+        return None if entry is None else self._views([entry])[0]
+
+    def _views(self, entries: list[RunEntry]) -> list[RunView]:
         statuses = self._s.jobs.statuses()
         recorder = self._s.recorder.status()
         return [
@@ -267,7 +279,7 @@ class AppController:
                 recorder.state if e.id == recorder.run_id else None,
                 e.notes,
             )
-            for e in self._s.store.list_runs()
+            for e in entries
         ]
 
     def job_statuses(self) -> dict[str, JobStatus]:
@@ -334,7 +346,7 @@ class AppController:
 
     def set_title(self, run_id: str, title: str) -> None:
         """Name an entry; a blank title shows its date again."""
-        title = " ".join(title.split())
+        title = clean_title(title)
         if len(title) > TITLE_MAX:
             msg = f"Keep the title at most {TITLE_MAX} characters."
             raise ValueError(msg)
@@ -357,15 +369,30 @@ class AppController:
         if transcript is None:
             msg = "Transcribe the recording first; Claude summarizes the transcript."
             raise InvalidTransitionError(msg)
-        model = self.summary_model
-        written = self._s.summarizer.summarize(format_transcript(transcript), model)
-        notes = self._s.store.load_notes(run_id)  # read now: the title may have changed meanwhile
-        summary = Summary(markdown=written.markdown, model=model, created=self._s.now())
-        updated = notes.model_copy(
-            update={"summary": summary, "title": notes.title or written.title}
-        )
-        self._s.store.save_notes(run_id, updated)
+        with self._summary_slot(run_id):
+            model = self.summary_model
+            written = self._s.summarizer.summarize(format_transcript(transcript), model)
+            # Read now: the title may have changed meanwhile.
+            notes = self._s.store.load_notes(run_id)
+            summary = Summary(markdown=written.markdown, model=model, created=self._s.now())
+            title = notes.title or clean_title(written.title)[:TITLE_MAX].strip() or None
+            updated = notes.model_copy(update={"summary": summary, "title": title})
+            self._s.store.save_notes(run_id, updated)
         return updated
+
+    @contextmanager
+    def _summary_slot(self, run_id: str) -> Iterator[None]:
+        """Let one summary of a run be in flight, however many windows ask for it."""
+        with self._summaries:
+            if run_id in self._summarizing:
+                msg = "Claude is already summarizing this recording; wait for it to finish."
+                raise InvalidTransitionError(msg)
+            self._summarizing.add(run_id)
+        try:
+            yield
+        finally:
+            with self._summaries:
+                self._summarizing.discard(run_id)
 
     def markdown(self, run_id: str) -> str:
         """Render the entry as a Markdown note (front matter, summary, transcript)."""

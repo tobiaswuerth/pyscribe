@@ -19,6 +19,7 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.notes import SummaryModel
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.domain.transcription import ComputeDevice, preset
@@ -28,6 +29,7 @@ from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
+from pyscribe.summary.claude_cli import Notes, SummaryError
 from pyscribe.ui.controller import AppController, Services
 
 NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
@@ -350,6 +352,79 @@ def test_a_blank_title_clears_it_and_a_long_one_is_refused(controller: AppContro
     assert controller.runs()[0].notes.title is None
     with pytest.raises(ValueError, match="at most 200"):
         controller.set_title(run_id, "x" * 201)
+
+
+def test_a_title_from_claude_is_cleaned_and_limited_like_a_typed_one(
+    controller: AppController,
+) -> None:
+    run_id = _transcribed_run(controller)
+    hostile = "Budget\n## Injected heading\n\n---\ntags: [evil]\x7f\x85" + "x" * 5_000_000
+    _summarizer(controller).notes = Notes(hostile, "## Summary\n\nOk.")
+
+    controller.summarize(run_id)
+
+    title = controller.runs()[0].notes.title
+    assert title is not None
+    assert title.startswith("Budget ## Injected heading --- tags: [evil] xxx")
+    assert len(title) == 200
+    assert not any(ord(c) < 32 or 127 <= ord(c) < 160 for c in title)
+
+
+def test_a_title_of_only_control_characters_leaves_the_entry_untitled(
+    controller: AppController,
+) -> None:
+    run_id = _transcribed_run(controller)
+    _summarizer(controller).notes = Notes("\x7f\x85", "## Summary\n\nOk.")
+
+    controller.summarize(run_id)
+
+    assert controller.runs()[0].notes.title is None
+
+
+class _Reentrant:
+    """A summarizer that asks for a second summary of the same run while it writes the first."""
+
+    def __init__(self, controller: AppController, run_id: str) -> None:
+        self.controller, self.run_id = controller, run_id
+        self.calls = 0
+        self.refusal = ""
+
+    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
+        del transcript, model
+        self.calls += 1
+        if self.calls == 1:
+            try:
+                self.controller.summarize(self.run_id)
+            except InvalidTransitionError as error:
+                self.refusal = str(error)
+        return Notes("T", "M")
+
+
+def test_only_one_summary_of_a_run_is_in_flight(controller: AppController) -> None:
+    run_id = _transcribed_run(controller)
+    summarizer = _Reentrant(controller, run_id)
+    controller._s = replace(controller._s, summarizer=summarizer)
+
+    controller.summarize(run_id)
+
+    assert summarizer.refusal == (
+        "Claude is already summarizing this recording; wait for it to finish."
+    )
+    assert summarizer.calls == 1
+    controller.summarize(run_id)  # the slot was released
+    assert summarizer.calls == 2
+
+
+def test_the_slot_is_released_when_claude_fails(controller: AppController) -> None:
+    run_id = _transcribed_run(controller)
+    _summarizer(controller).error = "Overloaded"
+    with pytest.raises(SummaryError):
+        controller.summarize(run_id)
+    _summarizer(controller).error = None
+
+    controller.summarize(run_id)
+
+    assert controller.runs()[0].notes.summary is not None
 
 
 def test_summarizing_needs_a_transcript(controller: AppController) -> None:

@@ -278,8 +278,8 @@ class Page:
     @ui.refreshable_method
     def detail(self) -> None:
         self.progress = None
-        views = self.guard(self.c.runs) or []
-        view = next((v for v in views if v.id == self.selected), None)
+        selected = self.selected
+        view = self.guard(lambda: self.c.run(selected)) if selected is not None else None
         if view is None:
             self.welcome()
             return
@@ -730,8 +730,7 @@ class Page:
         self.guard(lambda: self.c.abort(run_id))
 
     async def summarize(self, run_id: str) -> None:
-        if run_id in self.summarizing:
-            return
+        shown = run_id in self.summarizing  # a refused second press must not hide the first
         self.summarizing.add(run_id)
         self.detail.refresh()
         try:
@@ -742,7 +741,8 @@ class Page:
         else:
             self.notify_later("Summary ready.", kind="positive")
         finally:
-            self.summarizing.discard(run_id)
+            if not shown:
+                self.summarizing.discard(run_id)
         self.refresh_runs()
 
     def copy_transcript(self, run_id: str) -> None:

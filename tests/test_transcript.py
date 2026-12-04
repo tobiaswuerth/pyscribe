@@ -4,6 +4,7 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
+from pyscribe.domain import transcript
 from pyscribe.domain.transcript import (
     SpeakerTurn,
     Transcript,
@@ -152,3 +153,33 @@ def test_transcript_round_trips_through_json() -> None:
 
 def test_words_without_text_make_no_utterances() -> None:
     assert build_utterances([w(0.0, 0.5, "  "), w(0.5, 1.0, "")], [None, "A"]) == []
+
+
+def test_the_turn_overlapping_most_wins_even_if_another_ends_later() -> None:
+    turns = [turn(0.0, 10.0, "A"), turn(1.0, 11.0, "B")]
+
+    assert assign_speakers([w(0.5, 9.5, "x")], turns) == ["A"]
+
+
+def test_without_overlap_the_nearest_turn_wins_even_if_it_starts_later() -> None:
+    turns = [turn(3.0, 4.5, "A"), turn(5.2, 6.0, "B")]
+
+    assert assign_speakers([w(5.0, 5.0, "x")], turns) == ["B"]
+
+
+def test_each_word_compares_only_the_turns_near_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost driver: exact times per candidate turn, so a word must not scan every turn."""
+    made: list[object] = []
+
+    def counted(value: float) -> Fraction:
+        made.append(value)
+        return Fraction(value)
+
+    monkeypatch.setattr(transcript, "Fraction", counted)
+    turns = [turn(i, i + 0.5, "AB"[i % 2]) for i in range(2_000)]
+    words = [w(i + 0.1, i + 0.2, "x") for i in range(2_000)]
+
+    speakers = assign_speakers(words, turns)
+
+    assert speakers == ["AB"[i % 2] for i in range(2_000)]
+    assert len(made) <= 20 * len(words) + 2 * len(turns)  # scanning every turn: ~1000x more

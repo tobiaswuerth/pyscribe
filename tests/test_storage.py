@@ -280,3 +280,18 @@ def test_run_folder_names_that_are_all_taken_report_that_no_folder_is_left(
         "2026-11-26_09-30-00-3",
     ]
     assert len(created) == 999
+
+
+def test_one_run_is_read_by_its_id_and_is_none_once_gone(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id, _ = store.create_run_dir(CREATED)
+    assert store.entry(run_id) is None  # its recording.json is not written yet
+
+    store.save_info(_info(run_id))
+    entry = store.entry(run_id)
+    assert entry is not None
+    assert entry.info == _info(run_id)
+
+    store.delete_run(run_id)
+    assert store.entry(run_id) is None
+    assert store.entry("../" + run_id) is None

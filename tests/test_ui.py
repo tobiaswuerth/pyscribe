@@ -1,8 +1,9 @@
 """The page, driven like a user through NiceGUI's simulated browser."""
 
 import asyncio
+import threading
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState
-from pyscribe.domain.notes import RunNotes
+from pyscribe.domain.notes import RunNotes, SummaryModel
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hub import Access
@@ -35,6 +36,7 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import INFO_FILE, RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
+from pyscribe.summary.claude_cli import Notes
 from pyscribe.ui.controller import AppController, Services
 from pyscribe.ui.page import PAGE_SIZE, Page, device_marker
 
@@ -839,12 +841,35 @@ async def test_a_failing_device_search_is_reported(env: Env) -> None:
     await _until(lambda: env.user.notify.contains("audio service down"), deadline_s=10)
 
 
-async def test_a_second_summary_request_is_ignored_while_one_runs(env: Env) -> None:
+class _SlowSummarizer:
+    """Holds the first summary until released, like a Claude that takes a while."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.calls = 0
+
+    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
+        del transcript, model
+        self.calls += 1
+        self.started.set()
+        assert self.release.wait(timeout=10)
+        return Notes("T", "## Summary\n\nM")
+
+
+async def test_a_second_summary_request_is_refused_while_one_runs(env: Env) -> None:
     run_id = await _transcribed_recording(env)
+    slow = _SlowSummarizer()
+    env.controller._s = replace(env.controller._s, summarizer=slow)
+    first = asyncio.create_task(env.page.summarize(run_id))
+    await _until(slow.started.is_set, deadline_s=10)
 
-    await asyncio.gather(env.page.summarize(run_id), env.page.summarize(run_id))
+    await env.page.summarize(run_id)  # another window (or tab) pressing Summarize
 
-    assert len(env.summarizer.calls) == 1
+    assert env.user.notify.contains("already summarizing this recording")
+    slow.release.set()
+    await first
+    assert slow.calls == 1
     assert env.store.load_notes(run_id).summary is not None
 
 
@@ -914,3 +939,24 @@ async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
     await env.user.should_see("Hanging")
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()
+
+
+async def test_selecting_a_recording_reads_the_folder_once(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cost driver: recordings read from disk; the detail pane needs only the selected one."""
+    ids = _old_runs(env, 20)
+    reads: list[str] = []
+    load_info = env.store.load_info
+
+    def counted(run_id: str) -> RunInfo:
+        reads.append(run_id)
+        return load_info(run_id)
+
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    monkeypatch.setattr(env.store, "load_info", counted)
+    env.user.find(marker=f"run:{ids[-2]}").click()
+    await settle()
+
+    assert len(reads) <= len(ids) + 2  # the list once, then only the selected recording

@@ -10,14 +10,16 @@ import hmac
 import logging
 import os
 import shutil
-from collections.abc import Callable
+import threading
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
 import platformdirs
 import uvicorn
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from pyscribe import __version__
@@ -47,6 +49,7 @@ class _Worker:
         self.manager = manager
         self.now = now
         self.runner = runner
+        self._removing = threading.Lock()
 
     def health(self) -> dict[str, str]:
         return {"status": "ok"}
@@ -103,15 +106,22 @@ class _Worker:
 
     def delete(self, run_id: str) -> None:
         self.status(run_id)
-        self.remove(run_id)
+        if not self.remove(run_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No job {run_id}.")
 
-    def remove(self, run_id: str) -> None:
+    def remove(self, run_id: str) -> bool:
+        """Delete the job; False if a concurrent call already did."""
         self.manager.cancel(run_id)
         # The engine process holds the track files open until it has been stopped.
         if not self.manager.wait_finished(run_id, timeout=CANCEL_WAIT_S):
             raise HTTPException(status.HTTP_409_CONFLICT, "The job is still stopping; retry.")
-        shutil.rmtree(self.store.run_dir(run_id))
-        self.manager.forget(run_id)  # only now: a folder that could not be deleted is retried
+        with self._removing:
+            folder = self.store.run_dir(run_id)
+            if not folder.exists():
+                return False
+            shutil.rmtree(folder)
+            self.manager.forget(run_id)  # only now: a folder that could not be deleted is retried
+            return True
 
     def purge_old(self) -> None:
         now = self.now()
@@ -149,25 +159,31 @@ def create_app(
         msg = f"The worker needs a token; set {AUTH_ENV_VAR}."
         raise ValueError(msg)
 
-    def authorize(request: Request) -> None:
-        scheme, _, given = request.headers.get("authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not hmac.compare_digest(given.encode(), token.encode()):
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing or wrong worker token.")
-
     worker = _Worker(store, manager, now, runner)
-    guarded = [Depends(authorize)]
     job = f"{API}/jobs/{{run_id}}"
     app = FastAPI(title="PyScribe worker", version="1")
+
+    async def authorize(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        # Runs before routing parses (and spools) an upload body.
+        if request.url.path != f"{API}/health":
+            scheme, _, given = request.headers.get("authorization", "").partition(" ")
+            if scheme.lower() != "bearer" or not hmac.compare_digest(
+                given.encode(), token.encode()
+            ):
+                return JSONResponse(
+                    {"detail": "Missing or wrong worker token."}, status.HTTP_401_UNAUTHORIZED
+                )
+        return await call_next(request)
+
+    app.middleware("http")(authorize)
     app.add_api_route(f"{API}/health", worker.health, methods=["GET"])
-    app.add_api_route(
-        f"{API}/jobs", worker.create, methods=["POST"], status_code=201, dependencies=guarded
-    )
-    app.add_api_route(job, worker.status, methods=["GET"], dependencies=guarded)
-    app.add_api_route(
-        f"{job}/cancel", worker.cancel, methods=["POST"], status_code=202, dependencies=guarded
-    )
-    app.add_api_route(f"{job}/transcript", worker.transcript, methods=["GET"], dependencies=guarded)
-    app.add_api_route(job, worker.delete, methods=["DELETE"], status_code=204, dependencies=guarded)
+    app.add_api_route(f"{API}/jobs", worker.create, methods=["POST"], status_code=201)
+    app.add_api_route(job, worker.status, methods=["GET"])
+    app.add_api_route(f"{job}/cancel", worker.cancel, methods=["POST"], status_code=202)
+    app.add_api_route(f"{job}/transcript", worker.transcript, methods=["GET"])
+    app.add_api_route(job, worker.delete, methods=["DELETE"], status_code=204)
     return app
 
 

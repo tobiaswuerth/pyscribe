@@ -39,9 +39,12 @@ class FakeStream:
     device: AudioDevice
     on_block: BlockCallback
     active: bool = True
+    closed: bool = False
+    """Set by close() only; `active` also drops when a test unplugs the device."""
 
     def close(self) -> None:
         self.active = False
+        self.closed = True
 
     def emit(self, seconds: float, at: float, value: float = 0.5) -> None:
         """Deliver a block of `seconds` audio whose last sample was captured at `at`."""

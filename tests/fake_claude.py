@@ -1,11 +1,14 @@
 """Stands in for the `claude` command: answers like `claude -p --output-format json` would.
 
-FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, overloaded, empty or crash.
+FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, overloaded, empty, crash, hang (no
+answer, for the timeout) or an answer of the wrong shape: not_object (the JSON text in
+FAKE_CLAUDE_JSON), string_title, list_summary.
 """
 
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
@@ -19,12 +22,22 @@ seen = {
 if mode == "crash":
     sys.stderr.write("claude: fatal error\n")
     sys.exit(3)
+if mode == "hang":
+    time.sleep(8)
+    sys.exit(0)
+if mode == "not_object":
+    sys.stdout.write(os.environ["FAKE_CLAUDE_JSON"])
+    sys.exit(0)
 if mode == "not_logged_in":
     reply = {"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}
 elif mode == "overloaded":
     reply = {"is_error": True, "result": "Overloaded, retry later"}
 elif mode == "empty":
     reply = {"is_error": False, "structured_output": {"title": " ", "summary_markdown": ""}}
+elif mode == "string_title":
+    reply = {"structured_output": {"title": ["a", "b"], "summary_markdown": "M"}}
+elif mode == "list_summary":
+    reply = {"structured_output": {"title": "T", "summary_markdown": ["a", "b"]}}
 else:
     reply = {
         "is_error": False,

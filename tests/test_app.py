@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from fakes import FakeBackend, make_device
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from pyscribe import app as app_module
 from pyscribe.app import local_now, main
@@ -19,6 +20,7 @@ from pyscribe.ui.controller import AppController
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
 from pyscribe.ui.ports import Clipboard, Dialogs
+from pyscribe.ui.security import ContentSecurityPolicy
 
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
 
@@ -57,6 +59,7 @@ class Launch:
     settings: Path
     runs: list[tuple[Callable[[], None], dict[str, object]]] = field(default_factory=list)
     shutdown_handlers: list[Callable[[], None]] = field(default_factory=list)
+    middleware: list[type] = field(default_factory=list)
     pages: list[tuple[AppController, Dialogs, Clipboard]] = field(default_factory=list)
     rendered: int = 0
 
@@ -93,13 +96,30 @@ def launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Launch]:
     backend = FakeBackend(devices=[MIC])
     monkeypatch.setattr(app_module, "default_backend", lambda: backend)
     monkeypatch.setattr(app_module, "ui", SimpleNamespace(run=run))
+
+    def add_middleware(middleware: type, **_options: object) -> None:
+        started.middleware.append(middleware)
+
     monkeypatch.setattr(
-        app_module, "app", SimpleNamespace(on_shutdown=started.shutdown_handlers.append)
+        app_module,
+        "app",
+        SimpleNamespace(
+            on_shutdown=started.shutdown_handlers.append, add_middleware=add_middleware
+        ),
     )
     monkeypatch.setattr(app_module, "Page", RecordingPage)
     yield started
     for handler in started.shutdown_handlers:
         handler()
+
+
+@pytest.mark.parametrize("mode", ["window", "browser", "server"])
+def test_every_mode_serves_this_computer_only_and_no_remote_images(
+    launch: Launch, mode: str
+) -> None:
+    launch.start("--mode", mode)
+
+    assert set(launch.middleware) == {ContentSecurityPolicy, TrustedHostMiddleware}
 
 
 def test_the_local_clock_is_now_with_its_utc_offset() -> None:

@@ -3,7 +3,6 @@
 Core Audio shares input devices, so Teams or Zoom can use a microphone while PyScribe records it.
 """
 
-import logging
 import threading
 
 import numpy as np
@@ -15,7 +14,6 @@ from pyscribe.audio.owned import OwnedStream
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 
 _BUFFER_S = 0.02
-logger = logging.getLogger(__name__)
 
 
 class PortAudioBackend:

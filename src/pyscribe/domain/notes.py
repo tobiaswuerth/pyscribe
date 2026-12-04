@@ -5,6 +5,7 @@ while it records.
 """
 
 import json
+import unicodedata
 from datetime import datetime
 from typing import Literal
 
@@ -21,6 +22,12 @@ SUMMARY_MODELS: dict[SummaryModel, str] = {
     "sonnet": "Claude Sonnet (more thorough)",
 }
 TITLE_MAX = 200
+
+
+def clean_title(title: str) -> str:
+    """Make a title one line of plain text: whitespace collapsed, control characters removed."""
+    one_line = " ".join(title.split())
+    return "".join(c for c in one_line if unicodedata.category(c) != "Cc")
 
 
 class Summary(BaseModel):
@@ -47,12 +54,18 @@ def speaker_count(transcript: Transcript) -> int:
     return len({u.speaker for u in transcript.utterances})
 
 
+def _yaml(text: str) -> str:
+    """Quote a string for YAML front matter: a JSON string literal is valid YAML."""
+    return json.dumps(text, ensure_ascii=False)
+
+
 def markdown_note(
     *, title: str, info: RunInfo, transcript: Transcript | None, summary: Summary | None
 ) -> str:
     """Render the run as Markdown with YAML front matter, for Obsidian or any Markdown store."""
+    title = clean_title(title)
     front = [
-        f"title: {json.dumps(title, ensure_ascii=False)}",  # a JSON string is valid YAML
+        f"title: {_yaml(title)}",
         f"date: {info.created.isoformat()}",
         f'duration: "{format_duration(info.duration_s)}"',
     ]
@@ -60,8 +73,8 @@ def markdown_note(
         front += [
             f"speakers: {speaker_count(transcript)}",
             f"words: {word_count(transcript)}",
-            f"language: {transcript.language}",
-            f"model: {transcript.model}",
+            f"language: {_yaml(transcript.language)}",
+            f"model: {_yaml(transcript.model)}",
         ]
     front.append("tags: [pyscribe, transcript]")
     parts = ["---\n" + "\n".join(front) + "\n---", f"# {title}"]

@@ -125,8 +125,10 @@ def test_a_meter_whose_device_comes_back_moves_again(
     backend.fail_open.discard(MIC.id)
     monitor.revive()  # too soon: devices are not hammered with open attempts
     assert MIC.id in monitor.problems()
+    unplugged = backend.streams[MIC.id]
     clock.advance(RECONNECT_EVERY_S)
     monitor.revive()
+    assert unplugged.closed
     backend.streams[MIC.id].emit(0.02, at=clock.now(), value=0.1)
 
     assert monitor.problems() == {}

@@ -1,7 +1,9 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -69,31 +71,138 @@ def test_a_missing_claude_command_explains_how_to_install_it(
         ClaudeCli().summarize(TRANSCRIPT, "haiku")
 
 
+class _Spawned:
+    """A started program that answers at once."""
+
+    returncode = 0
+
+    def communicate(self, data: bytes = b"", timeout: float = 0) -> tuple[bytes, bytes]:
+        del data, timeout
+        reply = {"structured_output": {"title": "T", "summary_markdown": "M"}}
+        return json.dumps(reply).encode(), b""
+
+
 def test_the_command_found_on_the_path_runs_with_the_summary_arguments(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ran: list[list[str]] = []
 
-    def run(argv: list[str], **_options: object) -> subprocess.CompletedProcess[bytes]:
+    def spawn(argv: list[str], **_options: object) -> _Spawned:
         ran.append(argv)
-        reply = {"structured_output": {"title": "T", "summary_markdown": "M"}}
-        return subprocess.CompletedProcess(argv, 0, json.dumps(reply).encode(), b"")
+        return _Spawned()
 
     monkeypatch.setattr(shutil, "which", lambda _name: "/opt/example/claude")
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(claude_cli, "_spawn", spawn)
 
     assert ClaudeCli().summarize(TRANSCRIPT, "haiku") == Notes("T", "M")
     assert ran[0][:2] == ["/opt/example/claude", "-p"]
 
 
-def test_a_claude_that_takes_too_long_is_reported_with_the_wait(
+def _shim(folder: Path) -> list[str]:
+    """Write what an npm install gives: a script that starts the program, via a shell."""
+    python, fake = sys.executable, FAKE[1]
+    if os.name == "nt":
+        shim = folder / "claude.cmd"
+        shim.write_text(f'@"{python}" "{fake}" %*\r\n', encoding="utf-8")
+    else:
+        shim = folder / "claude.sh"
+        shim.write_text(f'#!/bin/sh\n"{python}" "{fake}" "$@"\n', encoding="utf-8")
+        shim.chmod(0o755)
+    return [str(shim)]
+
+
+@pytest.mark.parametrize("through_shim", [False, True], ids=["program", "shell-script"])
+def test_a_claude_that_takes_too_long_is_stopped_with_everything_it_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, through_shim: bool
+) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
+    monkeypatch.setattr(claude_cli, "TIMEOUT_S", 1.0)
+    command = _shim(tmp_path) if through_shim else FAKE
+    started = time.monotonic()
+
+    with pytest.raises(SummaryError, match=r"did not answer within 1 second; try again\."):
+        ClaudeCli(command).summarize(TRANSCRIPT, "haiku")
+
+    assert time.monotonic() - started < 5
+
+
+def test_the_wait_is_reported_in_minutes_from_one_minute_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def run(argv: list[str], **options: object) -> subprocess.CompletedProcess[bytes]:
-        raise subprocess.TimeoutExpired(argv, float(str(options["timeout"])))
+    def spawn(argv: list[str], **_options: object) -> subprocess.Popen[bytes]:
+        raise subprocess.TimeoutExpired(argv, 180.0)
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(claude_cli, "_spawn", spawn)
     monkeypatch.setattr(claude_cli, "TIMEOUT_S", 180.0)
 
     with pytest.raises(SummaryError, match=r"did not answer within 3 minutes; try again\."):
         ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+
+
+def test_posix_ends_the_whole_process_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    killed: list[tuple[int, int]] = []
+    monkeypatch.setattr(os, "kill", lambda pid, sig: killed.append((pid, sig)))
+
+    claude_cli._kill_posix(4242)
+
+    assert killed == [(-4242, 9)]
+
+
+def test_posix_ignores_a_group_that_is_already_gone(monkeypatch: pytest.MonkeyPatch) -> None:
+    def gone(_pid: int, _sig: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(os, "kill", gone)
+
+    claude_cli._kill_posix(4242)
+
+
+def test_windows_ends_the_whole_process_tree_with_taskkill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ran: list[list[str]] = []
+
+    def spawn(argv: list[str], **_options: object) -> _Spawned:
+        ran.append(argv)
+        return _Spawned()
+
+    monkeypatch.setattr(claude_cli, "_spawn", spawn)
+    monkeypatch.setenv("SYSTEMROOT", "C:\\Example")
+
+    claude_cli._kill_windows(4242)
+
+    [argv] = ran
+    assert Path(argv[0]).name == "taskkill.exe"
+    assert argv[1:] == ["/T", "/F", "/PID", "4242"]
+
+
+@pytest.mark.parametrize(
+    "answer", ["[]", "null", '"x"', "7", "true"], ids=["list", "null", "string", "int", "bool"]
+)
+def test_an_answer_that_is_not_an_object_is_reported_not_crashed_on(
+    answer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "not_object")
+    monkeypatch.setenv("FAKE_CLAUDE_JSON", answer)
+
+    with pytest.raises(SummaryError, match=r"unexpected answer.*try again"):
+        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+
+
+@pytest.mark.parametrize("mode", ["string_title", "list_summary"])
+def test_a_title_or_summary_that_is_not_text_is_reported(
+    mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", mode)
+
+    with pytest.raises(SummaryError, match=r"unexpected answer.*try again"):
+        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+
+
+def test_a_title_from_claude_is_one_clean_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "not_object")
+    title = "Budget\n## Injected\x7f heading"
+    reply = {"structured_output": {"title": title, "summary_markdown": "M"}}
+    monkeypatch.setenv("FAKE_CLAUDE_JSON", json.dumps(reply))
+
+    assert ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku").title == "Budget ## Injected heading"

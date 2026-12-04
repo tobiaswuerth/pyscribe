@@ -1,6 +1,17 @@
+import json
 from datetime import UTC, datetime
 
-from pyscribe.domain.notes import RunNotes, Summary, markdown_note, speaker_count, word_count
+import pytest
+
+from pyscribe.domain.notes import (
+    TITLE_MAX,
+    RunNotes,
+    Summary,
+    clean_title,
+    markdown_note,
+    speaker_count,
+    word_count,
+)
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance
 
@@ -41,8 +52,8 @@ def test_markdown_note_has_front_matter_summary_and_transcript() -> None:
         'duration: "1:02:05"\n'
         "speakers: 2\n"
         "words: 5\n"
-        "language: de\n"
-        "model: german-turbo\n"
+        'language: "de"\n'
+        'model: "german-turbo"\n'
         "tags: [pyscribe, transcript]\n"
         "---\n"
         "\n"
@@ -72,3 +83,60 @@ def test_a_note_without_transcript_or_summary_says_so() -> None:
 
 def test_notes_default_to_no_title_and_no_summary() -> None:
     assert RunNotes() == RunNotes(title=None, summary=None)
+
+
+def _front_matter(note: str) -> dict[str, str]:
+    block = note.split("---\n")[1]
+    return dict(line.split(": ", 1) for line in block.splitlines())
+
+
+@pytest.mark.parametrize(
+    ("value", "key"),
+    [
+        ("x\ninjected: true", "model"),
+        ("org/name: v3", "model"),
+        ("[a", "model"),
+        ("no", "language"),
+        ("x\ninjected: true", "language"),
+    ],
+)
+def test_front_matter_values_are_json_string_literals(value: str, key: str) -> None:
+    transcript = TRANSCRIPT.model_copy(update={key: value})
+
+    front = _front_matter(
+        markdown_note(title="Call", info=INFO, transcript=transcript, summary=None)
+    )
+
+    assert front[key] == json.dumps(value, ensure_ascii=False)
+    assert json.loads(front[key]) == value
+    assert set(front) == {
+        "title",
+        "date",
+        "duration",
+        "speakers",
+        "words",
+        "language",
+        "model",
+        "tags",
+    }
+
+
+def test_clean_title_makes_one_line_without_control_characters() -> None:
+    dirty = "Budget" + chr(10) + "## Injected" + chr(127) + chr(133) + "  heading" + chr(0)
+
+    assert clean_title(dirty) == "Budget ## Injected heading"
+    assert clean_title(" " + chr(127) + " ") == ""
+
+
+def test_the_note_heading_and_front_matter_use_the_clean_title() -> None:
+    note = markdown_note(
+        title="Budget\n## Injected\n\n---\ntags: [evil]",
+        info=INFO,
+        transcript=None,
+        summary=None,
+    )
+
+    assert note.count("\n## ") == 1  # only the Transcript heading
+    assert note.startswith('---\ntitle: "Budget ## Injected --- tags: [evil]"\n')
+    assert "# Budget ## Injected --- tags: [evil]\n" in note
+    assert TITLE_MAX == 200

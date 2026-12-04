@@ -59,7 +59,7 @@ class SettingsStore:
         if not self.path.exists():
             return Settings()
         try:
-            return Settings.model_validate_json(self.path.read_text(encoding="utf-8"))
+            return Settings.model_validate_json(self.path.read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError, ValidationError) as error:
             msg = f"Cannot read settings file {self.path}: {error}\nFix it or delete it to reset."
             raise SettingsError(msg) from error
