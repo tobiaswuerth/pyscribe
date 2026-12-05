@@ -1,6 +1,7 @@
 """Audio devices as the UI and recorder see them."""
 
 import math
+from collections.abc import Sequence
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
@@ -32,6 +33,26 @@ class AudioDevice(BaseModel):
 
 def device_id(kind: DeviceKind, name: str) -> str:
     return f"{kind}:{name}"
+
+
+def distinct_ids[T](found: Sequence[tuple[AudioDevice, T]]) -> list[tuple[AudioDevice, T]]:
+    """Give devices that share a kind and a name distinct ids, by numbering the later ones.
+
+    Two identical USB microphones are listed under one name by some audio systems; without this
+    only the first could ever be selected. The first keeps the plain id, so every stored choice
+    of a device that has no twin keeps working.
+    """
+    taken: set[str] = set()
+    result: list[tuple[AudioDevice, T]] = []
+    for device, handle in found:
+        number, candidate = 1, device
+        while candidate.id in taken:
+            number += 1
+            name = f"{device.name} ({number})"
+            candidate = device.model_copy(update={"name": name, "id": device_id(device.kind, name)})
+        taken.add(candidate.id)
+        result.append((candidate, handle))
+    return result
 
 
 def meter_level(rms: float, *, floor_db: float = -60.0) -> float:

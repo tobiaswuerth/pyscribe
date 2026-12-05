@@ -22,6 +22,7 @@ def _response(status: int) -> httpx2.Response:
     [
         (None, Access.GRANTED),
         (GatedRepoError("gated", response=_response(403)), Access.TERMS_NOT_ACCEPTED),
+        (GatedRepoError("invalid token", response=_response(401)), Access.REJECTED),
         (RepositoryNotFoundError("no access", response=_response(401)), Access.REJECTED),
     ],
 )

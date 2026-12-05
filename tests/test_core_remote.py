@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from fakes import wait_until
 
+from pyscribe import __version__
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript
@@ -25,12 +26,21 @@ Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
 class _Wire:
-    """A client whose requests go to `handler` and are remembered."""
+    """A client whose requests go to `handler` and are remembered.
 
-    def __init__(self, handler: Handler) -> None:
+    The question a runner asks about the worker before an upload is answered by `health` and kept
+    apart, so that the handler only sees the job's own requests.
+    """
+
+    def __init__(self, handler: Handler, health: Handler | None = None) -> None:
         self.requests: list[httpx2.Request] = []
+        self.health_requests: list[httpx2.Request] = []
+        answer_health = health or (lambda _request: httpx2.Response(200, json={"status": "ok"}))
 
         def record(request: httpx2.Request) -> httpx2.Response:
+            if request.url.path == "/v1/health":
+                self.health_requests.append(request)
+                return answer_health(request)
             self.requests.append(request)
             return handler(request)
 
@@ -213,15 +223,10 @@ def run(tmp_path: Path) -> tuple[Path, RunInfo]:
     return tmp_path, info
 
 
-@pytest.mark.parametrize(
-    "handler",
-    [_unreachable, lambda _request: httpx2.Response(201, content=b"<html>proxy</html>")],
-    ids=["unreachable", "not the worker"],
-)
 def test_a_worker_that_cannot_take_the_job_is_reported_and_the_client_closed(
-    handler: Handler, run: tuple[Path, RunInfo]
+    run: tuple[Path, RunInfo],
 ) -> None:
-    wire = _Wire(handler)
+    wire = _Wire(_unreachable)
     runner = RemoteRunner(URL, "fixture-token", client=lambda: wire.client)
 
     with pytest.raises(RemoteError, match=rf"Cannot reach the remote worker at {URL}/v1: "):
@@ -704,3 +709,211 @@ def test_a_reference_that_is_not_a_job_of_this_worker_is_not_released() -> None:
 
     assert released is False
     assert wire.requests == []
+
+
+# Abort, interrupting what is in flight ------------------------------------------------------
+
+
+def test_an_upload_aborted_on_its_way_stops_reading_the_files_and_lets_go_of_them(
+    run: tuple[Path, RunInfo],
+) -> None:
+    directory, info = run
+    track = directory / info.tracks[0].file
+    track.write_bytes(b"x" * 1_000_000)
+    cancel = CancelSignal()
+
+    def abort_while_the_worker_answers(_request: httpx2.Request) -> httpx2.Response:
+        cancel.set()  # Abort comes after the question and before the body is read
+        return httpx2.Response(200, json={"status": "ok"})
+
+    def never_gets_a_body(_request: httpx2.Request) -> httpx2.Response:
+        pytest.fail("the body was sent although the job was aborted")
+
+    wire = _Wire(never_gets_a_body, abort_while_the_worker_answers)
+
+    with pytest.raises(RemoteError, match="aborted"):
+        _start(wire, run, cancel)
+
+    wait_until(lambda: _renamable(track))
+
+
+def _renamable(path: Path) -> bool:
+    try:
+        path.rename(path.with_name("renamed.flac"))
+    except OSError:
+        return False
+    return True
+
+
+def test_an_upload_that_was_aborted_before_it_began_sends_nothing(
+    run: tuple[Path, RunInfo],
+) -> None:
+    cancel = CancelSignal()
+    cancel.set()
+    wire = _Wire(lambda _request: CREATED)
+
+    with pytest.raises(RemoteError, match="aborted"):
+        _start(wire, run, cancel)
+
+    assert wire.requests == []
+    assert wire.health_requests == []
+
+
+def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer() -> None:
+    cancel = CancelSignal()
+    slow = threading.Event()
+    asking = threading.Event()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            asking.set()
+            slow.wait(30)
+        return httpx2.Response(202)
+
+    wire = _Wire(handler)
+    job = RemoteJob(wire.client, JOB_URL, cancel)
+    polled: list[object] = []
+    poller = threading.Thread(target=lambda: polled.append(job.poll(0.0)))
+    poller.start()
+    assert asking.wait(30)
+
+    cancel.set()
+    poller.join(5)
+    returned = not poller.is_alive()
+    slow.set()
+    poller.join(30)
+
+    assert returned
+    assert polled == [None]
+    assert not job.finished
+
+
+# What the worker says about itself ------------------------------------------------------------
+
+
+def _health(**fields: object) -> Handler:
+    return lambda _request: httpx2.Response(200, json={"status": "ok", **fields})
+
+
+def test_a_worker_without_a_hugging_face_token_refuses_speaker_separation_before_the_upload(
+    run: tuple[Path, RunInfo],
+) -> None:
+    wire = _Wire(lambda _request: CREATED, _health(version=__version__, hf_token=False))
+    runner = RemoteRunner(URL, "fixture-token", client=lambda: wire.client)
+
+    with pytest.raises(RemoteError, match="no Hugging Face token") as refused:
+        runner.start(*run, TranscriptionOptions(diarize=True), CancelSignal())
+
+    assert "RemoteError" not in str(refused.value)
+    assert wire.requests == []  # nothing was uploaded
+    assert wire.client.is_closed
+
+
+@pytest.mark.parametrize(
+    ("health", "diarize"),
+    [
+        (_health(hf_token=False), False),
+        (_health(hf_token=True), True),
+        (_health(), True),  # an older worker does not say
+        (_unreachable, True),
+        (lambda _request: httpx2.Response(200, content=b"<html>"), True),
+    ],
+    ids=["no speakers", "has a token", "does not say", "unreachable", "not json"],
+)
+def test_the_upload_goes_ahead_unless_the_worker_says_it_lacks_a_token(
+    health: Handler, run: tuple[Path, RunInfo], *, diarize: bool
+) -> None:
+    wire = _Wire(lambda _request: CREATED, health)
+    runner = RemoteRunner(URL, "fixture-token", client=lambda: wire.client)
+
+    job = runner.start(*run, TranscriptionOptions(diarize=diarize), CancelSignal())
+
+    assert job.reference == JOB_URL
+
+
+@pytest.mark.parametrize(
+    ("worker", "app", "expected"),
+    [
+        ("2.0.0", "2.0.0", ""),
+        ("2.0.0", "2.1.0", "The worker runs PyScribe 2.0.0, this app 2.1.0: update the worker."),
+        (
+            "",
+            "2.1.0",
+            "The worker runs PyScribe an older version, this app 2.1.0: update the worker.",
+        ),
+        ("2.2.0", "2.1.0", "The worker runs PyScribe 2.2.0, this app 2.1.0: update this app."),
+        (
+            "2.2.0rc1",
+            "2.1.0",
+            "The worker runs PyScribe 2.2.0rc1, this app 2.1.0: update the older of the two.",
+        ),
+    ],
+)
+def test_a_version_mismatch_names_the_side_to_update(worker: str, app: str, expected: str) -> None:
+    assert remote.update_hint(worker, app) == expected
+
+
+def test_a_job_the_worker_cannot_parse_says_which_side_to_update(run: tuple[Path, RunInfo]) -> None:
+    detail = "1 validation error for Manifest\noptions.model\n  Value error, Unknown model preset"
+
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(422, json={"detail": detail})
+
+    wire = _Wire(handler, _health(version="1.0.0"))
+
+    with pytest.raises(RemoteError) as refused:
+        _start(wire, run)
+
+    message = str(refused.value)
+    assert "HTTP 422" in message
+    assert "update the worker" in message
+    assert '{"detail"' not in message  # the text of the answer, not its JSON wrapping
+
+
+def test_the_body_of_a_proxy_error_page_is_shortened(run: tuple[Path, RunInfo]) -> None:
+    page = "<html>" + "bad gateway " * 500 + "</html>"
+    wire = _Wire(lambda _request: httpx2.Response(502, text=page))
+
+    with pytest.raises(RemoteError) as refused:
+        _start(wire, run)
+
+    assert len(str(refused.value)) < 400
+    assert str(refused.value).count("...") == 1
+
+
+def test_an_ok_answer_that_is_no_job_says_the_address_is_not_a_worker(
+    run: tuple[Path, RunInfo],
+) -> None:
+    wire = _Wire(lambda _request: httpx2.Response(201, content=b"<html>proxy</html>"))
+
+    with pytest.raises(RemoteError, match="not a PyScribe worker"):
+        _start(wire, run)
+
+    assert wire.client.is_closed
+
+
+def test_a_status_from_a_newer_worker_is_reported_with_the_side_to_update() -> None:
+    wire = _Wire(lambda _request: httpx2.Response(200, json={"state": "paused"}))
+    job = RemoteJob(wire.client, JOB_URL, update_hint="Update this app.")
+
+    with pytest.raises(RemoteError, match=r"does not understand.*Update this app"):
+        job.poll(0.0)
+
+
+def test_the_runner_quiets_the_http_library_which_logs_every_poll() -> None:
+    logging.getLogger("httpx2").setLevel(logging.NOTSET)
+
+    RemoteRunner(URL, "fixture-token")
+
+    assert logging.getLogger("httpx2").level == logging.WARNING
+
+
+def test_a_status_answered_by_a_server_error_counts_as_an_outage_and_is_asked_again() -> None:
+    answers = [httpx2.Response(502, text="bad gateway"), _status(JobState.QUEUED)]
+    wire = _Wire(lambda _request: answers.pop(0))
+    job = RemoteJob(wire.client, JOB_URL)
+
+    assert job.poll(0.0) is None
+    assert job.poll(0.0) == Progress("Waiting on the remote worker", 0.0)
+
+    assert not job.finished

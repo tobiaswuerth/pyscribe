@@ -13,6 +13,7 @@ import nox
 import pytest
 
 from pyscribe.domain.transcription import PRESETS
+from pyscribe.engine.process import TELEMETRY_OFF
 from pyscribe.jobs.protocol import DEFAULT_PORT
 from tools.checks import CHECKS
 
@@ -239,6 +240,15 @@ def test_dependabot_leaves_the_pytorch_packages_to_the_pytorch_indexes() -> None
     assert held_back <= ignored, f"add {sorted(held_back - ignored)} to dependabot's ignore list"
 
 
+def test_sessions_that_load_the_ml_libraries_turn_their_telemetry_off_like_the_engine() -> None:
+    """smoke, bench and the models tests load the libraries outside the engine process."""
+    noxfile = importlib.import_module("noxfile")
+    source = (ROOT / "noxfile.py").read_text(encoding="utf-8")
+
+    assert noxfile.TELEMETRY_OFF == TELEMETRY_OFF
+    assert source.count("| TELEMETRY_OFF") == 3, "smoke, bench and _models_env add TELEMETRY_OFF"
+
+
 def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() -> None:
     importlib.import_module("noxfile")  # registers the sessions
     workflow = _text(".github", "workflows", "highest.yml")
@@ -249,8 +259,18 @@ def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() ->
     assert "nox -s highest" in workflow
 
 
+def test_the_real_models_run_weekly_with_their_downloads_cached() -> None:
+    importlib.import_module("noxfile")  # registers the sessions
+    workflow = _text(".github", "workflows", "highest.yml")
+
+    assert "models" in nox.registry.get()
+    assert "models" not in (nox.options.sessions or ())  # it downloads about 0.8 GB
+    assert ".nox/models-cache" in workflow
+    assert importlib.import_module("noxfile").MODELS_CACHE.as_posix().endswith(".nox/models-cache")
+
+
 def test_every_script_keeps_the_line_breaks_of_its_description_in_the_help() -> None:
-    for script in sorted((ROOT / "scripts").glob("*.py")):
+    for script in sorted(ROOT.glob("scripts/*.py")) + sorted(ROOT.glob("hardware/*.py")):
         calls = [
             node
             for node in ast.walk(ast.parse(script.read_text(encoding="utf-8")))
@@ -268,3 +288,55 @@ def test_what_tools_and_editors_write_into_the_folder_is_ignored() -> None:
 
     wanted = {".claude/", ".idea/", ".DS_Store", "build/", "*.egg-info/", ".env", ".venv/", ".nox/"}
     assert wanted <= ignored, f"add {sorted(wanted - ignored)} to .gitignore"
+
+
+@pytest.mark.parametrize("workflow", ["ci.yml", "highest.yml"])
+def test_every_workflow_step_runs_in_bash_on_every_os(workflow: str) -> None:
+    """Windows runners default to PowerShell, where "$SESSION" is not the environment variable."""
+    text = _text(".github", "workflows", workflow).replace("\r\n", "\n")
+
+    assert re.search(r"^defaults:\n  run:\n    shell: bash\b", text, re.MULTILINE), (
+        f"give {workflow} defaults: run: shell: bash"
+    )
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job"), [("ci.yml", "checks"), ("ci.yml", "tests"), ("highest.yml", "highest")]
+)
+def test_linux_jobs_that_import_soundcard_start_a_sound_server_first(
+    workflow: str, job: str
+) -> None:
+    """The soundcard library connects to PulseAudio when imported; the runners have none."""
+    text = _text(".github", "workflows", workflow).replace("\r\n", "\n")
+    jobs = re.split(r"^  (?=[a-z-]+:\n)", text, flags=re.MULTILINE)
+    [found] = [j for j in jobs if j.startswith(f"{job}:")]
+
+    assert "pulseaudio --start" in found, f"start a PulseAudio server in {workflow}'s {job} job"
+
+
+@pytest.mark.parametrize("session", ["alone", "lowest"])
+@pytest.mark.parametrize("os_name", ["windows-latest", "macos-latest"])
+def test_ci_runs_the_sessions_that_depend_on_the_platform_on_every_os(
+    session: str, os_name: str
+) -> None:
+    ci = _text(".github", "workflows", "ci.yml")
+
+    assert f"- {{os: {os_name}, session: {session}}}" in ci
+    assert "runs-on: ${{ matrix.os }}" in ci
+
+
+def test_two_quick_pushes_release_one_after_the_other_and_tag_the_published_commit() -> None:
+    ci = _text(".github", "workflows", "ci.yml")
+    jobs = re.split(r"^  (?=[a-z-]+:\n)", ci, flags=re.MULTILINE)
+    release_jobs = [
+        j for j in jobs if j.startswith(("release-plan:", "publish:", "github-release:"))
+    ]
+
+    assert len(release_jobs) == 3
+    for job in release_jobs:
+        assert re.search(
+            r"concurrency:\s+group: release[^\n]*\n\s+cancel-in-progress: false", job
+        ), job
+    assert "skip-existing: true" in ci
+    assert "git log --first-parent --reverse -G" in ci, "tag the commit whose build is on PyPI"
+    assert '--target "$target"' in ci

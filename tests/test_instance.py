@@ -1,10 +1,18 @@
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-from pyscribe.storage.instance import AlreadyRunningError, hold_instance_lock
+from pyscribe.storage.instance import (
+    FOLDER_LOCK,
+    AlreadyRunningError,
+    FolderLock,
+    hold_folder_lock,
+    hold_instance_lock,
+    hold_lock,
+)
 
 
 def test_a_second_instance_with_the_same_settings_is_refused(tmp_path: Path) -> None:
@@ -21,10 +29,10 @@ def test_a_second_instance_with_the_same_settings_is_refused(tmp_path: Path) -> 
 
 
 def test_the_message_for_a_refused_lock_can_be_given_by_the_caller(tmp_path: Path) -> None:
-    held = hold_instance_lock(tmp_path / "worker.json")
+    held = hold_lock(tmp_path / "worker.lock", already_running="unused")
 
     with pytest.raises(AlreadyRunningError) as refused:
-        hold_instance_lock(tmp_path / "worker.json", already_running="Another worker is here.")
+        hold_lock(tmp_path / "worker.lock", already_running="Another worker is here.")
 
     assert str(refused.value) == "Another worker is here."
     held.close()
@@ -106,3 +114,77 @@ def test_a_refused_lock_means_another_instance_and_frees_the_file(
 
     # Windows refuses to delete a file that is still open
     settings.with_suffix(".lock").unlink()
+
+
+def test_a_second_instance_on_the_same_save_folder_is_refused_whatever_its_settings(
+    tmp_path: Path,
+) -> None:
+    save_dir = tmp_path / "Recordings"
+    hold_instance_lock(tmp_path / "a.json").close()
+
+    first = hold_folder_lock(save_dir)
+    with pytest.raises(AlreadyRunningError, match=r"Another PyScribe already uses the folder .*"):
+        hold_folder_lock(save_dir)
+    other_folder = hold_folder_lock(tmp_path / "Elsewhere")
+
+    first.close()
+    hold_folder_lock(save_dir).close()
+    other_folder.close()
+    assert (save_dir / FOLDER_LOCK).exists()
+    assert FOLDER_LOCK.startswith(".")  # not a run, and out of the way in the folder
+
+
+def test_the_folder_lock_moves_to_a_new_folder_and_frees_the_old_one(tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    lock = FolderLock(first)
+
+    with lock.moving(second):
+        pass
+
+    assert lock.folder == second
+    hold_folder_lock(first).close()  # free again
+    with pytest.raises(AlreadyRunningError, match="Another PyScribe"):
+        hold_folder_lock(second)
+    lock.close()
+
+
+def test_a_folder_another_pyscribe_uses_is_refused_and_the_old_lock_kept(tmp_path: Path) -> None:
+    first, taken = tmp_path / "first", tmp_path / "taken"
+    lock, other = FolderLock(first), hold_folder_lock(taken)
+
+    with pytest.raises(AlreadyRunningError, match=f"uses the folder {re.escape(str(taken))}"):
+        lock.moving(taken).__enter__()
+
+    assert lock.folder == first
+    with pytest.raises(AlreadyRunningError):
+        hold_folder_lock(first)
+    other.close()
+    lock.close()
+
+
+def test_a_failed_change_inside_the_move_keeps_the_old_lock(tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    lock = FolderLock(first)
+
+    full = "disk full"
+    with pytest.raises(OSError, match=full), lock.moving(second):
+        raise OSError(full)
+
+    assert lock.folder == first
+    hold_folder_lock(second).close()  # the new folder was let go
+    with pytest.raises(AlreadyRunningError):
+        hold_folder_lock(first)
+    lock.close()
+
+
+def test_moving_to_the_folder_already_locked_keeps_its_lock(tmp_path: Path) -> None:
+    folder = tmp_path / "runs"
+    lock = FolderLock(folder)
+
+    with lock.moving(folder):
+        pass
+
+    with pytest.raises(AlreadyRunningError):
+        hold_folder_lock(folder)
+    lock.close()
+    hold_folder_lock(folder).close()

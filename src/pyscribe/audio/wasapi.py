@@ -9,7 +9,7 @@ import pyaudiowpatch as pa
 from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock, device_errors
 from pyscribe.audio.mixdown import downmix
 from pyscribe.audio.owned import OwnedStream
-from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
+from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id, distinct_ids
 
 _LOOPBACK_SUFFIX = " [Loopback]"
 _BUFFER_S = 0.02
@@ -93,4 +93,4 @@ class WasapiBackend:
                 channels=int(info["maxInputChannels"]),
             )
             found.append((device, index))
-        return found
+        return distinct_ids(found)

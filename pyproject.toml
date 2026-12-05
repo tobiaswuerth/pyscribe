@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "2.0.0"
+version = "2.1.0"
 description = "Record microphones and system audio, transcribe meetings on your own machine, summarize with Claude."
 readme = "README.md"
 license = "MIT"
@@ -34,7 +34,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "av>=14",
+    "av>=14.1",  # av.stream.Disposition tells a video from an audio file's cover art
     "ctranslate2>=4.9",
     "fastapi>=0.165",
     "httpx2>=2.16",
@@ -148,10 +148,10 @@ url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
 [tool.vulture]
-paths = ["src", "tests", "tools", "scripts"]
+paths = ["src", "tests", "tools", "scripts", "hardware"]
 min_confidence = 60
-# Used by reference, not by name: pydantic and pytest hooks, Protocol parameters, the audio
-# backends loaded per OS (audio/platform.py) and engine test targets loaded by dotted path.
+# Used by reference, not by name: pydantic and pytest hooks and Protocol parameters. Other names
+# go into tests/vulture_whitelist.py with a reason.
 ignore_names = [
     "model_config",
     "cls",
@@ -160,15 +160,6 @@ ignore_names = [
     "numframes",
     "samplerate",
     "blocksize",
-    "*Backend",
-    "echo",
-    "say_device",
-    "boom",
-    "hang",
-    "die",
-    "should_exit",
-    "event_hooks",
-    "exitstatus",
 ]
 ignore_decorators = ["@field_validator", "@model_validator", "@pytest.fixture"]
 
@@ -208,6 +199,10 @@ runtime-evaluated-decorators = ["dataclasses.dataclass"]
     "INP001", # scripts are run by path
     "T201",   # scripts report to stdout
 ]
+"hardware/**" = [
+    "INP001", # scripts are run by path
+    "T201",   # scripts report to stdout
+]
 "typings/**" = [
     "N816", # stubs must use the third-party library's own constant names (paWASAPI, ...)
     "A002", # ... and its own keyword names (format=, input=)
@@ -223,17 +218,18 @@ ban-relative-imports = "all"
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "scripts", "tools", "noxfile.py"]
-mypy_path = ["typings", "scripts"]
+files = ["src", "tests", "scripts", "hardware", "tools", "noxfile.py"]
+mypy_path = ["typings", "scripts", "hardware"]
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["scripts", "."]
-addopts = "-q --strict-markers -m 'not audio_devices'"
+pythonpath = ["scripts", "hardware", "."]
+addopts = "-q --strict-markers -m 'not audio_devices and not models'"
 markers = [
     "audio_devices: needs real or virtual audio devices; CI runs these in its audio job",
+    "models: runs the real ML libraries on CPU with tiny models; `nox -s models` and the weekly job",
 ]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
@@ -247,7 +243,7 @@ filterwarnings = [
 
 [tool.coverage.run]
 branch = true
-source = ["pyscribe", "tools"]
+source = ["pyscribe", "tools", "scripts"]
 concurrency = ["thread", "multiprocessing"]
 parallel = true
 patch = ["subprocess"]
@@ -283,14 +279,9 @@ source_modules = [
     "pyscribe.worker",
     "pyscribe.jobs",
     "pyscribe.audio",
+    "pyscribe.summary",
     "pyscribe.storage",
     "pyscribe.domain",
 ]
 forbidden_modules = ["torch", "torchaudio", "faster_whisper", "ctranslate2", "pyannote", "onnx_asr", "transformers"]
 allow_indirect_imports = false
-
-[[tool.importlinter.contracts]]
-name = "Domain is pure"
-type = "forbidden"
-source_modules = ["pyscribe.domain"]
-forbidden_modules = ["nicegui", "pyaudiowpatch", "soundfile", "av", "httpx2", "fastapi", "uvicorn", "webview", "numpy"]

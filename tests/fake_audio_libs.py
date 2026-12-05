@@ -134,8 +134,8 @@ class FakePyAudio:
             raise self._world.error
         return len(self._world.devices)
 
-    def get_device_info_by_index(self, index: int) -> dict[str, Any]:
-        return self._world.devices[index]
+    def get_device_info_by_index(self, device_index: int) -> dict[str, Any]:
+        return self._world.devices[device_index]
 
     def open(self, *, stream_callback: Callable[..., object], **kwargs: object) -> FakePaStream:
         stream = FakePaStream(stream_callback, fail_stop=self._world.fail_stop)

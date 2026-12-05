@@ -1,8 +1,10 @@
 import json
+import socket
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import huggingface_hub
 import pytest
 import uvicorn
 from fake_core import ScriptedJob, ScriptedRunner
@@ -10,17 +12,26 @@ from fakes import wait_until
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from pyscribe import __version__
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.protocol import AUTH_ENV_VAR
+from pyscribe.jobs.protocol import AUTH_ENV_VAR, DEFAULT_PORT
 from pyscribe.storage.runs import RunStore
 from pyscribe.worker import server
-from pyscribe.worker.server import create_app, main
+from pyscribe.worker.server import create_app, ensure_port_is_free, main
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
 HEADERS = {"Authorization": f"Bearer {AUTH}"}
+
+
+@pytest.fixture(autouse=True)
+def _port_is_not_probed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the probe of the port: these tests never listen, whatever runs on this computer."""
+    monkeypatch.setattr(server, "ensure_port_is_free", lambda _host, _port: None)
+
+
 MANIFEST = json.dumps({"options": {}, "tracks": ["01-mic.flac"]})
 
 
@@ -187,7 +198,7 @@ def test_starting_the_worker_without_a_token_says_which_variable_to_set(
         main(["--data-dir", str(tmp_path)])
 
     assert stopped.value.code == 2
-    assert f"Set the {AUTH_ENV_VAR} environment variable" in capsys.readouterr().err
+    assert f"set {AUTH_ENV_VAR}" in capsys.readouterr().err
 
 
 def test_a_restarted_worker_fails_the_jobs_a_crash_left_running_as_of_now(
@@ -211,3 +222,94 @@ def test_a_restarted_worker_fails_the_jobs_a_crash_left_running_as_of_now(
     assert answer["state"] == "failed"
     finished = datetime.fromisoformat(str(answer["finished_at"]))
     assert before - timedelta(seconds=1) <= finished <= datetime.now(UTC)
+    assert "remote worker was restarted" in str(answer["error"])  # not "PyScribe was closed"
+
+
+# The command line and what the worker says about itself --------------------------------------
+
+
+def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one(
+    tmp_path: Path,
+) -> None:
+    store = RunStore(tmp_path)
+    manager = JobManager(store, now=lambda: NOW)
+
+    with pytest.raises(ValueError, match=r"at least 16 characters.*secrets\.token_urlsafe"):
+        create_app(store, manager, "short", now=lambda: NOW)
+
+    create_app(store, manager, "a" * 16, now=lambda: NOW)  # exactly long enough
+
+
+def test_starting_the_worker_with_a_short_token_exits_and_says_what_to_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(AUTH_ENV_VAR, "1234")
+
+    with pytest.raises(SystemExit) as stopped:
+        main(["--data-dir", str(tmp_path)])
+
+    assert stopped.value.code == 2
+    assert "secrets.token_urlsafe" in capsys.readouterr().err
+    assert not (tmp_path / "worker.lock").exists()  # nothing was started
+
+
+@pytest.mark.parametrize("port", ["0", "65536", "99999", "-1", "http", ""])
+def test_a_port_that_is_not_one_is_refused_by_the_parser(
+    port: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
+
+    with pytest.raises(SystemExit) as stopped:
+        main(["--data-dir", str(tmp_path), "--port", port])
+
+    assert stopped.value.code == 2
+    assert "from 1 to 65535" in capsys.readouterr().err
+
+
+def test_a_port_in_use_is_reported_with_the_option_to_change_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
+    monkeypatch.setattr(server, "ensure_port_is_free", ensure_port_is_free)
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+
+        with pytest.raises(SystemExit) as stopped:
+            main(["--data-dir", str(tmp_path), "--port", str(port)])
+
+    message = capsys.readouterr().err
+    assert stopped.value.code == 2
+    assert f"Port {port} on 127.0.0.1 is not available" in message
+    assert "Choose another with --port" in message
+
+
+def test_the_worker_version_and_help_name_the_worker_and_its_defaults(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        main(["--version"])
+    assert capsys.readouterr().out.startswith("pyscribe-worker ")
+
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "Default: 127.0.0.1" in help_text
+    assert f"Default: {DEFAULT_PORT}" in help_text
+    assert "Where uploaded jobs are kept" in help_text
+    assert "worker" in help_text.split("--data-dir", 1)[1]  # its default folder is shown
+
+
+@pytest.mark.parametrize("stored", [None, "hf_fictional"])
+def test_health_tells_the_version_and_whether_the_worker_has_a_hugging_face_token(
+    tmp_path: Path, stored: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: stored)
+    store = RunStore(tmp_path)
+    manager = JobManager(store, now=lambda: NOW)
+    app = create_app(store, manager, AUTH, now=lambda: NOW)
+
+    answer = TestClient(app).get("/v1/health").json()  # needs no token
+
+    assert answer == {"status": "ok", "version": __version__, "hf_token": stored is not None}

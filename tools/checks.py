@@ -15,22 +15,62 @@ PACKAGE = "pyscribe"
 SKIPPED = {"__pycache__", "recordings", "build", "dist"}
 """Folders never checked, besides hidden ones (.venv, .git, .nox, caches)."""
 SUPPRESSION = re.compile(
-    r"#\s*(?P<keyword>(?:ruff:\s*|flake8:\s*)?noqa|type:\s*ignore|pyright:\s*ignore"
-    r"|pragma:\s*no\s*(?:cover|branch)|mypy:\s*ignore-errors|fmt:\s*(?:off|skip)|nosec)\b"
+    r"#\s*(?P<keyword>(?:ruff:\s*|flake8:\s*)?noqa|type:\s*ignore|pyright:\s*[a-z]+"
+    r"|pragma:?\s*no\s*(?:cover|branch)|mypy:\s*[a-z][a-z-]*|fmt:\s*(?:off|skip)|nosec)\b"
     r"(?P<detail>:\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*|\[[^\]]*\])?",
     re.IGNORECASE,
 )
 ALLOWED_PER_FILE_IGNORES: Mapping[str, frozenset[str]] = {
     "tests/**": frozenset({"S101", "PLR2004", "SLF001", "INP001"}),
     "scripts/**": frozenset({"INP001", "T201"}),
+    "hardware/**": frozenset({"INP001", "T201"}),
     "typings/**": frozenset({"N816", "A002"}),
 }
 """The ruff rules pyproject.toml may switch off per file, and where; changing it needs the owner."""
 HIDING_COVERAGE = {
-    "run": ("omit",),
-    "report": ("omit", "exclude_lines", "exclude_also", "partial_branches"),
+    "run": ("omit", "include"),
+    "report": ("omit", "include", "exclude_lines", "exclude_also", "partial_branches"),
 }
 """Coverage settings that take code out of the measurement."""
+ADDOPTS = "-q --strict-markers -m 'not audio_devices and not models'"
+REQUIRED_SETTINGS: Mapping[tuple[str, ...], object] = {
+    ("coverage", "report", "fail_under"): 100,
+    ("coverage", "report", "precision"): 2,
+    ("coverage", "run", "branch"): True,
+    ("coverage", "run", "source"): ["pyscribe", "tools", "scripts"],
+    ("mypy", "strict"): True,
+    ("mypy", "warn_unreachable"): True,
+    ("ruff", "lint", "select"): ["ALL"],
+    ("pytest", "ini_options", "timeout"): 30,
+    ("pytest", "ini_options", "addopts"): ADDOPTS,
+}
+"""The gate's settings with the one value each may have; changing one needs the owner."""
+_FILTER = (
+    "ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning:sounddevice"
+)
+ALLOWED_ENTRIES: Mapping[tuple[str, ...], frozenset[str]] = {
+    ("ruff", "lint", "ignore"): frozenset({"COM812", "CPY001", "D1", "D203", "D213", "TD", "FIX"}),
+    ("mypy", "enable_error_code"): frozenset(
+        {"ignore-without-code", "redundant-expr", "truthy-bool"}
+    ),
+    ("pytest", "ini_options", "filterwarnings"): frozenset({"error", _FILTER}),
+    ("vulture", "ignore_names"): frozenset(
+        {"model_config", "cls", "pytest_*", "pytestmark", "numframes", "samplerate", "blocksize"}
+    ),
+}
+"""The entries the gate's lists may hold; adding an entry needs the owner, dropping one does not."""
+REQUIRED_ENTRIES: Mapping[tuple[str, ...], frozenset[str]] = {
+    ("mypy", "enable_error_code"): frozenset(
+        {"ignore-without-code", "redundant-expr", "truthy-bool"}
+    ),
+    ("pytest", "ini_options", "filterwarnings"): frozenset({"error"}),
+}
+"""Entries that must stay in a list."""
+EXCLUDING_KEYS: Mapping[tuple[str, ...], tuple[str, ...]] = {
+    ("ruff",): ("exclude", "extend-exclude"),
+    ("ruff", "lint"): ("exclude", "extend-ignore"),
+}
+"""Ruff settings that take files or rules out of the linting."""
 TWIN_MIN_STATEMENTS = 3
 """Shorter bodies (a return, a delegation) may repeat; longer ones belong in one function."""
 IMPORT_NAMES = {
@@ -40,6 +80,8 @@ IMPORT_NAMES = {
     "multipart": "python-multipart",
 }
 """Distributions whose import name is not their name with dashes for underscores."""
+DOMAIN_ALLOWED = frozenset({"pydantic"})
+"""The only libraries besides the standard library that pyscribe.domain may import."""
 WHEEL_PREFIXES = ("pyscribe/", "pyscribe_app-")
 WHEEL_REQUIRED = "pyscribe/py.typed"
 
@@ -58,6 +100,7 @@ def python_files(root: Path) -> list[Path]:
 def _suppression_code(match: re.Match[str]) -> str:
     """Spell a suppression one way whatever its case and spacing, as the allowlist does."""
     keyword = " ".join(match["keyword"].lower().split())
+    keyword = re.sub(r"^pragma:?\s*no\s*", "pragma: no ", keyword)
     detail = " ".join((match["detail"] or "").split())
     return keyword + (detail.upper() if ":" in detail else detail)
 
@@ -106,10 +149,61 @@ def suppressions(root: Path) -> list[str]:
     )
 
 
+def _lookup(tool: Toml, path: Sequence[str]) -> object:
+    value: object = tool
+    for key in path:
+        value = value.get(key) if isinstance(value, Mapping) else None
+    return value
+
+
+def _entries(tool: Toml, path: Sequence[str]) -> set[str]:
+    value = _lookup(tool, path)
+    return {str(entry) for entry in value} if isinstance(value, list) else set()
+
+
+def _entries_of_table(tool: Toml, path: Sequence[str]) -> Mapping[str, object]:
+    table = _lookup(tool, path)
+    return table if isinstance(table, Mapping) else {}
+
+
+def _where(path: Sequence[str]) -> str:
+    return f"[tool.{'.'.join(path[:-1])}] {path[-1]}"
+
+
+def _loosening_mypy_keys(section: Toml) -> list[str]:
+    return sorted(
+        key
+        for key, value in section.items()
+        if (key in {"ignore_errors", "disable_error_code"} and value)
+        or (key.startswith("allow_") and value)
+        or (key.startswith(("disallow_", "warn_", "check_")) and value is False)
+    )
+
+
+def _pinned_settings(tool: Toml) -> list[str]:
+    problems = [
+        f"pyproject.toml: {_where(path)} must be {wanted!r}; the gate is not loosened to get green."
+        for path, wanted in REQUIRED_SETTINGS.items()
+        if _lookup(tool, path) != wanted
+    ]
+    for path, allowed in ALLOWED_ENTRIES.items():
+        extra = sorted(_entries(tool, path) - allowed)
+        if extra:
+            problems.append(
+                f"pyproject.toml: {_where(path)} lists {', '.join(extra)}; fix the code instead, "
+                "or ask to add it to ALLOWED_ENTRIES in tools/checks.py."
+            )
+    for path, required in REQUIRED_ENTRIES.items():
+        if missing := sorted(required - _entries(tool, path)):
+            problems.append(f"pyproject.toml: {_where(path)} must list {', '.join(missing)}.")
+    return problems
+
+
 def loosened_settings(config: Toml) -> list[str]:
     """Name every setting that hides code from coverage or silences type or lint errors."""
     tool = config.get("tool", {})
-    problems = [
+    problems = _pinned_settings(tool)
+    problems += [
         f"pyproject.toml: [tool.coverage.{section}] {key} hides code from coverage; "
         "test the code instead."
         for section, keys in HIDING_COVERAGE.items()
@@ -117,15 +211,22 @@ def loosened_settings(config: Toml) -> list[str]:
         if key in tool.get("coverage", {}).get(section, {})
     ]
     mypy = tool.get("mypy", {})
-    if mypy.get("ignore_errors"):
-        problems.append(
-            "pyproject.toml: [tool.mypy] ignore_errors silences type errors; fix them instead."
-        )
     problems += [
-        f"pyproject.toml: [[tool.mypy.overrides]] for {override.get('module')} sets "
-        "ignore_errors; fix the errors instead."
+        f"pyproject.toml: [tool.mypy] {key} loosens type checking; fix the code instead."
+        for key in _loosening_mypy_keys(mypy)
+    ]
+    problems += [
+        f"pyproject.toml: [[tool.mypy.overrides]] for {override.get('module')} sets {key}, "
+        "which loosens type checking; fix the code instead."
         for override in mypy.get("overrides", [])
-        if override.get("ignore_errors")
+        for key in _loosening_mypy_keys(override)
+    ]
+    problems += [
+        f"pyproject.toml: [tool.{'.'.join(path)}] {key} takes code or rules out of the "
+        "linting; fix the code instead."
+        for path, keys in EXCLUDING_KEYS.items()
+        for key in keys
+        if key in _entries_of_table(tool, path)
     ]
     lint = tool.get("ruff", {}).get("lint", {})
     for key in ("per-file-ignores", "extend-per-file-ignores"):
@@ -283,6 +384,29 @@ def dependencies(root: Path) -> list[str]:
     return undeclared_imports(sources, declared_dependencies(config))
 
 
+def domain_imports(sources: Mapping[str, str]) -> list[str]:
+    """Name every import in the domain layer that is neither standard library nor allowed."""
+    return [
+        f"{name} imports {module}, which the domain layer may not use; it takes the standard "
+        f"library and {', '.join(sorted(DOMAIN_ALLOWED))} only. Move the code that needs it to a "
+        "layer above."
+        for name, source in sorted(sources.items())
+        for module in sorted(
+            _imported_modules(source) - sys.stdlib_module_names - {PACKAGE} - DOMAIN_ALLOWED
+        )
+    ]
+
+
+def domain(root: Path) -> list[str]:
+    folder = root / "src" / PACKAGE / "domain"
+    sources = {
+        p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
+        for p in python_files(folder)
+        if p.suffix == ".py"
+    }
+    return domain_imports(sources)
+
+
 def wheel_problems(names: Iterable[str]) -> list[str]:
     """Name what is wrong with the files of a built wheel."""
     files = list(names)
@@ -300,6 +424,7 @@ CHECKS: dict[str, Check] = {
     "settings": settings,
     "twins": twins,
     "dependencies": dependencies,
+    "domain": domain,
 }
 
 

@@ -5,10 +5,9 @@ import sounddevice as sd
 
 
 def play(output: str, hz: float, seconds: float) -> None:
-    """Play a tone at the output's own sample rate.
+    """Play a tone at the output's own sample rate, so the device's rate stays as it is.
 
-    Another rate would switch the device's rate under the streams already open on it, and Core
-    Audio then fails them (error -10863).
+    Called in a process of its own (see test_audio_devices._play_tone).
     """
     devices = sd.query_devices()
     index = next(

@@ -1,14 +1,17 @@
 import asyncio
+import json
 import logging
 import re
 import socket
 from collections.abc import Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import platformdirs
 import pytest
 from fakes import FakeBackend, make_device
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -17,7 +20,8 @@ from pyscribe import app as app_module
 from pyscribe.app import local_now, main
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.runs import RecordingState, RunInfo
-from pyscribe.storage.instance import hold_instance_lock
+from pyscribe.domain.transcription import ComputeDevice
+from pyscribe.storage.instance import AlreadyRunningError, hold_folder_lock, hold_instance_lock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.summary.claude_cli import SummaryError
@@ -55,6 +59,20 @@ def test_damaged_settings_exit_with_an_explanation(
     error = capsys.readouterr().err
     assert str(settings) in error
     assert "delete it" in error
+
+
+def test_a_second_pyscribe_on_the_same_save_folder_exits_with_an_explanation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Even with its own settings file: it would mark the first one's work as interrupted."""
+    runs = tmp_path / "runs"
+    SettingsStore(tmp_path / "other.json").save(Settings(save_dir=runs))
+
+    with hold_folder_lock(runs), pytest.raises(SystemExit) as exited:
+        main(["--settings", str(tmp_path / "other.json")])
+
+    assert exited.value.code == 1
+    assert f"Another PyScribe already uses the folder {runs}" in capsys.readouterr().err
 
 
 @dataclass
@@ -286,6 +304,36 @@ def test_the_page_gets_the_controller_of_the_saved_settings(launch: Launch, tmp_
     assert [d.id for d in launch.controller.devices] == [MIC.id]
 
 
+def test_the_first_start_chooses_the_device_this_computer_can_use(
+    launch: Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launch.settings.write_text(json.dumps({"save_dir": str(launch.settings.parent / "runs")}))
+    monkeypatch.setattr(app_module, "default_device", lambda: ComputeDevice.CPU)
+
+    launch.start()
+
+    assert launch.controller.transcription.options.device is ComputeDevice.CPU
+
+
+def test_a_stored_device_is_kept(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(app_module, "default_device", lambda: ComputeDevice.CPU)
+
+    launch.start()
+
+    assert launch.controller.transcription.options.device is ComputeDevice.CUDA
+
+
+def test_closing_the_app_frees_the_save_folder(launch: Launch) -> None:
+    launch.start()
+    with pytest.raises(AlreadyRunningError):
+        hold_folder_lock(launch.controller.save_dir)
+
+    for handler in launch.shutdown_handlers:
+        handler()
+
+    hold_folder_lock(launch.controller.save_dir).close()
+
+
 def test_closing_the_app_ends_a_running_summary(launch: Launch) -> None:
     launch.start()
     [shutdown] = launch.shutdown_handlers
@@ -333,3 +381,85 @@ def test_a_recording_a_crash_cut_off_is_recovered_on_start(
 
     assert store.load_info(run_id).state is RecordingState.INTERRUPTED
     assert f"Recording {run_id} was interrupted" in caplog.text
+
+
+@pytest.mark.parametrize("mode", ["browser", "server"])
+def test_the_web_modes_say_where_they_serve_and_how_to_stop(
+    launch: Launch, caplog: pytest.LogCaptureFixture, mode: str
+) -> None:
+    with caplog.at_level(logging.INFO, logger=app_module.__name__):
+        launch.start("--mode", mode, "--port", "8123")
+
+    assert "PyScribe serves http://127.0.0.1:8123 (Ctrl+C stops it)" in caplog.text
+
+
+def test_window_mode_names_no_address(launch: Launch, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger=app_module.__name__):
+        launch.start()
+
+    assert "serves" not in caplog.text
+
+
+REAL_LOG_PATH = app_module.default_log_path
+"""The function as shipped; the tests write their log into their tmp_path instead."""
+
+
+@pytest.fixture(autouse=True)
+def _log_into_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr(app_module, "default_log_path", lambda: tmp_path / "pyscribe.log")
+    root = logging.getLogger()
+    handlers, level = list(root.handlers), root.level
+    yield
+    for handler in [h for h in root.handlers if h not in handlers]:
+        root.removeHandler(handler)
+        handler.close()
+    root.setLevel(level)
+
+
+def test_the_messages_are_also_written_to_a_log_file_in_the_log_folder(tmp_path: Path) -> None:
+    log_file = tmp_path / "logs" / "pyscribe.log"
+
+    app_module.configure_logging(log_file)
+    logging.getLogger("pyscribe.test").warning("Something went wrong for Anna")
+
+    assert "WARNING pyscribe.test: Something went wrong for Anna" in log_file.read_text("utf-8")
+
+
+def test_the_log_file_has_a_size_limit_and_a_place_in_the_platform_log_folder() -> None:
+    app_module.configure_logging(app_module.default_log_path())
+
+    [handler] = [h for h in logging.getLogger().handlers if h.get_name() == app_module.LOG_HANDLER]
+    assert isinstance(handler, RotatingFileHandler)
+    assert (handler.maxBytes, handler.backupCount) == (1_000_000, 3)
+    assert REAL_LOG_PATH() == (
+        platformdirs.user_log_path("PyScribe", appauthor=False) / "pyscribe.log"
+    )
+
+
+def test_configuring_the_log_twice_does_not_write_every_line_twice(tmp_path: Path) -> None:
+    log_file = tmp_path / "pyscribe.log"
+
+    app_module.configure_logging(log_file)
+    app_module.configure_logging(log_file)
+    logging.getLogger("pyscribe.test").warning("Once")
+
+    assert log_file.read_text("utf-8").count("Once") == 1
+
+
+def test_a_log_folder_that_cannot_be_created_does_not_stop_the_app(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("not a folder", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger=app_module.__name__):
+        app_module.configure_logging(blocker / "pyscribe.log")
+
+    assert "Messages are not written to" in caplog.text
+    assert not [h for h in logging.getLogger().handlers if h.get_name() == app_module.LOG_HANDLER]
+
+
+def test_the_chatter_of_worker_polling_stays_out_of_the_log() -> None:
+    app_module.configure_logging(app_module.default_log_path())
+
+    assert logging.getLogger("httpx2").level == logging.WARNING

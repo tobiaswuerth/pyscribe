@@ -35,6 +35,12 @@ body:
     validations:
       required: true
   - type: input
+    id: installed
+    attributes:
+      label: Installed with
+      description: >-
+        The install command (uv tool, pip), and the PyTorch build (CUDA or CPU) if you know it.
+  - type: input
     id: hardware
     attributes:
       label: Transcribing on
@@ -43,5 +49,5 @@ body:
     id: log
     attributes:
       label: Messages or log lines
-      description: Copy what the app or the terminal shows. Remove names and paths you do not want public.
+      description: PyScribe prints its messages to the terminal that started it; copy them from there (README, Start). Remove names and paths you do not want public.
       render: text

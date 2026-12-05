@@ -2206,7 +2206,7 @@ wheels = [
 
 [[package]]
 name = "pyscribe-app"
-version = "2.0.0"
+version = "2.1.0"
 source = { editable = "." }
 default-groups = ["dev", "gpu"]
 dependencies = [
@@ -2284,7 +2284,7 @@ nox = [
 
 [package.metadata]
 requires-dist = [
-    { name = "av", specifier = ">=14" },
+    { name = "av", specifier = ">=14.1" },
     { name = "catap", marker = "sys_platform == 'darwin'", specifier = ">=0.6.2" },
     { name = "ctranslate2", specifier = ">=4.9" },
     { name = "fastapi", specifier = ">=0.165" },

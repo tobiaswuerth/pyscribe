@@ -1,19 +1,30 @@
+import copy
 import importlib
+import os
+import re
 import runpy
 import sys
 import tomllib
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
+import coverage.config
 import pytest
 
 from tools.checks import (
+    ALLOWED_ENTRIES,
     ALLOWED_PER_FILE_IGNORES,
     CHECKS,
+    REQUIRED_ENTRIES,
+    REQUIRED_SETTINGS,
     allowed_suppressions,
     compare_suppressions,
     declared_dependencies,
     dependencies,
+    domain,
+    domain_imports,
     found_suppressions,
     loosened_settings,
     python_files,
@@ -25,6 +36,7 @@ from tools.checks import (
     undeclared_imports,
     wheel_problems,
 )
+from tools.stubs import stubbed_modules, stubs, stubtest_output
 
 MARK = "#"
 """Samples spell the comment marker apart, or the repository check would flag this file."""
@@ -79,6 +91,13 @@ def test_every_kind_of_suppression_is_found_with_its_code(tmp_path: Path) -> Non
         ("Noqa: slf001", "noqa: SLF001"),
         ("TYPE: IGNORE[arg-type]", "type: ignore[arg-type]"),
         ("mypy: ignore-errors", "mypy: ignore-errors"),
+        ('mypy: disable-error-code="arg-type"', "mypy: disable-error-code"),
+        ("mypy: allow-untyped-defs", "mypy: allow-untyped-defs"),
+        ("pragma no cover", "pragma: no cover"),
+        ("pragma nocover", "pragma: no cover"),
+        ("PRAGMA NO COVER", "pragma: no cover"),
+        ("pragma no branch", "pragma: no branch"),
+        ("pyright: basic", "pyright: basic"),
         ("fmt: off", "fmt: off"),
         ("fmt: skip", "fmt: skip"),
         ("pyright: ignore", "pyright: ignore"),
@@ -93,6 +112,15 @@ def test_every_way_to_switch_a_check_off_is_found_in_any_case(
     root = _repo(tmp_path, {"m.py": f"x = 1  {MARK} {comment}\n"})
 
     assert found_suppressions(root, python_files(root)) == Counter({("m.py", code): 1})
+
+
+def test_every_comment_coverage_excludes_by_default_is_found(tmp_path: Path) -> None:
+    patterns = [*coverage.config.DEFAULT_EXCLUDE[:1], *coverage.config.DEFAULT_PARTIAL]
+    spellings = ["pragma: no cover", "pragma no cover", "PRAGMA:NO COVER", "pragma:no branch"]
+    for spelling in spellings:
+        assert any(re.search(pattern, f"{MARK} {spelling}") for pattern in patterns)
+        root = _repo(tmp_path, {"m.py": f"x = 1  {MARK} {spelling}\n"})
+        assert found_suppressions(root, python_files(root)), spelling
 
 
 @pytest.mark.parametrize(
@@ -215,6 +243,21 @@ def test_renamed_loop_with_except_and_comprehension_variables_is_still_a_twin() 
     assert len(_twin_places(a=first, b=second)) == 1
 
 
+def test_catching_an_error_without_naming_it_is_part_of_the_body() -> None:
+    body = (
+        "def {name}(a):\n"
+        "    try:\n"
+        "        b = parse(a)\n"
+        "    except ValueError{alias}:\n"
+        "        b = None\n"
+        "    return b\n"
+    )
+    unnamed = body.format(name="f", alias="")
+
+    assert len(_twin_places(a=unnamed, b=body.format(name="g", alias=""))) == 1
+    assert _twin_places(a=unnamed, b=body.format(name="g", alias=" as error")) == []
+
+
 def test_bodies_that_differ_in_what_they_call_or_how_names_relate_are_not_twins() -> None:
     sources = {
         "first": "def f(a, b):\n    c = a - b\n    d = c * 2\n    return d\n",
@@ -266,35 +309,126 @@ def test_varargs_keyword_only_and_positional_only_parameters_are_local_names() -
     assert len(_twin_places(a=first, b=second)) == 1
 
 
-def _config(**tool: object) -> dict[str, object]:
+def _set(tool: dict[str, Any], path: tuple[str, ...], value: object) -> None:
+    table = tool
+    for key in path[:-1]:
+        table = table.setdefault(key, {})
+    table[path[-1]] = value
+
+
+def _gate() -> dict[str, Any]:
+    """Build a configuration that keeps every pinned setting, from the pins themselves."""
+    tool: dict[str, Any] = {}
+    for path, wanted in REQUIRED_SETTINGS.items():
+        _set(tool, path, copy.deepcopy(wanted))
+    for path, required in REQUIRED_ENTRIES.items():
+        _set(tool, path, sorted(required))
     return {"tool": tool}
 
 
-def test_settings_that_stay_as_pinned_pass() -> None:
-    config = _config(
-        coverage={"run": {"branch": True}, "report": {"fail_under": 100}},
-        mypy={"strict": True},
-        ruff={"lint": {"per-file-ignores": {"tests/**": ["S101"], "scripts/**": ["T201"]}}},
-    )
+def _with(path: tuple[str, ...], value: object) -> dict[str, Any]:
+    config = _gate()
+    _set(config["tool"], path, value)
+    return config
 
+
+def _where(path: tuple[str, ...]) -> str:
+    return f"[tool.{'.'.join(path[:-1])}] {path[-1]}"
+
+
+def test_settings_that_stay_as_pinned_pass() -> None:
+    config = _gate()
     assert loosened_settings(config) == []
     pinned = {glob: sorted(codes) for glob, codes in ALLOWED_PER_FILE_IGNORES.items()}
-    assert loosened_settings(_config(ruff={"lint": {"per-file-ignores": pinned}})) == []
-    assert loosened_settings({}) == []
+    config["tool"]["ruff"]["lint"]["per-file-ignores"] = pinned
+    for path, allowed in ALLOWED_ENTRIES.items():
+        _set(config["tool"], path, sorted(allowed))
+    assert loosened_settings(config) == []
+
+
+def test_the_pins_describe_the_real_configuration() -> None:
+    assert settings(Path(__file__).resolve().parents[1]) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("coverage", "report", "fail_under"), 99),
+        (("coverage", "report", "fail_under"), 1),
+        (("coverage", "report", "precision"), 0),
+        (("coverage", "run", "branch"), False),
+        (("coverage", "run", "source"), ["pyscribe"]),
+        (("mypy", "strict"), False),
+        (("mypy", "warn_unreachable"), False),
+        (("ruff", "lint", "select"), ["E", "F"]),
+        (("pytest", "ini_options", "timeout"), 0),
+        (("pytest", "ini_options", "timeout"), 600),
+        (("pytest", "ini_options", "addopts"), "-q"),
+    ],
+)
+def test_a_pinned_value_that_changes_is_rejected(path: tuple[str, ...], value: object) -> None:
+    expected = (
+        f"pyproject.toml: {_where(path)} must be {REQUIRED_SETTINGS[path]!r}; "
+        "the gate is not loosened to get green."
+    )
+    assert expected in loosened_settings(_with(path, value))
+
+
+def test_a_pinned_value_that_is_missing_is_rejected() -> None:
+    config = _gate()
+    del config["tool"]["coverage"]["report"]["fail_under"]
+
+    assert len(loosened_settings(config)) == 1
+    assert len(loosened_settings({})) == len(REQUIRED_SETTINGS) + len(REQUIRED_ENTRIES)
+
+
+@pytest.mark.parametrize(
+    ("path", "entry"),
+    [
+        (("ruff", "lint", "ignore"), "E501"),
+        (("pytest", "ini_options", "filterwarnings"), "ignore"),
+        (("mypy", "enable_error_code"), "no-any-return"),
+        (("vulture", "ignore_names"), "*Backend"),
+    ],
+)
+def test_an_entry_beyond_the_allowed_ones_is_rejected(path: tuple[str, ...], entry: str) -> None:
+    entries = sorted(REQUIRED_ENTRIES.get(path, frozenset()) | {entry})
+
+    expected = (
+        f"pyproject.toml: {_where(path)} lists {entry}; fix the code instead, "
+        "or ask to add it to ALLOWED_ENTRIES in tools/checks.py."
+    )
+    assert loosened_settings(_with(path, entries)) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("path", "entry"),
+    [
+        (("mypy", "enable_error_code"), "truthy-bool"),
+        (("pytest", "ini_options", "filterwarnings"), "error"),
+    ],
+)
+def test_an_entry_that_must_stay_cannot_be_dropped(path: tuple[str, ...], entry: str) -> None:
+    [problem] = loosened_settings(_with(path, []))
+
+    assert problem.startswith(f"pyproject.toml: {_where(path)} must list ")
+    assert entry in problem
 
 
 @pytest.mark.parametrize(
     ("section", "key"),
     [
         ("run", "omit"),
+        ("run", "include"),
         ("report", "omit"),
+        ("report", "include"),
         ("report", "exclude_lines"),
         ("report", "exclude_also"),
         ("report", "partial_branches"),
     ],
 )
 def test_coverage_settings_that_hide_code_are_rejected(section: str, key: str) -> None:
-    config = _config(coverage={section: {key: ["x"]}})
+    config = _with(("coverage", section, key), ["x"])
 
     assert loosened_settings(config) == [
         (
@@ -304,24 +438,53 @@ def test_coverage_settings_that_hide_code_are_rejected(section: str, key: str) -
     ]
 
 
-def test_mypy_that_stops_reporting_errors_is_rejected() -> None:
-    config = _config(
-        mypy={
-            "ignore_errors": True,
-            "overrides": [
-                {"module": "a", "ignore_missing_imports": True},
-                {"module": ["b", "c"], "ignore_errors": True},
-            ],
-        }
-    )
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("ignore_errors", True),
+        ("disable_error_code", ["arg-type"]),
+        ("allow_untyped_defs", True),
+        ("disallow_untyped_defs", False),
+        ("warn_return_any", False),
+        ("check_untyped_defs", False),
+    ],
+)
+def test_mypy_that_stops_reporting_errors_is_rejected(key: str, value: object) -> None:
+    config = _gate()
+    config["tool"]["mypy"][key] = value
+    config["tool"]["mypy"]["overrides"] = [
+        {"module": "a", "ignore_missing_imports": True, "disallow_any_generics": True},
+        {"module": ["b", "c"], key: value},
+    ]
 
     assert loosened_settings(config) == [
-        "pyproject.toml: [tool.mypy] ignore_errors silences type errors; fix them instead.",
+        f"pyproject.toml: [tool.mypy] {key} loosens type checking; fix the code instead.",
         (
-            "pyproject.toml: [[tool.mypy.overrides]] for ['b', 'c'] sets ignore_errors; fix the "
-            "errors instead."
+            f"pyproject.toml: [[tool.mypy.overrides]] for ['b', 'c'] sets {key}, "
+            "which loosens type checking; fix the code instead."
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    ("path", "key"),
+    [
+        (("ruff",), "exclude"),
+        (("ruff",), "extend-exclude"),
+        (("ruff", "lint"), "exclude"),
+        (("ruff", "lint"), "extend-ignore"),
+    ],
+)
+def test_ruff_settings_that_take_code_out_of_linting_are_rejected(
+    path: tuple[str, ...], key: str
+) -> None:
+    config = _with((*path, key), ["x"])
+
+    expected = (
+        f"pyproject.toml: [tool.{'.'.join(path)}] {key} takes code or rules out of the "
+        "linting; fix the code instead."
+    )
+    assert loosened_settings(config) == [expected]
 
 
 @pytest.mark.parametrize("key", ["per-file-ignores", "extend-per-file-ignores"])
@@ -331,7 +494,7 @@ def test_ruff_ignores_beyond_the_pinned_set_are_rejected(key: str) -> None:
         "src/**": ["T201", "E501", "B008", "ANN001"],
         "scripts/**": ["T201"],
     }
-    config = _config(ruff={"lint": {key: ignores}})
+    config = _with(("ruff", "lint", key), ignores)
 
     fix = "fix the code instead, or ask to add it to ALLOWED_PER_FILE_IGNORES in tools/checks.py."
     start = f"pyproject.toml: [tool.ruff.lint.{key}]"
@@ -342,11 +505,12 @@ def test_ruff_ignores_beyond_the_pinned_set_are_rejected(key: str) -> None:
 
 
 def test_settings_of_a_repository_are_read_from_its_pyproject(tmp_path: Path) -> None:
-    root = _repo(tmp_path, {"pyproject.toml": "[tool.coverage.report]\nfail_under = 100\n"})
-    assert settings(root) == []
+    real = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    root = _repo(tmp_path, {"pyproject.toml": ""})
+    assert len(settings(root)) == len(REQUIRED_SETTINGS) + len(REQUIRED_ENTRIES)
 
-    (root / "pyproject.toml").write_text('[tool.coverage.report]\nomit = ["x.py"]\n', "utf-8")
-    assert len(settings(root)) == 1
+    (root / "pyproject.toml").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
+    assert settings(root) == []
 
 
 PYPROJECT = (
@@ -454,16 +618,134 @@ def test_run_reports_problems_and_exit_codes(
     assert "Name a check: clean, dirty." in capsys.readouterr().err
 
 
-def test_the_repository_passes_its_own_checks(
+def test_the_command_line_runs_the_checks_it_is_given_by_name(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["tools", *CHECKS])
+    monkeypatch.setattr(sys, "argv", ["tools", "nope"])
 
     with pytest.raises(SystemExit) as exited:
         runpy.run_module("tools", run_name="__main__")
 
-    assert exited.value.code == 0, capsys.readouterr().err
+    assert exited.value.code == 2
+    assert f"Name a check: {', '.join([*CHECKS, 'stubs'])}." in capsys.readouterr().err
 
 
 def test_importing_the_entry_point_runs_nothing() -> None:
     assert importlib.import_module("tools.__main__").run is run
+
+
+def test_stubs_are_found_by_library_name_with_namespace_packages_spelled_out(
+    tmp_path: Path,
+) -> None:
+    typings = tmp_path / "typings"
+    for name in ("alpha/__init__.pyi", "beta.pyi", "ns/inner/__init__.pyi", "ns/other.pyi"):
+        _repo(typings, {name: ""})
+
+    assert stubbed_modules(typings) == ["alpha", "beta", "ns.inner", "ns.other"]
+
+
+def test_a_stub_that_disagrees_with_its_library_is_reported_but_a_partial_one_is_not(
+    tmp_path: Path,
+) -> None:
+    _repo(tmp_path / "typings", {"lib.pyi": ""})
+    asked: list[tuple[Sequence[str], Path]] = []
+    said = (
+        'lib.f is inconsistent, stub does not have parameter "extra"\n'
+        'lib.g is inconsistent, runtime parameter "x" is not keyword-only\n'
+        "lib.C is inconsistent, metaclass differs\n"
+        "lib.Word is not present at runtime\n"
+        "\n"
+        'lib.h is inconsistent, stub parameter "index" differs from runtime parameter "n"\n'
+    )
+
+    def compare(modules: Sequence[str], typings: Path) -> str:
+        asked.append((modules, typings))
+        return said
+
+    problems = stubs(tmp_path, compare)
+
+    assert asked == [(["lib"], tmp_path / "typings")]
+    fix = "; fix the stub to match the library."
+    assert problems == [
+        "typings: lib.Word is not present at runtime" + fix,
+        'typings: lib.h is inconsistent, stub parameter "index" differs from runtime parameter "n"'
+        + fix,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("platform", "checked"),
+    [
+        ("win32", ["common", "pyaudiowpatch"]),
+        ("linux", ["common", "soundcard"]),
+        ("darwin", ["catap", "common", "sounddevice"]),
+    ],
+)
+def test_a_stub_of_a_library_that_installs_on_one_os_is_checked_on_that_os_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, checked: list[str]
+) -> None:
+    names = ["common", "pyaudiowpatch", "soundcard", "sounddevice", "catap"]
+    _repo(tmp_path / "typings", {f"{name}.pyi": "" for name in names})
+    monkeypatch.setattr(sys, "platform", platform)
+    asked: list[Sequence[str]] = []
+
+    def compare(modules: Sequence[str], typings: Path) -> str:
+        del typings
+        asked.append(modules)
+        return ""
+
+    assert stubs(tmp_path, compare) == []
+    assert sorted(asked[0]) == checked
+
+
+@pytest.mark.parametrize("before", [None, "elsewhere"])
+def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str | None
+) -> None:
+    library = tmp_path / "lib"
+    _repo(library, {"stubbed_demo.py": "def add(first, second):\n    return first + second\n"})
+    monkeypatch.syspath_prepend(str(library))
+    typings = tmp_path / "typings"
+    _repo(typings, {"stubbed_demo.pyi": "def add(first: int, other: int) -> int: ...\n"})
+    if before is None:
+        monkeypatch.delenv("MYPYPATH", raising=False)
+    else:
+        monkeypatch.setenv("MYPYPATH", before)
+
+    output = stubtest_output(["stubbed_demo"], typings)
+
+    # mypy calls it a stub "argument" up to some version and a stub "parameter" after
+    assert re.search(
+        r'stubbed_demo\.add is inconsistent, stub (argument|parameter) "other"', output
+    )
+    assert os.environ.get("MYPYPATH") == before
+
+
+def test_the_stubs_of_the_repository_match_the_installed_libraries() -> None:
+    assert stubs(Path(__file__).resolve().parents[1]) == []
+
+
+def test_the_domain_layer_may_import_the_standard_library_and_pydantic_only() -> None:
+    allowed = "import json\nfrom pydantic import BaseModel\nfrom pyscribe.domain import x\n"
+    rejected = "import numpy as np\nimport platformdirs.unix\nfrom json import loads\n"
+    sources = {"src/pyscribe/domain/ok.py": allowed, "src/pyscribe/domain/bad.py": rejected}
+
+    why = "which the domain layer may not use; it takes the standard library and pydantic only."
+    move = "Move the code that needs it to a layer above."
+    assert domain_imports(sources) == [
+        f"src/pyscribe/domain/bad.py imports numpy, {why} {move}",
+        f"src/pyscribe/domain/bad.py imports platformdirs, {why} {move}",
+    ]
+
+
+def test_the_domain_of_a_repository_is_read_from_its_folder(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        {
+            "src/pyscribe/domain/a.py": "import httpx2\n",
+            "src/pyscribe/ui/b.py": "import nicegui\n",
+        },
+    )
+
+    [problem] = domain(root)
+    assert "domain/a.py imports httpx2" in problem

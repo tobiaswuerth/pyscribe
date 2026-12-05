@@ -1,10 +1,13 @@
 import shutil
 from datetime import UTC, datetime
+from fractions import Fraction
 from pathlib import Path
 
+import av
 import numpy as np
 import pytest
 import soundfile as sf
+from av.stream import Disposition
 
 from pyscribe.audio.importer import import_audio, recover_interrupted
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
@@ -88,6 +91,116 @@ def test_an_imported_file_becomes_a_complete_run_with_a_copy_of_the_audio(tmp_pa
         "01-audio.wav",
         "recording.json",
     ]
+
+
+def _configured[T](thing: T, **attributes: object) -> T:
+    """Set attributes of a PyAV object and return it."""
+    for name, value in attributes.items():
+        setattr(thing, name, value)
+    return thing
+
+
+def _picture(index: int, per_second: int) -> av.VideoFrame:
+    frame = av.VideoFrame.from_ndarray(np.zeros((64, 64, 3), np.uint8), format="rgb24")
+    return _configured(frame, pts=index, time_base=Fraction(1, per_second))
+
+
+def _sound(index: int) -> av.AudioFrame:
+    """Make the index-th tenth of a second of sound."""
+    frame = av.AudioFrame.from_ndarray(
+        np.full((1, RATE // 10), 3000, np.int16), format="s16", layout="mono"
+    )
+    return _configured(
+        frame, sample_rate=RATE, pts=index * (RATE // 10), time_base=Fraction(1, RATE)
+    )
+
+
+def _video_file(path: Path, *, picture_s: float, sound_s: float) -> Path:
+    """Write a video of `picture_s` seconds whose audio stream holds `sound_s` seconds of sound."""
+    with av.open(str(path), "w") as out:
+        video = _configured(
+            out.add_stream("mpeg4", rate=10), width=64, height=64, pix_fmt="yuv420p"
+        )
+        audio = _configured(out.add_stream("pcm_s16le", rate=RATE), layout="mono")
+        for i in range(round(picture_s * 10)):
+            out.mux(video.encode(_picture(i, 10)))
+        for i in range(round(sound_s * 10)):
+            out.mux(audio.encode(_sound(i)))
+        out.mux(video.encode(None))
+        out.mux(audio.encode(None))
+    return path
+
+
+def test_a_video_is_imported_as_its_sound_alone_with_the_duration_of_the_sound(
+    tmp_path: Path,
+) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = _video_file(tmp_path / "talk.mkv", picture_s=10, sound_s=2)
+
+    info = import_audio(store, source, NOW)
+
+    (track,) = info.tracks
+    assert info.duration_s == pytest.approx(2.0, abs=0.05)
+    assert (track.file, track.sample_rate) == ("01-audio.flac", RATE)
+    stored = store.run_dir(info.id) / track.file
+    assert stored.stat().st_size < source.stat().st_size  # the picture was not copied
+    data, rate = sf.read(stored)
+    assert rate == RATE
+    assert len(data) / rate == pytest.approx(2.0, abs=0.05)
+    assert sorted(p.name for p in store.run_dir(info.id).iterdir()) == [
+        "01-audio.flac",
+        "recording.json",
+    ]
+
+
+def _song_with_cover(path: Path) -> Path:
+    with av.open(str(path), "w") as out:
+        audio = _configured(out.add_stream("mp3", rate=RATE), layout="mono")
+        cover = _configured(
+            out.add_stream("mjpeg", rate=1),
+            width=64,
+            height=64,
+            pix_fmt="yuvj420p",
+            disposition=Disposition.attached_pic.value,  # PyAV 14 takes only an int here
+        )
+        out.mux(cover.encode(_picture(0, 1)))
+        for i in range(10):
+            out.mux(audio.encode(_sound(i)))
+        out.mux(cover.encode(None))
+        out.mux(audio.encode(None))
+    return path
+
+
+def test_a_song_with_cover_art_is_still_copied_as_it_is(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = _song_with_cover(tmp_path / "song.mp3")
+
+    info = import_audio(store, source, NOW)
+
+    (track,) = info.tracks
+    assert track.file == "01-audio.mp3"
+    assert (store.run_dir(info.id) / track.file).read_bytes() == source.read_bytes()
+
+
+def test_a_video_whose_audio_stream_holds_no_sound_is_refused(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = _video_file(tmp_path / "silent.mkv", picture_s=2, sound_s=0)
+
+    with pytest.raises(AudioDecodeError, match=r"silent\.mkv contains no audio\."):
+        import_audio(store, source, NOW)
+
+    assert store.list_runs() == []
+
+
+def test_a_file_that_is_not_audio_at_all_is_refused_and_creates_no_run(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = tmp_path / "notes.mp3"
+    source.write_text("these are not sound", encoding="utf-8")
+
+    with pytest.raises(AudioDecodeError, match="Cannot read"):
+        import_audio(store, source, NOW)
+
+    assert store.list_runs() == []
 
 
 def test_a_file_without_audio_is_refused_and_creates_no_run(tmp_path: Path) -> None:

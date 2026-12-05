@@ -8,12 +8,14 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
+import huggingface_hub
 import pytest
 import uvicorn
 from fake_core import stored_run
 from fakes import wait_until
 from fastapi.testclient import TestClient
 
+from pyscribe import __version__
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
@@ -24,11 +26,24 @@ from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.jobs.remote import RemoteError, RemoteRunner
 from pyscribe.jobs.runners import CancelSignal, LocalRunner, Runner, RunningJob
 from pyscribe.storage.runs import RunStore
+from pyscribe.worker import server
 from pyscribe.worker.server import create_app, main
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
 HEADERS = {"Authorization": f"Bearer {AUTH}"}
+
+
+@pytest.fixture(autouse=True)
+def _port_is_not_probed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the probe of the port: these tests never listen, whatever runs on this computer."""
+    monkeypatch.setattr(server, "ensure_port_is_free", lambda _host, _port: None)
+
+
+@pytest.fixture(autouse=True)
+def _worker_has_a_hugging_face_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Jobs separate speakers by default, which a worker without a token refuses."""
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: "hf_fictional")
 
 
 class Worker:
@@ -92,7 +107,9 @@ def _poll_into(job: RunningJob, into: list[EngineEvent]) -> bool:
 
 
 def test_health_needs_no_token(worker: Worker) -> None:
-    assert worker.client().get("/v1/health").json() == {"status": "ok"}
+    answer = worker.client().get("/v1/health").json()
+
+    assert answer == {"status": "ok", "version": __version__, "hf_token": True}
 
 
 def test_requests_without_the_token_are_rejected(worker: Worker) -> None:

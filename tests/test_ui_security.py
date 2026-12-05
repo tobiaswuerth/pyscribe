@@ -30,7 +30,9 @@ def test_requests_for_this_computer_are_served_with_the_image_policy() -> None:
         response = client.get("/", headers={"Host": host})
         assert response.status_code == 200, host
         assert response.text == "recordings"
-        assert response.headers["Content-Security-Policy"] == "img-src 'self' data: blob:"
+        policy = response.headers["Content-Security-Policy"]
+        assert "img-src 'self' data: blob:" in policy
+        assert "frame-ancestors 'none'" in policy  # no other site may frame the window
 
 
 def test_a_page_reaching_the_server_under_another_name_is_refused() -> None:
