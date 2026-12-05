@@ -229,11 +229,12 @@ in the settings file.
 git clone https://github.com/tobiaswuerth/pyscribe.git
 cd pyscribe
 uv sync                  # CUDA PyTorch on Windows/Linux; CPU only: uv sync --no-group gpu --group cpu
-uv run prek install      # git hooks: checks on commit, the whole gate before push
-uv run nox               # the gate: hooks, types per OS, tests at 100 % line and branch coverage,
-                         # each test file alone, lowest dependency versions, the built package
-                         # (sessions: lint, types, tests, alone, lowest, package; run one with -s)
-uv run nox -s fresh      # the gate from a fresh clone (fresh-wsl: the same in WSL)
+uv run prek install      # git hooks: checks on commit, `nox -s push` before push
+uv run nox               # the gate, before a commit: hooks, types per OS, tests in parallel at
+                         # 100 % line and branch coverage, each test file alone, the built package
+                         # (sessions: lint, types, tests, alone, package; run one with -s)
+uv run nox -s push       # before a push: the gate and the lowest dependency versions from fresh
+                         # clones of HEAD, on Windows and in WSL side by side (fresh, fresh-wsl)
 uv run nox -s audio      # record from virtual devices (CI sets them up)
 uv run nox -s models     # the model adapters on the CPU against the real ML libraries (0.8 GB)
 uv run nox -s smoke      # end to end: real devices, GPU, CPU, remote worker, the app's flows

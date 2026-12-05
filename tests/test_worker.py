@@ -23,7 +23,7 @@ from pyscribe.engine.api import Done, EngineEvent, Failed
 from pyscribe.jobs import remote
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR
-from pyscribe.jobs.remote import RemoteError, RemoteRunner
+from pyscribe.jobs.remote import RemoteError, RemoteRunner, RemoteTiming
 from pyscribe.jobs.runners import CancelSignal, LocalRunner, Runner, RunningJob
 from pyscribe.storage.runs import RunStore
 from pyscribe.worker import server
@@ -31,6 +31,8 @@ from pyscribe.worker.server import create_app, main
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
+FAST = RemoteTiming(status_every_s=0.0, retry_delay_s=0.0)
+"""Ask the worker on every poll, upload again at once."""
 HEADERS = {"Authorization": f"Bearer {AUTH}"}
 
 
@@ -122,7 +124,7 @@ def test_requests_without_the_token_are_rejected(worker: Worker) -> None:
 
 def test_remote_round_trip(worker: Worker, local_run: tuple[Path, RunInfo]) -> None:
     run_dir, info = local_run
-    runner = RemoteRunner("http://testserver", AUTH, client=worker.client)
+    runner = RemoteRunner("http://testserver", AUTH, client=worker.client, timing=FAST)
 
     job = runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
     seen: list[EngineEvent] = []
@@ -137,7 +139,7 @@ def test_remote_round_trip(worker: Worker, local_run: tuple[Path, RunInfo]) -> N
 
 def test_wrong_token_is_explained(worker: Worker, local_run: tuple[Path, RunInfo]) -> None:
     run_dir, info = local_run
-    runner = RemoteRunner("http://testserver", "wrong", client=worker.client)
+    runner = RemoteRunner("http://testserver", "wrong", client=worker.client, timing=FAST)
 
     with pytest.raises(RemoteError, match="rejected the token"):
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
@@ -175,7 +177,7 @@ def test_remote_failure_is_reported(tmp_path: Path, local_run: tuple[Path, RunIn
     w = Worker(tmp_path / "w", "engine_targets:boom")
     try:
         run_dir, info = local_run
-        job = RemoteRunner("http://testserver", AUTH, client=w.client).start(
+        job = RemoteRunner("http://testserver", AUTH, client=w.client, timing=FAST).start(
             run_dir, info, TranscriptionOptions(), CancelSignal()
         )
         seen: list[EngineEvent] = []
@@ -193,7 +195,7 @@ def test_the_worker_transcribes_on_the_device_the_client_chose(
     w = Worker(tmp_path / "w", "engine_targets:say_device")
     try:
         run_dir, info = local_run
-        job = RemoteRunner("http://testserver", AUTH, client=w.client).start(
+        job = RemoteRunner("http://testserver", AUTH, client=w.client, timing=FAST).start(
             run_dir, info, TranscriptionOptions(device=device), CancelSignal()
         )
         seen: list[EngineEvent] = []
@@ -211,7 +213,7 @@ def test_remote_cancel_stops_and_removes_the_job(
     w = Worker(tmp_path / "w", "engine_targets:hang")
     try:
         run_dir, info = local_run
-        job = RemoteRunner("http://testserver", AUTH, client=w.client).start(
+        job = RemoteRunner("http://testserver", AUTH, client=w.client, timing=FAST).start(
             run_dir, info, TranscriptionOptions(), CancelSignal()
         )
         wait_until(
@@ -226,9 +228,8 @@ def test_remote_cancel_stops_and_removes_the_job(
 
 
 def test_network_blips_while_polling_are_retried(
-    worker: Worker, local_run: tuple[Path, RunInfo], monkeypatch: pytest.MonkeyPatch
+    worker: Worker, local_run: tuple[Path, RunInfo]
 ) -> None:
-    monkeypatch.setattr(remote, "STATUS_EVERY_S", 0.0)
     blips = {"status": 1, "transcript": 2}
     upload_read_timeouts: list[object] = []
 
@@ -252,7 +253,7 @@ def test_network_blips_while_polling_are_retried(
         return c
 
     run_dir, info = local_run
-    job = RemoteRunner("http://testserver", AUTH, client=client).start(
+    job = RemoteRunner("http://testserver", AUTH, client=client, timing=FAST).start(
         run_dir, info, TranscriptionOptions(), CancelSignal()
     )
     seen: list[EngineEvent] = []
@@ -310,7 +311,7 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
         runner=lambda: LocalRunner("engine_targets:echo"),
     )
     run_dir, info = local_run
-    runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app))
+    runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app), timing=FAST)
     try:
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
         assert manager.wait_idle(timeout=60)
@@ -456,7 +457,7 @@ def test_a_token_that_cannot_be_sent_is_reported_as_such(
         file="a.flac", label="Mic", kind=TrackKind.INPUT, device_name="m", sample_rate=1
     )
     info = RunInfo.model_construct(tracks=(track,))
-    runner = RemoteRunner("http://testserver", token, client=worker.client)
+    runner = RemoteRunner("http://testserver", token, client=worker.client, timing=FAST)
 
     with pytest.raises(RemoteError, match=r"token contains .*paste the token again"):
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())

@@ -1,5 +1,6 @@
-# Git hooks, run by prek: `uv run prek install` once per clone. Checks on commit; the whole gate
-# (`uv run nox`) before push. The lint session runs these hooks over every file.
+# Git hooks, run by prek: `uv run prek install` once per clone. Checks on commit; the gate and
+# lowest from fresh clones (`uv run nox -s push`) before push. The lint session runs these hooks
+# over every file.
 default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -85,9 +86,9 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-      - id: gate
-        name: the whole gate
-        entry: uv run --only-group=nox nox
+      - id: push
+        name: the gate and lowest from fresh clones
+        entry: uv run --only-group=nox nox -s push
         language: system
         pass_filenames: false
         always_run: true

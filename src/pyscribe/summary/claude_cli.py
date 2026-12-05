@@ -60,9 +60,13 @@ class Notes:
 
 
 class ClaudeCli:
-    def __init__(self, command: Sequence[str] | None = None) -> None:
-        """`command` is the argv prefix that starts Claude Code; found on the PATH by default."""
+    def __init__(self, command: Sequence[str] | None = None, timeout_s: float = TIMEOUT_S) -> None:
+        """`command` is the argv prefix that starts Claude Code; found on the PATH by default.
+
+        A Claude that has not answered after `timeout_s` is ended with everything it started.
+        """
         self._command = list(command) if command is not None else None
+        self._timeout_s = timeout_s
         self._lock = threading.Lock()
         self._running: set[subprocess.Popen[bytes]] = set()
         self._closing = False
@@ -102,7 +106,7 @@ class ClaudeCli:
             try:
                 done = self._run(arguments, transcript.encode("utf-8"), cwd=empty, env=env)
             except subprocess.TimeoutExpired as error:
-                msg = f"Claude did not answer within {TIMEOUT_S / 60:g} min; try again."
+                msg = f"Claude did not answer within {self._timeout_s / 60:g} min; try again."
                 raise SummaryError(msg) from error
         return _notes(done, api_key_ignored=API_KEY_VARIABLE in os.environ)
 
@@ -130,7 +134,7 @@ class ClaudeCli:
             process = _spawn(argv, cwd=cwd, env=env)
             self._running.add(process)
         try:
-            out, err = process.communicate(data, timeout=TIMEOUT_S)
+            out, err = process.communicate(data, timeout=self._timeout_s)
         except subprocess.TimeoutExpired:
             _kill_tree(process.pid)
             process.communicate(timeout=_REAP_S)

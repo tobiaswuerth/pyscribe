@@ -18,6 +18,8 @@ _ = (
     mock.boom,
     mock.hang,
     mock.die,
+    # Read by pytest from tests/conftest.py by name.
+    mock.collect_ignore,
     # Attributes of other libraries' objects that the tests and the smoke script assign.
     mock.should_exit,
     mock.exitstatus,

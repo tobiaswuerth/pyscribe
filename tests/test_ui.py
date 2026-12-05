@@ -4,7 +4,7 @@ import asyncio
 import re
 import sys
 import threading
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +13,8 @@ from typing import Literal, TypedDict, Unpack
 import numpy as np
 import pytest
 import soundfile as sf
+from engine_targets import echo
+from fake_core import PlayingRunner
 from fakes import (
     FakeBackend,
     FakeClock,
@@ -30,14 +32,16 @@ from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder, RecorderStatus
 from pyscribe.domain.devices import DeviceKind, RecorderState
+from pyscribe.domain.errors import describe
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import TITLE_MAX, RunNotes, Summary, SummaryModel
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance, format_duration
 from pyscribe.domain.transcription import PRESETS, ComputeDevice, preset
+from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Failed, Progress
 from pyscribe.engine.hub import Access
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.jobs.runners import Runner
 from pyscribe.storage.instance import FolderLock
 from pyscribe.storage.runs import INFO_FILE, RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
@@ -95,19 +99,41 @@ class Env:
         return PAGES[-1]
 
 
-async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> AsyncIterator[Env]:
+Play = Callable[[EngineRequest], list[EngineEvent]]
+"""What a transcription reports, played in this process (see fake_core.PlayingRunner)."""
+
+
+def _echo(request: EngineRequest) -> list[EngineEvent]:
+    """engine_targets.echo's progress and transcript: one utterance per track."""
+    events: list[EngineEvent] = []
+    transcript = echo(request, lambda stage, fraction: events.append(Progress(stage, fraction)))
+    return [*events, Done(transcript)]
+
+
+def _hang(request: EngineRequest) -> list[EngineEvent]:
+    """Report a stage, then run until aborted, as engine_targets.hang does."""
+    del request
+    return [Progress("Hanging", 0.1)]
+
+
+def _boom(request: EngineRequest) -> list[EngineEvent]:
+    del request
+    return [Failed(describe(RuntimeError("Grafikkarte überhitzt")))]
+
+
+async def _env(tmp_path: Path, play: Play, hub: FakeHub | None = None) -> AsyncIterator[Env]:
     settings_store = SettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs"))
     store = RunStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC, SPEAKERS])
     clock = FakeClock()
-    recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, run_loop=False)
+    recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, pump=None)
     jobs = JobManager(store, now=lambda: NOW)
     summarizer = FakeSummarizer()
     folder_lock = FolderLock(tmp_path / "runs")
 
     def runner() -> Runner:
-        return LocalRunner(target)
+        return PlayingRunner(play)
 
     services = Services(
         backend=backend,
@@ -156,13 +182,13 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
 
 @pytest.fixture
 async def env(tmp_path: Path) -> AsyncIterator[Env]:
-    async for e in _env(tmp_path, "engine_targets:echo"):
+    async for e in _env(tmp_path, _echo):
         yield e
 
 
 @pytest.fixture
 async def hanging_env(tmp_path: Path) -> AsyncIterator[Env]:
-    async for e in _env(tmp_path, "engine_targets:hang"):
+    async for e in _env(tmp_path, _hang):
         yield e
 
 
@@ -171,19 +197,42 @@ PAGES: list[Page] = []
 
 
 async def settle() -> None:
-    """Let NiceGUI run the refreshes it scheduled, and wait for the reads and calls they started."""
+    """Let NiceGUI run what it scheduled and every page catch up; wait for the calls it started."""
     for _ in range(10):
         await asyncio.sleep(0)
-    await _until(lambda: not any(page.reading or page._busy.locked() for page in PAGES))
+    await _catch_up()
+    await _poll(lambda: not any(page._busy.locked() for page in PAGES))
     for _ in range(10):
         await asyncio.sleep(0)
+
+
+async def _catch_up() -> None:
+    """Have every page take in the latest state now, as its timer would on its next tick.
+
+    Waits for the folder reads that starts, not for a slow recorder call (a test may hold one).
+    """
+    for page in PAGES:
+        await page.tick()
+    await _poll(lambda: not any(page.reading for page in PAGES))
 
 
 async def _until(predicate: Callable[[], bool], deadline_s: float = 30) -> None:
+    """Wait for work done off the event loop, every page catching up as it goes and after it."""
+    await _poll(predicate, deadline_s, between=_catch_up)
+    await _catch_up()
+
+
+async def _poll(
+    predicate: Callable[[], bool],
+    deadline_s: float = 30,
+    between: Callable[[], Awaitable[None]] | None = None,
+) -> None:
     for _ in range(int(deadline_s / 0.05)):
         if predicate():
             return
         await asyncio.sleep(0.05)
+        if between is not None:
+            await between()
     msg = "condition not met"
     raise AssertionError(msg)
 
@@ -555,6 +604,7 @@ async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
     user = env.user
     await _start_recording(env)
     env.clock.advance(5.0)
+    await settle()
 
     await user.should_see("REC")
     await user.should_not_see("0:00 · Mic")  # the clock in the header is the live duration
@@ -688,7 +738,7 @@ def _shown(user: User, run_id: str) -> bool:
 
 @pytest.fixture
 async def env_without_token(tmp_path: Path) -> AsyncIterator[Env]:
-    async for e in _env(tmp_path, "engine_targets:echo", FakeHub(token=None)):
+    async for e in _env(tmp_path, _echo, FakeHub(token=None)):
         yield e
 
 
@@ -717,7 +767,7 @@ async def test_the_first_model_download_is_announced(env: Env) -> None:
 
 @pytest.fixture
 async def failing_env(tmp_path: Path) -> AsyncIterator[Env]:
-    async for e in _env(tmp_path, "engine_targets:boom"):
+    async for e in _env(tmp_path, _boom):
         yield e
 
 
@@ -766,6 +816,7 @@ async def test_missing_devices_are_said_to_be_missing(env: Env) -> None:
     env.backend.devices.clear()
 
     env.user.find(marker="refresh-devices").click()
+    await settle()
 
     await env.user.should_see("No devices found.")
     await env.user.should_not_see("Mic A")
@@ -775,6 +826,7 @@ async def test_a_device_that_cannot_be_metered_shows_why(env: Env) -> None:
     env.backend.fail_open.add(MIC.id)
 
     env.user.find(marker="refresh-devices").click()
+    await settle()
 
     await env.user.should_see("No level: Device Mic A is busy")
 
@@ -798,7 +850,7 @@ async def test_a_folder_that_cannot_be_listed_is_explained(
 @pytest.fixture
 async def env_with_model(tmp_path: Path) -> AsyncIterator[Env]:
     cached = {("distil-whisper/distil-large-v3.5-ct2", "model.bin")}
-    async for e in _env(tmp_path, "engine_targets:echo", FakeHub(cached=cached)):
+    async for e in _env(tmp_path, _echo, FakeHub(cached=cached)):
         yield e
 
 
@@ -821,7 +873,7 @@ def rejecting_hub() -> FakeHub:
 
 @pytest.fixture
 async def env_rejecting_token(tmp_path: Path, rejecting_hub: FakeHub) -> AsyncIterator[Env]:
-    async for e in _env(tmp_path, "engine_targets:echo", rejecting_hub):
+    async for e in _env(tmp_path, _echo, rejecting_hub):
         yield e
 
 
@@ -889,7 +941,7 @@ async def test_a_second_summary_request_is_refused_while_one_runs(env: Env) -> N
     slow = _SlowSummarizer()
     env.controller._s = replace(env.controller._s, summarizer=slow)
     first = asyncio.create_task(env.page.summarize(run_id))
-    await _until(slow.started.is_set, deadline_s=10)
+    await _poll(slow.started.is_set, deadline_s=10)
 
     await env.page.summarize(run_id)  # another window (or tab) pressing Summarize
 
@@ -1636,7 +1688,7 @@ async def test_a_summary_shows_loading_and_a_refused_second_press_keeps_it(env: 
 
     assert not loading()
     first = asyncio.create_task(env.page.summarize(run_id))
-    await _until(slow.started.is_set, deadline_s=10)
+    await _poll(slow.started.is_set, deadline_s=10)
     assert loading()
 
     await env.page.summarize(run_id)  # refused: one summary is running already
@@ -1961,7 +2013,7 @@ async def test_adding_a_large_file_shows_progress_and_then_says_it_was_added(
     env.dialogs.audio = _flac(tmp_path, "Besprechung.flac")
 
     adding = asyncio.create_task(env.page.add_file())
-    await _until(slow.started.is_set, deadline_s=10)
+    await _poll(slow.started.is_set, deadline_s=10)
 
     [progress] = env.user.find(kind=ui.notification).elements
     assert isinstance(progress, ui.notification)
@@ -2344,7 +2396,7 @@ async def test_an_older_folder_read_does_not_replace_a_newer_one(
 
     monkeypatch.setattr(env.controller, "runs", gated)
     older = asyncio.create_task(env.page.refresh_runs())
-    await _until(started.is_set, deadline_s=10)
+    await _poll(started.is_set, deadline_s=10)
     [run_id] = _old_runs(env, 1)  # arrives after the first read began
 
     await env.page.refresh_runs()
@@ -2653,7 +2705,7 @@ async def test_pressing_record_does_not_freeze_the_window_while_devices_open(env
     env.backend.slow_open = release
     env.user.find(marker="start").click()
 
-    await _until(env.backend.opening.is_set, deadline_s=5)  # the loop ran on while the open waits
+    await _poll(env.backend.opening.is_set, deadline_s=5)  # the loop ran on while the open waits
 
     assert not _button(env, "start").enabled
     assert not _button(env, "stop").enabled
@@ -2700,6 +2752,7 @@ async def test_a_rename_made_in_another_window_shows_up_here(env: Env) -> None:
     run_id = await _transcribed_recording(env)
 
     env.controller.set_title(run_id, "Budget Q1")  # what another window does
+    await settle()
 
     await env.user.should_see("Budget Q1")
 
@@ -2712,6 +2765,7 @@ async def test_a_recording_deleted_in_another_window_leaves_the_list_here(env: E
     await settle()
 
     env.controller.delete_run(second)
+    await settle()
 
     await env.user.should_not_see(marker=f"run:{second}")
     await env.user.should_see(marker=f"title:{first}")
@@ -2893,6 +2947,7 @@ async def test_no_devices_found_says_what_to_check(env: Env) -> None:
     env.backend.devices.clear()
 
     env.user.find(marker="refresh-devices").click()
+    await settle()
 
     await env.user.should_see("Microphone and System Audio Recording")
 
@@ -3008,7 +3063,7 @@ async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env
     release = threading.Event()
     env.backend.slow_open = release
     env.user.find(marker="start").click()
-    await _until(env.backend.opening.is_set, deadline_s=5)
+    await _poll(env.backend.opening.is_set, deadline_s=5)
 
     await env.page.start()  # the second press of a double click
     await env.page.pause_or_resume()

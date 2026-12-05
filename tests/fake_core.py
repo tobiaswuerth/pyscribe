@@ -12,7 +12,7 @@ from pyscribe.audio.backend import BlockCallback
 from pyscribe.domain.devices import AudioDevice
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.engine.api import EngineEvent
+from pyscribe.engine.api import EngineEvent, EngineRequest
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import CancelSignal, RunningJob
 from pyscribe.storage.runs import RunStore
@@ -98,6 +98,27 @@ class ScriptedRunner(PlainRunner):
     ) -> RunningJob:
         del run_dir, info, options, cancel
         return self.job
+
+
+class PlayingRunner(PlainRunner):
+    """A local runner that starts no engine process.
+
+    Each job plays the events `play` makes of its request, then idles until it is aborted.
+    """
+
+    def __init__(self, play: Callable[[EngineRequest], Sequence[EngineEvent]]) -> None:
+        self._play = play
+
+    @property
+    def name(self) -> str:
+        return "local"
+
+    def start(
+        self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
+    ) -> RunningJob:
+        del cancel
+        tracks = tuple(str(run_dir / track.file) for track in info.tracks)
+        return ScriptedJob(self._play(EngineRequest(tracks=tracks, options=options)))
 
 
 def stored_run(root: Path, created: datetime) -> tuple[RunStore, str]:

@@ -7,6 +7,7 @@ Speakers are recorded from their monitor source.
 import logging
 import threading
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
@@ -21,9 +22,15 @@ SAMPLE_RATE = 48_000
 """The sound server resamples every device to this rate."""
 _BLOCK_FRAMES = SAMPLE_RATE // 50
 _MONITOR_PREFIX = "Monitor of "
-_OPEN_TIMEOUT_S = 5.0
-_CLOSE_TIMEOUT_S = 3.0
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class PulseTimeouts:
+    """How long a source may take to start reading, and to stop."""
+
+    open_s: float = 5.0
+    close_s: float = 3.0
 
 
 class _Recorder(Protocol):
@@ -48,9 +55,15 @@ class PulseStream:
     """Reads one source on its own thread; SoundCard only offers blocking reads."""
 
     def __init__(
-        self, source: _Source, channels: int, on_block: BlockCallback, clock: Clock
+        self,
+        source: _Source,
+        channels: int,
+        on_block: BlockCallback,
+        clock: Clock,
+        timeouts: PulseTimeouts,
     ) -> None:
         self._source = source
+        self._timeouts = timeouts
         self._channels = channels
         self._on_block = on_block
         self._clock = clock
@@ -61,9 +74,9 @@ class PulseStream:
 
     def start(self) -> None:
         self._thread.start()
-        if not self._opened.wait(_OPEN_TIMEOUT_S):
+        if not self._opened.wait(self._timeouts.open_s):
             self.close()
-            msg = f"{self._source.name} did not start within {_OPEN_TIMEOUT_S:.0f} s."
+            msg = f"{self._source.name} did not start within {self._timeouts.open_s:.0f} s."
             raise OSError(msg)
         if self._error is not None:
             raise OSError(self._error)
@@ -76,7 +89,7 @@ class PulseStream:
         """Stop reading. Never raises; a read blocked in the sound server is left to time out."""
         self._stop.set()
         if self._thread.is_alive() and self._thread is not threading.current_thread():
-            self._thread.join(_CLOSE_TIMEOUT_S)
+            self._thread.join(self._timeouts.close_s)
 
     def _read(self) -> None:
         try:
@@ -96,8 +109,11 @@ class PulseStream:
 
 
 class PulseBackend:
-    def __init__(self, clock: Clock | None = None) -> None:
+    def __init__(
+        self, clock: Clock | None = None, timeouts: PulseTimeouts = PulseTimeouts()
+    ) -> None:
         self._clock = clock or MonotonicClock()
+        self._timeouts = timeouts
 
     def list_devices(self) -> list[AudioDevice]:
         with device_errors("Cannot list the audio devices"):
@@ -109,7 +125,7 @@ class PulseBackend:
         if source is None:
             msg = f"Audio device {device.name!r} is no longer available. Refresh the device list."
             raise OSError(msg)
-        stream = PulseStream(source, device.channels, on_block, self._clock)
+        stream = PulseStream(source, device.channels, on_block, self._clock, self._timeouts)
         stream.start()
         return stream
 

@@ -4,20 +4,22 @@ The default settings, documents, caches and the Hugging Face folder all point in
 no test may write to; tests that need such a place use their own tmp_path.
 """
 
+import gc
 import os
 import shutil
 import tempfile
 from collections.abc import Callable
-from functools import partialmethod
 from pathlib import Path
 
 import platformdirs
 import pytest
-from nicegui.testing.user import User
 
 from pyscribe.engine.process import TELEMETRY_OFF
 
 pytest_plugins = ["pytester"]
+collect_ignore = ["models", "devices"]
+"""Collected only when named, as `nox -s models` and `nox -s audio` do: they need downloads or
+audio devices, and importing what they test (pyannote, faster-whisper) slowed every other run."""
 
 _HOME = pytest.StashKey[Path]()
 _CACHES = pytest.StashKey[Path]()
@@ -53,17 +55,6 @@ def _redirected(home: Path, folder: str) -> Callable[..., Path]:
 MODELS_CACHE_VARIABLE = "PYSCRIBE_TEST_MODELS_CACHE"
 """A folder for the Hugging Face downloads of the `models` tests (`nox -s models` sets it), so a
 run does not fetch the models again; nothing else is redirected there."""
-PAGE_CHECK_RETRIES = 50
-"""NiceGUI's should_see/should_not_see retry every 0.1 s, 3 times by default. The page reads the
-recordings off the event loop and redraws on its next tick, which takes longer than 0.3 s on a
-busy CI runner: wait up to 5 s for the page to catch up."""
-
-
-@pytest.fixture(autouse=True)
-def _patient_page_checks(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("should_see", "should_not_see"):
-        check = getattr(User, name)
-        monkeypatch.setattr(User, name, partialmethod(check, retries=PAGE_CHECK_RETRIES))
 
 
 def _claude_guard(folder: Path) -> Path:
@@ -100,6 +91,16 @@ def pytest_configure(config: pytest.Config) -> None:
         setattr(platformdirs, folder, _redirected(home, folder))
     if models_cache := os.environ.get(MODELS_CACHE_VARIABLE):
         os.environ["HF_HOME"] = models_cache
+
+
+def pytest_collection_finish() -> None:
+    """Leave the modules and collected tests out of every later garbage collection.
+
+    They live for the whole run, and NiceGUI's user fixture collects twice per test: walking them
+    each time cost minutes per run.
+    """
+    gc.collect()
+    gc.freeze()
 
 
 def pytest_sessionfinish(session: pytest.Session) -> None:

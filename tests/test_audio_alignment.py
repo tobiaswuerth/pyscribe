@@ -101,7 +101,7 @@ def _rig(
     backend = FakeBackend(devices=list(devices))
     clock = FakeClock()
     recorder = Recorder(
-        backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: WALL, run_loop=False
+        backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: WALL, pump=None
     )
     return Rig(recorder, backend, clock, RunStore(tmp_path), block_frames, pump_each_block)
 

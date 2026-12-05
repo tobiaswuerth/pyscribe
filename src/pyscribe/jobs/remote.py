@@ -25,16 +25,12 @@ from pyscribe.engine.api import Done, EngineEvent, Failed, Progress
 from pyscribe.jobs.protocol import API, Created, Health, Manifest
 from pyscribe.jobs.runners import CancelSignal
 
-STATUS_EVERY_S = 1.0
-OUTAGE_LIMIT_S = 120.0
-"""How long the worker may be unreachable during a job before the job is failed."""
 TIMEOUT = httpx2.Timeout(30.0, connect=10.0)
 UPLOAD_TIMEOUT = httpx2.Timeout(30.0, connect=10.0, read=600.0)
 """The worker answers an upload only after storing it, which takes a while for long recordings."""
 CANCEL_TIMEOUT = httpx2.Timeout(5.0)
 """For the requests that abort a job: an unreachable worker must not make Abort wait."""
 UPLOAD_ATTEMPTS = 3
-RETRY_DELAY_S = 2.0
 _NOT_PROCESSED = (
     httpx2.ConnectError,
     httpx2.ConnectTimeout,
@@ -46,6 +42,17 @@ for 600 s, a reset while waiting) the worker may already run the job, and a seco
 run it twice."""
 _JOB_ID = re.compile(r"[\w-]+")
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteTiming:
+    """How often a remote job asks the worker, and how long it waits for it."""
+
+    status_every_s: float = 1.0
+    outage_limit_s: float = 120.0
+    """How long the worker may be unreachable during a job before the job is failed."""
+    retry_delay_s: float = 2.0
+    """Between upload attempts that failed before the worker could have the whole upload."""
 
 
 class RemoteError(UserError):
@@ -158,11 +165,16 @@ def check_worker_url(url: str) -> None:
 
 class RemoteRunner:
     def __init__(
-        self, url: str, token: str, client: Callable[[], httpx2.Client] | None = None
+        self,
+        url: str,
+        token: str,
+        client: Callable[[], httpx2.Client] | None = None,
+        timing: RemoteTiming = RemoteTiming(),
     ) -> None:
         check_worker_url(url)
         self._url = url.rstrip("/") + API
         self._token = token
+        self._timing = timing
         logging.getLogger("httpx2").setLevel(logging.WARNING)  # it logs every request at INFO
         self._client = client or (lambda: httpx2.Client(timeout=TIMEOUT))
 
@@ -203,7 +215,8 @@ class RemoteRunner:
         if created is None:
             msg = "The upload was aborted."
             raise RemoteError(msg)
-        return RemoteJob(client, f"{self._url}/jobs/{created.id}", cancel, transfer.hint)
+        job_url = f"{self._url}/jobs/{created.id}"
+        return RemoteJob(client, job_url, cancel, transfer.hint, self._timing)
 
     def release(self, reference: str) -> bool:
         """Delete a job of this worker that an earlier PyScribe left there; False if it is not one.
@@ -244,7 +257,7 @@ class RemoteRunner:
                 if transfer.cancel.is_set():
                     raise
                 logger.warning("Upload to %s failed (%s); trying again", self._url, error)
-                transfer.cancel.wait(RETRY_DELAY_S)
+                transfer.cancel.wait(self._timing.retry_delay_s)
         return self._post_job(transfer)
 
     def _preflight(self, transfer: _Transfer) -> None:
@@ -353,9 +366,11 @@ class RemoteJob:
         url: str,
         cancel: CancelSignal | None = None,
         update_hint: str = "",
+        timing: RemoteTiming = RemoteTiming(),
     ) -> None:
         self._client = client
         self._url = url
+        self._timing = timing
         self._cancel = cancel or CancelSignal()
         """Abort ends a status request that is still waiting for the worker."""
         self._update_hint = update_hint
@@ -379,7 +394,7 @@ class RemoteJob:
         if self._finished or self._delivered:
             return None
         self._wait.wait(timeout)
-        if monotonic() - self._last_check < STATUS_EVERY_S:
+        if monotonic() - self._last_check < self._timing.status_every_s:
             return None
         self._last_check = monotonic()
         try:
@@ -482,11 +497,12 @@ class RemoteJob:
         now = monotonic()
         if self._unreachable_since is None:
             self._unreachable_since = now
-        if now - self._unreachable_since < OUTAGE_LIMIT_S:
+        limit = self._timing.outage_limit_s
+        if now - self._unreachable_since < limit:
             logger.warning("Remote worker unreachable, will retry: %s", error)
             return None
         self._close(delete=False)
-        return Failed(f"Lost the remote worker for {OUTAGE_LIMIT_S:.0f} s: {error}")
+        return Failed(f"Lost the remote worker for {limit:.0f} s: {error}")
 
     def _close(self, *, delete: bool, timeout: httpx2.Timeout = TIMEOUT) -> None:
         self._finished = True

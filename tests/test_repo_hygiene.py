@@ -259,6 +259,17 @@ def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() ->
     assert "nox -s highest" in workflow
 
 
+def test_the_gate_runs_before_a_commit_and_from_fresh_clones_with_lowest_before_a_push() -> None:
+    noxfile = importlib.import_module("noxfile")
+    hooks = _text(".pre-commit-config.yaml")
+
+    assert "lowest" not in (nox.options.sessions or ())
+    assert (*(nox.options.sessions or ()), "lowest") == noxfile.FRESH_SESSIONS
+    assert "fresh" in noxfile.PUSH_CHECKS
+    assert ("fresh-wsl" in noxfile.PUSH_CHECKS) == (sys.platform == "win32")
+    assert "entry: uv run --only-group=nox nox -s push\n" in hooks
+
+
 def test_the_real_models_run_weekly_with_their_downloads_cached() -> None:
     importlib.import_module("noxfile")  # registers the sessions
     workflow = _text(".github", "workflows", "highest.yml")

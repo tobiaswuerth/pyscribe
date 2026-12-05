@@ -46,9 +46,6 @@ from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, 
 from pyscribe.domain.timeline import Arrival, Timeline, align, expected_frames
 from pyscribe.storage.runs import RunStore
 
-PUMP_INTERVAL_S = 0.05
-PUMP_JOIN_S = 5.0
-"""How long Stop waits for the pump thread, which may be busy opening a device."""
 ALIGN_TOLERANCE_S = 0.04
 """How far a track may be from the clock before it is corrected. It must exceed the jitter of
 audio callbacks; it is the alignment bound of the recording."""
@@ -169,6 +166,15 @@ class _Session:
     the same moment."""
 
 
+@dataclass(frozen=True, slots=True)
+class PumpTiming:
+    """How often the background thread pumps the devices, and how long Stop waits for it."""
+
+    every_s: float = 0.05
+    join_s: float = 5.0
+    """The pump thread may be busy opening a device; Stop goes on without it after this."""
+
+
 class Recorder:
     def __init__(
         self,
@@ -177,13 +183,14 @@ class Recorder:
         *,
         clock: Clock | None = None,
         wall_clock: Callable[[], datetime],
-        run_loop: bool = True,
+        pump: PumpTiming | None = PumpTiming(),
     ) -> None:
+        """Without `pump` no background thread pumps the devices: the owner calls `pump()`."""
         self._backend = backend
         self._store = store
         self._clock = clock or MonotonicClock()
         self._wall_clock = wall_clock
-        self._run_loop = run_loop
+        self._pump_timing = pump
         self._session: _Session | None = None
         self._starting = False
         self._lock = threading.RLock()
@@ -236,10 +243,13 @@ class Recorder:
         finally:
             with self._lock:
                 self._starting = False
-        if self._run_loop:
+        if self._pump_timing is not None:
             stopping = threading.Event()
             thread = threading.Thread(
-                target=self._pump_forever, args=(stopping,), name="recorder", daemon=True
+                target=self._pump_forever,
+                args=(stopping, self._pump_timing.every_s),
+                name="recorder",
+                daemon=True,
             )
             self._loop = (thread, stopping)
             thread.start()
@@ -318,11 +328,11 @@ class Recorder:
 
     def stop(self) -> RunInfo:
         info = self._stop()
-        if self._loop is not None:
+        if self._loop is not None and self._pump_timing is not None:
             thread, stopping = self._loop
             stopping.set()
             if thread is not threading.current_thread():
-                thread.join(timeout=PUMP_JOIN_S)
+                thread.join(timeout=self._pump_timing.join_s)
         return info
 
     def _stop(self) -> RunInfo:
@@ -455,13 +465,13 @@ class Recorder:
         if changed:
             logger.warning("%s", message)
 
-    def _pump_forever(self, stopping: threading.Event) -> None:
-        """Pump until `stopping` is set.
+    def _pump_forever(self, stopping: threading.Event, every_s: float) -> None:
+        """Pump every `every_s` seconds until `stopping` is set.
 
         Each recording has its own event, so a pump still busy reopening a device when the next
         recording starts ends on its own.
         """
-        while not stopping.wait(PUMP_INTERVAL_S):
+        while not stopping.wait(every_s):
             try:
                 self.pump()
             except Exception as error:

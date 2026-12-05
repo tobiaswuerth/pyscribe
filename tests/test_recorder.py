@@ -2,6 +2,7 @@ import logging
 import os
 import shutil
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -24,7 +25,13 @@ from fakes import (
 
 from pyscribe.audio import recorder as recorder_module
 from pyscribe.audio.backend import RECONNECT_EVERY_S, BlockCallback
-from pyscribe.audio.recorder import GAP_SETTLE_S, LOST_AFTER_S, SILENT_AFTER_S, Recorder
+from pyscribe.audio.recorder import (
+    GAP_SETTLE_S,
+    LOST_AFTER_S,
+    SILENT_AFTER_S,
+    PumpTiming,
+    Recorder,
+)
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackKind
@@ -41,7 +48,7 @@ def env(tmp_path: Path) -> tuple[Recorder, FakeBackend, FakeClock, RunStore]:
     backend = FakeBackend(devices=[mic, out])
     clock = FakeClock()
     store = RunStore(tmp_path)
-    recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, run_loop=False)
+    recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, pump=None)
     return recorder, backend, clock, store
 
 
@@ -497,9 +504,8 @@ def _lose_the_microphone(backend: CrashingBackend, clock: FakeClock) -> None:
 
 
 def test_the_background_loop_reconnects_a_lost_device_until_stop(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(recorder_module, "PUMP_INTERVAL_S", 0.001)
     recorder, backend, clock, _ = _crashing(tmp_path)
     recorder.start([backend.devices[0]])
 
@@ -513,9 +519,8 @@ def test_the_background_loop_reconnects_a_lost_device_until_stop(
 
 
 def test_a_pump_that_crashes_stops_the_recording_visibly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(recorder_module, "PUMP_INTERVAL_S", 0.001)
     recorder, backend, clock, store = _crashing(tmp_path)
     run_id = recorder.start([backend.devices[0]])
 
@@ -532,9 +537,8 @@ def test_a_pump_that_crashes_stops_the_recording_visibly(
 
 
 def test_a_pump_that_crashes_while_the_recording_is_stopped_leaves_it_stopped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(recorder_module, "PUMP_INTERVAL_S", 0.001)
     recorder, backend, clock, store = _crashing(tmp_path)
     run_id = recorder.start([backend.devices[0]])
     stopped: list[RunInfo] = []
@@ -1195,9 +1199,7 @@ def _slow_close_recorder(tmp_path: Path) -> tuple[Recorder, _SlowCloseBackend, F
     mic = make_device("Mic A", DeviceKind.INPUT, RATE)
     backend = _SlowCloseBackend(devices=[mic])
     clock = FakeClock()
-    recorder = Recorder(
-        backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW, run_loop=False
-    )
+    recorder = Recorder(backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW, pump=None)
     return recorder, backend, clock
 
 
@@ -1319,21 +1321,22 @@ def test_a_device_cannot_be_added_once_stop_has_begun(tmp_path: Path) -> None:
 
 
 def test_a_pump_still_reopening_a_device_does_not_outlive_its_recording(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(recorder_module, "PUMP_INTERVAL_S", 0.001)
-    monkeypatch.setattr(recorder_module, "PUMP_JOIN_S", 0.05)
     mic = make_device("Mic A", DeviceKind.INPUT, RATE)
     backend = FakeBackend(devices=[mic])
     clock = FakeClock()
-    recorder = Recorder(backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW)
+    pump = PumpTiming(join_s=0.05)
+    recorder = Recorder(backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW, pump=pump)
     recorder.start([mic])
     backend.streams[mic.id].active = False
     backend.slow_open = release = threading.Event()
     clock.advance(RECONNECT_EVERY_S)
     try:
         assert backend.opening.wait(5)  # the loop is inside the reopen
+        started = time.monotonic()
         recorder.stop()  # gives up waiting for it
+        assert time.monotonic() - started < 2  # after join_s, not the default 5 s
     finally:
         release.set()
 

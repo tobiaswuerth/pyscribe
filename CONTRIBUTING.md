@@ -13,9 +13,12 @@ uv run prek install      # checks on commit, the whole gate before push
 
 ## The gate
 
-`uv run nox` is the gate; CI runs the same sessions and one required check fails unless every job
-passed. A change is done when it is green. The sessions are listed in the README. Run one with
-`uv run nox -s lint`; `lint` fails on untracked files, so track or ignore them.
+`uv run nox` is the gate, run before every commit; CI runs the same sessions and one required check
+fails unless every job passed. A change is done when it is green. Before a push, `uv run nox -s
+push` (the pre-push hook) runs the gate and the lowest dependency versions from fresh clones of
+HEAD. The sessions are listed in the README. Run one with `uv run nox -s lint`; `lint` fails on
+untracked files, so track or ignore them. `uv run nox -s tests -- -x -n0` runs the tests in one
+process and stops at the first failure.
 
 What it enforces:
 

@@ -25,8 +25,6 @@ from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import AudioDevice
 from pyscribe.storage.runs import RunStore
 
-pytestmark = pytest.mark.audio_devices
-
 TONE_HZ = 440.0
 TONE_S = 2.0
 DEVICES = [d for d in os.environ.get("PYSCRIBE_TEST_DEVICES", "").split(",") if d]

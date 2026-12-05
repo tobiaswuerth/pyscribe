@@ -1,5 +1,7 @@
 import copy
+import gc
 import importlib
+import multiprocessing as mp
 import os
 import re
 import runpy
@@ -8,7 +10,7 @@ import tomllib
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import coverage.config
 import pytest
@@ -37,6 +39,9 @@ from tools.checks import (
     wheel_problems,
 )
 from tools.stubs import stubbed_modules, stubs, stubtest_output
+
+if TYPE_CHECKING:
+    from multiprocessing.queues import Queue
 
 MARK = "#"
 """Samples spell the comment marker apart, or the repository check would flag this file."""
@@ -241,6 +246,21 @@ def test_renamed_loop_with_except_and_comprehension_variables_is_still_a_twin() 
     second = body.format(name="g", a="rows", t="res", i="row", e="exc", k="cell")
 
     assert len(_twin_places(a=first, b=second)) == 1
+
+
+def test_catching_an_error_without_naming_it_is_part_of_the_body() -> None:
+    body = (
+        "def {name}(a):\n"
+        "    try:\n"
+        "        b = parse(a)\n"
+        "    except ValueError{alias}:\n"
+        "        b = None\n"
+        "    return b\n"
+    )
+    unnamed = body.format(name="f", alias="")
+
+    assert len(_twin_places(a=unnamed, b=body.format(name="g", alias=""))) == 1
+    assert _twin_places(a=unnamed, b=body.format(name="g", alias=" as error")) == []
 
 
 def test_bodies_that_differ_in_what_they_call_or_how_names_relate_are_not_twins() -> None:
@@ -603,15 +623,16 @@ def test_run_reports_problems_and_exit_codes(
     assert "Name a check: clean, dirty." in capsys.readouterr().err
 
 
-def test_the_repository_passes_its_own_checks(
+def test_the_command_line_runs_the_checks_it_is_given_by_name(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["tools", *CHECKS, "stubs"])
+    monkeypatch.setattr(sys, "argv", ["tools", "nope"])
 
     with pytest.raises(SystemExit) as exited:
         runpy.run_module("tools", run_name="__main__")
 
-    assert exited.value.code == 0, capsys.readouterr().err
+    assert exited.value.code == 2
+    assert f"Name a check: {', '.join([*CHECKS, 'stubs'])}." in capsys.readouterr().err
 
 
 def test_importing_the_entry_point_runs_nothing() -> None:
@@ -682,15 +703,20 @@ def test_a_stub_of_a_library_that_installs_on_one_os_is_checked_on_that_os_only(
     assert sorted(asked[0]) == checked
 
 
+def _demo_library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Install a one-function library and a stub that misnames a parameter; return the stubs."""
+    library = tmp_path / "lib"
+    _repo(library, {"stubbed_demo.py": "def add(first, second):\n    return first + second\n"})
+    monkeypatch.syspath_prepend(str(library))
+    stub = {"stubbed_demo.pyi": "def add(first: int, other: int) -> int: ...\n"}
+    return _repo(tmp_path / "typings", stub)
+
+
 @pytest.mark.parametrize("before", [None, "elsewhere"])
 def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str | None
 ) -> None:
-    library = tmp_path / "lib"
-    _repo(library, {"stubbed_demo.py": "def add(first, second):\n    return first + second\n"})
-    monkeypatch.syspath_prepend(str(library))
-    typings = tmp_path / "typings"
-    _repo(typings, {"stubbed_demo.pyi": "def add(first: int, other: int) -> int: ...\n"})
+    typings = _demo_library(tmp_path, monkeypatch)
     if before is None:
         monkeypatch.delenv("MYPYPATH", raising=False)
     else:
@@ -703,6 +729,44 @@ def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
         r'stubbed_demo\.add is inconsistent, stub (argument|parameter) "other"', output
     )
     assert os.environ.get("MYPYPATH") == before
+
+
+def _objects_left_by_comparing(typings: Path, result: "Queue[int]") -> None:
+    before = len(gc.get_objects())
+    stubtest_output(["stubbed_demo"], typings)
+    gc.collect()
+    result.put(len(gc.get_objects()) - before)
+
+
+def test_comparing_stubs_leaves_mypys_model_of_the_libraries_out_of_the_asking_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """About two million objects: in the test run they slowed every later garbage collection."""
+    typings = _demo_library(tmp_path, monkeypatch)
+    context = mp.get_context("spawn")  # a fresh interpreter, unaffected by other tests' imports
+    result: Queue[int] = context.Queue()
+    process = context.Process(target=_objects_left_by_comparing, args=(typings, result))
+    process.start()
+    left = result.get(timeout=120)
+    process.join(timeout=30)
+
+    assert left < 5_000
+
+
+def test_a_stubtest_that_does_not_answer_in_time_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    typings = _demo_library(tmp_path, monkeypatch)
+
+    with pytest.raises(TimeoutError, match=r"stubtest gave no report within 0\.01 s"):
+        stubtest_output(["stubbed_demo"], typings, timeout_s=0.01)
+
+    assert mp.active_children() == []
+
+
+def test_a_stubtest_that_ends_without_a_report_says_so(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match=r"stubtest ended \(exit code 2\) without a report"):
+        stubtest_output(["--no-such-option"], tmp_path)
 
 
 def test_the_stubs_of_the_repository_match_the_installed_libraries() -> None:

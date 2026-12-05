@@ -91,6 +91,7 @@ dev = [
     "pytest-asyncio>=0.25",
     "pytest-cov>=7",
     "pytest-timeout>=2.3",
+    "pytest-xdist>=3.8",
     "prek>=0.3",
     "ruff>=0.9",
     "vulture>=2.14",
@@ -226,11 +227,7 @@ enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["scripts", "hardware", "."]
-addopts = "-q --strict-markers -m 'not audio_devices and not models'"
-markers = [
-    "audio_devices: needs real or virtual audio devices; CI runs these in its audio job",
-    "models: runs the real ML libraries on CPU with tiny models; `nox -s models` and the weekly job",
-]
+addopts = "-q --strict-markers"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 timeout = 30

@@ -1,4 +1,7 @@
-"""The gate: `uv run nox` runs every default session; CI runs each one as its own job.
+"""The gate: `uv run nox` before a commit, `uv run nox -s push` (the git hook) before a push.
+
+The gate runs every default session; CI runs each as its own job. push runs the gate and lowest
+from fresh clones of HEAD.
 
 lint, types, tests and alone share one environment (.nox/gate) with the CPU build of PyTorch;
 lowest gets its own at the lowest versions the dependencies allow. highest, which CI runs weekly
@@ -8,28 +11,32 @@ alone, at the locked versions.
 """
 
 import importlib
+import os
 import platform
 import shutil
 import stat
 import sys
 import tomllib
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import nox
+from nox.command import CommandFailed
 
 nox.options.default_venv_backend = "none"
 nox.options.error_on_missing_interpreters = True
 nox.options.stop_on_first_error = True
-nox.options.sessions = ["lint", "types", "tests", "alone", "lowest", "package"]
+nox.options.sessions = ["lint", "types", "tests", "alone", "package"]
 
 ROOT = Path(__file__).parent
 GATE = ROOT / ".nox" / "gate"
 LOWEST = ROOT / ".nox" / "lowest"
 HIGHEST = ROOT / ".nox" / "highest"
 MODELS_CACHE = ROOT / ".nox" / "models-cache"
-MODELS_TESTS = ("pytest", "-m", "models", "-v", "-p", "no:cacheprovider", "tests/models")
+MODELS_TESTS = ("pytest", "-v", "-p", "no:cacheprovider", "tests/models")
 MODELS_DOWNLOAD = ("python", "tests/models/download.py")
 TELEMETRY_OFF = {"ORT_DISABLE_TELEMETRY": "1", "PYANNOTE_METRICS_ENABLED": "0"}
 """What the engine process sets (pyscribe.engine.process.TELEMETRY_OFF, a test keeps them equal),
@@ -42,6 +49,17 @@ WSL_CLONE = "~/pyscribe-fresh"
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 PYTHON = str(PROJECT["requires-python"]).removeprefix(">=").split(",")[0]
 """The oldest supported interpreter; isolated tool runs would otherwise take the newest."""
+MOST_WORKERS = 8
+WORKERS = min(MOST_WORKERS, os.cpu_count() or 1)
+"""Test processes side by side: enough to be quick, few enough to leave the machine usable."""
+PARALLEL = ("-n", str(WORKERS), "--dist=worksteal")
+"""pytest-xdist's options; worksteal evens out files of very different lengths."""
+ALONE = ("pytest", "-q", "--no-header", "-p", "no:cacheprovider")
+"""One test file's run; without the cache, runs side by side do not write the same files."""
+FRESH_SESSIONS = (*nox.options.sessions, "lowest")
+"""What a fresh clone runs: the gate, and the tests at the version floors."""
+PUSH_CHECKS = ("fresh", *(("fresh-wsl",) if platform.system() == "Windows" else ()))
+"""What must pass before a push: a fresh clone of HEAD on each OS this machine runs."""
 
 
 def _in(environment: Path) -> dict[str, str]:
@@ -54,11 +72,14 @@ def _models_env(environment: Path) -> dict[str, str]:
     return _in(environment) | cache | TELEMETRY_OFF
 
 
+def _gate_env() -> dict[str, str]:
+    return _in(GATE) | {"PREK_HOME": str(ROOT / ".nox" / "prek")}
+
+
 def _gate(session: nox.Session, *command: str) -> None:
     """Run a command in the shared gate environment, synced to the lock file first."""
-    env = _in(GATE) | {"PREK_HOME": str(ROOT / ".nox" / "prek")}
     torch_cpu = ("--no-group", "gpu", "--group", "cpu")
-    session.run("uv", "run", "--locked", *torch_cpu, *command, env=env, external=True)
+    session.run("uv", "run", "--locked", *torch_cpu, *command, env=_gate_env(), external=True)
 
 
 def _remove(tree: Path) -> None:
@@ -90,22 +111,51 @@ def lint(session: nox.Session) -> None:
 
 @nox.session
 def types(session: nox.Session) -> None:
-    """Strict types, checked as on each OS, so OS-only APIs cannot slip through."""
-    for target in PLATFORMS:
-        _gate(session, "mypy", "--platform", target)
+    """Strict types, checked as on each OS, so OS-only APIs cannot slip through.
+
+    Each OS has its own cache: one shared cache is thrown away whenever the OS changes.
+    """
+    checks = {
+        target: ("mypy", "--platform", target, f"--cache-dir=.mypy_cache/{target}")
+        for target in PLATFORMS
+    }
+    if failing := _side_by_side(session, checks):
+        session.error(f"Types do not check as on {', '.join(failing)}")
 
 
 @nox.session
 def tests(session: nox.Session) -> None:
-    """Every test, with 100 % line and branch coverage."""
-    _gate(session, "pytest", "--cov", *session.posargs)
+    """Every test, in several processes, with 100 % line and branch coverage."""
+    _gate(session, "pytest", "--cov", *PARALLEL, *session.posargs)
 
 
 @nox.session
 def alone(session: nox.Session) -> None:
-    """Each test file on its own, so none depends on another having run first."""
-    for path in sorted((ROOT / "tests").glob("test_*.py")):
-        _gate(session, "pytest", "-q", "--no-header", str(path.relative_to(ROOT)))
+    """Each test file in its own process, so none depends on another having run first."""
+    paths = [str(path.relative_to(ROOT)) for path in sorted((ROOT / "tests").glob("test_*.py"))]
+    if failing := _side_by_side(session, {path: (*ALONE, path) for path in paths}):
+        session.error(f"These test files fail on their own: {', '.join(failing)}")
+
+
+def _side_by_side(session: nox.Session, commands: Mapping[str, Sequence[str]]) -> list[str]:
+    """Run the commands at once in the gate environment, synced first; name those that failed.
+
+    nox shows the output of each that failed.
+    """
+    _gate(session, "python", "--version")
+
+    def passes(command: Sequence[str]) -> bool:
+        try:
+            session.run(
+                "uv", "run", "--no-sync", *command, env=_gate_env(), external=True, silent=True
+            )
+        except CommandFailed:
+            return False
+        return True
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        passed = list(pool.map(passes, commands.values()))
+    return [name for name, ok in zip(commands, passed, strict=True) if not ok]
 
 
 def _test_resolved(
@@ -127,7 +177,9 @@ def _test_resolved(
         ".",
         external=True,
     )
-    session.run("uv", "run", "--no-sync", "pytest", "-q", env=_in(environment), external=True)
+    session.run(
+        "uv", "run", "--no-sync", "pytest", "-q", *PARALLEL, env=_in(environment), external=True
+    )
     if models:
         for command in (MODELS_DOWNLOAD, MODELS_TESTS):
             session.run(
@@ -193,7 +245,7 @@ def package(session: nox.Session) -> None:
 @nox.session
 def audio(session: nox.Session) -> None:
     """Record from virtual devices (CI sets them up); see tests/devices/test_audio_devices.py."""
-    _gate(session, "pytest", "-m", "audio_devices", "-v", "-p", "no:cacheprovider", "tests/devices")
+    _gate(session, "pytest", "-v", "-p", "no:cacheprovider", "tests/devices")
 
 
 @nox.session
@@ -228,24 +280,46 @@ def bench(session: nox.Session) -> None:
 
 @nox.session
 def fresh(session: nox.Session) -> None:
-    """Run the gate from a fresh clone of HEAD: no venv, caches or untracked files."""
+    """Run the gate and lowest from a fresh clone of HEAD: no venv, caches or untracked files."""
+    head = _said(session, "git", "rev-parse", "HEAD")
     clone = Path(session.create_tmp()) / "fresh"
     _remove(clone)
     session.run("git", "clone", "--quiet", "--no-local", str(ROOT), str(clone), external=True)
-    head = _said(session, "git", "rev-parse", "HEAD")
     session.run("git", "-C", str(clone), "checkout", "--quiet", "--detach", head, external=True)
-    session.run("uv", "run", "--directory", str(clone), "--only-group=nox", "nox", external=True)
+    nox_in_clone = ("uv", "run", "--directory", str(clone), "--only-group=nox", "nox")
+    session.run(*nox_in_clone, "-s", *FRESH_SESSIONS, external=True)
 
 
 @nox.session(name="fresh-wsl")
 def fresh_wsl(session: nox.Session) -> None:
-    """Run the gate from a fresh clone in WSL, for Linux on this machine."""
+    """Run the gate and lowest from a fresh clone in WSL, for Linux on this machine."""
     if platform.system() != "Windows":
         session.error("Run fresh-wsl on Windows; on Linux and macOS run fresh.")
     head = _said(session, "git", "rev-parse", "HEAD")
     source = _said(session, "wsl", "wslpath", "-a", ROOT.as_posix())
     script = (
         f"set -e; rm -rf {WSL_CLONE}; git clone --quiet --no-local {source} {WSL_CLONE}; "
-        f"cd {WSL_CLONE}; git checkout --quiet --detach {head}; uv run --only-group=nox nox"
+        f"cd {WSL_CLONE}; git checkout --quiet --detach {head}; "
+        f"uv run --only-group=nox nox -s {' '.join(FRESH_SESSIONS)}"
     )
     session.run("wsl", "-e", "bash", "-lc", script, external=True)
+
+
+@nox.session
+def push(session: nox.Session) -> None:
+    """Run what must pass before a push, side by side; each check writes .nox/push-<name>.log."""
+    with ThreadPoolExecutor(len(PUSH_CHECKS)) as pool:
+        passed = list(pool.map(partial(_check_passes, session), PUSH_CHECKS))
+    if failing := [name for name, ok in zip(PUSH_CHECKS, passed, strict=True) if not ok]:
+        logs = ", ".join(f".nox/push-{name}.log" for name in failing)
+        session.error(f"{', '.join(failing)} failed; see {logs}")
+
+
+def _check_passes(session: nox.Session, name: str) -> bool:
+    """Run one nox session in its own nox process, its output into its log."""
+    with (ROOT / ".nox" / f"push-{name}.log").open("w", encoding="utf-8") as log:
+        try:
+            session.run(sys.executable, "-m", "nox", "-s", name, stdout=log, external=True)
+        except CommandFailed:
+            return False
+    return True
