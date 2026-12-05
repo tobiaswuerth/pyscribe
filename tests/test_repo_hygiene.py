@@ -249,6 +249,16 @@ def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() ->
     assert "nox -s highest" in workflow
 
 
+def test_the_real_models_run_weekly_with_their_downloads_cached() -> None:
+    importlib.import_module("noxfile")  # registers the sessions
+    workflow = _text(".github", "workflows", "highest.yml")
+
+    assert "models" in nox.registry.get()
+    assert "models" not in (nox.options.sessions or ())  # it downloads about 0.8 GB
+    assert ".nox/models-cache" in workflow
+    assert importlib.import_module("noxfile").MODELS_CACHE.as_posix().endswith(".nox/models-cache")
+
+
 def test_every_script_keeps_the_line_breaks_of_its_description_in_the_help() -> None:
     for script in sorted(ROOT.glob("scripts/*.py")) + sorted(ROOT.glob("hardware/*.py")):
         calls = [

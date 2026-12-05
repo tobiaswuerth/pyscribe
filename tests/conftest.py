@@ -48,6 +48,9 @@ def _redirected(home: Path, folder: str) -> Callable[..., Path]:
     return path
 
 
+MODELS_CACHE_VARIABLE = "PYSCRIBE_TEST_MODELS_CACHE"
+"""A folder for the Hugging Face downloads of the `models` tests (`nox -s models` sets it), so a
+run does not fetch the models again; nothing else is redirected there."""
 PAGE_CHECK_RETRIES = 50
 """NiceGUI's should_see/should_not_see retry every 0.1 s, 3 times by default. The page reads the
 recordings off the event loop and redraws on its next tick, which takes longer than 0.3 s on a
@@ -90,6 +93,8 @@ def pytest_configure(config: pytest.Config) -> None:
         os.environ[variable] = str(home / variable.lower())
     for folder in _FOLDERS:
         setattr(platformdirs, folder, _redirected(home, folder))
+    if models_cache := os.environ.get(MODELS_CACHE_VARIABLE):
+        os.environ["HF_HOME"] = models_cache
 
 
 def pytest_sessionfinish(session: pytest.Session) -> None:

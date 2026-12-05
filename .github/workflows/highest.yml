@@ -3,6 +3,7 @@ name: Newest dependencies
 # `uv tool install .` ignores uv.lock and most dependencies have no upper bound, so users get the
 # newest versions. The gate tests the locked and the lowest ones; this weekly run (and a manual
 # one) tests the newest, so a release that breaks PyScribe is noticed before a user hits it.
+# It also runs the model adapters against the real ML libraries (nox -s models, locally).
 # It is not part of ci.yml's required check.
 on:
   schedule:
@@ -28,5 +29,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: false  # a cache would hold last week's versions
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .nox/models-cache  # the real models' downloads, as the highest session names them
+          key: models-v1
       - name: nox -s highest
         run: uv run --only-group=nox nox -s highest

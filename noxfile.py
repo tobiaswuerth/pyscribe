@@ -2,7 +2,9 @@
 
 lint, types, tests and alone share one environment (.nox/gate) with the CPU build of PyTorch;
 lowest gets its own at the lowest versions the dependencies allow. highest, which CI runs weekly
-and not in the gate, does the same with the newest versions: what `uv tool install` picks up.
+and not in the gate, does the same with the newest versions (what `uv tool install` picks up) and
+also runs the models session's tests, which exercise the real ML libraries; models runs them
+alone, at the locked versions.
 """
 
 import importlib
@@ -26,6 +28,8 @@ ROOT = Path(__file__).parent
 GATE = ROOT / ".nox" / "gate"
 LOWEST = ROOT / ".nox" / "lowest"
 HIGHEST = ROOT / ".nox" / "highest"
+MODELS_CACHE = ROOT / ".nox" / "models-cache"
+MODELS_TESTS = ("pytest", "-m", "models", "-v", "-p", "no:cacheprovider", "tests/models")
 DIST = ROOT / ".nox" / "dist"
 PLATFORMS = ("win32", "darwin", "linux")
 COMMANDS = ("pyscribe", "pyscribe-worker")
@@ -93,7 +97,9 @@ def alone(session: nox.Session) -> None:
         _gate(session, "pytest", "-q", "--no-header", str(path.relative_to(ROOT)))
 
 
-def _test_resolved(session: nox.Session, environment: Path, resolution: str) -> None:
+def _test_resolved(
+    session: nox.Session, environment: Path, resolution: str, *, models: bool = False
+) -> None:
     """Install PyScribe and its tests' tools in a new environment, resolved as asked, and test."""
     _remove(environment)
     session.run("uv", "venv", "--quiet", str(environment), external=True)
@@ -111,6 +117,9 @@ def _test_resolved(session: nox.Session, environment: Path, resolution: str) -> 
         external=True,
     )
     session.run("uv", "run", "--no-sync", "pytest", "-q", env=_in(environment), external=True)
+    if models:
+        env = _in(environment) | {"PYSCRIBE_TEST_MODELS_CACHE": str(MODELS_CACHE)}
+        session.run("uv", "run", "--no-sync", *MODELS_TESTS, env=env, external=True)
 
 
 @nox.session
@@ -121,8 +130,16 @@ def lowest(session: nox.Session) -> None:
 
 @nox.session
 def highest(session: nox.Session) -> None:
-    """Run the tests at the newest versions the dependency bounds allow, ignoring uv.lock."""
-    _test_resolved(session, HIGHEST, "highest")
+    """Run the tests, and the real models, at the newest versions the bounds allow (not uv.lock)."""
+    _test_resolved(session, HIGHEST, "highest", models=True)
+
+
+@nox.session
+def models(session: nox.Session) -> None:
+    """Run the model adapters on CPU against the real ML libraries (downloads about 0.8 GB)."""
+    env = _in(GATE) | {"PYSCRIBE_TEST_MODELS_CACHE": str(MODELS_CACHE)}
+    torch_cpu = ("--no-group", "gpu", "--group", "cpu")
+    session.run("uv", "run", "--locked", *torch_cpu, *MODELS_TESTS, env=env, external=True)
 
 
 @nox.session
