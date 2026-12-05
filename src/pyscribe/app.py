@@ -4,9 +4,11 @@ import argparse
 import logging
 import socket
 from datetime import datetime
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import platformdirs
 from nicegui import app, ui
 
 from pyscribe import __version__
@@ -32,7 +34,39 @@ logger = logging.getLogger(__name__)
 DEFAULT_PORT = 8080
 MAX_PORT = 65535
 HOST = "127.0.0.1"
+LOG_FILE = "pyscribe.log"
+LOG_BYTES = 1_000_000
+LOG_BACKUPS = 3
+"""The log file and its three older copies each stay below this size."""
+LOG_HANDLER = "pyscribe-log-file"
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+SERVING = "PyScribe serves http://{host}:{port} (Ctrl+C stops it)"
 PORT_BUSY = "Port {port} is already in use. Choose another one with --port.\n"
+
+
+def default_log_path() -> Path:
+    return platformdirs.user_log_path("PyScribe", appauthor=False) / LOG_FILE
+
+
+def configure_logging(log_file: Path) -> None:
+    """Log to the console and to a size-limited file that a bug report can attach."""
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+    logging.getLogger("httpx2").setLevel(logging.WARNING)  # one line per poll of a worker
+    root = logging.getLogger()
+    for old in [h for h in root.handlers if h.get_name() == LOG_HANDLER]:
+        root.removeHandler(old)  # main ran before in this process
+        old.close()
+    try:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(
+            log_file, maxBytes=LOG_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
+        )
+    except OSError as error:
+        logger.warning("Messages are not written to %s: %s", log_file, error)
+        return
+    handler.set_name(LOG_HANDLER)
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    root.addHandler(handler)
 
 
 def local_now() -> datetime:
@@ -60,7 +94,8 @@ def port_is_free(port: int) -> bool:
 
 def create_controller(settings_path: Path) -> AppController:
     settings_store = SettingsStore(settings_path)
-    store = RunStore(settings_store.load().save_dir)
+    settings = settings_store.load()
+    store = RunStore(settings.save_dir)
     backend = default_backend()
     summarizer = ClaudeCli()
     services = Services(
@@ -74,7 +109,7 @@ def create_controller(settings_path: Path) -> AppController:
         summarizer=summarizer,
         stop_summaries=summarizer.shutdown,
     )
-    controller = AppController(services)
+    controller = AppController(services, settings)
     for run_id in recover_interrupted(store):
         logger.warning("Recording %s was interrupted; its audio up to the crash was kept.", run_id)
     services.jobs.load_existing()
@@ -87,7 +122,9 @@ def create_controller(settings_path: Path) -> AppController:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Record audio devices and transcribe them.")
+    parser = argparse.ArgumentParser(
+        prog="pyscribe", description="Record audio devices and transcribe them."
+    )
     parser.add_argument("--version", action="version", version=f"pyscribe {__version__}")
     parser.add_argument(
         "--settings",
@@ -112,9 +149,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.port is not None and args.mode == "window":
         parser.error("--port only applies with --mode browser or --mode server.")
     port = None if args.mode == "window" else args.port or DEFAULT_PORT
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    configure_logging(default_log_path())
     try:
         lock = hold_instance_lock(args.settings)
     except AlreadyRunningError as error:
@@ -133,6 +168,8 @@ def _serve(controller: AppController, mode: str, port: int | None) -> None:
     app.on_shutdown(controller.shutdown)
     protect(app)
     native = mode == "window"
+    if port is not None:
+        logger.info(SERVING.format(host=HOST, port=port))
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
 
     async def root() -> None:

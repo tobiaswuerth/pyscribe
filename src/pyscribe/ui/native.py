@@ -1,5 +1,6 @@
 """Native-window implementations of the desktop ports (pywebview dialogs, browser clipboard)."""
 
+import json
 from pathlib import Path
 
 import webview
@@ -7,6 +8,8 @@ from nicegui import app, ui
 from nicegui.native import WindowProxy
 
 from pyscribe.ui.ports import AUDIO_FILE_TYPES
+
+CLIPBOARD_TIMEOUT_S = 10
 
 
 def _window() -> WindowProxy:
@@ -30,5 +33,10 @@ class NativeDialogs:
 
 
 class BrowserClipboard:
-    def copy(self, text: str) -> None:
-        ui.clipboard.write(text)
+    async def copy(self, text: str) -> bool:
+        """Ask the browser to copy; it may refuse, for example outside of a click."""
+        script = (
+            f"navigator.clipboard ? navigator.clipboard.writeText({json.dumps(text)})"
+            ".then(() => true, () => false) : false"
+        )
+        return await ui.run_javascript(script, timeout=CLIPBOARD_TIMEOUT_S) is True

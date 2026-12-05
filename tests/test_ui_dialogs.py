@@ -46,7 +46,7 @@ async def test_the_typed_path_is_returned(ask: str) -> None:
     assert answers == [Path("typed path")]
 
 
-async def test_the_dialog_names_what_is_asked_for() -> None:
+async def test_the_dialog_names_what_is_asked_for_and_is_ready_for_typing() -> None:
     def page() -> None:
         async def pick() -> None:
             await TypedPathDialogs().pick_audio_file()
@@ -58,6 +58,12 @@ async def test_the_dialog_names_what_is_asked_for() -> None:
         user.find(marker="audio").click()
 
         await user.should_see("Audio or video file to import")
+        [field] = user.find(marker="path-input").elements
+        assert "autofocus" in field.props  # typing starts at once
+        [ok] = user.find(marker="path-ok").elements
+        cancel = user.find(content="Cancel").elements.pop()
+        assert "no-caps" in ok.props
+        assert "no-caps" in cancel.props
 
 
 @pytest.mark.parametrize("typed", ["", "   "])
@@ -160,15 +166,23 @@ async def test_native_dialogs_explain_when_there_is_no_window(
         await NativeDialogs().pick_folder(START)
 
 
-def test_the_clipboard_writes_through_the_browser(monkeypatch: pytest.MonkeyPatch) -> None:
-    written: list[str] = []
-    monkeypatch.setattr(
-        native, "ui", SimpleNamespace(clipboard=SimpleNamespace(write=written.append))
-    )
+@pytest.mark.parametrize("answer", [True, False, None])
+async def test_the_clipboard_reports_what_the_browser_answered(
+    monkeypatch: pytest.MonkeyPatch, *, answer: bool | None
+) -> None:
+    scripts: list[str] = []
 
-    BrowserClipboard().copy("Hallo")
+    async def run_javascript(script: str, **options: float) -> bool | None:
+        assert options["timeout"] >= 1
+        scripts.append(script)
+        return answer
 
-    assert written == ["Hallo"]
+    monkeypatch.setattr(native, "ui", SimpleNamespace(run_javascript=run_javascript))
+
+    copied = await BrowserClipboard().copy('Hallo "Welt"\n')
+
+    assert copied is (answer is True)
+    assert 'writeText("Hallo \\"Welt\\"\\n")' in scripts[0]  # the text travels as a JSON string
 
 
 @pytest.mark.parametrize(
@@ -271,3 +285,10 @@ async def test_the_dialog_and_the_typed_path_survive_a_refresh_of_the_area_it_wa
         await user.should_not_see(marker="path-input")
 
     assert answers == [Path("typed path")]
+
+
+def test_the_file_dialog_offers_every_common_audio_and_video_type() -> None:
+    offered = AUDIO_FILE_TYPES[0]
+
+    for suffix in ("wav", "mp3", "m4a", "aiff", "aif", "avi", "m4v", "wmv", "mpg", "mkv"):
+        assert f"*.{suffix}" in offered

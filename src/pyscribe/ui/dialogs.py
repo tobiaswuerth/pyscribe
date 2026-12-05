@@ -22,11 +22,15 @@ async def _ask_path(title: str, initial: str) -> Path | None:
     # the open dialog and the path typed into it.
     with ui.context.client.layout, ui.dialog() as dialog, ui.card().classes("w-[36rem]"):
         ui.label(title).classes("font-medium")
-        field = ui.input("Path", value=initial).classes("w-full").mark("path-input")
+        field = (
+            ui.input("Path", value=initial).props("autofocus").classes("w-full").mark("path-input")
+        )
         field.on("keydown.enter", lambda: dialog.submit(field.value))
         with ui.row().classes("justify-end w-full"):
-            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
-            ui.button("OK", on_click=lambda: dialog.submit(field.value)).mark("path-ok")
+            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat no-caps")
+            ui.button("OK", on_click=lambda: dialog.submit(field.value)).props("no-caps").mark(
+                "path-ok"
+            )
     result = await dialog
     dialog.delete()
     return typed_path(result)

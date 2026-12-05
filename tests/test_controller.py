@@ -23,7 +23,8 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.notes import SummaryModel
+from pyscribe.domain.jobs import JobState
+from pyscribe.domain.notes import TITLE_MAX, SummaryModel
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.domain.transcription import ComputeDevice, preset
@@ -52,7 +53,7 @@ def clock() -> FakeClock:
 def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
     settings_store = SettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs", selected_devices=(MIC.id, "gone")))
-    store = RunStore(tmp_path / "elsewhere")
+    store = RunStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC])
     jobs = JobManager(store, now=lambda: NOW)
     services = Services(
@@ -69,7 +70,7 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
         stop_summaries=lambda: None,
         hub=FakeHub().hub(tmp_path / "models"),
     )
-    controller = AppController(services)
+    controller = AppController(services, settings_store.load())
     controller.refresh_devices()
     yield controller
     jobs.shutdown()
@@ -277,7 +278,9 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
     controller.set_remote(WORKER, "fixture-token")
     controller.toggle_device(MIC.id)
 
-    restarted = AppController(controller._s)  # a new session reads the same settings file
+    restarted = AppController(
+        controller._s, controller._s.settings_store.load()
+    )  # a new session reads the same settings file
 
     assert restarted.settings == controller.settings
     assert restarted.save_dir == (tmp_path / "Aufnahmen").resolve()
@@ -493,7 +496,8 @@ def test_details_count_words_speakers_and_audio(controller: AppController) -> No
 
 
 def _with_hub(controller: AppController, fake: FakeHub, tmp_path: Path) -> AppController:
-    rebuilt = AppController(replace(controller._s, hub=fake.hub(tmp_path / "models")))
+    services = replace(controller._s, hub=fake.hub(tmp_path / "models"))
+    rebuilt = AppController(services, services.settings_store.load())
     rebuilt.refresh_devices()
     return rebuilt
 
@@ -879,7 +883,8 @@ def test_the_audio_devices_that_could_not_be_listed_are_remembered(
 def test_no_listing_problem_is_reported_before_the_devices_were_listed(
     controller: AppController,
 ) -> None:
-    assert AppController(controller._s).device_error is None
+    fresh = AppController(controller._s, controller._s.settings_store.load())
+    assert fresh.device_error is None
 
 
 def test_shutdown_closes_the_level_meters(
@@ -891,3 +896,129 @@ def test_shutdown_closes_the_level_meters(
     controller.shutdown()
 
     assert closed == [True]
+
+
+class _SwitchingFolder:
+    """A summarizer that finds the user changing the folder while Claude writes."""
+
+    def __init__(self, controller: AppController, target: Path) -> None:
+        self.controller, self.target = controller, target
+        self.refusal = ""
+
+    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
+        del transcript, model
+        try:
+            self.controller.set_save_dir(self.target)
+        except InvalidTransitionError as error:
+            self.refusal = str(error)
+        return Notes("T", "M")
+
+
+def test_the_folder_cannot_change_while_a_summary_is_written(
+    controller: AppController, tmp_path: Path
+) -> None:
+    run_id = _transcribed_run(controller)
+    (tmp_path / "new").mkdir()
+    summarizer = _SwitchingFolder(controller, tmp_path / "new")
+    controller._s = replace(controller._s, summarizer=summarizer)
+
+    controller.summarize(run_id)
+
+    assert "summary or the import" in summarizer.refusal
+    assert controller.save_dir == tmp_path / "runs"
+    assert controller.runs()[0].notes.summary is not None
+
+
+def test_the_folder_cannot_change_while_a_file_is_imported(
+    controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "Vortrag.flac"
+    sf.write(source, np.zeros(1600, dtype=np.float32), 16_000, format="FLAC")
+    (tmp_path / "new").mkdir()
+    controller.set_auto_transcribe(enabled=False)
+    refusals: list[str] = []
+    real = controller._s.store.create_run_dir
+
+    def switching(created: datetime) -> tuple[str, Path]:
+        try:
+            controller.set_save_dir(tmp_path / "new")
+        except InvalidTransitionError as error:
+            refusals.append(str(error))
+        return real(created)
+
+    monkeypatch.setattr(controller._s.store, "create_run_dir", switching)
+
+    controller.import_file(source)
+
+    assert len(refusals) == 1
+    assert controller.save_dir == tmp_path / "runs"
+    controller.set_save_dir(tmp_path / "new")  # the import is over
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("missing.wav", "No file at"), ("", "relative to the folder PyScribe was started in")],
+)
+def test_an_import_names_what_is_wrong_with_the_path(
+    controller: AppController, tmp_path: Path, name: str, message: str
+) -> None:
+    source = tmp_path / name if name else Path("some") / "file.wav"
+
+    with pytest.raises(ValueError, match=message):
+        controller.import_file(source)
+
+
+def test_a_folder_is_not_imported_as_a_file(controller: AppController, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="No file at"):
+        controller.import_file(tmp_path)
+
+
+def test_a_long_summary_title_is_cut_between_words(controller: AppController) -> None:
+    run_id = _transcribed_run(controller)
+    words = " ".join(["Quartalsplanung"] * 20)
+    _summarizer(controller).notes = Notes(words, "## Summary\n\nOk.")
+
+    controller.summarize(run_id)
+
+    title = controller.runs()[0].notes.title
+    assert title is not None
+    assert len(title) <= TITLE_MAX
+    assert set(title.split()) == {"Quartalsplanung"}
+
+
+def test_a_title_that_ends_exactly_at_the_limit_keeps_its_last_word(
+    controller: AppController,
+) -> None:
+    run_id = _transcribed_run(controller)
+    exact = "a" * (TITLE_MAX - 4) + " end"
+    _summarizer(controller).notes = Notes(exact + " more", "## Summary\n\nOk.")
+
+    controller.summarize(run_id)
+
+    assert controller.runs()[0].notes.title == exact
+
+
+def test_closing_during_a_recording_queues_its_transcription(controller: AppController) -> None:
+    run_id = controller.start_recording()
+
+    controller.shutdown()
+
+    status = controller.job_statuses()[run_id]
+    assert status.state is JobState.QUEUED  # the next start marks it, so it is not forgotten
+
+
+def test_a_change_to_the_recordings_is_counted_for_every_window(
+    controller: AppController,
+) -> None:
+    run_id = _transcribed_run(controller)
+    before = controller.revision
+
+    controller.set_title(run_id, "Plan")
+    controller.delete_audio(run_id)
+    controller.delete_run(run_id)
+
+    assert controller.revision == before + 3
+
+
+def test_whether_a_token_is_stored_is_known(controller: AppController) -> None:
+    assert controller.token_stored()
