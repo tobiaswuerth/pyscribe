@@ -89,6 +89,12 @@ def lint(session: nox.Session) -> None:
 
 
 @nox.session
+def stubs(session: nox.Session) -> None:
+    """Check the library stubs alone: CI runs this where lint does not (some stubs are per OS)."""
+    _gate(session, "python", "-m", "tools", "stubs")
+
+
+@nox.session
 def types(session: nox.Session) -> None:
     """Strict types, checked as on each OS, so OS-only APIs cannot slip through."""
     for target in PLATFORMS:

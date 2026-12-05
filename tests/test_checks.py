@@ -721,10 +721,6 @@ def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
     assert os.environ.get("MYPYPATH") == before
 
 
-def test_the_stubs_of_the_repository_match_the_installed_libraries() -> None:
-    assert stubs(Path(__file__).resolve().parents[1]) == []
-
-
 def test_the_domain_layer_may_import_the_standard_library_and_pydantic_only() -> None:
     allowed = "import json\nfrom pydantic import BaseModel\nfrom pyscribe.domain import x\n"
     rejected = "import numpy as np\nimport platformdirs.unix\nfrom json import loads\n"

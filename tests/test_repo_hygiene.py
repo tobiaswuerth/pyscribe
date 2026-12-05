@@ -314,7 +314,7 @@ def test_linux_jobs_that_import_soundcard_start_a_sound_server_first(
     assert "pulseaudio --start" in found, f"start a PulseAudio server in {workflow}'s {job} job"
 
 
-@pytest.mark.parametrize("session", ["alone", "lowest"])
+@pytest.mark.parametrize("session", ["alone", "lowest", "stubs"])
 @pytest.mark.parametrize("os_name", ["windows-latest", "macos-latest"])
 def test_ci_runs_the_sessions_that_depend_on_the_platform_on_every_os(
     session: str, os_name: str
