@@ -44,6 +44,23 @@ def test_only_devices_with_inputs_are_listed(monkeypatch: pytest.MonkeyPatch) ->
     ]
 
 
+def test_two_microphones_with_the_same_name_are_two_devices_that_open_separately(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = FakeSoundDeviceWorld(
+        [sd_device("USB Mic", inputs=1), sd_device("USB Mic", inputs=1, rate=16_000.0)]
+    )
+    backend = _backend(monkeypatch, world, FakeClock())
+
+    first, second = backend.list_devices()
+    backend.open_stream(second, lambda *_: None)
+
+    assert (first.id, second.id) == ("input:USB Mic", "input:USB Mic (2)")
+    assert second.name == "USB Mic (2)"
+    assert world.streams[0].kwargs["device"] == 1  # the second one, not the first with that name
+    assert [d.id for d in backend.list_devices()] == [first.id, second.id]  # and stably so
+
+
 def test_a_listing_rescans_only_while_no_stream_is_open(monkeypatch: pytest.MonkeyPatch) -> None:
     world = _world()
     backend = _backend(monkeypatch, world, FakeClock())
