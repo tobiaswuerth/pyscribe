@@ -143,7 +143,7 @@ def test_an_orphan_whose_run_got_a_newer_job_leaves_that_job_recorded(tmp_path: 
         manager.enqueue(crashed, OPTIONS, offline)
         assert manager.wait_idle(timeout=30)
         _, other = stored_run(tmp_path, NOW + timedelta(minutes=5))
-        manager.enqueue(other, OPTIONS, _Runner(lambda _reference: True))
+        manager.enqueue(other, OPTIONS, _Runner(lambda reference: reference == FIRST))
         assert manager.wait_idle(timeout=30)
     finally:
         manager.shutdown()

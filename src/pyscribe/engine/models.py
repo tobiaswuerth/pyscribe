@@ -41,15 +41,18 @@ def ensure_converted(preset: ModelPreset, convert: Converter, *, root: Path | No
     interrupted conversion never leaves a half-written model behind.
     """
     path = whisper_model_path(preset, root=root)
-    if not preset.needs_conversion or (Path(path) / "model.bin").exists():
+    if not preset.needs_conversion:
         return path
     target = Path(path)
     staging = target.with_name(f"{target.name}.partial-{os.getpid()}")
     # Leftovers of engines that were aborted mid-conversion (terminated, so they never cleaned
-    # up). The app's and a worker's engines share this folder: only stale ones are removed.
+    # up), also once a retry has finished the model. The app's and a worker's engines share this
+    # folder: only stale ones are removed.
     for leftover in target.parent.glob(f"{target.name}.partial-*"):
         if leftover == staging or _is_stale(leftover):
             shutil.rmtree(leftover, ignore_errors=True)
+    if (target / "model.bin").exists():
+        return path
     staging.mkdir(parents=True)
     try:
         convert(preset.source, staging)

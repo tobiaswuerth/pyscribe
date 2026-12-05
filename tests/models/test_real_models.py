@@ -1,0 +1,110 @@
+"""The model adapters against the real libraries, on the CPU with the smallest models.
+
+The other tests run the adapters against fakes, so a changed keyword, return type or output class
+in faster-whisper, CTranslate2, onnx-asr or pyannote would pass them. These tests fail instead.
+Run with `nox -s models`; the weekly workflow runs them at the newest versions. They download
+about 0.8 GB into PYSCRIBE_TEST_MODELS_CACHE (see conftest.py) and need no Hugging Face token.
+"""
+
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+from faster_whisper import WhisperModel
+from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
+from pyannote.core import Annotation, Segment
+
+from pyscribe.domain.transcript import Word
+from pyscribe.domain.transcription import AsrEngine, ComputeDevice, ModelPreset, preset
+from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
+from pyscribe.engine.diarize import DiarizationUnavailableError, PyannoteDiarizer
+from pyscribe.engine.parakeet import ParakeetRecognizer
+from pyscribe.engine.whisper import WhisperRecognizer, convert_whisper
+
+pytestmark = pytest.mark.models  # tests/models/download.py fetches the models first
+
+CLIP_SECONDS = 3
+TINY_WHISPER = ModelPreset(
+    id="tiny",
+    label="Tiny Whisper",
+    engine=AsrEngine.WHISPER,
+    source="Systran/faster-whisper-tiny",
+    languages=("en",),
+    download_gb=0.08,
+)
+TINY_CHECKPOINT = "hf-internal-testing/tiny-random-WhisperForConditionalGeneration"
+PARAKEET = preset("english-parakeet")
+
+
+def _clip() -> Audio:
+    """Three seconds of a made-up voice: a 120 Hz tone with harmonics, pulsed like syllables."""
+    t = np.arange(CLIP_SECONDS * SAMPLE_RATE) / SAMPLE_RATE
+    voice = sum(np.sin(2 * math.pi * 120 * k * t) / k for k in range(1, 12))
+    syllables = 0.5 + 0.5 * np.sin(2 * math.pi * 4 * t)
+    return (0.3 * voice * syllables / 3).astype(np.float32)
+
+
+def _transcribe(recognizer: WhisperRecognizer | ParakeetRecognizer) -> list[Word]:
+    progress: list[float] = []
+    words = recognizer.transcribe(_clip(), "en", progress.append)
+    assert all(0.0 <= value <= 1.0 for value in progress)
+    return words
+
+
+def _assert_words(words: list[Word]) -> None:
+    assert all(isinstance(word, Word) for word in words)
+    assert all(0.0 <= word.start <= word.end <= CLIP_SECONDS + 1 for word in words)
+    assert [w.start for w in words] == sorted(w.start for w in words)
+
+
+def test_whisper_adapter_transcribes_with_the_real_faster_whisper() -> None:
+    recognizer = WhisperRecognizer(TINY_WHISPER, ComputeDevice.CPU, lambda *_: None)
+
+    _assert_words(_transcribe(recognizer))
+
+
+def test_whisper_adapter_answers_silence_with_no_words() -> None:
+    recognizer = WhisperRecognizer(TINY_WHISPER, ComputeDevice.CPU, lambda *_: None)
+
+    silence = np.zeros(CLIP_SECONDS * SAMPLE_RATE, dtype=np.float32)
+
+    assert recognizer.transcribe(silence, "en", lambda _: None) == []
+
+
+def test_a_transformers_checkpoint_converts_to_a_model_faster_whisper_loads(
+    tmp_path: Path,
+) -> None:
+    converted = tmp_path / "converted"
+    converted.mkdir()
+
+    convert_whisper(TINY_CHECKPOINT, converted)
+
+    names = {path.name for path in converted.iterdir()}
+    assert {"model.bin", "tokenizer.json", "preprocessor_config.json"} <= names
+    WhisperModel(str(converted), device="cpu", compute_type="int8")
+
+
+def test_parakeet_adapter_transcribes_with_the_real_onnx_asr() -> None:
+    recognizer = ParakeetRecognizer(PARAKEET, ComputeDevice.CPU, lambda *_: None)
+
+    _assert_words(_transcribe(recognizer))
+
+
+def test_diarization_output_has_the_fields_the_adapter_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    annotation = Annotation()
+    annotation[Segment(0.5, 2.0)] = "SPEAKER_00"
+    output = DiarizeOutput(speaker_diarization=annotation, exclusive_speaker_diarization=annotation)
+
+    diarizer = PyannoteDiarizer.__new__(PyannoteDiarizer)
+    monkeypatch.setattr(diarizer, "_pipeline", lambda _inputs: output, raising=False)
+
+    [turn] = diarizer.diarize(_clip())
+    assert (turn.start, turn.end, turn.speaker) == (0.5, 2.0, "SPEAKER_00")
+
+
+def test_loading_the_gated_pipeline_without_a_token_raises_what_the_adapter_catches() -> None:
+    with pytest.raises(DiarizationUnavailableError, match="Accept the model's terms"):
+        PyannoteDiarizer(ComputeDevice.CPU)

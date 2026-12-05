@@ -4,7 +4,10 @@ from pathlib import Path
 from typing import Protocol
 
 AUDIO_FILE_TYPES = (
-    "Audio and video (*.wav;*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.wma;*.mp4;*.mkv;*.webm;*.mov)",
+    (
+        "Audio and video (*.wav;*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.wma;*.aif;*.aiff;"
+        "*.mp4;*.m4v;*.mkv;*.webm;*.mov;*.avi;*.wmv;*.mpg;*.mpeg)"
+    ),
     "All files (*.*)",
 )
 
@@ -16,4 +19,6 @@ class Dialogs(Protocol):
 
 
 class Clipboard(Protocol):
-    def copy(self, text: str) -> None: ...
+    async def copy(self, text: str) -> bool:
+        """Put the text on the clipboard; say whether the browser or the system allowed it."""
+        ...

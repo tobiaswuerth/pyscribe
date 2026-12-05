@@ -8,7 +8,7 @@ import numpy.typing as npt
 class PortAudioError(Exception): ...
 class CallbackFlags: ...
 
-type InputCallback = Callable[[npt.NDArray[np.float32], int, Any, CallbackFlags], None]
+type _InputCallback = Callable[[npt.NDArray[np.float32], int, Any, CallbackFlags], None]
 
 class InputStream:
     def __init__(
@@ -19,7 +19,7 @@ class InputStream:
         device: int,
         channels: int,
         dtype: str,
-        callback: InputCallback,
+        callback: _InputCallback,
     ) -> None: ...
     @property
     def active(self) -> bool: ...
@@ -28,7 +28,7 @@ class InputStream:
 
 def query_devices() -> Sequence[dict[str, Any]]: ...
 def play(
-    data: npt.NDArray[np.float32], samplerate: float, *, device: int, blocking: bool
+    data: npt.NDArray[np.float32], samplerate: float | None = None, *, device: int, blocking: bool
 ) -> None: ...
 def _terminate() -> None: ...
 def _initialize() -> None: ...

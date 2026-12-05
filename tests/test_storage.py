@@ -1,4 +1,6 @@
 import json
+import os
+import sys
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -77,14 +79,14 @@ def test_list_runs_newest_first_and_reports_broken_metadata(tmp_path: Path) -> N
     new, _ = store.create_run_dir(CREATED.replace(hour=10))
     store.save_info(_info(old))
     store.save_info(_info(new))
-    broken = tmp_path / "2026-11-26_11-00-00"
+    broken = tmp_path / "2026-12-01_11-00-00"  # days later: whatever the time zone of the test
     broken.mkdir()
     (broken / "recording.json").write_text("{not json", encoding="utf-8")
     (tmp_path / "unrelated-folder").mkdir()
 
     runs = store.list_runs()
 
-    assert [r.id for r in runs] == ["2026-11-26_11-00-00", new, old]
+    assert [r.id for r in runs] == ["2026-12-01_11-00-00", new, old]
     assert runs[0].info is None
     assert runs[0].problem is not None
     assert "recording.json" in runs[0].problem
@@ -318,3 +320,74 @@ def test_a_settings_file_that_is_not_settings_is_an_error_naming_the_file(
 
     with pytest.raises(SettingsError, match=r"Cannot read settings file .*settings\.json"):
         SettingsStore(path).load()
+
+
+def test_runs_are_listed_by_when_they_began_not_by_their_folder_names(tmp_path: Path) -> None:
+    """List a run made after the clock was turned back (daylight saving) above the earlier one.
+
+    The later run has the earlier name; the same happens when the computer travels west.
+    """
+    store = RunStore(tmp_path)
+    first, _ = store.create_run_dir(datetime(2026, 10, 25, 2, 30, tzinfo=UTC))
+    second, _ = store.create_run_dir(datetime(2026, 10, 25, 2, 15, tzinfo=UTC))
+    began_first = datetime(2026, 10, 25, 0, 30, tzinfo=UTC)
+    began_second = datetime(2026, 10, 25, 1, 15, tzinfo=UTC)
+    store.save_info(_info(first).model_copy(update={"created": began_first}))
+    store.save_info(_info(second).model_copy(update={"created": began_second}))
+
+    assert [r.id for r in store.list_runs()] == [second, first]
+
+
+def test_runs_that_began_in_the_same_second_are_listed_in_the_order_they_were_made(
+    tmp_path: Path,
+) -> None:
+    store = RunStore(tmp_path)
+    ids = [store.create_run_dir(CREATED)[0] for _ in range(3)]
+    for run_id in ids:
+        store.save_info(_info(run_id))
+
+    assert [r.id for r in store.list_runs()] == ids[::-1]
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [
+        ("linux", ["open folder", "sync folder", "close folder"]),
+        ("darwin", ["open folder", "sync folder", "close folder"]),
+        ("win32", []),  # a folder cannot be opened there; the journal commits the rename
+    ],
+)
+def test_a_written_file_is_made_durable_by_syncing_its_folder_where_that_is_possible(
+    platform: str, expected: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    real_open, real_fsync, real_close = os.open, os.fsync, os.close
+    folder_handle = 987_654
+
+    def opened(path: str | Path, flags: int, *args: int, **kwargs: int) -> int:
+        if Path(path) == tmp_path:
+            calls.append("open folder")
+            return folder_handle
+        return real_open(path, flags, *args, **kwargs)
+
+    def synced(handle: int) -> None:
+        if handle == folder_handle:
+            calls.append("sync folder")
+        else:
+            real_fsync(handle)
+
+    def closed(handle: int) -> None:
+        if handle == folder_handle:
+            calls.append("close folder")
+        else:
+            real_close(handle)
+
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(os, "open", opened)
+    monkeypatch.setattr(os, "fsync", synced)
+    monkeypatch.setattr(os, "close", closed)
+
+    write_text_atomic(tmp_path / "status.json", "{}")
+
+    assert calls == expected
+    assert (tmp_path / "status.json").read_text(encoding="utf-8") == "{}"

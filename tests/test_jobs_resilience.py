@@ -86,7 +86,7 @@ def test_a_finished_job_whose_status_cannot_be_written_is_done_now_and_after_a_r
     assert f"Could not save the status of {run_id}" in caplog.text
     assert "InvalidTransitionError" not in caplog.text
     assert "A done job cannot become failed" not in caplog.text
-    assert store.load_transcript(run_id) == TRANSCRIPT
+    assert store.load_transcript(run_id) == TRANSCRIPT.model_copy(update={"job_started_at": NOW})
     stored = store.load_status(run_id)
     assert stored is not None
     assert stored.state is JobState.RUNNING  # what the disk says: the write was refused
@@ -341,7 +341,7 @@ def test_a_failed_acknowledgement_does_not_fail_a_saved_transcript(
     assert status.state is JobState.DONE
     assert status.remote_job == "http://worker.example/v1/jobs/run-1"
     assert "Could not delete the finished job" in caplog.text
-    assert store.load_transcript(run_id) == TRANSCRIPT
+    assert store.load_transcript(run_id) == TRANSCRIPT.model_copy(update={"job_started_at": NOW})
 
 
 def test_a_running_remote_job_is_recorded_with_the_run(tmp_path: Path) -> None:
@@ -528,4 +528,4 @@ def test_a_run_that_vanished_fails_in_memory_and_the_queue_goes_on(
 
     assert _state(manager, vanished) is JobState.FAILED
     assert _state(manager, fine) is JobState.DONE
-    assert f"Could not record the outcome of {vanished}" in caplog.text
+    assert f"Transcription of {vanished} ended early" in caplog.text

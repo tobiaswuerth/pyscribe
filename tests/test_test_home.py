@@ -8,10 +8,11 @@ from pathlib import Path
 
 import platformdirs
 import pytest
-from conftest import PAGE_CHECK_RETRIES
+from conftest import MODELS_CACHE_VARIABLE, PAGE_CHECK_RETRIES
 from nicegui.testing.user import User
 
 from pyscribe.engine.models import models_dir
+from pyscribe.engine.process import TELEMETRY_OFF
 from pyscribe.storage.settings import Settings, default_settings_path
 from pyscribe.summary.claude_cli import ClaudeCli, SummaryError
 
@@ -38,6 +39,11 @@ def test_library_files_go_to_a_test_folder_outside_the_home(variable: str) -> No
 
     assert path.parent.name.startswith("pyscribe-test-caches-")
     assert not path.is_relative_to(_unused_home())
+
+
+def test_tests_that_load_the_ml_libraries_themselves_send_no_telemetry() -> None:
+    """Like the engine process: on Linux, ONNX Runtime writes a device id into the cache."""
+    assert {name: os.environ.get(name) for name in TELEMETRY_OFF} == TELEMETRY_OFF
 
 
 def test_the_claude_command_tests_could_reach_only_fails() -> None:
@@ -68,6 +74,27 @@ def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pyt
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*wrote into the default home*settings.json*"])
+
+
+def test_the_models_tests_keep_their_downloads_in_the_folder_they_are_given(
+    pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytester.makeconftest((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
+    pytester.makepyfile(
+        test_cache="""
+        import os
+
+
+        def test_downloads_land_in_the_given_folder():
+            assert os.environ["HF_HOME"] == os.environ["PYSCRIBE_TEST_MODELS_CACHE"]
+            assert os.environ["HOME"] != os.environ["HF_HOME"]
+        """
+    )
+    monkeypatch.setenv(MODELS_CACHE_VARIABLE, str(tmp_path / "downloads"))
+
+    result = pytester.runpytest_subprocess("-p", "no:randomly")
+
+    assert result.ret == pytest.ExitCode.OK
 
 
 def test_page_checks_wait_long_enough_for_a_redraw() -> None:

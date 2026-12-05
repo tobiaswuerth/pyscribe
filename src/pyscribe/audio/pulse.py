@@ -15,7 +15,7 @@ import soundcard as sc
 
 from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock, device_errors
 from pyscribe.audio.mixdown import downmix
-from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
+from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id, distinct_ids
 
 SAMPLE_RATE = 48_000
 """The sound server resamples every device to this rate."""
@@ -127,4 +127,4 @@ def _scan() -> list[tuple[AudioDevice, _Source]]:
             channels=int(source.channels),
         )
         found.append((device, source))
-    return found
+    return distinct_ids(found)

@@ -15,6 +15,8 @@ import platformdirs
 import pytest
 from nicegui.testing.user import User
 
+from pyscribe.engine.process import TELEMETRY_OFF
+
 pytest_plugins = ["pytester"]
 
 _HOME = pytest.StashKey[Path]()
@@ -48,6 +50,9 @@ def _redirected(home: Path, folder: str) -> Callable[..., Path]:
     return path
 
 
+MODELS_CACHE_VARIABLE = "PYSCRIBE_TEST_MODELS_CACHE"
+"""A folder for the Hugging Face downloads of the `models` tests (`nox -s models` sets it), so a
+run does not fetch the models again; nothing else is redirected there."""
 PAGE_CHECK_RETRIES = 50
 """NiceGUI's should_see/should_not_see retry every 0.1 s, 3 times by default. The page reads the
 recordings off the event loop and redraws on its next tick, which takes longer than 0.3 s on a
@@ -85,11 +90,16 @@ def pytest_configure(config: pytest.Config) -> None:
     # Linux) its cookie. Point them at a test folder.
     os.environ["MPLCONFIGDIR"] = str(caches / "matplotlib")
     os.environ["PULSE_COOKIE"] = str(caches / "pulse-cookie")
+    # Tests that load ONNX Runtime or pyannote themselves switch telemetry off as the engine
+    # process does (test_engine_privacy.py clears these to test the engine).
+    os.environ.update(TELEMETRY_OFF)
     os.environ["PATH"] = str(_claude_guard(caches / "bin")) + os.pathsep + os.environ["PATH"]
     for variable in _VARIABLES:
         os.environ[variable] = str(home / variable.lower())
     for folder in _FOLDERS:
         setattr(platformdirs, folder, _redirected(home, folder))
+    if models_cache := os.environ.get(MODELS_CACHE_VARIABLE):
+        os.environ["HF_HOME"] = models_cache
 
 
 def pytest_sessionfinish(session: pytest.Session) -> None:

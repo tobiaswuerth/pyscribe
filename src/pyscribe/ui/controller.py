@@ -42,6 +42,7 @@ from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL, Access, Huggi
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.storage.instance import AlreadyRunningError, FolderLock
 from pyscribe.storage.runs import (
     NOTES_FILE,
     TRANSCRIPT_JSON,
@@ -53,11 +54,21 @@ from pyscribe.storage.settings import Backend, Settings, SettingsStore, Transcri
 from pyscribe.summary.claude_cli import Notes
 from pyscribe.ui.formatting import format_created
 
+WORD_SLACK = 40
+"""The longest end of a title that is dropped to avoid cutting a word in two."""
 MISSING_TRANSCRIPT = "The transcript file is missing or unreadable."
 NEEDS_WORKER_URL = "Enter the worker's URL under Settings, or transcribe on this PC."
 _UNREADABLE = (OSError, UnicodeDecodeError, ValidationError)
 _REFUSALS = (InvalidTransitionError, ValueError, OSError, RunStoreError)
 """What a transcription can be refused with; the audio of the recording is saved regardless."""
+
+
+def _fit(title: str) -> str:
+    """Shorten a title to the limit, at a word boundary unless that would drop a lot."""
+    if len(title) <= TITLE_MAX:
+        return title
+    head, space, partial = title[: TITLE_MAX + 1].rpartition(" ")
+    return (head if space and len(partial) <= WORD_SLACK else title[:TITLE_MAX]).strip()
 
 
 class Summarizer(Protocol):
@@ -76,6 +87,8 @@ class Services:
     summarizer: Summarizer
     stop_summaries: Callable[[], None]
     """Ends the summary that is running, so the app can close without waiting for Claude."""
+    folder_lock: FolderLock
+    """Holds the save folder, so that no other PyScribe records into it."""
     local_runner: Callable[[], Runner] = LocalRunner
     hub: HuggingFace = field(default_factory=HuggingFace)
 
@@ -98,6 +111,11 @@ class RunView:
     recording: RecorderState | None
     """The recorder's state while it records this entry, else None."""
     notes: RunNotes = field(default_factory=RunNotes)
+
+    @property
+    def title_is_date(self) -> bool:
+        """The entry has no title of its own, so its date stands in for it."""
+        return not self.notes.title and self.info is not None
 
     @property
     def title(self) -> str:
@@ -126,16 +144,19 @@ class RunDetails:
 
 
 class AppController:
-    def __init__(self, services: Services) -> None:
+    def __init__(self, services: Services, settings: Settings) -> None:
+        """Serve the window with the loaded settings; the store already uses their folder."""
         self._s = services
-        self.settings = services.settings_store.load()
-        services.store.root = self.settings.save_dir
+        self.settings = settings
         self.devices: list[AudioDevice] = []
         self.device_error: str | None = None
         """Why the devices could not be listed last time, else None."""
         self.selected: set[str] = set(self.settings.selected_devices)
         self._summaries = threading.Lock()
         self._summarizing: set[str] = set()
+        self._importing = 0
+        self.revision = 0
+        """Counts the changes to recordings made through this controller, for every window."""
 
     # Devices -----------------------------------------------------------------------------------
 
@@ -153,7 +174,10 @@ class AppController:
             self._s.monitor.watch(self.devices)
 
     def levels(self) -> dict[str, float]:
-        """Live meter level 0..1 of every device, recording or not; revives stopped meters."""
+        """Live meter level 0..1 of every device, selected or not; revives stopped meters.
+
+        Seeing which device is active makes the right one easy to pick.
+        """
         self._s.monitor.revive()
         return self._s.monitor.levels()
 
@@ -162,6 +186,11 @@ class AppController:
 
     def devices_of(self, kind: DeviceKind) -> list[AudioDevice]:
         return [d for d in self.devices if d.kind is kind]
+
+    def missing_devices(self) -> list[str]:
+        """Name the selected devices that are not plugged in, so a grey Record button says why."""
+        known = {d.id for d in self.devices}
+        return sorted(device_id.split(":", 1)[-1] for device_id in self.selected - known)
 
     def toggle_device(self, device_id: str) -> None:
         device = next((d for d in self.devices if d.id == device_id), None)
@@ -232,14 +261,24 @@ class AppController:
         if self._s.jobs.busy:
             msg = "Wait for transcriptions to finish (or abort them) before changing the folder."
             raise InvalidTransitionError(msg)
+        with self._summaries:
+            working = bool(self._summarizing) or self._importing > 0
+        if working:
+            msg = "Wait for the summary or the import to finish before changing the folder."
+            raise InvalidTransitionError(msg)
         folder = path.expanduser().resolve()
         if not folder.is_dir():
             msg = f"{folder} is not an existing folder. Create it first or choose another one."
             raise ValueError(msg)
         # Saved first, so a failed write leaves recordings going where the UI says they go.
-        self._save(self.settings.model_copy(update={"save_dir": folder}))
+        try:
+            with self._s.folder_lock.moving(folder):
+                self._save(self.settings.model_copy(update={"save_dir": folder}))
+        except AlreadyRunningError as error:
+            raise ValueError(str(error)) from error
         self._s.store.root = folder
         self._s.jobs.load_existing()
+        self._changed()
 
     # Transcription settings --------------------------------------------------------------------
 
@@ -346,6 +385,9 @@ class AppController:
             speakers_ready=not (local and options.diarize) or self._s.hub.token() is not None,
         )
 
+    def token_stored(self) -> bool:
+        return self._s.hub.token() is not None
+
     def connect_hugging_face(self, token: str) -> None:
         """Check that the token may download the speaker model, then store it."""
         token = token.strip()
@@ -356,7 +398,8 @@ class AppController:
         if access is Access.TERMS_NOT_ACCEPTED:
             msg = (
                 "The token works, but its account has not accepted the speaker model's terms "
-                f"yet: open {TERMS_URL}, accept them, then check again."
+                f"yet: open {TERMS_URL}, accept them, then check again. A fine-grained token also "
+                "needs read access to public gated repos."
             )
             raise ValueError(msg)
         if access is Access.REJECTED:
@@ -406,6 +449,7 @@ class AppController:
             raise ValueError(msg)
         notes = self._load_notes(run_id)
         self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
+        self._changed()
 
     @property
     def summary_model(self) -> SummaryModel:
@@ -430,9 +474,10 @@ class AppController:
             # Read now: the title may have changed meanwhile.
             notes = self._load_notes(run_id)
             summary = Summary(markdown=written.markdown, model=model, created=self._s.now())
-            title = notes.title or clean_title(written.title)[:TITLE_MAX].strip() or None
+            title = notes.title or _fit(clean_title(written.title)) or None
             updated = notes.model_copy(update={"summary": summary, "title": title})
             self._s.store.save_notes(run_id, updated)
+        self._changed()
         return updated
 
     @contextmanager
@@ -487,12 +532,14 @@ class AppController:
             msg = "Delete the audio only after the recording was transcribed."
             raise InvalidTransitionError(msg)
         self._s.store.delete_audio(run_id)
+        self._changed()
 
     def delete_run(self, run_id: str) -> None:
         """Delete a recording with its audio, transcript and status."""
         self._ensure_idle(run_id)
         self._s.store.delete_run(run_id)
         self._s.jobs.forget(run_id)
+        self._changed()
 
     def _ensure_idle(self, run_id: str) -> None:
         if self._s.recorder.status().run_id == run_id:
@@ -504,10 +551,26 @@ class AppController:
             raise InvalidTransitionError(msg)
 
     def import_file(self, source: Path) -> Saved:
-        return self._queued(import_audio(self._s.store, source, self._s.now()))
+        if not source.is_absolute():
+            msg = (
+                f"{source} is relative to the folder PyScribe was started in; paste the full path."
+            )
+            raise ValueError(msg)
+        if not source.is_file():
+            msg = f"No file at {source}. Paste its full path (Windows: Copy as path)."
+            raise ValueError(msg)
+        with self._summaries:
+            self._importing += 1
+        try:
+            saved = self._queued(import_audio(self._s.store, source, self._s.now()))
+        finally:
+            with self._summaries:
+                self._importing -= 1
+        self._changed()
+        return saved
 
     def shutdown(self) -> None:
-        """End a running summary and save the recording, then release devices and stop jobs.
+        """End a running summary, save the recording, release devices, stop jobs, free the folder.
 
         Whatever fails on the way, the rest still happens.
         """
@@ -515,10 +578,15 @@ class AppController:
             self._s.stop_summaries()
         finally:
             with ExitStack() as cleanup:
+                cleanup.callback(self._s.folder_lock.close)
                 cleanup.callback(self._s.jobs.shutdown)
                 cleanup.callback(self._s.monitor.close)
                 if self._s.recorder.status().state is not RecorderState.IDLE:
-                    self._s.recorder.stop()
+                    self._queued(self._s.recorder.stop())  # the status tells the next start
+
+    def _changed(self) -> None:
+        with self._summaries:
+            self.revision += 1
 
     def _save(self, settings: Settings) -> None:
         self._s.settings_store.save(settings)

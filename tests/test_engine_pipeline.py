@@ -408,3 +408,61 @@ def test_a_stale_staging_folder_that_cannot_be_deleted_does_not_stop_the_convers
     monkeypatch.undo()
     assert (Path(path) / "model.bin").exists()
     assert other.exists()
+
+
+def _cut_flac(path: Path, keep: int) -> None:
+    """Cut a track short, as when its header was only partly written at a crash."""
+    _write_tone(path, 1.0)
+    path.write_bytes(path.read_bytes()[:keep])
+
+
+def test_a_track_with_a_damaged_header_is_skipped_when_another_track_can_be_read(
+    tmp_path: Path,
+) -> None:
+    good, damaged = tmp_path / "mic.flac", tmp_path / "system.flac"
+    _write_tone(good, 2.0)
+    _cut_flac(damaged, 20)
+    recognizer = FakeRecognizer([Word(start=0, end=1, text="Hallo")])
+    stages: list[str] = []
+    request = EngineRequest(
+        tracks=(str(good), str(damaged)), options=TranscriptionOptions(diarize=False)
+    )
+
+    transcript = transcribe_tracks(
+        request,
+        lambda stage, _fraction: stages.append(stage),
+        lambda _p, _d, _r: recognizer,
+        lambda _d: FakeDiarizer(),
+    )
+
+    assert [u.text for u in transcript.utterances] == ["Hallo"]
+    assert abs(len(recognizer.heard[0]) - 2 * SAMPLE_RATE) <= 32  # the good track alone
+    assert "Skipping the unreadable track system.flac" in stages
+
+
+def test_a_recording_without_any_readable_track_fails_naming_what_to_do(tmp_path: Path) -> None:
+    damaged = tmp_path / "mic.flac"
+    _cut_flac(damaged, 20)
+    request = EngineRequest(tracks=(str(damaged),), options=TranscriptionOptions(diarize=False))
+
+    with pytest.raises(AudioDecodeError, match=r"mic\.flac"):
+        transcribe_tracks(
+            request,
+            lambda _s, _f: None,
+            lambda _p, _d, _r: FakeRecognizer([]),
+            lambda _d: FakeDiarizer(),
+        )
+
+
+def test_a_staging_folder_left_by_an_aborted_conversion_goes_once_the_model_exists(
+    tmp_path: Path,
+) -> None:
+    german = preset("german-turbo")
+    ensure_converted(german, _convert, root=tmp_path)  # the retry that finished the model
+    stale = _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)
+    fresh = _partial(tmp_path, 88888, age_s=60)  # an engine of another process is writing it
+
+    ensure_converted(german, _convert, root=tmp_path)
+
+    assert not stale.exists()
+    assert fresh.exists()

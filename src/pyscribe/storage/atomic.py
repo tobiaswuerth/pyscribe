@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -29,6 +30,26 @@ def write_text_atomic(path: Path, text: str) -> None:
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+    _sync_folder(path.parent)
+
+
+def _fsync_folder(folder: Path) -> None:
+    descriptor = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _journal_commits_the_rename(folder: Path) -> None:
+    """Do nothing: Windows cannot open a folder to sync it, and its journal commits the rename."""
+    del folder
+
+
+def _sync_folder(folder: Path) -> None:
+    """Make the rename itself durable: without it a power loss can bring the old file back."""
+    sync = _journal_commits_the_rename if sys.platform == "win32" else _fsync_folder
+    sync(folder)
 
 
 def _replace(tmp: Path, path: Path) -> None:

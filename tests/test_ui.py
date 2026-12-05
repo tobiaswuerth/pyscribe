@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import sys
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
@@ -30,19 +31,20 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder, RecorderStatus
 from pyscribe.domain.devices import DeviceKind, RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
-from pyscribe.domain.notes import RunNotes, Summary, SummaryModel
+from pyscribe.domain.notes import TITLE_MAX, RunNotes, Summary, SummaryModel
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance, format_duration
 from pyscribe.domain.transcription import PRESETS, ComputeDevice, preset
 from pyscribe.engine.hub import Access
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.storage.instance import FolderLock
 from pyscribe.storage.runs import INFO_FILE, RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.summary.claude_cli import Notes
 from pyscribe.ui.controller import AppController, RunView, Saved, Services
 from pyscribe.ui.formatting import format_created, transcript_html
-from pyscribe.ui.page import PAGE_SIZE, Page, device_marker
+from pyscribe.ui.page import PAGE_SIZE, Page, device_choices, device_marker
 from pyscribe.ui.theme import BADGES, CSS
 
 NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
@@ -66,9 +68,12 @@ class FakeDialogs:
 @dataclass
 class FakeClipboard:
     texts: list[str] = field(default_factory=list[str])
+    allowed: bool = True
 
-    def copy(self, text: str) -> None:
-        self.texts.append(text)
+    async def copy(self, text: str) -> bool:
+        if self.allowed:
+            self.texts.append(text)
+        return self.allowed
 
 
 @dataclass
@@ -99,6 +104,7 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
     recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, run_loop=False)
     jobs = JobManager(store, now=lambda: NOW)
     summarizer = FakeSummarizer()
+    folder_lock = FolderLock(tmp_path / "runs")
 
     def runner() -> Runner:
         return LocalRunner(target)
@@ -115,8 +121,9 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
         summarizer=summarizer,
         stop_summaries=lambda: None,
         hub=(hub or FakeHub()).hub(tmp_path / "models"),
+        folder_lock=folder_lock,
     )
-    controller = AppController(services)
+    controller = AppController(services, settings_store.load())
     controller.refresh_devices()
     jobs.start()
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
@@ -144,6 +151,7 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
             )
     finally:
         jobs.shutdown()
+        folder_lock.close()
 
 
 @pytest.fixture
@@ -163,10 +171,10 @@ PAGES: list[Page] = []
 
 
 async def settle() -> None:
-    """Let NiceGUI run the refreshes it scheduled, and wait for the folder reads they started."""
+    """Let NiceGUI run the refreshes it scheduled, and wait for the reads and calls they started."""
     for _ in range(10):
         await asyncio.sleep(0)
-    await _until(lambda: not any(page.reading for page in PAGES))
+    await _until(lambda: not any(page.reading or page._busy.locked() for page in PAGES))
     for _ in range(10):
         await asyncio.sleep(0)
 
@@ -579,9 +587,10 @@ async def test_a_summary_names_the_entry_and_can_be_copied(env: Env) -> None:
 
     user.find(marker=f"summarize:{run_id}").click()
 
-    await _until(lambda: user.notify.contains("Summary ready"), deadline_s=10)
+    await _until(lambda: user.notify.contains("Summary of 'Plan für Q1' ready"), deadline_s=10)
     await settle()
     await user.should_see("Plan für Q1")  # the title, in the list and the heading
+    await user.should_see("Summarize again")
     await user.should_see(marker=f"summary:{run_id}")
     user.find(marker=f"copy-summary:{run_id}").click()
     await settle()
@@ -1243,12 +1252,12 @@ async def test_a_running_transcription_shows_progress_until_it_is_aborted(
     await settle()
 
     await _until(lambda: _progress_bars(user) == bars + 1, deadline_s=10)
-    await _until(lambda: "Hanging" in _labels(user), deadline_s=10)
+    await _until(lambda: "Hanging (10 %)" in _labels(user), deadline_s=10)
 
     user.find(marker=f"abort:{run_id}").click()
     await settle()
     await _until(lambda: _progress_bars(user) == bars, deadline_s=10)
-    assert "Hanging" not in _labels(user)
+    assert "Hanging (10 %)" not in _labels(user)
 
 
 async def test_a_finished_job_shows_no_progress_and_a_cancelled_one_no_error(env: Env) -> None:
@@ -1516,12 +1525,11 @@ async def test_subtitles_show_date_duration_and_source(env: Env) -> None:
 
     await _select(env, recorded.id)
     created = format_created(recorded.created)
-    assert f"{created} · 1:02:05" in _labels(user)  # the list entry
+    assert "1:02:05" in _labels(user)  # the list entry: its date is its title already
     assert f"{created} · 1:02:05 · Mic, Mic · german-turbo" in _labels(user)  # the heading
 
     await _select(env, imported.id)
     created = format_created(imported.created)
-    assert f"{created} · 1:02:05" in _labels(user)
     assert f"{created} · 1:02:05 · imported from a.flac, b.flac · audio deleted" in _labels(user)
     assert format_duration(imported.duration_s) == "1:02:05"
 
@@ -2135,6 +2143,9 @@ async def test_the_last_recording_device_cannot_be_unticked(env: Env) -> None:
 
     user.find(marker=device_marker(MIC.id)).click()
     await settle()
+    await user.should_see("Stop recording 'Mic A'?")
+    user.find(marker="confirm").click()
+    await settle()
 
     assert user.notify.contains(
         "A recording needs at least one device. Stop the recording instead."
@@ -2627,3 +2638,429 @@ async def test_the_summarize_hint_names_the_claude_model_chosen_in_the_settings(
 
     assert env.controller.summary_model == "sonnet"
     assert "Sonnet" in _hint(env.user, f"summarize:{info.id}")
+
+
+def _button(env: Env, marker: str) -> ui.button:
+    button = env.user.find(marker=marker).elements.pop()
+    assert isinstance(button, ui.button)
+    return button
+
+
+async def test_pressing_record_does_not_freeze_the_window_while_devices_open(env: Env) -> None:
+    env.user.find(marker=device_marker(MIC.id)).click()
+    await settle()
+    release = threading.Event()
+    env.backend.slow_open = release
+    env.user.find(marker="start").click()
+
+    await _until(env.backend.opening.is_set, deadline_s=5)  # the loop ran on while the open waits
+
+    assert not _button(env, "start").enabled
+    assert not _button(env, "stop").enabled
+    release.set()
+    await settle()
+    assert env.controller.recorder_status().state is RecorderState.RECORDING
+    assert _button(env, "stop").enabled
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_pressing_stop_twice_saves_once_without_an_error(env: Env) -> None:
+    await _start_recording(env)
+
+    stop = env.user.find(marker="stop")
+    stop.click()
+    stop.click()
+    await settle()
+
+    assert env.controller.recorder_status().state is RecorderState.IDLE
+    assert not env.user.notify.contains("No recording")
+
+
+async def test_the_buttons_keep_their_elements_so_keyboard_focus_survives(env: Env) -> None:
+    await env.user.should_see("Record")
+    stop_before = _button(env, "stop").id
+
+    await _start_recording(env)
+
+    assert _button(env, "stop").id == stop_before
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_the_devices_stay_beside_the_recording_in_a_half_screen_window(env: Env) -> None:
+    half_screen_px = 960
+    right, left = int(env.page.right.props["breakpoint"]), int(env.page.left.props["breakpoint"])
+    assert right < half_screen_px
+    assert left > right
+    assert env.page.clock.visible  # the recording state stays in the header at any width
+
+
+async def test_a_rename_made_in_another_window_shows_up_here(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+
+    env.controller.set_title(run_id, "Budget Q1")  # what another window does
+
+    await env.user.should_see("Budget Q1")
+
+
+async def test_a_recording_deleted_in_another_window_leaves_the_list_here(env: Env) -> None:
+    first, second = _old_runs(env, 2)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    env.user.find(marker=f"run:{second}").click()
+    await settle()
+
+    env.controller.delete_run(second)
+
+    await env.user.should_not_see(marker=f"run:{second}")
+    await env.user.should_see(marker=f"title:{first}")
+
+
+async def test_deleting_the_shown_recording_shows_the_next_older_one(env: Env) -> None:
+    oldest, middle, newest = _old_runs(env, 3)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    env.user.find(marker=f"run:{middle}").click()
+    await settle()
+
+    env.user.find(marker=f"delete:{middle}").click()
+    await settle()
+    await env.user.should_see("This cannot be undone")
+    env.user.find(marker="confirm").click()
+    await settle()
+
+    await env.user.should_see(marker=f"title:{oldest}")
+    assert env.page.selected == oldest
+    assert newest != oldest
+
+
+async def test_deleting_the_oldest_shown_recording_shows_the_newer_one(env: Env) -> None:
+    oldest, newest = _old_runs(env, 2)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    env.user.find(marker=f"run:{oldest}").click()
+    await settle()
+
+    env.user.find(marker=f"delete:{oldest}").click()
+    await settle()
+    await env.user.should_see("This cannot be undone")
+    env.user.find(marker="confirm").click()
+    await settle()
+
+    await env.user.should_see(marker=f"title:{newest}")
+
+
+async def test_a_change_elsewhere_does_not_redraw_the_shown_recording(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+    shown = env.user.find(marker=f"text:{run_id}").elements.pop().id
+
+    await env.page.refresh_runs()  # what any job or recorder change of another recording causes
+    await settle()
+
+    assert env.user.find(marker=f"text:{run_id}").elements.pop().id == shown
+
+
+def _all_buttons(env: Env) -> list[ui.button]:
+    return [e for e in env.page.client.elements.values() if isinstance(e, ui.button)]
+
+
+async def test_every_button_text_is_written_as_typed_not_in_capitals(env: Env) -> None:
+    env.user.find(marker="settings").click()
+    await settle()
+    env.controller.set_remote("http://worker.example.com:41738", "")
+    env.page.settings.refresh()
+    await settle()
+
+    buttons = _all_buttons(env)
+
+    assert len(buttons) > 8
+    for button in buttons:
+        if button.text:
+            assert "no-caps" in button.props, button.text
+
+
+async def test_the_settings_help_names_the_command_without_markup(env: Env) -> None:
+    env.user.find(marker="settings").click()
+
+    await env.user.should_see("the 'claude' command")
+    await env.user.should_not_see("`")
+
+
+async def test_the_two_tokens_are_told_apart(env_without_token: Env) -> None:
+    env = env_without_token
+    env.user.find(marker="settings").click()
+    await settle()
+    token = env.user.find(marker="hf-token").elements.pop()
+    assert token.props["label"] == "Hugging Face token"
+
+    env.controller.set_remote("http://worker.example.com:41738", "")
+    env.page.settings.refresh()
+    await settle()
+
+    assert env.user.find(marker="remote-token").elements.pop().props["label"] == "Worker token"
+
+
+async def test_a_title_cannot_be_typed_beyond_the_limit(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+
+    field = env.user.find(marker=f"title:{run_id}").elements.pop()
+
+    assert int(field.props["maxlength"]) == TITLE_MAX
+
+
+async def test_markdown_is_offered_only_when_there_is_something_to_copy(env: Env) -> None:
+    [run_id] = _old_runs(env, 1)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    env.user.find(marker=f"run:{run_id}").click()
+    await settle()
+    await env.user.should_see(marker=f"delete:{run_id}")
+
+    await env.user.should_not_see(marker=f"copy-md:{run_id}")
+
+    env.store.save_notes(
+        run_id, RunNotes(summary=Summary(markdown="M", model="sonnet", created=NOW))
+    )
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    await env.user.should_see(marker=f"copy-md:{run_id}")
+
+
+async def test_the_level_meters_are_not_red_while_recording(env: Env) -> None:
+    await _start_recording(env)
+
+    meter = env.user.find(marker="level-" + device_marker(MIC.id)).elements.pop()
+
+    assert "negative" not in str(meter.props["color"])
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_the_folder_is_shown_with_its_slashes_in_place(env: Env) -> None:
+    label = env.user.find(marker="save-dir").elements.pop()
+    assert isinstance(label, ui.label)
+
+    assert label.text == "‎" + str(env.controller.save_dir) + "‎"
+
+
+async def test_the_devices_list_keeps_a_device_the_recording_still_holds(env: Env) -> None:
+    await _start_recording(env)
+    env.backend.devices.remove(MIC)
+
+    env.user.find(marker="refresh-devices").click()
+    await settle()
+
+    await env.user.should_see(marker=device_marker(MIC.id))
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_a_mis_click_on_a_live_device_asks_before_it_leaves_the_recording(
+    env: Env,
+) -> None:
+    await _start_recording(env)
+    env.user.find(marker=device_marker(SPEAKERS.id)).click()
+    await settle()
+    assert env.controller.recorder_status().devices == {MIC.id, SPEAKERS.id}
+
+    env.user.find(marker=device_marker(SPEAKERS.id)).click()
+    await settle()
+    await env.user.should_see("Stop recording 'Speakers B'?")
+    assert env.controller.recorder_status().devices == {MIC.id, SPEAKERS.id}
+    assert _button(env, "confirm").text == "Remove"
+    env.user.find(marker="confirm").click()
+    await settle()
+
+    assert env.controller.recorder_status().devices == {MIC.id}
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_a_selected_device_that_is_unplugged_is_named(env: Env) -> None:
+    env.user.find(marker=device_marker(MIC.id)).click()
+    await settle()
+    env.backend.devices.remove(MIC)
+
+    env.user.find(marker="refresh-devices").click()
+    await settle()
+
+    await env.user.should_see("Selected but not connected: Mic A")
+    assert not _button(env, "start").enabled
+
+
+async def test_no_devices_found_says_what_to_check(env: Env) -> None:
+    env.backend.devices.clear()
+
+    env.user.find(marker="refresh-devices").click()
+
+    await env.user.should_see("Microphone and System Audio Recording")
+
+
+async def test_escape_in_the_title_drops_what_was_typed(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+    title = env.user.find(marker=f"title:{run_id}")
+
+    title.type("Typo")
+    title.trigger("keydown.escape")
+    await settle()
+
+    assert env.store.load_notes(run_id).title is None
+    [field] = title.elements
+    assert isinstance(field, ui.input)
+    assert field.value == ""
+
+
+async def test_the_confirmation_can_be_answered_from_the_keyboard(env: Env) -> None:
+    assert "autofocus" in _button(env, "confirm").props
+
+
+async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
+    env.user.find(marker="settings").click()
+    await settle()
+    await env.user.should_see(marker="hf-stored")
+    await env.user.should_not_see(marker="hf-token")
+
+    env.user.find(marker="hf-replace").click()
+    await settle()
+    env.user.find(marker="hf-token").type("hf_replacement")
+    env.user.find(marker="hf-save").click()
+
+    await _until(lambda: env.user.notify.contains("Speaker separation is ready"), deadline_s=10)
+    assert env.controller._s.hub.token() == "hf_replacement"
+    await settle()
+    await env.user.should_not_see(marker="hf-token")
+    await env.user.should_see(marker="hf-stored")
+
+
+async def test_a_running_job_shows_its_percentage_in_the_list_and_under_the_title(
+    hanging_env: Env,
+) -> None:
+    env = hanging_env
+    run_id = await _start_recording(env)
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+    env.user.find(marker="stop").click()
+    await settle()
+    await _until(lambda: (s := env.jobs.status(run_id)) is not None and s.state is JobState.RUNNING)
+
+    with env.jobs._lock:
+        env.jobs._statuses[run_id] = env.jobs._statuses[run_id].with_progress("Transcribing", 0.42)
+
+    await _until(lambda: _badge_text(env, run_id) == "Transcribing 42 %", deadline_s=5)
+    await env.user.should_see("Transcribing (42 %)")
+    env.user.find(marker=f"abort:{run_id}").click()
+    await settle()
+
+
+def _badge_text(env: Env, run_id: str) -> str:
+    badge = env.user.find(marker=f"status:{run_id}").elements.pop()
+    assert isinstance(badge, ui.badge)
+    return str(badge.text)
+
+
+async def test_an_untitled_recording_does_not_show_its_date_twice(env: Env) -> None:
+    _old_runs(env, 1)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+
+    date = format_created(NOW.replace(day=1))
+    labels = _labels(env.user)
+    assert labels.count(date) == 1  # the title; the subtitle only adds the length
+    assert "1:00" in labels
+    assert f"{date} · 1:00" not in labels
+
+
+@pytest.mark.parametrize(
+    ("platform", "current", "offered"),
+    [
+        ("darwin", ComputeDevice.CPU, {ComputeDevice.CPU}),
+        ("darwin", ComputeDevice.CUDA, {ComputeDevice.CPU, ComputeDevice.CUDA}),
+        ("win32", ComputeDevice.CPU, {ComputeDevice.CPU, ComputeDevice.CUDA}),
+        ("linux", ComputeDevice.CUDA, {ComputeDevice.CPU, ComputeDevice.CUDA}),
+    ],
+)
+def test_the_graphics_card_is_not_offered_where_it_can_never_work(
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    current: ComputeDevice,
+    offered: set[ComputeDevice],
+) -> None:
+    monkeypatch.setattr(sys, "platform", platform)
+
+    assert set(device_choices(current)) == offered
+
+
+async def test_a_refused_copy_is_not_reported_as_done(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+    env.clipboard.allowed = False
+
+    env.user.find(marker=f"copy:{run_id}").click()
+    await settle()
+
+    assert env.user.notify.contains("could not be copied")
+    assert not env.user.notify.contains("copied to the clipboard")
+
+
+async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env) -> None:
+    env.user.find(marker=device_marker(MIC.id)).click()
+    await settle()
+    release = threading.Event()
+    env.backend.slow_open = release
+    env.user.find(marker="start").click()
+    await _until(env.backend.opening.is_set, deadline_s=5)
+
+    await env.page.start()  # the second press of a double click
+    await env.page.pause_or_resume()
+    await env.page.stop()
+
+    release.set()
+    await settle()
+    assert env.controller.recorder_status().state is RecorderState.RECORDING
+    assert not env.user.notify.contains("already")
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_a_speaker_that_plays_nothing_is_reported_once_per_silence(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status = [RecorderStatus(state=RecorderState.IDLE)]
+    monkeypatch.setattr(env.controller, "recorder_status", lambda: status[0])
+    assert env.user.client
+    client = env.user.client
+
+    async def tick_with(silent: frozenset[str]) -> None:
+        status[0] = RecorderStatus(
+            state=RecorderState.RECORDING,
+            run_id="2026-11-26_09-30-00",
+            devices=frozenset({SPEAKERS.id}),
+            silent=silent,
+        )
+        with client:
+            await env.page.tick()
+
+    def reports() -> int:
+        return sum("Nothing has played on Speakers B" in m for m in env.user.notify.messages)
+
+    await tick_with(frozenset({SPEAKERS.id}))
+    await tick_with(frozenset({SPEAKERS.id}))
+    assert reports() == 1
+    await tick_with(frozenset())
+    await tick_with(frozenset({SPEAKERS.id}))
+
+    assert reports() == 2
+
+
+async def test_a_recording_that_paused_by_itself_says_why_once(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notice = "The computer was asleep for 42 minutes, so the recording was paused."
+    status = RecorderStatus(state=RecorderState.PAUSED, run_id="2026-11-26_09-30-00", notice=notice)
+    monkeypatch.setattr(env.controller, "recorder_status", lambda: status)
+    assert env.user.client
+    with env.user.client:
+        await env.page.tick()
+        await env.page.tick()
+
+    assert sum(notice in m for m in env.user.notify.messages) == 1

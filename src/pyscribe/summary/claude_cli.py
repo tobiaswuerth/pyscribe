@@ -39,6 +39,10 @@ SYSTEM_PROMPT = (
 )
 INSTRUCTION = "Write notes for the transcript given on standard input."
 CLOSING = "PyScribe is closing; the summary was stopped. Summarize again after the next start."
+API_KEY_VARIABLE = "ANTHROPIC_API_KEY"
+API_KEY_IGNORED = (
+    f"PyScribe uses your Claude Code login; the {API_KEY_VARIABLE} in the environment is not used."
+)
 INSTALL_HELP = (
     "Install Claude Code (https://claude.com/claude-code) and run `claude` once to log in, "
     "then try again."
@@ -93,14 +97,14 @@ class ClaudeCli:
             str(MAX_BUDGET_USD),
         ]
         # Claude Code prefers an API key from the environment over the user's login.
-        env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+        env = {k: v for k, v in os.environ.items() if k != API_KEY_VARIABLE}
         with tempfile.TemporaryDirectory(prefix="pyscribe-summary-") as empty:
             try:
                 done = self._run(arguments, transcript.encode("utf-8"), cwd=empty, env=env)
             except subprocess.TimeoutExpired as error:
                 msg = f"Claude did not answer within {TIMEOUT_S / 60:g} min; try again."
                 raise SummaryError(msg) from error
-        return _notes(done)
+        return _notes(done, api_key_ignored=API_KEY_VARIABLE in os.environ)
 
     def _resolve(self) -> list[str]:
         if self._command is not None:
@@ -173,7 +177,7 @@ def _unexpected(reply: object) -> SummaryError:
     return SummaryError(msg)
 
 
-def _notes(done: subprocess.CompletedProcess[bytes]) -> Notes:
+def _notes(done: subprocess.CompletedProcess[bytes], *, api_key_ignored: bool) -> Notes:
     out = done.stdout.decode("utf-8", "replace")
     try:
         reply = json.loads(out)
@@ -188,6 +192,7 @@ def _notes(done: subprocess.CompletedProcess[bytes]) -> Notes:
         detail = str(reply.get("result") or reply.get("subtype") or "no answer").strip()[:500]
         msg = f"Claude could not summarize: {detail}"
         if "login" in detail.lower():
+            msg += f" {API_KEY_IGNORED}" if api_key_ignored else ""
             msg += f" {INSTALL_HELP}"
         raise SummaryError(msg)
     title, markdown = structured.get("title", ""), structured.get("summary_markdown", "")

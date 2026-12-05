@@ -336,11 +336,24 @@ def _hub_error() -> HfHubHTTPError:
     return HfHubHTTPError("forbidden", response=response)
 
 
+_RAW_DUMP = OSError(
+    "401 Client Error. (Request ID: Root=1-abc)\nCannot access gated repo for url https://x\n"
+    "Access to model is restricted. Please log in."
+)
+
+
 @pytest.mark.parametrize(
-    "error", [OSError("offline"), ValueError("bad token"), _hub_error()], ids=["os", "value", "hub"]
+    ("error", "cause"),
+    [
+        (OSError("offline"), "offline"),
+        (ValueError("bad token"), "bad token"),
+        (_hub_error(), "HTTP 403"),
+        (_RAW_DUMP, "401 Client Error. (Request ID: Root=1-abc)"),
+    ],
+    ids=["os", "value", "hub", "raw dump"],
 )
 def test_diarizer_explains_how_to_get_access_when_loading_fails(
-    monkeypatch: pytest.MonkeyPatch, error: Exception
+    monkeypatch: pytest.MonkeyPatch, error: Exception, cause: str
 ) -> None:
     _pipeline_loading(monkeypatch, error)
 
@@ -348,8 +361,10 @@ def test_diarizer_explains_how_to_get_access_when_loading_fails(
         diarize.PyannoteDiarizer(ComputeDevice.CPU)
 
     message = str(raised.value)
-    assert f"Cannot load {DIARIZATION_REPO}: {error}" in message
-    assert "Accept the model's terms" in message
+    assert message.startswith("Accept the model's terms")  # the advice first, then the cause
+    assert message.endswith(f"(Cannot load {DIARIZATION_REPO}: {cause})")
+    assert "Request ID: Root=1-abc)\n" not in message
+    assert "Cannot access gated repo" not in message
     assert "token in PyScribe's settings (Speaker separation)" in message
     assert "on the worker computer" in message
     assert "hf auth login" not in message

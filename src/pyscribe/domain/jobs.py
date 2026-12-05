@@ -66,14 +66,19 @@ def transition(
     return status.model_copy(update=update)
 
 
-def recover_after_restart(status: JobStatus, *, at: datetime) -> JobStatus:
-    """Fail a job left queued or running when PyScribe exited; it can never finish."""
+RESTARTED_BY_APP = "PyScribe was closed before this job finished. Start it again."
+
+
+def recover_after_restart(
+    status: JobStatus, *, at: datetime, message: str = RESTARTED_BY_APP
+) -> JobStatus:
+    """Fail a job left queued or running when its process exited; it can never finish."""
     if status.state in FINISHED:
         return status
     return status.model_copy(
         update={
             "state": JobState.FAILED,
             "finished_at": at,
-            "error": "PyScribe was closed before this job finished. Start it again.",
+            "error": message,
         }
     )

@@ -7,6 +7,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash  # also on Windows, whose runners default to PowerShell
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -16,12 +20,22 @@ env:
 
 jobs:
   checks:
-    name: ${{ matrix.session }}
+    # alone, lowest and stubs also run on Windows and macOS: import-order and lowest-version
+    # breakage shows up per platform, and some library stubs are checked on their OS only.
+    name: ${{ matrix.session }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         session: [lint, types, alone, lowest, package]
-    runs-on: ubuntu-latest
+        include:
+          - {os: windows-latest, session: alone}
+          - {os: windows-latest, session: lowest}
+          - {os: windows-latest, session: stubs}
+          - {os: macos-latest, session: alone}
+          - {os: macos-latest, session: lowest}
+          - {os: macos-latest, session: stubs}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -32,6 +46,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
+      - name: A PulseAudio server, which soundcard connects to when the stub check imports it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
       - name: nox -s ${{ matrix.session }}
         env:
           SESSION: ${{ matrix.session }}
@@ -54,6 +73,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
+      - name: A PulseAudio server, which soundcard connects to when the stub check imports it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
       - name: All tests with 100 % line and branch coverage
         run: uv run --only-group=nox nox -s tests
 
@@ -136,6 +160,9 @@ jobs:
   release-plan:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [required]
+    concurrency:
+      group: release  # two quick pushes to main plan one after the other, not both "publish"
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -171,6 +198,9 @@ jobs:
   publish:
     needs: release-plan
     if: needs.release-plan.outputs.publish == 'true'
+    concurrency:
+      group: release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -183,17 +213,26 @@ jobs:
         with:
           name: release
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          skip-existing: true  # a run that lost the race to an earlier one finds the files there
 
   github-release:
     # Independent of publish: a run whose publish worked and whose release failed is finished by
     # the next run, which finds the version on PyPI and the release missing.
     needs: [release-plan, publish]
     if: ${{ !cancelled() && !failure() && needs.release-plan.outputs.github_release == 'true' }}
+    concurrency:
+      group: release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # the tag may belong to an older commit than this run's
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: release
@@ -203,8 +242,17 @@ jobs:
           VERSION: ${{ needs.release-plan.outputs.version }}
         run: |
           # The files are attached when this run published them; a later run has none to attach.
+          # The tag marks the commit whose build is on PyPI: this one when this run published,
+          # else (a later run finishing the release) the commit that dated the changelog section.
           files=()
-          if [ -d dist ]; then files=(dist/*); fi
+          target="$GITHUB_SHA"
+          if [ -d dist ]; then
+            files=(dist/*)
+          else
+            pattern="^## ${VERSION//./\\.} - [0-9]"
+            target=$(git log --first-parent --reverse -G"$pattern" --format=%H -- CHANGELOG.md | head -n 1)
+            test -n "$target"
+          fi
           gh release create "v$VERSION" "${files[@]}" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY" --target "$target" \
             --title "PyScribe $VERSION" --notes-file notes.md
