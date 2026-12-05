@@ -27,9 +27,9 @@ def test_runs_as_isolated_text_generation(monkeypatch: pytest.MonkeyPatch, tmp_p
     seen: dict[str, object] = {}
     real_notes = claude_cli._notes
 
-    def capture(done: subprocess.CompletedProcess[bytes]) -> Notes:
+    def capture(done: subprocess.CompletedProcess[bytes], *, api_key_ignored: bool) -> Notes:
         seen.update(json.loads(json.loads(done.stdout)["result"]))
-        return real_notes(done)
+        return real_notes(done, api_key_ignored=api_key_ignored)
 
     monkeypatch.setattr(claude_cli, "_notes", capture)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")  # would bill an API account instead
@@ -52,6 +52,23 @@ def test_runs_as_isolated_text_generation(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert seen["cwd_entries"] == []  # an empty folder: no CLAUDE.md or settings apply
     assert seen["api_key_set"] is False
     assert seen["first_line"] == TRANSCRIPT.strip()  # the transcript went in as UTF-8 on stdin
+
+
+@pytest.mark.parametrize("key_set", [True, False])
+def test_a_missing_login_says_that_an_api_key_in_the_environment_is_not_used(
+    monkeypatch: pytest.MonkeyPatch, *, key_set: bool
+) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "not_logged_in")
+    if key_set:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")
+    else:
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    with pytest.raises(SummaryError) as raised:
+        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+
+    assert ("ANTHROPIC_API_KEY in the environment is not used" in str(raised.value)) is key_set
+    assert "run `claude` once to log in" in str(raised.value)
 
 
 @pytest.mark.parametrize(

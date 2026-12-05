@@ -2,6 +2,7 @@
 
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
+from datetime import datetime
 from fractions import Fraction
 
 from pydantic import BaseModel
@@ -36,6 +37,8 @@ class Transcript(_Frozen):
     utterances: tuple[Utterance, ...]
     model: str
     language: str
+    job_started_at: datetime | None = None
+    """When the job that made this began; tells a restart whose transcript this is."""
 
 
 def assign_speakers(words: Sequence[Word], turns: Sequence[SpeakerTurn]) -> list[str | None]:

@@ -5,7 +5,7 @@ import sys
 import time
 
 import pytest
-from engine_targets import app_running_a_hanging_job, linger
+from engine_targets import app_running_a_hanging_job, explain, linger
 
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
@@ -41,6 +41,12 @@ def test_exception_in_child_becomes_failed_event() -> None:
     events = _events(EngineJob(REQUEST, "engine_targets:boom"))
 
     assert events == [Failed("RuntimeError: Grafikkarte überhitzt")]
+
+
+def test_an_error_meant_for_the_user_is_reported_without_its_class_name() -> None:
+    events = _events(EngineJob(REQUEST, f"engine_targets:{explain.__name__}"))
+
+    assert events == [Failed("Choose another device in the settings.")]
 
 
 def test_child_crash_without_event_is_reported() -> None:

@@ -4,7 +4,13 @@ from types import ModuleType
 
 import pytest
 
-from pyscribe.storage.instance import AlreadyRunningError, hold_instance_lock
+from pyscribe.storage.instance import (
+    FOLDER_LOCK,
+    AlreadyRunningError,
+    hold_folder_lock,
+    hold_instance_lock,
+    hold_lock,
+)
 
 
 def test_a_second_instance_with_the_same_settings_is_refused(tmp_path: Path) -> None:
@@ -21,10 +27,10 @@ def test_a_second_instance_with_the_same_settings_is_refused(tmp_path: Path) -> 
 
 
 def test_the_message_for_a_refused_lock_can_be_given_by_the_caller(tmp_path: Path) -> None:
-    held = hold_instance_lock(tmp_path / "worker.json")
+    held = hold_lock(tmp_path / "worker.lock", already_running="unused")
 
     with pytest.raises(AlreadyRunningError) as refused:
-        hold_instance_lock(tmp_path / "worker.json", already_running="Another worker is here.")
+        hold_lock(tmp_path / "worker.lock", already_running="Another worker is here.")
 
     assert str(refused.value) == "Another worker is here."
     held.close()
@@ -106,3 +112,21 @@ def test_a_refused_lock_means_another_instance_and_frees_the_file(
 
     # Windows refuses to delete a file that is still open
     settings.with_suffix(".lock").unlink()
+
+
+def test_a_second_instance_on_the_same_save_folder_is_refused_whatever_its_settings(
+    tmp_path: Path,
+) -> None:
+    save_dir = tmp_path / "Recordings"
+    hold_instance_lock(tmp_path / "a.json").close()
+
+    first = hold_folder_lock(save_dir)
+    with pytest.raises(AlreadyRunningError, match=r"Another PyScribe already uses the folder .*"):
+        hold_folder_lock(save_dir)
+    other_folder = hold_folder_lock(tmp_path / "Elsewhere")
+
+    first.close()
+    hold_folder_lock(save_dir).close()
+    other_folder.close()
+    assert (save_dir / FOLDER_LOCK).exists()
+    assert FOLDER_LOCK.startswith(".")  # not a run, and out of the way in the folder

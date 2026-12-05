@@ -3,15 +3,26 @@
 Imported only inside the engine process by its dotted path, so the UI never loads torch.
 """
 
+import sys
+
 import torch  # before whisper: CTranslate2 uses the cuDNN that torch loads
 
+from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript
-from pyscribe.domain.transcription import AsrEngine, ComputeDevice, ModelPreset
+from pyscribe.domain.transcription import (
+    AsrEngine,
+    ComputeDevice,
+    ModelPreset,
+    TranscriptionOptions,
+    preset,
+)
 from pyscribe.engine.api import EngineRequest, Report
 from pyscribe.engine.diarize import PyannoteDiarizer
 from pyscribe.engine.parakeet import ParakeetRecognizer
 from pyscribe.engine.pipeline import Recognizer, transcribe_tracks
 from pyscribe.engine.whisper import WhisperRecognizer
+
+_CHOOSE_CPU = "choose Processor (CPU) as the device in the transcription settings."
 
 
 def load_recognizer(preset: ModelPreset, device: ComputeDevice, report: Report) -> Recognizer:
@@ -20,12 +31,31 @@ def load_recognizer(preset: ModelPreset, device: ComputeDevice, report: Report) 
     return ParakeetRecognizer(preset, device, report)
 
 
-def run(request: EngineRequest, report: Report) -> Transcript:
-    if request.options.device is ComputeDevice.CUDA and not torch.cuda.is_available():
-        # Checked before any model loads; on a worker the message reaches the client.
-        msg = (
-            "No CUDA GPU on this computer. Choose Processor (CPU) as the device in the "
-            "transcription settings."
+def _uses_the_device(options: TranscriptionOptions) -> bool:
+    """Parakeet always runs on the CPU; only Whisper and the speaker model use the device."""
+    return options.diarize or preset(options.model).engine is AsrEngine.WHISPER
+
+
+def _no_cuda() -> UserError:
+    """Say why there is no GPU to use: the cause decides what the user should do."""
+    on_a_mac = sys.platform == "darwin"  # a variable, so that no platform check hides the rest
+    if on_a_mac:
+        return UserError(f"A Mac has no CUDA GPU; {_CHOOSE_CPU}")
+    if torch.version.cuda is None:
+        return UserError(
+            "PyTorch was installed without CUDA support. With an NVIDIA GPU, reinstall PyScribe "
+            f"as the README shows (--torch-backend auto); without one, {_CHOOSE_CPU}"
         )
-        raise RuntimeError(msg)
+    return UserError(f"No CUDA GPU on this computer; {_CHOOSE_CPU}")
+
+
+def run(request: EngineRequest, report: Report) -> Transcript:
+    options = request.options
+    if (
+        options.device is ComputeDevice.CUDA
+        and _uses_the_device(options)
+        and not torch.cuda.is_available()
+    ):
+        # Checked before any model loads; on a worker the message reaches the client.
+        raise _no_cuda()
     return transcribe_tracks(request, report, load_recognizer, PyannoteDiarizer)

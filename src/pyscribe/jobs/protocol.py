@@ -5,7 +5,7 @@ GET    /v1/jobs/{id}            -> JobStatus
 POST   /v1/jobs/{id}/cancel     -> 202
 GET    /v1/jobs/{id}/transcript -> Transcript (409 until done)
 DELETE /v1/jobs/{id}            -> 204, cancels and removes the job's files
-GET    /v1/health               -> {"status": "ok"} (no token needed)
+GET    /v1/health               -> Health (no token needed)
 Every other request needs `Authorization: Bearer <token>`.
 """
 
@@ -55,3 +55,16 @@ class Manifest(BaseModel):
 
 class Created(BaseModel):
     id: str
+
+
+class Health(BaseModel):
+    """What a worker says about itself; fields only get added (an older worker sends fewer)."""
+
+    model_config = STORED
+
+    status: str = "ok"
+    version: str = ""
+    """The PyScribe version the worker runs; empty from a worker that predates this field."""
+    hf_token: bool | None = None
+    """Whether the worker has a Hugging Face token, which speaker separation needs; None if the
+    worker does not say."""

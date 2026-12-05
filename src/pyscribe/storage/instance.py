@@ -1,10 +1,11 @@
-"""One PyScribe per settings file, and one worker per data folder.
+"""One PyScribe per settings file and per save folder, and one worker per data folder.
 
 A second instance would mark the first one's recording and transcriptions as interrupted when it
-starts. The lock file sits next to the settings file (`settings.lock`), or in the worker's data
-folder (`worker.lock`). Owner: the app or the worker, which creates it on start and never writes
-to it; the operating system releases the lock when the process ends, even after a crash, so a
-leftover file is harmless.
+starts, so it must not share what the first one works on: the settings file, and above all the
+folder with the recordings. The lock files are `settings.lock` next to the settings file,
+`.pyscribe.lock` in the save folder and `worker.lock` in the worker's data folder. Owner: the app
+or the worker, which creates the file on start and never writes to it; the operating system
+releases the lock when the process ends, even after a crash, so a leftover file is harmless.
 """
 
 import sys
@@ -46,21 +47,37 @@ class AlreadyRunningError(RuntimeError):
     pass
 
 
-def hold_instance_lock(settings_path: Path, *, already_running: str | None = None) -> BinaryIO:
-    """Lock the settings profile for this process. Keep the returned file open while running.
+FOLDER_LOCK = ".pyscribe.lock"
+"""Name of the lock file in a save folder."""
 
-    `already_running` replaces the default message of the error for a refused lock.
+
+def hold_lock(path: Path, *, already_running: str) -> BinaryIO:
+    """Lock `path` for this process; `already_running` is the error message if another holds it.
+
+    Keep the returned file open while the lock is needed; closing it releases the lock.
     """
-    path = settings_path.with_suffix(".lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a+b")
     try:
         _lock(handle)
     except OSError as error:
         handle.close()
-        msg = already_running or (
-            f"PyScribe is already running with the settings in {settings_path}. Switch to that "
-            "window, or close it before starting PyScribe again."
-        )
-        raise AlreadyRunningError(msg) from error
+        raise AlreadyRunningError(already_running) from error
     return handle
+
+
+def hold_instance_lock(settings_path: Path) -> BinaryIO:
+    """Lock the settings profile for this process."""
+    message = (
+        f"PyScribe is already running with the settings in {settings_path}. Switch to that "
+        "window, or close it before starting PyScribe again."
+    )
+    return hold_lock(settings_path.with_suffix(".lock"), already_running=message)
+
+
+def hold_folder_lock(save_dir: Path) -> BinaryIO:
+    """Lock the folder with the recordings for this process (also for another settings file)."""
+    message = (
+        f"Another PyScribe already uses the folder {save_dir}. Close it, or choose another folder."
+    )
+    return hold_lock(save_dir / FOLDER_LOCK, already_running=message)

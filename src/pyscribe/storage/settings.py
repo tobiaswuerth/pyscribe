@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from pyscribe.domain.formats import STORED
 from pyscribe.domain.notes import SummaryModel
-from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.storage.atomic import write_text_atomic
 
 logger = logging.getLogger(__name__)
@@ -59,20 +59,42 @@ class Settings(BaseModel):
 
 
 class SettingsStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, default_device: ComputeDevice | None = None) -> None:
+        """Read and write the settings file.
+
+        `default_device` is the device a computer that stored none gets (the model's default if
+        None): the first start chooses it once, and from then on the stored choice rules.
+        """
         self.path = path
+        self._default_device = default_device
 
     def load(self) -> Settings:
         if not self.path.exists():
-            return Settings()
+            return self._with_default_device(Settings(), stored=False)
         try:
-            return _load_tolerantly(self.path.read_text(encoding="utf-8-sig"), self.path)
+            text = self.path.read_text(encoding="utf-8-sig")
+            return self._with_default_device(
+                _load_tolerantly(text, self.path), stored=_stores_a_device(text)
+            )
         except (OSError, UnicodeDecodeError, ValidationError) as error:
             msg = f"Cannot read settings file {self.path}: {error}\nFix it or delete it to reset."
             raise SettingsError(msg) from error
 
+    def _with_default_device(self, settings: Settings, *, stored: bool) -> Settings:
+        if stored or self._default_device is None:
+            return settings
+        options = settings.transcription.options.model_copy(update={"device": self._default_device})
+        transcription = settings.transcription.model_copy(update={"options": options})
+        return settings.model_copy(update={"transcription": transcription})
+
     def save(self, settings: Settings) -> None:
         write_text_atomic(self.path, settings.model_dump_json(indent=2))
+
+
+def _stores_a_device(text: str) -> bool:
+    """Whether the file holds a choice of device (the file is valid JSON for `Settings`)."""
+    options = (json.loads(text).get("transcription") or {}).get("options")
+    return isinstance(options, dict) and "device" in options
 
 
 def _load_tolerantly(text: str, path: Path) -> Settings:
