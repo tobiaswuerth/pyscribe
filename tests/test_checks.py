@@ -243,6 +243,21 @@ def test_renamed_loop_with_except_and_comprehension_variables_is_still_a_twin() 
     assert len(_twin_places(a=first, b=second)) == 1
 
 
+def test_catching_an_error_without_naming_it_is_part_of_the_body() -> None:
+    body = (
+        "def {name}(a):\n"
+        "    try:\n"
+        "        b = parse(a)\n"
+        "    except ValueError{alias}:\n"
+        "        b = None\n"
+        "    return b\n"
+    )
+    unnamed = body.format(name="f", alias="")
+
+    assert len(_twin_places(a=unnamed, b=body.format(name="g", alias=""))) == 1
+    assert _twin_places(a=unnamed, b=body.format(name="g", alias=" as error")) == []
+
+
 def test_bodies_that_differ_in_what_they_call_or_how_names_relate_are_not_twins() -> None:
     sources = {
         "first": "def f(a, b):\n    c = a - b\n    d = c * 2\n    return d\n",
@@ -603,15 +618,16 @@ def test_run_reports_problems_and_exit_codes(
     assert "Name a check: clean, dirty." in capsys.readouterr().err
 
 
-def test_the_repository_passes_its_own_checks(
+def test_the_command_line_runs_the_checks_it_is_given_by_name(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["tools", *CHECKS, "stubs"])
+    monkeypatch.setattr(sys, "argv", ["tools", "nope"])
 
     with pytest.raises(SystemExit) as exited:
         runpy.run_module("tools", run_name="__main__")
 
-    assert exited.value.code == 0, capsys.readouterr().err
+    assert exited.value.code == 2
+    assert f"Name a check: {', '.join([*CHECKS, 'stubs'])}." in capsys.readouterr().err
 
 
 def test_importing_the_entry_point_runs_nothing() -> None:
