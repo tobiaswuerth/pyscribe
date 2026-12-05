@@ -279,14 +279,9 @@ source_modules = [
     "pyscribe.worker",
     "pyscribe.jobs",
     "pyscribe.audio",
+    "pyscribe.summary",
     "pyscribe.storage",
     "pyscribe.domain",
 ]
 forbidden_modules = ["torch", "torchaudio", "faster_whisper", "ctranslate2", "pyannote", "onnx_asr", "transformers"]
 allow_indirect_imports = false
-
-[[tool.importlinter.contracts]]
-name = "Domain is pure"
-type = "forbidden"
-source_modules = ["pyscribe.domain"]
-forbidden_modules = ["nicegui", "pyaudiowpatch", "soundfile", "av", "httpx2", "fastapi", "uvicorn", "webview", "numpy"]

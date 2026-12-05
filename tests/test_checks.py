@@ -23,6 +23,8 @@ from tools.checks import (
     compare_suppressions,
     declared_dependencies,
     dependencies,
+    domain,
+    domain_imports,
     found_suppressions,
     loosened_settings,
     python_files,
@@ -698,3 +700,29 @@ def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
 
 def test_the_stubs_of_the_repository_match_the_installed_libraries() -> None:
     assert stubs(Path(__file__).resolve().parents[1]) == []
+
+
+def test_the_domain_layer_may_import_the_standard_library_and_pydantic_only() -> None:
+    allowed = "import json\nfrom pydantic import BaseModel\nfrom pyscribe.domain import x\n"
+    rejected = "import numpy as np\nimport platformdirs.unix\nfrom json import loads\n"
+    sources = {"src/pyscribe/domain/ok.py": allowed, "src/pyscribe/domain/bad.py": rejected}
+
+    why = "which the domain layer may not use; it takes the standard library and pydantic only."
+    move = "Move the code that needs it to a layer above."
+    assert domain_imports(sources) == [
+        f"src/pyscribe/domain/bad.py imports numpy, {why} {move}",
+        f"src/pyscribe/domain/bad.py imports platformdirs, {why} {move}",
+    ]
+
+
+def test_the_domain_of_a_repository_is_read_from_its_folder(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        {
+            "src/pyscribe/domain/a.py": "import httpx2\n",
+            "src/pyscribe/ui/b.py": "import nicegui\n",
+        },
+    )
+
+    [problem] = domain(root)
+    assert "domain/a.py imports httpx2" in problem

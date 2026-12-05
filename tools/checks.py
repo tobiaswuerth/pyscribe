@@ -80,6 +80,8 @@ IMPORT_NAMES = {
     "multipart": "python-multipart",
 }
 """Distributions whose import name is not their name with dashes for underscores."""
+DOMAIN_ALLOWED = frozenset({"pydantic"})
+"""The only libraries besides the standard library that pyscribe.domain may import."""
 WHEEL_PREFIXES = ("pyscribe/", "pyscribe_app-")
 WHEEL_REQUIRED = "pyscribe/py.typed"
 
@@ -382,6 +384,29 @@ def dependencies(root: Path) -> list[str]:
     return undeclared_imports(sources, declared_dependencies(config))
 
 
+def domain_imports(sources: Mapping[str, str]) -> list[str]:
+    """Name every import in the domain layer that is neither standard library nor allowed."""
+    return [
+        f"{name} imports {module}, which the domain layer may not use; it takes the standard "
+        f"library and {', '.join(sorted(DOMAIN_ALLOWED))} only. Move the code that needs it to a "
+        "layer above."
+        for name, source in sorted(sources.items())
+        for module in sorted(
+            _imported_modules(source) - sys.stdlib_module_names - {PACKAGE} - DOMAIN_ALLOWED
+        )
+    ]
+
+
+def domain(root: Path) -> list[str]:
+    folder = root / "src" / PACKAGE / "domain"
+    sources = {
+        p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
+        for p in python_files(folder)
+        if p.suffix == ".py"
+    }
+    return domain_imports(sources)
+
+
 def wheel_problems(names: Iterable[str]) -> list[str]:
     """Name what is wrong with the files of a built wheel."""
     files = list(names)
@@ -399,6 +424,7 @@ CHECKS: dict[str, Check] = {
     "settings": settings,
     "twins": twins,
     "dependencies": dependencies,
+    "domain": domain,
 }
 
 

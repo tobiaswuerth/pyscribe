@@ -79,6 +79,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: domain
+        name: the domain layer imports the standard library and pydantic only
+        entry: uv run --no-sync python -m tools domain
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: gate
         name: the whole gate
         entry: uv run --only-group=nox nox
