@@ -31,15 +31,23 @@ NOTES_FILE = "notes.json"
 
 _TOMBSTONE = ".deleting-"
 """Prefix of a deleted run's folder while its files are removed (see `RunStore.delete_run`)."""
+_STAMP_FORMAT = "%Y-%m-%d_%H-%M-%S"
 _STAMP_LENGTH = len("2026-11-26_09-30-00")
 _RUN_ID = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(-\d+)?$")
 logger = logging.getLogger(__name__)
 
 
-def _sort_key(run_id: str) -> tuple[str, int]:
-    """Time first, then the number that tells runs of the same second apart (-2 after the first)."""
-    number = run_id[_STAMP_LENGTH + 1 :]
-    return run_id[:_STAMP_LENGTH], int(number or 1)
+def _sort_key(entry: "RunEntry") -> tuple[datetime, str, int]:
+    """When the run began (unlike the folder name, a clock that is not turned back at a daylight
+    saving change or carried across time zones), then the folder name and the number that tells
+    runs of the same second apart (-2 after the first)."""
+    stamp = entry.id[:_STAMP_LENGTH]
+    if entry.info:
+        began = entry.info.created
+    else:
+        began = datetime.strptime(stamp, _STAMP_FORMAT).astimezone()
+    number = entry.id[_STAMP_LENGTH + 1 :]
+    return began.astimezone(UTC), stamp, int(number or 1)
 
 
 class RunStoreError(RuntimeError):
@@ -68,7 +76,7 @@ class RunStore:
         return self.root / run_id
 
     def create_run_dir(self, created: datetime) -> tuple[str, Path]:
-        base = created.strftime("%Y-%m-%d_%H-%M-%S")
+        base = created.strftime(_STAMP_FORMAT)
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
             for n in range(1, 1000):
@@ -91,7 +99,7 @@ class RunStore:
             for path in self.root.iterdir()
             if path.is_dir() and _RUN_ID.fullmatch(path.name) and (path / INFO_FILE).exists()
         ]
-        return sorted(entries, key=lambda e: _sort_key(e.id), reverse=True)
+        return sorted(entries, key=_sort_key, reverse=True)
 
     def folders(self) -> list[str]:
         """Ids of all run folders, also those without metadata (an upload that was killed)."""
