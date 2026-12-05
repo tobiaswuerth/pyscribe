@@ -12,6 +12,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash  # also on Windows, whose runners default to PowerShell
+
 env:
   UV_PYTHON: "3.12"
 

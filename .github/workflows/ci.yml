@@ -7,6 +7,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash  # also on Windows, whose runners default to PowerShell
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -40,6 +44,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
+      - name: PulseAudio's client library, which the stub check imports soundcard with (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpulse0
       - name: nox -s ${{ matrix.session }}
         env:
           SESSION: ${{ matrix.session }}
@@ -62,6 +69,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
+      - name: PulseAudio's client library, which the stub check imports soundcard with (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpulse0
       - name: All tests with 100 % line and branch coverage
         run: uv run --only-group=nox nox -s tests
 

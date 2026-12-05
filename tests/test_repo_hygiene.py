@@ -290,6 +290,16 @@ def test_what_tools_and_editors_write_into_the_folder_is_ignored() -> None:
     assert wanted <= ignored, f"add {sorted(wanted - ignored)} to .gitignore"
 
 
+@pytest.mark.parametrize("workflow", ["ci.yml", "highest.yml"])
+def test_every_workflow_step_runs_in_bash_on_every_os(workflow: str) -> None:
+    """Windows runners default to PowerShell, where "$SESSION" is not the environment variable."""
+    text = _text(".github", "workflows", workflow).replace("\r\n", "\n")
+
+    assert re.search(r"^defaults:\n  run:\n    shell: bash\b", text, re.MULTILINE), (
+        f"give {workflow} defaults: run: shell: bash"
+    )
+
+
 @pytest.mark.parametrize("session", ["alone", "lowest"])
 @pytest.mark.parametrize("os_name", ["windows-latest", "macos-latest"])
 def test_ci_runs_the_sessions_that_depend_on_the_platform_on_every_os(
