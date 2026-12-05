@@ -64,6 +64,11 @@ LOST_AFTER_S = 2.0
 gone (unplugged, disabled). Loopback devices legitimately deliver nothing while nothing plays."""
 SILENT_AFTER_S = 60.0
 """A speaker with nothing playing for this long is reported (see `RecorderStatus.silent`)."""
+SUSPEND_GAP_S = 30.0
+"""A pump that did not run for this long, with no audio from any device meanwhile, means the
+computer slept; the recording pauses at the last pump (see `Recorder._pause_if_asleep`)."""
+SUSPEND_QUIET_S = 1.0
+"""Audio captured this close to the wake-up does not count as audio from the sleep."""
 SOUND_LEVEL = 1e-4
 """Peak amplitude (-80 dBFS) above which a block counts as sound, not silence or rounding."""
 _TRACK_KIND = {DeviceKind.INPUT: TrackKind.INPUT, DeviceKind.OUTPUT: TrackKind.OUTPUT}
@@ -82,6 +87,8 @@ class RecorderStatus:
     """Why a lost device is not recorded again, where it is more than "unplugged"."""
     error: str | None = None
     """Why the recording stopped capturing; it still has to be stopped to keep what was written."""
+    notice: str | None = None
+    """Something the user should know about a recording that goes on: it paused by itself."""
     silent: frozenset[str] = frozenset()
     """Speakers that have played nothing for SILENT_AFTER_S. On a call this can mean the call uses
     another output of the same headset (a Bluetooth headset has a hands-free one)."""
@@ -147,6 +154,10 @@ class _Session:
     created: datetime
     timeline: Timeline
     tracks: list[_Track] = field(default_factory=list[_Track])
+    last_tick: float = 0.0
+    """Monotonic time of the last pump, of a resume, or of the end of the start."""
+    notice: str | None = None
+    """Why the recording paused by itself."""
     stopping: bool = False
     """Set when Stop begins closing the streams, so no device is added after that."""
     failure: str | None = None
@@ -193,6 +204,7 @@ class Recorder:
                 lost=frozenset(t.device.id for t in lost),
                 lost_reasons={t.device.id: t.problem for t in lost if t.problem is not None},
                 error=session.failure,
+                notice=session.notice,
                 silent=frozenset(
                     t.device.id for t in open_tracks if self._silent(session, t, now=now)
                 ),
@@ -246,6 +258,7 @@ class Recorder:
                 self._open_track(session, device)
             if all(t.problem for t in session.tracks):
                 raise OSError(session.tracks[0].problem)
+            session.last_tick = self._clock.now()
             self._save(session, RecordingState.RECORDING)
         except BaseException:
             self._abort(session)
@@ -258,7 +271,10 @@ class Recorder:
 
     def resume(self) -> None:
         with self._lock:
-            self._require_session().timeline.resume(at=self._clock.now())
+            session = self._require_session()
+            now = self._clock.now()
+            session.timeline.resume(at=now)
+            session.last_tick, session.notice = now, None
 
     def add_device(self, device: AudioDevice) -> None:
         with self._lock:
@@ -343,6 +359,8 @@ class Recorder:
             if session is None:
                 return
             now = self._clock.now()
+            self._pause_if_asleep(session, now)
+            session.last_tick = now
             reopen: list[_Track] = []
             for track in session.tracks:
                 if track.open:
@@ -355,6 +373,29 @@ class Recorder:
         for track in reopen:
             self._reconnect(session, track)
         self._close_failed_streams()
+
+    def _pause_if_asleep(self, session: _Session, now: float) -> None:
+        """Pause at the last pump when the pump did not run for SUSPEND_GAP_S and no device
+        delivered anything meanwhile, which is what a sleeping computer looks like.
+
+        The clock keeps counting through sleep on Windows, so otherwise every track would be
+        padded with the whole sleep (hours of silence to write and later transcribe).
+        """
+        if session.timeline.paused or now - session.last_tick <= SUSPEND_GAP_S:
+            return
+        open_tracks = [t for t in session.tracks if t.open]
+        for track in open_tracks:
+            self._take(session, track)
+        woke_at = now - SUSPEND_QUIET_S
+        if any(session.last_tick < p.stamp < woke_at for t in open_tracks for p in t.pending):
+            return
+        session.timeline.pause(at=session.last_tick)
+        session.notice = (
+            f"The computer was asleep for {(now - session.last_tick) / 60:.0f} minutes, so the "
+            "recording was paused when it fell asleep. Press Resume to continue."
+        )
+        for track in open_tracks:
+            track.pending[:] = [p for p in track.pending if p.stamp <= session.last_tick]
 
     def _close_failed_streams(self) -> None:
         """Close, outside the lock, the streams of a recording that can no longer capture."""
