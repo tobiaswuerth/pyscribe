@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import pytest
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.errors import UserError, describe
 from pyscribe.domain.jobs import JobState, JobStatus, recover_after_restart, transition
 
 NOW = datetime(2026, 11, 26, 12, 0, tzinfo=UTC)
@@ -79,3 +80,8 @@ def test_finished_jobs_survive_restart_unchanged() -> None:
     status = JobStatus(state=JobState.DONE, progress=1.0)
 
     assert recover_after_restart(status, at=NOW) == status
+
+
+def test_a_failure_meant_for_the_user_is_shown_without_its_class_name() -> None:
+    assert describe(UserError("Choose another folder.")) == "Choose another folder."
+    assert describe(ValueError("bad value")) == "ValueError: bad value"

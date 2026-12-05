@@ -11,8 +11,10 @@ from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.domain.errors import UserError
 from pyscribe.engine.api import Done, Failed
 from pyscribe.jobs.manager import JobManager
+from pyscribe.jobs.runners import RunningJob
 from pyscribe.storage.runs import RunStore, RunStoreError
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
@@ -219,6 +221,35 @@ def test_jobs_found_unfinished_after_a_restart_fail_with_the_text_the_owner_chos
     manager.load_existing()
 
     assert _status(manager, run_id).error == "The worker restarted."
+
+
+class _CannotStart(ScriptedRunner):
+    def __init__(self, error: Exception) -> None:
+        super().__init__(ScriptedJob())
+        self.error = error
+
+    def start(self, *_arguments: object) -> RunningJob:
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    ("error", "shown"),
+    [
+        (UserError("Choose another folder."), "Choose another folder."),
+        (ValueError("bad value"), "ValueError: bad value"),
+    ],
+)
+def test_a_job_that_cannot_start_shows_its_error_as_the_error_wants(
+    tmp_path: Path, error: Exception, shown: str
+) -> None:
+    store, run_id = stored_run(tmp_path, NOW)
+    manager = started_manager(store, NOW)
+    try:
+        _run(manager, run_id, _CannotStart(error))
+    finally:
+        manager.shutdown()
+
+    assert _status(manager, run_id).error == shown
 
 
 def test_a_run_that_is_being_queued_cannot_be_queued_a_second_time(tmp_path: Path) -> None:

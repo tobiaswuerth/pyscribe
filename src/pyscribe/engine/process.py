@@ -12,6 +12,7 @@ import queue
 import threading
 from typing import TYPE_CHECKING, cast
 
+from pyscribe.domain.errors import describe
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, EngineTarget, Failed, Progress
 
 if TYPE_CHECKING:
@@ -46,7 +47,7 @@ def _child(target: str, request_json: str, events: "Queue[EngineEvent]") -> None
         events.put(Done(transcript))
     except BaseException as error:
         # Tell the parent why, then let the error end the process (traceback goes to stderr).
-        events.put(Failed(f"{type(error).__name__}: {error}"))
+        events.put(Failed(describe(error)))
         raise
     finally:
         events.close()

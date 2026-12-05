@@ -16,11 +16,18 @@ from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.storage.runs import RunStore
+from pyscribe.worker import server
 from pyscribe.worker.server import create_app, main
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
 HEADERS = {"Authorization": f"Bearer {AUTH}"}
+
+
+@pytest.fixture(autouse=True)
+def _port_is_not_probed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests never listen; a worker of the owner on the default port must not matter."""
+    monkeypatch.setattr(server, "ensure_port_is_free", lambda _host, _port: None)
 LOCKED = "The process cannot access the file because it is being used by another process"
 
 

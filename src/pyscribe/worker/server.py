@@ -11,6 +11,7 @@ import hmac
 import logging
 import os
 import shutil
+import socket
 import threading
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Annotated
 
+import huggingface_hub
 import platformdirs
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
@@ -29,15 +31,22 @@ from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, track_labels
 from pyscribe.domain.transcript import Transcript
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.protocol import API, AUTH_ENV_VAR, DEFAULT_PORT, Created, Manifest
+from pyscribe.jobs.protocol import API, AUTH_ENV_VAR, DEFAULT_PORT, Created, Health, Manifest
 from pyscribe.jobs.runners import LocalRunner, Runner
-from pyscribe.storage.instance import AlreadyRunningError, hold_instance_lock
+from pyscribe.storage.instance import AlreadyRunningError, hold_lock
 from pyscribe.storage.runs import RunStore, RunStoreError
 
 RETENTION = timedelta(days=1)
 CANCEL_WAIT_S = 15.0
+MIN_TOKEN_LENGTH = 16
+GENERATE_TOKEN = 'python -c "import secrets; print(secrets.token_urlsafe(32))"'
+RESTARTED = "The remote worker was restarted before this job finished. Start it again."
 _COPY_CHUNK = 1024 * 1024
 logger = logging.getLogger(__name__)
+
+
+def _stored_hf_token() -> str | None:
+    return huggingface_hub.get_token()
 
 
 class _Worker:
@@ -47,15 +56,17 @@ class _Worker:
         manager: JobManager,
         now: Callable[[], datetime],
         runner: Callable[[], Runner],
+        hf_token: Callable[[], str | None],
     ) -> None:
         self.store = store
         self.manager = manager
         self.now = now
         self.runner = runner
+        self.hf_token = hf_token
         self._removing = threading.Lock()
 
-    def health(self) -> dict[str, str]:
-        return {"status": "ok"}
+    def health(self) -> Health:
+        return Health(version=__version__, hf_token=bool(self.hf_token()))
 
     def create(
         self, manifest: Annotated[str, Form()], files: Annotated[list[UploadFile], File()]
@@ -174,12 +185,10 @@ def create_app(
     *,
     now: Callable[[], datetime],
     runner: Callable[[], Runner] = LocalRunner,
+    hf_token: Callable[[], str | None] = _stored_hf_token,
 ) -> FastAPI:
-    if not token:
-        msg = f"The worker needs a token; set {AUTH_ENV_VAR}."
-        raise ValueError(msg)
-
-    worker = _Worker(store, manager, now, runner)
+    check_token(token)
+    worker = _Worker(store, manager, now, runner, hf_token)
     worker.purge_old()
     job = f"{API}/jobs/{{run_id}}"
     app = FastAPI(title="PyScribe worker", version="1")
@@ -208,29 +217,67 @@ def create_app(
     return app
 
 
+def check_token(token: str) -> None:
+    """Refuse a token that is missing or too short to resist guessing on a network."""
+    if not token:
+        msg = f"The worker needs a token; set {AUTH_ENV_VAR}. Make one with: {GENERATE_TOKEN}"
+        raise ValueError(msg)
+    if len(token) < MIN_TOKEN_LENGTH:
+        msg = (
+            f"The worker token must have at least {MIN_TOKEN_LENGTH} characters; a short one can "
+            f"be guessed. Make one with: {GENERATE_TOKEN}"
+        )
+        raise ValueError(msg)
+
+
+def _port(text: str) -> int:
+    if not text.isdigit() or not 1 <= int(text) <= 65535:
+        msg = f"{text!r} is not a port; use a number from 1 to 65535."
+        raise argparse.ArgumentTypeError(msg)
+    return int(text)
+
+
+def ensure_port_is_free(host: str, port: int) -> None:
+    with socket.socket() as probe:
+        try:
+            probe.bind((host, port))
+        except OSError as error:
+            msg = f"Port {port} on {host} is not available ({error}). Choose another with --port."
+            raise ValueError(msg) from error
+
+
 def main(argv: list[str] | None = None) -> None:
+    default_data_dir = platformdirs.user_cache_path("PyScribe", appauthor=False) / "worker"
     parser = argparse.ArgumentParser(
         description=f"PyScribe transcription worker. The access token is read from {AUTH_ENV_VAR}."
     )
-    parser.add_argument("--version", action="version", version=f"pyscribe {__version__}")
-    parser.add_argument("--host", default="127.0.0.1", help="Use 0.0.0.0 to accept LAN clients.")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Default: %(default)s.")
+    parser.add_argument("--version", action="version", version=f"pyscribe-worker {__version__}")
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Address to listen on; 0.0.0.0 accepts computers on the network. Default: %(default)s.",
+    )
+    parser.add_argument("--port", type=_port, default=DEFAULT_PORT, help="Default: %(default)s.")
     parser.add_argument(
         "--data-dir",
         type=Path,
-        default=platformdirs.user_cache_path("PyScribe", appauthor=False) / "worker",
+        default=default_data_dir,
+        help="Where uploaded jobs are kept while they run. Default: %(default)s.",
     )
     args = parser.parse_args(argv)
     token = os.environ.get(AUTH_ENV_VAR, "")
-    if not token:
-        parser.error(f"Set the {AUTH_ENV_VAR} environment variable to the token clients will send.")
+    try:
+        check_token(token)
+        ensure_port_is_free(args.host, args.port)
+    except ValueError as error:
+        parser.error(str(error))
     logging.basicConfig(level=logging.INFO)
     already_running = (
         f"Another PyScribe worker already uses the data folder {args.data_dir}. Stop it first, "
         "or start this one with a different --data-dir."
     )
     try:
-        lock = hold_instance_lock(args.data_dir / "worker.json", already_running=already_running)
+        lock = hold_lock(args.data_dir / "worker.lock", already_running=already_running)
     except AlreadyRunningError as error:
         parser.exit(1, f"{error}\n")
     with lock:
@@ -243,7 +290,7 @@ def _serve(args: argparse.Namespace, token: str) -> None:
     def utc_now() -> datetime:
         return datetime.now(UTC)
 
-    manager = JobManager(store, now=utc_now)
+    manager = JobManager(store, now=utc_now, restart_message=RESTARTED)
     manager.load_existing()
     manager.start()
     try:

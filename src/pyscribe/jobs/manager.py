@@ -15,7 +15,7 @@ from time import monotonic
 
 from pydantic import ValidationError
 
-from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.errors import InvalidTransitionError, describe
 from pyscribe.domain.jobs import (
     FINISHED,
     RESTARTED_BY_APP,
@@ -266,7 +266,7 @@ class JobManager:
             if aborted:
                 self._finish(run_id, JobState.CANCELLED, job=job)
             else:
-                self._finish(run_id, JobState.FAILED, f"{type(error).__name__}: {error}", job)
+                self._finish(run_id, JobState.FAILED, describe(error), job)
 
     def _release_orphans(self, runner: Runner, cancel: CancelSignal) -> None:
         """Delete the jobs a crash left on the backend, if this runner is the one that owns them."""
