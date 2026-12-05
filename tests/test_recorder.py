@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import soundfile as sf
 from fake_core import CrashingBackend
@@ -964,6 +965,40 @@ def test_a_gap_of_a_single_frame_is_padded(
     info = recorder.stop()
 
     assert len(_frames(store, run_id, info.tracks[0].file)) == 1000
+
+
+def _count_frames_written(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Make the recorder's audio files report the size of every write, and return that list."""
+    writes: list[int] = []
+
+    class CountingFile(sf.SoundFile):
+        def write(self, data: npt.ArrayLike) -> None:
+            writes.append(len(np.asarray(data)))
+            super().write(data)
+
+    monkeypatch.setattr(recorder_module.sf, "SoundFile", CountingFile)
+    return writes
+
+
+def test_a_speaker_that_stays_silent_for_hours_is_padded_a_little_at_a_time(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorder, backend, clock, store = env
+    out = backend.devices[1]
+    writes = _count_frames_written(monkeypatch)
+    run_id = recorder.start([out])
+
+    for _ in range(3600):  # one hour of nothing playing, pumped once a second
+        clock.advance(1.0)
+        recorder.pump()
+
+    pumped = list(writes)
+    info = recorder.stop()
+
+    assert max(pumped) <= RATE * 1.5  # no pump writes more than the time since the last
+    assert sum(pumped) >= (3600 - recorder_module.QUIET_PAD_LAG_S - 1) * RATE
+    assert max(writes) <= (recorder_module.QUIET_PAD_LAG_S + 1) * RATE  # Stop pads only the lag
+    assert len(_frames(store, run_id, info.tracks[0].file)) == 3600 * RATE
 
 
 def _reopen_in_flight(

@@ -51,6 +51,10 @@ audio callbacks; it is the alignment bound of the recording."""
 GAP_SETTLE_S = 0.25
 """A block that arrives behind the clock waits this long before the gap is filled with silence,
 so that the rest of a burst after a stall has arrived and shows there was no gap."""
+QUIET_PAD_LAG_S = 5.0
+"""A track that receives nothing is filled with silence up to this long before the clock, so no
+single write is long. A callback that stalls for longer than this and then delivers a burst loses
+the start of the burst, which the silence already stands for."""
 SILENCE_CHUNK_S = 10.0
 """Silence is written in pieces of this length, so a gap of hours does not fill the memory."""
 LOST_AFTER_S = 2.0
@@ -298,6 +302,7 @@ class Recorder:
             for track in session.tracks:
                 if track.open:
                     self._flush(session, track, now=now, final=False)
+                    self._pad_quiet(session, track, now=now)
                     due = now - track.retried_at >= RECONNECT_EVERY_S
                     if due and not _failed(session) and track.lost(now):
                         track.retried_at = now
@@ -425,6 +430,16 @@ class Recorder:
             seconds = session.timeline.active_seconds(at=stamp)
             end = expected_frames(active_seconds=seconds, sample_rate=rate)
             track.pending.append(_Pending(block, stamp, end))
+
+    def _pad_quiet(self, session: _Session, track: _Track, *, now: float) -> None:
+        """Fill the time a quiet track (a speaker nothing plays on) has had, but not the latest.
+
+        Without this a gap of hours would be written at once, holding the lock for seconds, when
+        the next block or Stop arrives. The lag keeps audio that is still on its way (a stalled
+        callback delivering a burst) from being cut: `align` drops what lies before the track's end.
+        """
+        if not track.pending:
+            self._pad_to(session, track, at=now - QUIET_PAD_LAG_S)
 
     def _pad_to(self, session: _Session, track: _Track, *, at: float) -> None:
         end = expected_frames(
