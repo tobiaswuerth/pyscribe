@@ -1,5 +1,6 @@
 """The temporary home every test runs against (see conftest.py)."""
 
+import inspect
 import os
 import shutil
 import tempfile
@@ -7,6 +8,8 @@ from pathlib import Path
 
 import platformdirs
 import pytest
+from conftest import PAGE_CHECK_RETRIES
+from nicegui.testing.user import User
 
 from pyscribe.engine.models import models_dir
 from pyscribe.storage.settings import Settings, default_settings_path
@@ -65,3 +68,10 @@ def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pyt
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*wrote into the default home*settings.json*"])
+
+
+def test_page_checks_wait_long_enough_for_a_redraw() -> None:
+    """The page redraws on its next tick, after reading off the event loop (see conftest.py)."""
+    for check in (User.should_see, User.should_not_see):
+        assert inspect.signature(check).parameters["retries"].default == PAGE_CHECK_RETRIES
+    assert PAGE_CHECK_RETRIES * 0.1 >= 5  # NiceGUI retries every 0.1 s

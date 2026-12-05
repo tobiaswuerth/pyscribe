@@ -8,10 +8,12 @@ import os
 import shutil
 import tempfile
 from collections.abc import Callable
+from functools import partialmethod
 from pathlib import Path
 
 import platformdirs
 import pytest
+from nicegui.testing.user import User
 
 pytest_plugins = ["pytester"]
 
@@ -44,6 +46,19 @@ def _redirected(home: Path, folder: str) -> Callable[..., Path]:
         return home / folder / (appname or "")
 
     return path
+
+
+PAGE_CHECK_RETRIES = 50
+"""NiceGUI's should_see/should_not_see retry every 0.1 s, 3 times by default. The page reads the
+recordings off the event loop and redraws on its next tick, which takes longer than 0.3 s on a
+busy CI runner: wait up to 5 s for the page to catch up."""
+
+
+@pytest.fixture(autouse=True)
+def _patient_page_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("should_see", "should_not_see"):
+        check = getattr(User, name)
+        monkeypatch.setattr(User, name, partialmethod(check, retries=PAGE_CHECK_RETRIES))
 
 
 def _claude_guard(folder: Path) -> Path:
