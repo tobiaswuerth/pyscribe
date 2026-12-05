@@ -7,6 +7,7 @@ microphones and speakers on the right.
 import asyncio
 import logging
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
@@ -35,6 +36,8 @@ from pyscribe.ui.formatting import (
     count_label,
     format_bytes,
     format_created,
+    running_text,
+    stage_text,
     status_text,
     transcript_html,
 )
@@ -104,6 +107,9 @@ class Page:
         self.listing_failed = False
         self.items: dict[str, ui.element] = {}
         self.rows: dict[str, ui.element] = {}
+        self.badges: dict[str, ui.badge] = {}
+        self.replacing_token = False
+        """The user asked to replace the stored Hugging Face token."""
         self.title: TitleEdit | None = None
         self.shown_count = PAGE_SIZE
         self.query = ""
@@ -231,6 +237,7 @@ class Page:
     @ui.refreshable_method
     def run_list(self) -> None:
         self.items.clear()
+        self.badges.clear()
         if self.listing_failed:
             ui.label(LISTING_FAILED).classes("text-sm ps-error p-2")
             return
@@ -262,8 +269,11 @@ class Page:
                 label = ui.label(view.title).classes("run-title ellipsis w-full")
                 label.props["title"] = view.title  # the browser's own tip, for a cut-off title
                 ui.label(self.when(view)).classes("text-xs ps-muted")
-            ui.badge(text, color=None).props("rounded").classes(badge_class(text)).mark(
-                f"status:{view.id}"
+            self.badges[view.id] = (
+                ui.badge(text, color=None)
+                .props("rounded")
+                .classes(badge_class(text.split()[0]))
+                .mark(f"status:{view.id}")
             )
 
     @ui.refreshable_method
@@ -400,7 +410,7 @@ class Page:
         if status is not None and state is JobState.RUNNING:
             with ui.column().classes("w-full gap-1"):
                 bar = ui.linear_progress(value=status.progress, show_value=False, size="6px")
-                stage = ui.label(status.stage).classes("text-xs ps-muted")
+                stage = ui.label(stage_text(status)).classes("text-xs ps-muted")
             self.progress = (view.id, bar.props("rounded"), stage)
         if status is not None and status.error and state is JobState.FAILED:
             ui.label(status.error).classes("text-sm ps-error whitespace-pre-wrap").mark(
@@ -607,7 +617,7 @@ class Page:
                 on_change=lambda e: self.choose_backend(e.value),
             ).classes("w-40").mark("backend")
             ui.select(
-                dict(DEVICE_LABELS),
+                device_choices(options.device),
                 value=options.device,
                 label="Worker device" if remote else "Device",
                 on_change=lambda e: self.change(lambda: self.c.set_device(e.value)),
@@ -657,7 +667,9 @@ class Page:
         ).classes("text-xs ps-muted")
 
     def speaker_setup(self) -> None:
-        if self.c.setup().speakers_ready:
+        if self.c.setup().speakers_ready and not self.replacing_token:
+            if self.c.token_stored():
+                self.stored_token()
             return
         with ui.column().classes("ps-card w-full p-3 gap-2").mark("speaker-setup"):
             ui.label("Speaker separation needs a free Hugging Face token").classes("font-medium")
@@ -682,6 +694,17 @@ class Page:
                 ).props("unelevated no-caps").mark("hf-save")
             ui.label("Or turn off 'Separate speakers' above.").classes("text-xs ps-muted")
 
+    def stored_token(self) -> None:
+        with ui.row().classes("w-full items-center gap-2"):
+            ui.label("A Hugging Face token is stored.").classes("text-sm").mark("hf-stored")
+            ui.button("Replace", on_click=self.replace_token).props("flat dense no-caps").mark(
+                "hf-replace"
+            )
+
+    def replace_token(self) -> None:
+        self.replacing_token = True
+        self.settings.refresh()
+
     async def connect_hugging_face(self, token: str) -> None:
         try:
             await run.io_bound(self.c.connect_hugging_face, token)  # asks Hugging Face
@@ -689,6 +712,7 @@ class Page:
             self.fail(error, persistent=True)
             return
         self.notify("Speaker separation is ready.", kind="positive")
+        self.replacing_token = False
         self.settings.refresh()
         self.setup_chip.refresh()
 
@@ -781,10 +805,10 @@ class Page:
     def when(view: RunView) -> str:
         if view.info is None:
             return view.id
-        parts = [format_created(view.info.created)]
+        parts = [] if view.title_is_date else [format_created(view.info.created)]
         if view.recording is None:  # a running recording's length is the header clock
             parts.append(format_duration(view.info.duration_s))
-        return " · ".join(parts)
+        return " · ".join(parts) or "In progress"
 
     @staticmethod
     def meta(view: RunView) -> str:
@@ -1127,7 +1151,11 @@ class Page:
             current = statuses.get(run_id)
             if current is not None:
                 bar.set_value(current.progress)
-                stage.set_text(current.stage)
+                stage.set_text(stage_text(current))
+        for run_id, current in statuses.items():
+            badge = self.badges.get(run_id)
+            if badge is not None and current.state is JobState.RUNNING:
+                badge.set_text(running_text(current.progress))
 
     def recorder_key(self, status: RecorderStatus) -> tuple[object, ...]:
         return (
@@ -1172,6 +1200,13 @@ class Page:
         else:
             prefix = "PAUSED" if status.state is RecorderState.PAUSED else "REC"
         return f"{prefix} {format_duration(status.elapsed_s)}"
+
+
+def device_choices(current: ComputeDevice) -> dict[ComputeDevice, str]:
+    """Offer the graphics card unless this computer can never have one (a Mac)."""
+    if sys.platform == "darwin" and current is not ComputeDevice.CUDA:
+        return {ComputeDevice.CPU: DEVICE_LABELS[ComputeDevice.CPU]}
+    return dict(DEVICE_LABELS)
 
 
 def device_marker(device_id: str) -> str:

@@ -14,6 +14,20 @@ def format_created(created: datetime) -> str:
     return created.astimezone().strftime("%d %b %Y, %H:%M")
 
 
+def running_text(progress: float) -> str:
+    """Badge text of a running job; the window updates it as the job advances."""
+    return f"Transcribing {round(progress * 100)} %" if progress > 0 else "Transcribing"
+
+
+def stage_text(status: JobStatus) -> str:
+    """Name the stage a job is in, with how far it is once that is known."""
+    return (
+        f"{status.stage} ({round(status.progress * 100)} %)"
+        if status.progress > 0
+        else status.stage
+    )
+
+
 def status_text(
     info: RunInfo | None, status: JobStatus | None, *, recording: RecorderState | None
 ) -> str:
@@ -26,7 +40,7 @@ def status_text(
         return "Interrupted" if info.state is RecordingState.INTERRUPTED else "Recorded"
     return {
         JobState.QUEUED: "Queued",
-        JobState.RUNNING: "Transcribing",  # the progress bar under the badge shows how far
+        JobState.RUNNING: running_text(status.progress),
         JobState.DONE: "Transcribed",
         JobState.FAILED: "Failed",
         JobState.CANCELLED: "Aborted",

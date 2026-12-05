@@ -7,7 +7,13 @@ from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance, format_duration
-from pyscribe.ui.formatting import count_label, format_bytes, status_text, transcript_html
+from pyscribe.ui.formatting import (
+    count_label,
+    format_bytes,
+    stage_text,
+    status_text,
+    transcript_html,
+)
 
 INFO = RunInfo(
     id="2026-11-26_09-30-00",
@@ -26,10 +32,20 @@ def test_format_duration(seconds: float, text: str) -> None:
     assert format_duration(seconds) == text
 
 
-def test_running_badge_does_not_carry_a_percentage_that_would_go_stale() -> None:
+def test_a_running_badge_carries_the_percentage_once_there_is_one() -> None:
+    assert status_text(INFO, JobStatus(state=JobState.RUNNING), recording=None) == "Transcribing"
     running = JobStatus(state=JobState.RUNNING, progress=0.42)
 
-    assert status_text(INFO, running, recording=None) == "Transcribing"
+    assert status_text(INFO, running, recording=None) == "Transcribing 42 %"
+
+
+def test_a_stage_shows_how_far_it_is_when_that_is_known() -> None:
+    assert stage_text(JobStatus(state=JobState.RUNNING, stage="Finding speakers")) == (
+        "Finding speakers"
+    )
+    stage = JobStatus(state=JobState.RUNNING, stage="Transcribing", progress=0.5)
+
+    assert stage_text(stage) == "Transcribing (50 %)"
 
 
 @pytest.mark.parametrize(

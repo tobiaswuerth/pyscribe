@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import sys
 import threading
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
@@ -42,7 +43,7 @@ from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.summary.claude_cli import Notes
 from pyscribe.ui.controller import AppController, RunView, Saved, Services
 from pyscribe.ui.formatting import format_created, transcript_html
-from pyscribe.ui.page import PAGE_SIZE, Page, device_marker
+from pyscribe.ui.page import PAGE_SIZE, Page, device_choices, device_marker
 from pyscribe.ui.theme import BADGES, CSS
 
 NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
@@ -1244,12 +1245,12 @@ async def test_a_running_transcription_shows_progress_until_it_is_aborted(
     await settle()
 
     await _until(lambda: _progress_bars(user) == bars + 1, deadline_s=10)
-    await _until(lambda: "Hanging" in _labels(user), deadline_s=10)
+    await _until(lambda: "Hanging (10 %)" in _labels(user), deadline_s=10)
 
     user.find(marker=f"abort:{run_id}").click()
     await settle()
     await _until(lambda: _progress_bars(user) == bars, deadline_s=10)
-    assert "Hanging" not in _labels(user)
+    assert "Hanging (10 %)" not in _labels(user)
 
 
 async def test_a_finished_job_shows_no_progress_and_a_cancelled_one_no_error(env: Env) -> None:
@@ -1517,12 +1518,11 @@ async def test_subtitles_show_date_duration_and_source(env: Env) -> None:
 
     await _select(env, recorded.id)
     created = format_created(recorded.created)
-    assert f"{created} · 1:02:05" in _labels(user)  # the list entry
+    assert "1:02:05" in _labels(user)  # the list entry: its date is its title already
     assert f"{created} · 1:02:05 · Mic, Mic · german-turbo" in _labels(user)  # the heading
 
     await _select(env, imported.id)
     created = format_created(imported.created)
-    assert f"{created} · 1:02:05" in _labels(user)
     assert f"{created} · 1:02:05 · imported from a.flac, b.flac · audio deleted" in _labels(user)
     assert format_duration(imported.duration_s) == "1:02:05"
 
@@ -2906,3 +2906,79 @@ async def test_escape_in_the_title_drops_what_was_typed(env: Env) -> None:
 
 async def test_the_confirmation_can_be_answered_from_the_keyboard(env: Env) -> None:
     assert "autofocus" in _button(env, "confirm").props
+
+
+async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
+    env.user.find(marker="settings").click()
+    await settle()
+    await env.user.should_see(marker="hf-stored")
+    await env.user.should_not_see(marker="hf-token")
+
+    env.user.find(marker="hf-replace").click()
+    await settle()
+    env.user.find(marker="hf-token").type("hf_replacement")
+    env.user.find(marker="hf-save").click()
+
+    await _until(lambda: env.user.notify.contains("Speaker separation is ready"), deadline_s=10)
+    assert env.controller._s.hub.token() == "hf_replacement"
+    await settle()
+    await env.user.should_not_see(marker="hf-token")
+    await env.user.should_see(marker="hf-stored")
+
+
+async def test_a_running_job_shows_its_percentage_in_the_list_and_under_the_title(
+    hanging_env: Env,
+) -> None:
+    env = hanging_env
+    run_id = await _start_recording(env)
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+    env.user.find(marker="stop").click()
+    await settle()
+    await _until(lambda: (s := env.jobs.status(run_id)) is not None and s.state is JobState.RUNNING)
+
+    with env.jobs._lock:
+        env.jobs._statuses[run_id] = env.jobs._statuses[run_id].with_progress("Transcribing", 0.42)
+
+    await _until(lambda: _badge_text(env, run_id) == "Transcribing 42 %", deadline_s=5)
+    await env.user.should_see("Transcribing (42 %)")
+    env.user.find(marker=f"abort:{run_id}").click()
+    await settle()
+
+
+def _badge_text(env: Env, run_id: str) -> str:
+    badge = env.user.find(marker=f"status:{run_id}").elements.pop()
+    assert isinstance(badge, ui.badge)
+    return badge.text
+
+
+async def test_an_untitled_recording_does_not_show_its_date_twice(env: Env) -> None:
+    _old_runs(env, 1)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+
+    date = format_created(NOW.replace(day=1))
+    labels = _labels(env.user)
+    assert labels.count(date) == 1  # the title; the subtitle only adds the length
+    assert "1:00" in labels
+    assert f"{date} · 1:00" not in labels
+
+
+@pytest.mark.parametrize(
+    ("platform", "current", "offered"),
+    [
+        ("darwin", ComputeDevice.CPU, {ComputeDevice.CPU}),
+        ("darwin", ComputeDevice.CUDA, {ComputeDevice.CPU, ComputeDevice.CUDA}),
+        ("win32", ComputeDevice.CPU, {ComputeDevice.CPU, ComputeDevice.CUDA}),
+        ("linux", ComputeDevice.CUDA, {ComputeDevice.CPU, ComputeDevice.CUDA}),
+    ],
+)
+def test_the_graphics_card_is_not_offered_where_it_can_never_work(
+    monkeypatch: pytest.MonkeyPatch,
+    platform: str,
+    current: ComputeDevice,
+    offered: set[ComputeDevice],
+) -> None:
+    monkeypatch.setattr(sys, "platform", platform)
+
+    assert set(device_choices(current)) == offered

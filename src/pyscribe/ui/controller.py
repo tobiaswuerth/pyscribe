@@ -110,6 +110,11 @@ class RunView:
     notes: RunNotes = field(default_factory=RunNotes)
 
     @property
+    def title_is_date(self) -> bool:
+        """The entry has no title of its own, so its date stands in for it."""
+        return not self.notes.title and self.info is not None
+
+    @property
     def title(self) -> str:
         if self.notes.title:
             return self.notes.title

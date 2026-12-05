@@ -120,6 +120,7 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
          font-family: ui-monospace, Menlo, Consolas, monospace; }
 
 .title-input .q-field__native { font-size: 1.5rem; font-weight: 650; letter-spacing: -.01em; }
+.title-input .q-field__native::placeholder { color: var(--ps-text); opacity: 1; }
 .stat { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .6rem;
         border-radius: 999px; border: 1px solid var(--ps-border); font-size: .8rem;
         color: var(--ps-muted); }
