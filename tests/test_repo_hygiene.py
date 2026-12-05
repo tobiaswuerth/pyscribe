@@ -300,6 +300,18 @@ def test_every_workflow_step_runs_in_bash_on_every_os(workflow: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("workflow", "job"), [("ci.yml", "checks"), ("ci.yml", "tests"), ("highest.yml", "highest")]
+)
+def test_linux_jobs_that_import_soundcard_start_a_sound_server_first(workflow: str, job: str) -> None:
+    """soundcard connects to PulseAudio when imported (the stub check does); runners have none."""
+    text = _text(".github", "workflows", workflow).replace("\r\n", "\n")
+    jobs = re.split(r"^  (?=[a-z-]+:\n)", text, flags=re.MULTILINE)
+    [found] = [j for j in jobs if j.startswith(f"{job}:")]
+
+    assert "pulseaudio --start" in found, f"start a PulseAudio server in {workflow}'s {job} job"
+
+
 @pytest.mark.parametrize("session", ["alone", "lowest"])
 @pytest.mark.parametrize("os_name", ["windows-latest", "macos-latest"])
 def test_ci_runs_the_sessions_that_depend_on_the_platform_on_every_os(
