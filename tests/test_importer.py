@@ -161,7 +161,7 @@ def _song_with_cover(path: Path) -> Path:
             width=64,
             height=64,
             pix_fmt="yuvj420p",
-            disposition=Disposition.attached_pic,
+            disposition=Disposition.attached_pic.value,  # PyAV 14 takes only an int here
         )
         out.mux(cover.encode(_picture(0, 1)))
         for i in range(10):

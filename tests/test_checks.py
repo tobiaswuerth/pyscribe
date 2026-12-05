@@ -698,7 +698,10 @@ def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
 
     output = stubtest_output(["stubbed_demo"], typings)
 
-    assert 'stubbed_demo.add is inconsistent, stub parameter "other" differs' in output
+    # mypy calls it a stub "argument" up to some version and a stub "parameter" after
+    assert re.search(
+        r'stubbed_demo\.add is inconsistent, stub (argument|parameter) "other"', output
+    )
     assert os.environ.get("MYPYPATH") == before
 
 
