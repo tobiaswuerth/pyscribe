@@ -96,6 +96,29 @@ def test_the_gpu_build_installs_the_windows_triton_matching_torch() -> None:
     )
 
 
+CUBLAS_OF_THE_OLDEST_CUDA_12_TORCH = (12, 6)
+"""`--torch-backend auto` picks torch's CUDA 12.6 build for drivers 560-569; it pins cuBLAS 12.6."""
+
+
+def test_the_cublas_floor_admits_the_cublas_every_cuda_12_torch_pins() -> None:
+    [cublas] = [d for d in _pyproject()["project"]["dependencies"] if "nvidia-cublas-cu12" in d]
+    floor = re.search(r">=\s*(\d+)\.(\d+)", cublas)
+
+    assert floor is not None, "give nvidia-cublas-cu12 a lower bound"
+    assert (int(floor[1]), int(floor[2])) <= CUBLAS_OF_THE_OLDEST_CUDA_12_TORCH, (
+        "a higher floor makes the install fail next to torch's CUDA 12.6 build"
+    )
+
+
+def test_every_readme_link_works_on_pypi() -> None:
+    """PyPI shows the README without the repository: relative paths and anchors lead nowhere."""
+    targets = re.findall(r"\]\(([^)\s]+)", _text("README.md"))
+
+    assert targets, "the README has links"
+    relative = [t for t in targets if not t.startswith("https://")]
+    assert relative == [], "write these as https://github.com/tobiaswuerth/pyscribe/... URLs"
+
+
 def test_the_readme_shows_the_worker_default_port() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
@@ -119,7 +142,7 @@ def test_a_plain_uv_sync_keeps_the_cuda_build_of_torch() -> None:
     assert "gpu" in uv["default-groups"], "keep gpu in [tool.uv] default-groups"
     for package in ("torch", "torchaudio"):
         sources = {s["group"]: s["index"] for s in uv["sources"][package]}
-        assert sources == {"cpu": "pytorch-cpu", "gpu": "pytorch-cu128"}, package
+        assert sources == {"cpu": "pytorch-cpu", "gpu": "pytorch-cu132"}, package
 
 
 def test_every_pytorch_package_comes_from_the_index_of_its_torch_build() -> None:

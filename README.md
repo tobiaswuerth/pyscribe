@@ -5,28 +5,28 @@ on your own computer or a GPU worker, with speakers separated. Claude can summar
 the result copies as plain text or as a Markdown note. Tuned for German (including Swiss German)
 and English. Windows, macOS 14.2+ (Apple Silicon) and Linux.
 
-![PyScribe: recordings on the left, the selected recording in the middle, devices on the right](docs/screenshot.png)
+![PyScribe: recordings on the left, the selected recording in the middle, devices on the right](https://raw.githubusercontent.com/tobiaswuerth/pyscribe/main/docs/screenshot.png)
 
 ## Install
 
-PyScribe is not on PyPI yet; install it from a clone with [uv](https://docs.astral.sh/uv/). It
-needs Python 3.12, which uv fetches for the tool. Windows, Linux and Apple Silicon Macs are
-supported; Intel Macs are not, as PyTorch, ONNX Runtime and TorchCodec publish no builds of the
-locked versions for them. The commands in this file are the same in PowerShell, bash and zsh
-unless noted.
+Install it with [uv](https://docs.astral.sh/uv/), which also fetches the Python 3.12 that
+PyScribe needs. Windows, Linux and Apple Silicon Macs are supported; Intel Macs are not, as
+PyTorch, ONNX Runtime and TorchCodec publish no current builds for them. The commands in this
+file are the same in PowerShell, bash and zsh unless noted.
 
 ```sh
-git clone https://github.com/tobiaswuerth/pyscribe.git
-cd pyscribe
-uv tool install --python 3.12 --torch-backend auto .
+uv tool install --python 3.12 --torch-backend auto pyscribe-app
 ```
 
-To update, `git pull` and run the last line again with `--reinstall`. To remove it:
-`uv tool uninstall pyscribe-app` (recordings, settings and models stay; see [Files](#files)).
+Then start it with `pyscribe`. To update, run the install line again with `--upgrade` at the end,
+so that the PyTorch build for your computer is chosen again (uv does not record
+`--torch-backend` for `uv tool upgrade`). To remove it: `uv tool uninstall pyscribe-app`
+(recordings, settings and models stay; see [Files](https://github.com/tobiaswuerth/pyscribe#files)).
 
 `--torch-backend auto` installs the CUDA build of PyTorch on computers with an NVIDIA GPU and the
-CPU build elsewhere. Without a GPU (and on macOS), set **Device** to *Processor (CPU)* before the
-first transcription, or use a [remote worker](#remote-worker).
+CPU build elsewhere. On Windows and Linux, PyScribe also brings NVIDIA's cuBLAS for CUDA 12, which
+the Whisper models need on the GPU. Without a GPU (and on macOS), set **Device** to *Processor
+(CPU)* before the first transcription, or use a [remote worker](https://github.com/tobiaswuerth/pyscribe#remote-worker).
 
 | OS | Microphones | Speakers (system audio) | Needs |
 |---|---|---|---|
@@ -94,7 +94,7 @@ Recording, transcription and speaker separation run on your computer. What leave
 - The transcript, to Anthropic, only when you press **Summarize** (through Claude Code).
 - The audio, to your own worker, only if **Transcribe on** is *Remote worker*.
 
-Nothing else; ONNX Runtime's telemetry is switched off.
+Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 
 ## Settings
 
@@ -172,6 +172,8 @@ in the settings file.
 ## Troubleshooting
 
 - **No GPU, or a CUDA error:** set **Device** to *Processor (CPU)*, or use a remote worker.
+- **"cuBLAS 12 ... not installed"** (or `cublas64_12.dll` / `libcublas.so.12` not found): run the
+  install line again with `--reinstall` at the end.
 - **"Setup needed" in the header:** speaker separation lacks its Hugging Face token; follow the
   steps there, or turn off *Separate speakers*.
 - **macOS records silence or nothing:** allow *Microphone* and *System Audio Recording* for the app
@@ -200,7 +202,7 @@ Merging to `main` publishes to PyPI and creates the GitHub release once the top 
 section has a date (`## 2.1.0 - 2026-12-24`, not in the future); `unreleased` does nothing. Each
 step runs only if it is still missing, so the next run on `main` finishes one that failed.
 A weekly run (`uv run nox -s highest`) tests the newest allowed versions of every dependency.
-Rules for contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
+Rules for contributions: [CONTRIBUTING.md](https://github.com/tobiaswuerth/pyscribe/blob/main/CONTRIBUTING.md).
 
 Code layout (`src/pyscribe`; dependencies point down only, enforced by import-linter):
 
@@ -218,4 +220,4 @@ that the app loads none of them.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/tobiaswuerth/pyscribe/blob/main/LICENSE).
