@@ -4,6 +4,8 @@ Recording controls on top, recordings on the left, the selected recording in the
 microphones and speakers on the right.
 """
 
+import asyncio
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -39,6 +41,7 @@ from pyscribe.ui.formatting import (
 from pyscribe.ui.ports import Clipboard, Dialogs
 from pyscribe.ui.theme import CSS, badge_class
 
+logger = logging.getLogger(__name__)
 TICK_S = 0.2
 PAGE_SIZE = 12
 """Recordings listed before 'Show older'."""
@@ -110,6 +113,8 @@ class Page:
         self._reasons_reported: dict[str, str] = {}
         self._error_reported: str | None = None
         self._confirmed: Callable[[], None] | None = None
+        self._busy = asyncio.Lock()
+        """Held while a slow recorder call runs off the event loop; the buttons wait for it."""
 
     # Layout ------------------------------------------------------------------------------------
 
@@ -153,22 +158,26 @@ class Page:
         self._jobs_key = self.jobs_key(self.c.job_statuses())
         ui.timer(TICK_S, self.tick)
 
-    @ui.refreshable_method
     def controls(self) -> None:
+        self.record_button = ui.button("Record", icon="fiber_manual_record", on_click=self.start)
+        self.record_button.props("color=negative unelevated rounded no-caps").mark("start")
+        self.pause_button = ui.button("Pause", icon="pause", on_click=self.pause_or_resume)
+        self.pause_button.props("outline rounded no-caps").mark("pause")
+        self.stop_button = ui.button("Stop", icon="stop", on_click=self.stop)
+        self.stop_button.props("outline rounded no-caps").mark("stop")
+        self.update_controls()
+
+    def update_controls(self) -> None:
+        """Show what the recorder allows; the buttons stay the same elements, so focus stays."""
         state = self.c.recorder_status().state
         idle = state is RecorderState.IDLE
+        free = not self._busy.locked()
+        self.record_button.set_enabled(free and idle and bool(self.c.recordable_devices()))
         paused = state is RecorderState.PAUSED
-        ui.button("Record", icon="fiber_manual_record", on_click=self.start).props(
-            "color=negative unelevated rounded no-caps"
-        ).mark("start").set_enabled(idle and bool(self.c.recordable_devices()))
-        ui.button(
-            "Resume" if paused else "Pause",
-            icon="play_arrow" if paused else "pause",
-            on_click=self.pause_or_resume,
-        ).props("outline rounded no-caps").mark("pause").set_enabled(not idle)
-        ui.button("Stop", icon="stop", on_click=self.stop).props("outline rounded no-caps").mark(
-            "stop"
-        ).set_enabled(not idle)
+        self.pause_button.set_text("Resume" if paused else "Pause")
+        self.pause_button.props(f"icon={'play_arrow' if paused else 'pause'}")
+        self.pause_button.set_enabled(free and not idle)
+        self.stop_button.set_enabled(free and not idle)
 
     @ui.refreshable_method
     def setup_chip(self) -> None:
@@ -651,7 +660,7 @@ class Page:
         try:
             await run.io_bound(self.c.connect_hugging_face, token)  # asks Hugging Face
         except USER_ERRORS as error:
-            self.notify(str(error), kind="negative", timeout=0, close_button="OK")
+            self.fail(error, persistent=True)
             return
         self.notify("Speaker separation is ready.", kind="positive")
         self.settings.refresh()
@@ -783,8 +792,16 @@ class Page:
         try:
             return action()
         except USER_ERRORS as error:
-            self.notify(str(error), kind="negative", timeout=8000)
+            self.fail(error)
             return None
+
+    def fail(self, error: Exception, *, persistent: bool = False) -> None:
+        """Tell the user what went wrong, and keep the traceback in the log for a bug report."""
+        logger.warning("Action failed: %s", error, exc_info=error)
+        if persistent:
+            self.notify(str(error), kind="negative", timeout=0, close_button="OK")
+        else:
+            self.notify(str(error), kind="negative", timeout=8000)
 
     def ok(self, action: Callable[[], object]) -> bool:
         """Run a user action that returns nothing; say whether it worked."""
@@ -839,7 +856,7 @@ class Page:
         try:
             return await run.io_bound(self.c.runs)
         except USER_ERRORS as error:
-            self.notify(str(error), kind="negative", timeout=8000)
+            self.fail(error)
             return None
         finally:
             self.reading -= 1
@@ -890,8 +907,21 @@ class Page:
         ]
         self.run_list.refresh()
 
+    async def offload[T](self, action: Callable[[], T]) -> T | None:
+        """Run a recorder call that opens or closes devices off the event loop.
+
+        Calls queue, so they keep their order, and the buttons are disabled meanwhile.
+        """
+        async with self._busy:
+            self.update_controls()
+            try:
+                return await run.io_bound(action)
+            except USER_ERRORS as error:
+                self.fail(error)
+                return None
+
     async def toggle(self, device_id: str) -> None:
-        self.guard(lambda: self.c.toggle_device(device_id))
+        await self.offload(lambda: self.c.toggle_device(device_id))
         await self.refresh_recorder()
         row = self.rows.get(device_id)
         if row is not None:  # the rows were rebuilt; keep the keyboard where it was
@@ -904,21 +934,27 @@ class Page:
             # Reopening every device's meter takes a moment; keep the page responsive meanwhile.
             await run.io_bound(self.c.refresh_devices)
         except USER_ERRORS as error:
-            self.notify(str(error), kind="negative", timeout=8000)
+            self.fail(error)
         self.sources.refresh()
 
     async def start(self) -> None:
-        run_id = self.guard(self.c.start_recording)
+        if self._busy.locked():  # a second press of a button that is about to be disabled
+            return
+        run_id = await self.offload(self.c.start_recording)
         if run_id is not None:
             self.choose(run_id)
         await self.refresh_recorder()
 
     async def pause_or_resume(self) -> None:
-        self.guard(self.c.pause_or_resume)
+        if self._busy.locked():
+            return
+        await self.offload(self.c.pause_or_resume)
         await self.refresh_recorder()
 
     async def stop(self) -> None:
-        saved = self.guard(self.c.stop_recording)
+        if self._busy.locked():
+            return
+        saved = await self.offload(self.c.stop_recording)
         if saved is not None:
             self.show_saved(saved)
         await self.refresh_recorder()
@@ -944,7 +980,7 @@ class Page:
             # Claude takes seconds to minutes; the window stays usable meanwhile.
             await run.io_bound(self.c.summarize, run_id)
         except USER_ERRORS as error:
-            self.notify(str(error), kind="negative", timeout=0, close_button="OK")
+            self.fail(error, persistent=True)
         else:
             self.notify("Summary ready.", kind="positive")
         finally:
@@ -982,7 +1018,7 @@ class Page:
         try:
             saved = await run.io_bound(self.c.import_file, source)
         except USER_ERRORS as error:
-            self.notify(str(error), kind="negative", timeout=8000)
+            self.fail(error)
         else:
             self.choose(saved.info.id)
             self.notify(
@@ -1008,9 +1044,9 @@ class Page:
         recorder_changed = recorder_key != self._recorder_key
         if recorder_changed:
             self._recorder_key = recorder_key
-            self.controls.refresh()
             self.sources.refresh()
             self.folder.refresh()
+        self.update_controls()
         self.report_devices(status)
         levels = self.c.levels()
         for device_id, bar in self.levels.items():

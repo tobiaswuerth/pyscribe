@@ -163,10 +163,10 @@ PAGES: list[Page] = []
 
 
 async def settle() -> None:
-    """Let NiceGUI run the refreshes it scheduled, and wait for the folder reads they started."""
+    """Let NiceGUI run the refreshes it scheduled, and wait for the reads and calls they started."""
     for _ in range(10):
         await asyncio.sleep(0)
-    await _until(lambda: not any(page.reading for page in PAGES))
+    await _until(lambda: not any(page.reading or page._busy.locked() for page in PAGES))
     for _ in range(10):
         await asyncio.sleep(0)
 
@@ -2627,3 +2627,51 @@ async def test_the_summarize_hint_names_the_claude_model_chosen_in_the_settings(
 
     assert env.controller.summary_model == "sonnet"
     assert "Sonnet" in _hint(env.user, f"summarize:{info.id}")
+
+
+def _button(env: Env, marker: str) -> ui.button:
+    button = env.user.find(marker=marker).elements.pop()
+    assert isinstance(button, ui.button)
+    return button
+
+
+async def test_pressing_record_does_not_freeze_the_window_while_devices_open(env: Env) -> None:
+    env.user.find(marker=device_marker(MIC.id)).click()
+    await settle()
+    release = threading.Event()
+    env.backend.slow_open = release
+    env.user.find(marker="start").click()
+
+    await _until(env.backend.opening.is_set, deadline_s=5)  # the loop ran on while the open waits
+
+    assert not _button(env, "start").enabled
+    assert not _button(env, "stop").enabled
+    release.set()
+    await settle()
+    assert env.controller.recorder_status().state is RecorderState.RECORDING
+    assert _button(env, "stop").enabled
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_pressing_stop_twice_saves_once_without_an_error(env: Env) -> None:
+    await _start_recording(env)
+
+    stop = env.user.find(marker="stop")
+    stop.click()
+    stop.click()
+    await settle()
+
+    assert env.controller.recorder_status().state is RecorderState.IDLE
+    assert not env.user.notify.contains("No recording")
+
+
+async def test_the_buttons_keep_their_elements_so_keyboard_focus_survives(env: Env) -> None:
+    await env.user.should_see("Record")
+    stop_before = _button(env, "stop").id
+
+    await _start_recording(env)
+
+    assert _button(env, "stop").id == stop_before
+    env.user.find(marker="stop").click()
+    await settle()
