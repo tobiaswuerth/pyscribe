@@ -249,8 +249,18 @@ def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() ->
     assert "nox -s highest" in workflow
 
 
+def test_the_real_models_run_weekly_with_their_downloads_cached() -> None:
+    importlib.import_module("noxfile")  # registers the sessions
+    workflow = _text(".github", "workflows", "highest.yml")
+
+    assert "models" in nox.registry.get()
+    assert "models" not in (nox.options.sessions or ())  # it downloads about 0.8 GB
+    assert ".nox/models-cache" in workflow
+    assert importlib.import_module("noxfile").MODELS_CACHE.as_posix().endswith(".nox/models-cache")
+
+
 def test_every_script_keeps_the_line_breaks_of_its_description_in_the_help() -> None:
-    for script in sorted((ROOT / "scripts").glob("*.py")):
+    for script in sorted(ROOT.glob("scripts/*.py")) + sorted(ROOT.glob("hardware/*.py")):
         calls = [
             node
             for node in ast.walk(ast.parse(script.read_text(encoding="utf-8")))
@@ -268,3 +278,31 @@ def test_what_tools_and_editors_write_into_the_folder_is_ignored() -> None:
 
     wanted = {".claude/", ".idea/", ".DS_Store", "build/", "*.egg-info/", ".env", ".venv/", ".nox/"}
     assert wanted <= ignored, f"add {sorted(wanted - ignored)} to .gitignore"
+
+
+@pytest.mark.parametrize("session", ["alone", "lowest"])
+@pytest.mark.parametrize("os_name", ["windows-latest", "macos-latest"])
+def test_ci_runs_the_sessions_that_depend_on_the_platform_on_every_os(
+    session: str, os_name: str
+) -> None:
+    ci = _text(".github", "workflows", "ci.yml")
+
+    assert f"- {{os: {os_name}, session: {session}}}" in ci
+    assert "runs-on: ${{ matrix.os }}" in ci
+
+
+def test_two_quick_pushes_release_one_after_the_other_and_tag_the_published_commit() -> None:
+    ci = _text(".github", "workflows", "ci.yml")
+    jobs = re.split(r"^  (?=[a-z-]+:\n)", ci, flags=re.MULTILINE)
+    release_jobs = [
+        j for j in jobs if j.startswith(("release-plan:", "publish:", "github-release:"))
+    ]
+
+    assert len(release_jobs) == 3
+    for job in release_jobs:
+        assert re.search(
+            r"concurrency:\s+group: release[^\n]*\n\s+cancel-in-progress: false", job
+        ), job
+    assert "skip-existing: true" in ci
+    assert "git log --first-parent --reverse -G" in ci, "tag the commit whose build is on PyPI"
+    assert '--target "$target"' in ci

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import platformdirs
 import pytest
-from conftest import PAGE_CHECK_RETRIES
+from conftest import MODELS_CACHE_VARIABLE, PAGE_CHECK_RETRIES
 from nicegui.testing.user import User
 
 from pyscribe.engine.models import models_dir
@@ -68,6 +68,27 @@ def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pyt
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*wrote into the default home*settings.json*"])
+
+
+def test_the_models_tests_keep_their_downloads_in_the_folder_they_are_given(
+    pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytester.makeconftest((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
+    pytester.makepyfile(
+        test_cache="""
+        import os
+
+
+        def test_downloads_land_in_the_given_folder():
+            assert os.environ["HF_HOME"] == os.environ["PYSCRIBE_TEST_MODELS_CACHE"]
+            assert os.environ["HOME"] != os.environ["HF_HOME"]
+        """
+    )
+    monkeypatch.setenv(MODELS_CACHE_VARIABLE, str(tmp_path / "downloads"))
+
+    result = pytester.runpytest_subprocess("-p", "no:randomly")
+
+    assert result.ret == pytest.ExitCode.OK
 
 
 def test_page_checks_wait_long_enough_for_a_redraw() -> None:
