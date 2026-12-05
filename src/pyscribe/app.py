@@ -4,9 +4,11 @@ import argparse
 import logging
 import socket
 from datetime import datetime
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import platformdirs
 from nicegui import app, ui
 
 from pyscribe import __version__
@@ -32,8 +34,39 @@ logger = logging.getLogger(__name__)
 DEFAULT_PORT = 8080
 MAX_PORT = 65535
 HOST = "127.0.0.1"
+LOG_FILE = "pyscribe.log"
+LOG_BYTES = 1_000_000
+LOG_BACKUPS = 3
+"""The log file and its three older copies each stay below this size."""
+LOG_HANDLER = "pyscribe-log-file"
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 SERVING = "PyScribe serves http://{host}:{port} (Ctrl+C stops it)"
 PORT_BUSY = "Port {port} is already in use. Choose another one with --port.\n"
+
+
+def default_log_path() -> Path:
+    return platformdirs.user_log_path("PyScribe", appauthor=False) / LOG_FILE
+
+
+def configure_logging(log_file: Path) -> None:
+    """Log to the console and to a size-limited file that a bug report can attach."""
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+    logging.getLogger("httpx2").setLevel(logging.WARNING)  # one line per poll of a worker
+    root = logging.getLogger()
+    for old in [h for h in root.handlers if h.get_name() == LOG_HANDLER]:
+        root.removeHandler(old)  # main ran before in this process
+        old.close()
+    try:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(
+            log_file, maxBytes=LOG_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
+        )
+    except OSError as error:
+        logger.warning("Messages are not written to %s: %s", log_file, error)
+        return
+    handler.set_name(LOG_HANDLER)
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    root.addHandler(handler)
 
 
 def local_now() -> datetime:
@@ -116,9 +149,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.port is not None and args.mode == "window":
         parser.error("--port only applies with --mode browser or --mode server.")
     port = None if args.mode == "window" else args.port or DEFAULT_PORT
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    configure_logging(default_log_path())
     try:
         lock = hold_instance_lock(args.settings)
     except AlreadyRunningError as error:

@@ -5,10 +5,12 @@ import socket
 from collections.abc import Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import platformdirs
 import pytest
 from fakes import FakeBackend, make_device
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -350,3 +352,68 @@ def test_window_mode_names_no_address(launch: Launch, caplog: pytest.LogCaptureF
         launch.start()
 
     assert "serves" not in caplog.text
+
+
+REAL_LOG_PATH = app_module.default_log_path
+"""The function as shipped; the tests write their log into their tmp_path instead."""
+
+
+@pytest.fixture(autouse=True)
+def _log_into_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setattr(app_module, "default_log_path", lambda: tmp_path / "pyscribe.log")
+    root = logging.getLogger()
+    handlers, level = list(root.handlers), root.level
+    yield
+    for handler in [h for h in root.handlers if h not in handlers]:
+        root.removeHandler(handler)
+        handler.close()
+    root.setLevel(level)
+
+
+def test_the_messages_are_also_written_to_a_log_file_in_the_log_folder(tmp_path: Path) -> None:
+    log_file = tmp_path / "logs" / "pyscribe.log"
+
+    app_module.configure_logging(log_file)
+    logging.getLogger("pyscribe.test").warning("Something went wrong for Anna")
+
+    assert "WARNING pyscribe.test: Something went wrong for Anna" in log_file.read_text("utf-8")
+
+
+def test_the_log_file_has_a_size_limit_and_a_place_in_the_platform_log_folder() -> None:
+    app_module.configure_logging(app_module.default_log_path())
+
+    [handler] = [h for h in logging.getLogger().handlers if h.get_name() == app_module.LOG_HANDLER]
+    assert isinstance(handler, RotatingFileHandler)
+    assert (handler.maxBytes, handler.backupCount) == (1_000_000, 3)
+    assert REAL_LOG_PATH() == (
+        platformdirs.user_log_path("PyScribe", appauthor=False) / "pyscribe.log"
+    )
+
+
+def test_configuring_the_log_twice_does_not_write_every_line_twice(tmp_path: Path) -> None:
+    log_file = tmp_path / "pyscribe.log"
+
+    app_module.configure_logging(log_file)
+    app_module.configure_logging(log_file)
+    logging.getLogger("pyscribe.test").warning("Once")
+
+    assert log_file.read_text("utf-8").count("Once") == 1
+
+
+def test_a_log_folder_that_cannot_be_created_does_not_stop_the_app(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("not a folder", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger=app_module.__name__):
+        app_module.configure_logging(blocker / "pyscribe.log")
+
+    assert "Messages are not written to" in caplog.text
+    assert not [h for h in logging.getLogger().handlers if h.get_name() == app_module.LOG_HANDLER]
+
+
+def test_the_chatter_of_worker_polling_stays_out_of_the_log() -> None:
+    app_module.configure_logging(app_module.default_log_path())
+
+    assert logging.getLogger("httpx2").level == logging.WARNING
