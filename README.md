@@ -18,9 +18,13 @@ file are the same in PowerShell, bash and zsh unless noted.
 uv tool install --python 3.12 --torch-backend auto pyscribe-app
 ```
 
+The package is `pyscribe-app`; `pyscribe` on PyPI is an unrelated package. The install is about
+5 GB with the CUDA build of PyTorch (NVIDIA's cuBLAS 12 is about 0.6 GB of it) and smaller with
+the CPU build; models come on top (see [First run](https://github.com/tobiaswuerth/pyscribe#first-run)).
+
 Then start it with `pyscribe`. To update, run the install line again with `--upgrade` at the end,
 so that the PyTorch build for your computer is chosen again (uv does not record
-`--torch-backend` for `uv tool upgrade`). To remove it: `uv tool uninstall pyscribe-app`
+`--torch-backend` for `uv tool upgrade`). Close PyScribe first, as Windows cannot replace a program that runs. To remove it: `uv tool uninstall pyscribe-app`
 (recordings, settings and models stay; see [Files](https://github.com/tobiaswuerth/pyscribe#files)).
 
 `--torch-backend auto` installs the CUDA build of PyTorch on computers with an NVIDIA GPU and the
@@ -31,8 +35,8 @@ the Whisper models need on the GPU. Without a GPU (and on macOS), set **Device**
 | OS | Microphones | Speakers (system audio) | Needs |
 |---|---|---|---|
 | Windows | WASAPI, shared mode | WASAPI loopback | nothing |
-| macOS 14.2+, Apple Silicon | Core Audio | Core Audio taps | microphone and *System Audio Recording* permission when asked |
-| Linux | PulseAudio / PipeWire | monitor sources | PulseAudio or PipeWire (`pipewire-pulse`); Qt for the window |
+| macOS 14.2+, Apple Silicon | Core Audio | Core Audio taps | microphone and *Screen & System Audio Recording* permission when asked |
+| Linux | PulseAudio / PipeWire | monitor sources | PulseAudio or PipeWire (`pipewire-pulse`); Qt for the window (Debian and Ubuntu: `libxcb-cursor0`, `libxkbcommon-x11-0`) |
 
 PyScribe never takes a device exclusively: Teams, Zoom and other apps keep using the same
 microphone. A device that drops out (unplugged, or reset when a call starts) is reopened every
@@ -47,6 +51,11 @@ pyscribe --mode server --port 8080   # serve on localhost only, open nothing
 ```
 
 `--settings <file>` uses another settings file; one PyScribe runs per settings file.
+
+PyScribe runs in the terminal that starts it; closing that terminal ends it. Its messages
+(warnings, errors) are printed there and nowhere else, as there is no log file. To keep them for a
+bug report, redirect them: `pyscribe > pyscribe.log 2>&1` (bash, zsh) or `pyscribe *> pyscribe.log`
+(PowerShell).
 
 ## Use
 
@@ -74,14 +83,18 @@ speakers, words, language, model, tags), ready to paste into Obsidian.
 ## First run
 
 - **Models** download with the first transcription, 0.7 to 6.2 GB each; the start screen says
-  which and how big.
+  which and how big. `german-turbo` and `swiss-german` are converted after the download, so they
+  take disk space twice: the download stays in `~/.cache/huggingface` (you may delete it once
+  converted) and the converted copy goes to PyScribe's cache. For `swiss-german` that is about
+  6.2 GB plus about 3 GB.
 - **Speaker separation** uses [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1),
   which needs a free Hugging Face token. *Setup needed* in the header leads to the steps: create
   an account, accept the model's terms, create a Read token, paste it, **Check and save**. The
   token is stored where Hugging Face's own tools look (`HF_TOKEN` also works). Or turn off
   *Separate speakers*.
 - **Summaries** run through [Claude Code](https://claude.com/claude-code): install it and run
-  `claude` once to log in. PyScribe calls it with no tools, no MCP servers and no saved session,
+  `claude` once to log in. PyScribe uses that login; an `ANTHROPIC_API_KEY` in the
+  environment is removed for the call, so a key alone does not work. PyScribe calls it with no tools, no MCP servers and no saved session,
   capped at USD 2 per summary; the transcript goes to Anthropic. A summary has sections for
   summary, decisions, action items and open questions, and titles an untitled recording.
 
@@ -89,8 +102,9 @@ speakers, words, language, model, tags), ready to paste into Obsidian.
 
 Recording, transcription and speaker separation run on your computer. What leaves it:
 
-- Model downloads from Hugging Face on first use, and the check of your Hugging Face token against
-  the speaker model's terms.
+- Hugging Face is asked for model updates whenever a transcription starts (downloads happen on
+  first use), with your stored token if there is one; PyScribe also checks that token against the
+  speaker model's terms.
 - The transcript, to Anthropic, only when you press **Summarize** (through Claude Code).
 - The audio, to your own worker, only if **Transcribe on** is *Remote worker*.
 
@@ -100,7 +114,7 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 
 | Setting | Meaning |
 |---|---|
-| Save folder | where recordings go (default `Documents/PyScribe`) |
+| Save folder | where recordings go (default `Documents/PyScribe`); change it with **Change** under the recordings list, not in the settings panel |
 | Transcribe on | *This PC* or *Remote worker* (URL and token) |
 | Device | *Graphics card (GPU)* or *Processor (CPU)* of the computer that transcribes; Parakeet always uses the CPU |
 | Language, Model | German or English and one of its models, see below |
@@ -141,6 +155,15 @@ export PYSCRIBE_WORKER_TOKEN="a long random secret"   # bash, zsh
 pyscribe-worker --host 0.0.0.0   # port 41738; --port and --data-dir change them
 ```
 
+Use your own secret; the line above is a placeholder. Generate one in any shell with
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`. Windows asks whether to allow the
+worker through the firewall when it starts on `0.0.0.0`.
+
+The worker also separates the speakers, so it needs the Hugging Face token itself: on the worker,
+accept the speaker model's terms (see First run), then log in once with `hf auth login` or set
+`HF_TOKEN`. Without a token, a job with *Separate speakers* fails after the upload; turn that
+setting off to transcribe without it.
+
 In PyScribe, set **Transcribe on** to *Remote worker*, enter the URL (for example
 `http://gpu-box:41738`) and the token, and **Save**. PyScribe uploads the tracks, follows the job,
 fetches the transcript and deletes the job on the worker. The API is plain HTTP with a bearer
@@ -153,10 +176,11 @@ in the settings file.
 |---|---|---|
 | Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: `NN-mic-….flac` / `NN-system-….flac` per track (added file: `01-audio.<ext>`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary) | Written by PyScribe; deleted from the app or by you. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. |
 | Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change; delete to reset. |
-| Instance lock | `settings.lock` next to the settings file | Never written; the OS releases it when PyScribe exits, even after a crash. |
+| Instance lock | `settings.lock` next to the settings file; `worker.lock` in the worker's data folder | Never written; the OS releases it when PyScribe or the worker exits, even after a crash. |
 | Converted models | `%LOCALAPPDATA%\PyScribe\Cache\models` · `~/Library/Caches/PyScribe/models` · `~/.cache/PyScribe/models` | Written on first use of a preset that needs conversion; delete to convert again. |
 | Downloaded models, Hugging Face token | `~/.cache/huggingface` | Managed by `huggingface_hub`. |
-| Worker jobs | `worker` next to `models` in the cache folder above, on the worker | Deleted once the client fetched the result; finished jobs older than a day are purged when the next job arrives. |
+| Worker jobs | `worker` next to `models` in the cache folder above, on the worker (`--data-dir` changes it) | Deleted once the client fetched the result; finished jobs, and uploads that never completed, older than a day are purged when the worker starts and when the next job arrives. |
+| Deleted recordings | `.deleting-…` folders in the save folder | A recording is renamed to this while its files are removed; one left by a crash is removed the next time PyScribe reads the folder. |
 
 ## Limitations
 
@@ -171,13 +195,19 @@ in the settings file.
 
 ## Troubleshooting
 
-- **No GPU, or a CUDA error:** set **Device** to *Processor (CPU)*, or use a remote worker.
+- **No GPU, or a CUDA error:** set **Device** to *Processor (CPU)*, or use a remote worker. If
+  the computer has an NVIDIA GPU, PyTorch may be the CPU build (for example after a plain
+  `pip install`, or an upgrade that lost the backend): run the install line again with
+  `--reinstall` at the end.
 - **"cuBLAS 12 ... not installed"** (or `cublas64_12.dll` / `libcublas.so.12` not found): run the
   install line again with `--reinstall` at the end.
 - **"Setup needed" in the header:** speaker separation lacks its Hugging Face token; follow the
   steps there, or turn off *Separate speakers*.
-- **macOS records silence or nothing:** allow *Microphone* and *System Audio Recording* for the app
+- **macOS records silence or nothing:** allow *Microphone* and *Screen & System Audio Recording* for the app
   that started PyScribe (System Settings > Privacy & Security), then start PyScribe again.
+- **Linux: the window does not open** ("Could not load the Qt platform plugin xcb"): install the
+  Qt libraries (Debian and Ubuntu: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0`), or use
+  `pyscribe --mode browser`, which needs no Qt.
 - **Linux lists no devices:** PyScribe needs a PulseAudio or PipeWire server (`pipewire-pulse`);
   `pactl info` must answer.
 
@@ -190,6 +220,7 @@ uv sync                  # CUDA PyTorch on Windows/Linux; CPU only: uv sync --no
 uv run prek install      # git hooks: checks on commit, the whole gate before push
 uv run nox               # the gate: hooks, types per OS, tests at 100 % line and branch coverage,
                          # each test file alone, lowest dependency versions, the built package
+                         # (sessions: lint, types, tests, alone, lowest, package; run one with -s)
 uv run nox -s fresh      # the gate from a fresh clone (fresh-wsl: the same in WSL)
 uv run nox -s audio      # record from virtual devices (CI sets them up)
 uv run nox -s smoke      # end to end: real devices, GPU, CPU, remote worker, app server
