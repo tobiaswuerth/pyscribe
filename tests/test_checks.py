@@ -769,10 +769,6 @@ def test_a_stubtest_that_ends_without_a_report_says_so(tmp_path: Path) -> None:
         stubtest_output(["--no-such-option"], tmp_path)
 
 
-def test_the_stubs_of_the_repository_match_the_installed_libraries() -> None:
-    assert stubs(Path(__file__).resolve().parents[1]) == []
-
-
 def test_the_domain_layer_may_import_the_standard_library_and_pydantic_only() -> None:
     allowed = "import json\nfrom pydantic import BaseModel\nfrom pyscribe.domain import x\n"
     rejected = "import numpy as np\nimport platformdirs.unix\nfrom json import loads\n"

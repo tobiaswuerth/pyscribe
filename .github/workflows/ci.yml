@@ -20,8 +20,8 @@ env:
 
 jobs:
   checks:
-    # alone and lowest also run on Windows and macOS: import-order and lowest-version breakage
-    # shows up per platform.
+    # alone, lowest and stubs also run on Windows and macOS: import-order and lowest-version
+    # breakage shows up per platform, and some library stubs are checked on their OS only.
     name: ${{ matrix.session }} (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -31,8 +31,10 @@ jobs:
         include:
           - {os: windows-latest, session: alone}
           - {os: windows-latest, session: lowest}
+          - {os: windows-latest, session: stubs}
           - {os: macos-latest, session: alone}
           - {os: macos-latest, session: lowest}
+          - {os: macos-latest, session: stubs}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -44,9 +46,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
-      - name: PulseAudio's client library, which the stub check imports soundcard with (Linux)
+      - name: A PulseAudio server, which soundcard connects to when the stub check imports it (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpulse0
+        run: |
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
       - name: nox -s ${{ matrix.session }}
         env:
           SESSION: ${{ matrix.session }}
@@ -69,9 +73,11 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
-      - name: PulseAudio's client library, which the stub check imports soundcard with (Linux)
+      - name: A PulseAudio server, which soundcard connects to when the stub check imports it (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libpulse0
+        run: |
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
       - name: All tests with 100 % line and branch coverage
         run: uv run --only-group=nox nox -s tests
 

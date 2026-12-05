@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.1 - 2026-12-05
+
+### Project
+
+- The gate (`uv run nox`) runs in about two minutes instead of twenty:
+  - The tests run in several processes (pytest-xdist).
+  - Each test file runs alone, several at a time.
+  - mypy checks Windows, macOS and Linux at once, each with its own cache.
+  - Two measured causes of the slow test run are gone. The stub check left mypy's model of the
+    libraries (about two million objects) in the test process, which slowed every later garbage
+    collection. Tests that need downloads or audio devices were imported on every run; they are
+    now collected only by `nox -s models` and `nox -s audio`.
+- `uv run nox -s push`, which the pre-push hook runs, runs the gate and the lowest dependency
+  versions from fresh clones of HEAD on Windows and in WSL side by side. The lowest versions left
+  the commit gate.
+- The interface tests run without engine processes and without the longer waits they were given;
+  the timings that tests used to patch are parameters (remote worker, Claude command, engine
+  process, PulseAudio, recorder).
+
 ## 2.1.0 - 2026-12-05
 
 ### Recording
