@@ -43,6 +43,9 @@ from pyscribe.ui.theme import CSS, badge_class
 
 logger = logging.getLogger(__name__)
 TICK_S = 0.2
+LEFT_DRAWER_FROM_PX = 1100
+RIGHT_DRAWER_FROM_PX = 700
+"""Window widths from which a drawer sits beside the middle; below, its header icon opens it."""
 PAGE_SIZE = 12
 """Recordings listed before 'Show older'."""
 USER_ERRORS = (
@@ -124,9 +127,9 @@ class Page:
         self.show_list(await self.read_runs())
         self.selected = self.views[0].id if self.views else None
         self.shown = self.read_selected()
-        with ui.left_drawer(bordered=True).props("width=320").classes("ps-drawer") as self.left:
+        with ui.left_drawer(bordered=True).props(f"width=320 breakpoint={LEFT_DRAWER_FROM_PX}").classes("ps-drawer") as self.left:
             self.recordings()
-        with ui.right_drawer(bordered=True).props("width=300").classes("ps-drawer") as self.right:
+        with ui.right_drawer(bordered=True).props(f"width=300 breakpoint={RIGHT_DRAWER_FROM_PX}").classes("ps-drawer") as self.right:
             self.sources()
         with ui.header().classes("ps-header items-center gap-2 px-3 py-2"):
             ui.button(icon="menu", on_click=self.left.toggle).props(
@@ -393,7 +396,8 @@ class Page:
             ui.icon("graphic_eq").classes("text-6xl ps-muted")
             ui.label("Ready to record").classes("text-xl font-semibold")
             ui.label(
-                "Tick the microphones and speakers to record on the right, then press Record. "
+                "Tick the microphones and speakers to record in the panel on the right (the speaker "
+                "icon in the header opens it in a narrow window), then press Record. "
                 "Recordings are transcribed when you stop."
             ).classes("ps-muted max-w-md")
             setup = self.c.setup()

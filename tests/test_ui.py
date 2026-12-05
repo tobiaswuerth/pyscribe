@@ -2675,3 +2675,11 @@ async def test_the_buttons_keep_their_elements_so_keyboard_focus_survives(env: E
     assert _button(env, "stop").id == stop_before
     env.user.find(marker="stop").click()
     await settle()
+
+
+async def test_the_devices_stay_beside_the_recording_in_a_half_screen_window(env: Env) -> None:
+    half_screen_px = 960
+    right, left = int(env.page.right.props["breakpoint"]), int(env.page.left.props["breakpoint"])
+    assert right < half_screen_px
+    assert left > right
+    assert env.page.clock.visible  # the recording state stays in the header at any width
