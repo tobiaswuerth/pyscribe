@@ -45,6 +45,8 @@ from pyscribe.domain.timeline import Arrival, Timeline, align, expected_frames
 from pyscribe.storage.runs import RunStore
 
 PUMP_INTERVAL_S = 0.05
+PUMP_JOIN_S = 5.0
+"""How long Stop waits for the pump thread, which may be busy opening a device."""
 ALIGN_TOLERANCE_S = 0.04
 """How far a track may be from the clock before it is corrected. It must exceed the jitter of
 audio callbacks; it is the alignment bound of the recording."""
@@ -119,6 +121,8 @@ class _Track:
     open: bool = True
     problem: str | None = None
     """Why the device cannot be opened again, when it is not just gone."""
+    closing: bool = False
+    """Set once the track is being closed (its stream outside the lock), so it is not reopened."""
 
     def lost(self, now: float) -> bool:
         if not self.stream.active:
@@ -134,6 +138,8 @@ class _Session:
     created: datetime
     timeline: Timeline
     tracks: list[_Track] = field(default_factory=list[_Track])
+    stopping: bool = False
+    """Set when Stop begins closing the streams, so no device is added after that."""
     failure: str | None = None
     failed_at: float | None = None
     ended_at: float | None = None
@@ -159,8 +165,7 @@ class Recorder:
         self._session: _Session | None = None
         self._starting = False
         self._lock = threading.RLock()
-        self._stop_loop = threading.Event()
-        self._loop: threading.Thread | None = None
+        self._loop: tuple[threading.Thread, threading.Event] | None = None
 
     def status(self) -> RecorderStatus:
         with self._lock:
@@ -198,19 +203,29 @@ class Recorder:
             with self._lock:
                 self._starting = False
         if self._run_loop:
-            self._stop_loop.clear()
-            self._loop = threading.Thread(target=self._pump_forever, name="recorder", daemon=True)
-            self._loop.start()
+            stopping = threading.Event()
+            thread = threading.Thread(
+                target=self._pump_forever, args=(stopping,), name="recorder", daemon=True
+            )
+            self._loop = (thread, stopping)
+            thread.start()
         return session.run_id
 
     def _open_session(self, devices: Sequence[AudioDevice]) -> _Session:
-        """Open every device and create the run, none of it visible to `status` until it is done."""
+        """Open the devices and create the run, none of it visible to `status` until it is done.
+
+        A device that cannot be opened gets a lost track that is opened again every
+        RECONNECT_EVERY_S, so one unplugged headset does not cost the start of a meeting; only
+        when no device opens is the start refused.
+        """
         created = self._wall_clock()
         run_id, path = self._store.create_run_dir(created)
         session = _Session(run_id, path, created, Timeline(started_at=self._clock.now()))
         try:
             for device in devices:
                 self._open_track(session, device)
+            if all(t.problem for t in session.tracks):
+                raise OSError(session.tracks[0].problem)
             self._save(session, RecordingState.RECORDING)
         except BaseException:
             self._abort(session)
@@ -256,23 +271,33 @@ class Recorder:
     def remove_device(self, device_id: str) -> None:
         with self._lock:
             session = self._require_session()
-            for track in session.tracks:
-                if track.open and track.device.id == device_id:
+            tracks = [t for t in session.tracks if t.open and t.device.id == device_id]
+            streams = _begin_closing(tracks)
+        _close_all(streams)
+        with self._lock:
+            for track in tracks:
+                if track.open:
                     self._close_track(session, track, at=self._clock.now())
 
     def stop(self) -> RunInfo:
         info = self._stop()
-        self._stop_loop.set()
-        if self._loop is not None and self._loop is not threading.current_thread():
-            self._loop.join(timeout=5)
+        if self._loop is not None:
+            thread, stopping = self._loop
+            stopping.set()
+            if thread is not threading.current_thread():
+                thread.join(timeout=PUMP_JOIN_S)
         return info
 
     def _stop(self) -> RunInfo:
         with self._lock:
             session = self._require_session()
-            for track in session.tracks:
-                if track.open:
-                    track.stream.close()
+            session.stopping = True
+            streams = _begin_closing(session.tracks)
+        _close_all(streams)
+        with self._lock:
+            if self._session is not session:
+                msg = "No recording is running."
+                raise InvalidTransitionError(msg)
             # Every block was captured before this instant, so all tracks end here together.
             session.ended_at = self._end(session)
             for track in session.tracks:
@@ -304,11 +329,21 @@ class Recorder:
                     self._flush(session, track, now=now, final=False)
                     self._pad_quiet(session, track, now=now)
                     due = now - track.retried_at >= RECONNECT_EVERY_S
-                    if due and not _failed(session) and track.lost(now):
+                    if due and not _failed(session) and not track.closing and track.lost(now):
                         track.retried_at = now
                         reopen.append(track)
         for track in reopen:
             self._reconnect(session, track)
+        self._close_failed_streams()
+
+    def _close_failed_streams(self) -> None:
+        """Close, outside the lock, the streams of a recording that can no longer capture."""
+        with self._lock:
+            session = self._session
+            if session is None or session.failure is None:
+                return
+            streams = _begin_closing(session.tracks)
+        _close_all(streams)
 
     def _reconnect(self, session: _Session, track: _Track) -> None:
         """Open a lost device again as the backend lists it now, without holding the lock."""
@@ -323,7 +358,12 @@ class Recorder:
             return
         # It counts as back once audio arrives (see `lost`), so a dead device does not flap.
         with self._lock:
-            current = self._session is session and track.open and session.failure is None
+            current = (
+                self._session is session
+                and track.open
+                and not track.closing
+                and session.failure is None
+            )
             stale = track.stream if current else stream
             if current:
                 track.stream, track.problem = stream, None
@@ -345,8 +385,10 @@ class Recorder:
         if changed:
             logger.warning("%s", message)
 
-    def _pump_forever(self) -> None:
-        while not self._stop_loop.wait(PUMP_INTERVAL_S):
+    def _pump_forever(self, stopping: threading.Event) -> None:
+        """Pump until `stopping` is set; each recording has its own event, so a pump still busy
+        reopening a device when the next recording starts ends on its own."""
+        while not stopping.wait(PUMP_INTERVAL_S):
             try:
                 self.pump()
             except Exception as error:
@@ -359,11 +401,17 @@ class Recorder:
                             f"Recording stopped unexpectedly: {error}. Press Stop to keep what "
                             "was recorded so far.",
                         )
+                self._close_failed_streams()
 
     def _open_track(self, session: _Session, device: AudioDevice) -> _Track:
-        """Open the device first: if that fails, no file and no track are left behind."""
+        """Open the device first: if that fails, no file is left behind for a device that is
+        missing; it gets a lost track that is opened again later."""
         inbox = _Inbox()
-        stream = self._backend.open_stream(device, inbox.put)
+        try:
+            stream = self._backend.open_stream(device, inbox.put)
+        except OSError as error:
+            logger.warning("Cannot open %s, will try again: %s", device.name, error)
+            return self._register(session, device, _UNAVAILABLE, inbox, problem=str(error))
         try:
             return self._register(session, device, stream, inbox)
         except BaseException:
@@ -371,7 +419,12 @@ class Recorder:
             raise
 
     def _register(
-        self, session: _Session, device: AudioDevice, stream: InputStream, inbox: _Inbox
+        self,
+        session: _Session,
+        device: AudioDevice,
+        stream: InputStream,
+        inbox: _Inbox,
+        problem: str | None = None,
     ) -> _Track:
         info = self._track_info(session, device)
         writer = sf.SoundFile(
@@ -384,7 +437,7 @@ class Recorder:
         )
         now = self._clock.now()
         inbox.heard_at = max(inbox.heard_at, now)
-        track = _Track(device, info, writer, inbox, stream, retried_at=now)
+        track = _Track(device, info, writer, inbox, stream, retried_at=now, problem=problem)
         session.tracks.append(track)
         return track
 
@@ -449,7 +502,7 @@ class Recorder:
         self._write_silence(session, track, end - track.written)
 
     def _close_track(self, session: _Session, track: _Track, *, at: float) -> None:
-        track.stream.close()
+        """Finish the track's file; its stream was closed before, outside the lock."""
         self._flush(session, track, now=at, final=True)
         self._pad_to(session, track, at=at)
         track.open = False
@@ -479,14 +532,14 @@ class Recorder:
         track.written += len(frames)
 
     def _fail(self, session: _Session, message: str) -> None:
-        """Stop capturing for good, but keep the session so Stop saves what was written."""
+        """Stop capturing for good, but keep the session so Stop saves what was written.
+
+        The streams are closed by `_close_failed_streams`, once the lock is free.
+        """
         if session.failure is not None:
             return
         session.failure = message
         session.failed_at = self._clock.now()
-        for track in session.tracks:
-            if track.open:
-                track.stream.close()
 
     def _end(self, session: _Session) -> float:
         """Where the recording ends: Stop's moment, the moment it could no longer write, or now."""
@@ -530,7 +583,7 @@ class Recorder:
         return any(t.open and t.device.id == device.id for t in session.tracks)
 
     def _require_capturing(self, session: _Session) -> _Session:
-        if self._session is not session:
+        if self._session is not session or session.stopping:
             msg = "No recording is running."
             raise InvalidTransitionError(msg)
         if session.failure is not None:
@@ -542,6 +595,34 @@ class Recorder:
             msg = "No recording is running."
             raise InvalidTransitionError(msg)
         return self._session
+
+
+class _UnavailableStream:
+    """Stands in for the stream of a device that could not be opened: lost until reopened."""
+
+    active = False
+
+    def close(self) -> None:
+        """Nothing to release."""
+
+
+_UNAVAILABLE = _UnavailableStream()
+
+
+def _begin_closing(tracks: Sequence[_Track]) -> list[InputStream]:
+    """Mark the open tracks as closing, so no reconnect adds a stream; return their streams.
+
+    Closing a stream can take seconds, so the caller does it without holding the lock.
+    """
+    open_tracks = [t for t in tracks if t.open]
+    for track in open_tracks:
+        track.closing = True
+    return [t.stream for t in open_tracks]
+
+
+def _close_all(streams: Sequence[InputStream]) -> None:
+    for stream in streams:
+        stream.close()
 
 
 def _write_failure(error: Exception) -> str:
