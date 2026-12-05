@@ -22,7 +22,7 @@ from pyscribe.engine.diarize import DiarizationUnavailableError, PyannoteDiarize
 from pyscribe.engine.parakeet import ParakeetRecognizer
 from pyscribe.engine.whisper import WhisperRecognizer, convert_whisper
 
-pytestmark = [pytest.mark.models, pytest.mark.timeout(900)]  # the first run downloads
+pytestmark = pytest.mark.models  # tests/models/download.py fetches the models first
 
 CLIP_SECONDS = 3
 TINY_WHISPER = ModelPreset(
@@ -34,6 +34,7 @@ TINY_WHISPER = ModelPreset(
     download_gb=0.08,
 )
 TINY_CHECKPOINT = "hf-internal-testing/tiny-random-WhisperForConditionalGeneration"
+PARAKEET = preset("english-parakeet")
 
 
 def _clip() -> Audio:
@@ -85,7 +86,7 @@ def test_a_transformers_checkpoint_converts_to_a_model_faster_whisper_loads(
 
 
 def test_parakeet_adapter_transcribes_with_the_real_onnx_asr() -> None:
-    recognizer = ParakeetRecognizer(preset("english-parakeet"), ComputeDevice.CPU, lambda *_: None)
+    recognizer = ParakeetRecognizer(PARAKEET, ComputeDevice.CPU, lambda *_: None)
 
     _assert_words(_transcribe(recognizer))
 

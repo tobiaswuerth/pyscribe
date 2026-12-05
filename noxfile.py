@@ -30,6 +30,10 @@ LOWEST = ROOT / ".nox" / "lowest"
 HIGHEST = ROOT / ".nox" / "highest"
 MODELS_CACHE = ROOT / ".nox" / "models-cache"
 MODELS_TESTS = ("pytest", "-m", "models", "-v", "-p", "no:cacheprovider", "tests/models")
+MODELS_DOWNLOAD = ("python", "tests/models/download.py")
+TELEMETRY_OFF = {"ORT_DISABLE_TELEMETRY": "1", "PYANNOTE_METRICS_ENABLED": "0"}
+"""What the engine process sets (pyscribe.engine.process.TELEMETRY_OFF, a test keeps them equal),
+for the sessions that load the ML libraries in their own process."""
 DIST = ROOT / ".nox" / "dist"
 PLATFORMS = ("win32", "darwin", "linux")
 COMMANDS = ("pyscribe", "pyscribe-worker")
@@ -42,6 +46,12 @@ PYTHON = str(PROJECT["requires-python"]).removeprefix(">=").split(",")[0]
 
 def _in(environment: Path) -> dict[str, str]:
     return {"UV_PROJECT_ENVIRONMENT": str(environment)}
+
+
+def _models_env(environment: Path) -> dict[str, str]:
+    """Point the download (HF_HOME) and the tests' conftest at the models' cache, telemetry off."""
+    cache = {"PYSCRIBE_TEST_MODELS_CACHE": str(MODELS_CACHE), "HF_HOME": str(MODELS_CACHE)}
+    return _in(environment) | cache | TELEMETRY_OFF
 
 
 def _gate(session: nox.Session, *command: str) -> None:
@@ -119,8 +129,10 @@ def _test_resolved(
     )
     session.run("uv", "run", "--no-sync", "pytest", "-q", env=_in(environment), external=True)
     if models:
-        env = _in(environment) | {"PYSCRIBE_TEST_MODELS_CACHE": str(MODELS_CACHE)}
-        session.run("uv", "run", "--no-sync", *MODELS_TESTS, env=env, external=True)
+        for command in (MODELS_DOWNLOAD, MODELS_TESTS):
+            session.run(
+                "uv", "run", "--no-sync", *command, env=_models_env(environment), external=True
+            )
 
 
 @nox.session
@@ -138,9 +150,11 @@ def highest(session: nox.Session) -> None:
 @nox.session
 def models(session: nox.Session) -> None:
     """Run the model adapters on CPU against the real ML libraries (downloads about 0.8 GB)."""
-    env = _in(GATE) | {"PYSCRIBE_TEST_MODELS_CACHE": str(MODELS_CACHE)}
     torch_cpu = ("--no-group", "gpu", "--group", "cpu")
-    session.run("uv", "run", "--locked", *torch_cpu, *MODELS_TESTS, env=env, external=True)
+    for command in (MODELS_DOWNLOAD, MODELS_TESTS):
+        session.run(
+            "uv", "run", "--locked", *torch_cpu, *command, env=_models_env(GATE), external=True
+        )
 
 
 @nox.session
@@ -172,8 +186,8 @@ def package(session: nox.Session) -> None:
             command,
             "--version",
         )
-        if reported != f"pyscribe {version}":
-            session.error(f"{command} --version said {reported!r}, expected 'pyscribe {version}'.")
+        if reported != f"{command} {version}":
+            session.error(f"{command} --version said {reported!r}, expected '{command} {version}'.")
 
 
 @nox.session
@@ -192,7 +206,7 @@ def smoke(session: nox.Session) -> None:
         "python",
         "hardware/smoke.py",
         *session.posargs,
-        env=_in(ROOT / ".nox" / "smoke"),
+        env=_in(ROOT / ".nox" / "smoke") | TELEMETRY_OFF,
         external=True,
     )
 
@@ -207,7 +221,7 @@ def bench(session: nox.Session) -> None:
         "python",
         "hardware/bench.py",
         *session.posargs,
-        env=_in(ROOT / ".nox" / "smoke"),
+        env=_in(ROOT / ".nox" / "smoke") | TELEMETRY_OFF,
         external=True,
     )
 

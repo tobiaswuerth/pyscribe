@@ -13,6 +13,7 @@ import nox
 import pytest
 
 from pyscribe.domain.transcription import PRESETS
+from pyscribe.engine.process import TELEMETRY_OFF
 from pyscribe.jobs.protocol import DEFAULT_PORT
 from tools.checks import CHECKS
 
@@ -237,6 +238,15 @@ def test_dependabot_leaves_the_pytorch_packages_to_the_pytorch_indexes() -> None
 
     assert {"torch", "torchaudio", "torchcodec", "triton-windows"} <= held_back
     assert held_back <= ignored, f"add {sorted(held_back - ignored)} to dependabot's ignore list"
+
+
+def test_sessions_that_load_the_ml_libraries_turn_their_telemetry_off_like_the_engine() -> None:
+    """smoke, bench and the models tests load the libraries outside the engine process."""
+    noxfile = importlib.import_module("noxfile")
+    source = (ROOT / "noxfile.py").read_text(encoding="utf-8")
+
+    assert noxfile.TELEMETRY_OFF == TELEMETRY_OFF
+    assert source.count("| TELEMETRY_OFF") == 3, "smoke, bench and _models_env add TELEMETRY_OFF"
 
 
 def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() -> None:
