@@ -46,7 +46,7 @@ async def test_the_typed_path_is_returned(ask: str) -> None:
     assert answers == [Path("typed path")]
 
 
-async def test_the_dialog_names_what_is_asked_for() -> None:
+async def test_the_dialog_names_what_is_asked_for_and_is_ready_for_typing() -> None:
     def page() -> None:
         async def pick() -> None:
             await TypedPathDialogs().pick_audio_file()
@@ -58,6 +58,12 @@ async def test_the_dialog_names_what_is_asked_for() -> None:
         user.find(marker="audio").click()
 
         await user.should_see("Audio or video file to import")
+        [field] = user.find(marker="path-input").elements
+        assert "autofocus" in field.props  # typing starts at once
+        [ok] = user.find(marker="path-ok").elements
+        cancel = user.find(content="Cancel").elements.pop()
+        assert "no-caps" in ok.props
+        assert "no-caps" in cancel.props
 
 
 @pytest.mark.parametrize("typed", ["", "   "])
@@ -279,26 +285,6 @@ async def test_the_dialog_and_the_typed_path_survive_a_refresh_of_the_area_it_wa
         await user.should_not_see(marker="path-input")
 
     assert answers == [Path("typed path")]
-
-
-async def test_the_path_dialog_starts_in_its_field_and_its_buttons_are_not_in_capitals() -> None:
-    def page() -> None:
-        async def pick() -> None:
-            await TypedPathDialogs().pick_audio_file()
-
-        ui.button("Audio", on_click=pick).mark("audio")
-
-    async with user_simulation(page) as user:
-        await user.open("/")
-        user.find(marker="audio").click()
-        await user.should_see(marker="path-input")
-
-        [field] = user.find(marker="path-input").elements
-        [ok] = user.find(marker="path-ok").elements
-        assert "autofocus" in field.props
-        assert "no-caps" in ok.props
-        cancel = user.find(content="Cancel").elements.pop()
-        assert "no-caps" in cancel.props
 
 
 def test_the_file_dialog_offers_every_common_audio_and_video_type() -> None:
