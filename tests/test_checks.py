@@ -682,15 +682,19 @@ def test_a_stub_of_a_library_that_installs_on_one_os_is_checked_on_that_os_only(
     assert sorted(asked[0]) == checked
 
 
+@pytest.mark.parametrize("before", [None, "elsewhere"])
 def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str | None
 ) -> None:
     library = tmp_path / "lib"
     _repo(library, {"stubbed_demo.py": "def add(first, second):\n    return first + second\n"})
     monkeypatch.syspath_prepend(str(library))
     typings = tmp_path / "typings"
     _repo(typings, {"stubbed_demo.pyi": "def add(first: int, other: int) -> int: ...\n"})
-    before = os.environ.get("MYPYPATH")
+    if before is None:
+        monkeypatch.delenv("MYPYPATH", raising=False)
+    else:
+        monkeypatch.setenv("MYPYPATH", before)
 
     output = stubtest_output(["stubbed_demo"], typings)
 
