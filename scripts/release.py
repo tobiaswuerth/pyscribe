@@ -30,6 +30,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "pyscribe-app"
 TIMEOUT_SECONDS = 30
+USER_AGENT = "pyscribe-release"
+"""GitHub's API refuses requests without a User-Agent (403)."""
 _HEADING = re.compile(r"^## (?P<version>\S+) - (?P<when>\S+)\s*$", re.MULTILINE)
 
 Fetch = Callable[[str, Mapping[str, str]], int]
@@ -91,7 +93,9 @@ def http_status(url: str, headers: Mapping[str, str]) -> int:
     )
     connection = connect(address.netloc, timeout=TIMEOUT_SECONDS)
     try:
-        connection.request("GET", address.path or "/", headers=dict(headers))
+        connection.request(
+            "GET", address.path or "/", headers={"User-Agent": USER_AGENT, **headers}
+        )
         return connection.getresponse().status
     except (OSError, http.client.HTTPException) as error:
         msg = f"Could not reach {url}: {error}"
