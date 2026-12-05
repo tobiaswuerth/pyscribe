@@ -61,7 +61,8 @@ def port_is_free(port: int) -> bool:
 
 def create_controller(settings_path: Path) -> AppController:
     settings_store = SettingsStore(settings_path)
-    store = RunStore(settings_store.load().save_dir)
+    settings = settings_store.load()
+    store = RunStore(settings.save_dir)
     backend = default_backend()
     summarizer = ClaudeCli()
     services = Services(
@@ -75,7 +76,7 @@ def create_controller(settings_path: Path) -> AppController:
         summarizer=summarizer,
         stop_summaries=summarizer.shutdown,
     )
-    controller = AppController(services)
+    controller = AppController(services, settings)
     for run_id in recover_interrupted(store):
         logger.warning("Recording %s was interrupted; its audio up to the crash was kept.", run_id)
     services.jobs.load_existing()

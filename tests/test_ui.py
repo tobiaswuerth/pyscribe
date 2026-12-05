@@ -116,7 +116,7 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
         stop_summaries=lambda: None,
         hub=(hub or FakeHub()).hub(tmp_path / "models"),
     )
-    controller = AppController(services)
+    controller = AppController(services, settings_store.load())
     controller.refresh_devices()
     jobs.start()
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
