@@ -63,6 +63,23 @@ def test_runs_as_isolated_text_generation(monkeypatch: pytest.MonkeyPatch, tmp_p
         ("crash", r"exit code 3.*fatal error"),
     ],
 )
+@pytest.mark.parametrize("key_set", [True, False])
+def test_a_missing_login_says_that_an_api_key_in_the_environment_is_not_used(
+    key_set: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "not_logged_in")
+    if key_set:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")
+    else:
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    with pytest.raises(SummaryError) as raised:
+        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+
+    assert ("ANTHROPIC_API_KEY in the environment is not used" in str(raised.value)) is key_set
+    assert "run `claude` once to log in" in str(raised.value)
+
+
 def test_failures_say_what_happened(mode: str, error: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FAKE_CLAUDE_MODE", mode)
 
