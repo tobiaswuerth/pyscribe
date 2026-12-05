@@ -2952,7 +2952,7 @@ async def test_a_running_job_shows_its_percentage_in_the_list_and_under_the_titl
 def _badge_text(env: Env, run_id: str) -> str:
     badge = env.user.find(marker=f"status:{run_id}").elements.pop()
     assert isinstance(badge, ui.badge)
-    return badge.text
+    return str(badge.text)
 
 
 async def test_an_untitled_recording_does_not_show_its_date_twice(env: Env) -> None:
@@ -2996,3 +2996,23 @@ async def test_a_refused_copy_is_not_reported_as_done(env: Env) -> None:
 
     assert env.user.notify.contains("could not be copied")
     assert not env.user.notify.contains("copied to the clipboard")
+
+
+async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env) -> None:
+    env.user.find(marker=device_marker(MIC.id)).click()
+    await settle()
+    release = threading.Event()
+    env.backend.slow_open = release
+    env.user.find(marker="start").click()
+    await _until(env.backend.opening.is_set, deadline_s=5)
+
+    await env.page.start()  # the second press of a double click
+    await env.page.pause_or_resume()
+    await env.page.stop()
+
+    release.set()
+    await settle()
+    assert env.controller.recorder_status().state is RecorderState.RECORDING
+    assert not env.user.notify.contains("already")
+    env.user.find(marker="stop").click()
+    await settle()
