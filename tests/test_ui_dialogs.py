@@ -160,15 +160,23 @@ async def test_native_dialogs_explain_when_there_is_no_window(
         await NativeDialogs().pick_folder(START)
 
 
-def test_the_clipboard_writes_through_the_browser(monkeypatch: pytest.MonkeyPatch) -> None:
-    written: list[str] = []
-    monkeypatch.setattr(
-        native, "ui", SimpleNamespace(clipboard=SimpleNamespace(write=written.append))
-    )
+@pytest.mark.parametrize("answer", [True, False, None])
+async def test_the_clipboard_reports_what_the_browser_answered(
+    monkeypatch: pytest.MonkeyPatch, *, answer: bool | None
+) -> None:
+    scripts: list[str] = []
 
-    BrowserClipboard().copy("Hallo")
+    async def run_javascript(script: str, **options: float) -> bool | None:
+        assert options["timeout"] >= 1
+        scripts.append(script)
+        return answer
 
-    assert written == ["Hallo"]
+    monkeypatch.setattr(native, "ui", SimpleNamespace(run_javascript=run_javascript))
+
+    copied = await BrowserClipboard().copy('Hallo "Welt"\n')
+
+    assert copied is (answer is True)
+    assert 'writeText("Hallo \\"Welt\\"\\n")' in scripts[0]  # the text travels as a JSON string
 
 
 @pytest.mark.parametrize(

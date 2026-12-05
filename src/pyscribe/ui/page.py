@@ -1077,19 +1077,26 @@ class Page:
         self.detail.refresh()  # the button stops loading even when the summary failed
         await self.refresh_runs()
 
-    def copy_transcript(self, run_id: str) -> None:
+    async def copy_transcript(self, run_id: str) -> None:
         text = self.guard(lambda: self.c.transcript_text(run_id))
         if text is not None:
-            self.copy(text, "Transcript")
+            await self.copy(text, "Transcript")
 
-    def copy_markdown(self, run_id: str) -> None:
+    async def copy_markdown(self, run_id: str) -> None:
         note = self.guard(lambda: self.c.markdown(run_id))
         if note is not None:
-            self.copy(note, "Markdown note")
+            await self.copy(note, "Markdown note")
 
-    def copy(self, text: str, what: str) -> None:
-        self.clipboard.copy(text)
-        self.notify(f"{what} copied to the clipboard.", kind="positive")
+    async def copy(self, text: str, what: str) -> None:
+        if await self.clipboard.copy(text):
+            self.notify(f"{what} copied to the clipboard.", kind="positive")
+        else:
+            self.notify(
+                f"{what} could not be copied: the window refused to use the clipboard. "
+                "Select the text and copy it by hand.",
+                kind="negative",
+                timeout=8000,
+            )
 
     async def browse(self) -> None:
         folder = await self.dialogs.pick_folder(self.c.save_dir)

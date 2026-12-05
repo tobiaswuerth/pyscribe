@@ -19,4 +19,6 @@ class Dialogs(Protocol):
 
 
 class Clipboard(Protocol):
-    def copy(self, text: str) -> None: ...
+    async def copy(self, text: str) -> bool:
+        """Put the text on the clipboard; say whether the browser or the system allowed it."""
+        ...

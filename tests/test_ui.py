@@ -67,9 +67,12 @@ class FakeDialogs:
 @dataclass
 class FakeClipboard:
     texts: list[str] = field(default_factory=list[str])
+    allowed: bool = True
 
-    def copy(self, text: str) -> None:
-        self.texts.append(text)
+    async def copy(self, text: str) -> bool:
+        if self.allowed:
+            self.texts.append(text)
+        return self.allowed
 
 
 @dataclass
@@ -2982,3 +2985,14 @@ def test_the_graphics_card_is_not_offered_where_it_can_never_work(
     monkeypatch.setattr(sys, "platform", platform)
 
     assert set(device_choices(current)) == offered
+
+
+async def test_a_refused_copy_is_not_reported_as_done(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+    env.clipboard.allowed = False
+
+    env.user.find(marker=f"copy:{run_id}").click()
+    await settle()
+
+    assert env.user.notify.contains("could not be copied")
+    assert not env.user.notify.contains("copied to the clipboard")
