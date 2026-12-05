@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import re
 import socket
@@ -19,7 +20,8 @@ from pyscribe import app as app_module
 from pyscribe.app import local_now, main
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.runs import RecordingState, RunInfo
-from pyscribe.storage.instance import hold_instance_lock
+from pyscribe.domain.transcription import ComputeDevice
+from pyscribe.storage.instance import AlreadyRunningError, hold_folder_lock, hold_instance_lock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.summary.claude_cli import SummaryError
@@ -57,6 +59,20 @@ def test_damaged_settings_exit_with_an_explanation(
     error = capsys.readouterr().err
     assert str(settings) in error
     assert "delete it" in error
+
+
+def test_a_second_pyscribe_on_the_same_save_folder_exits_with_an_explanation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Even with its own settings file: it would mark the first one's work as interrupted."""
+    runs = tmp_path / "runs"
+    SettingsStore(tmp_path / "other.json").save(Settings(save_dir=runs))
+
+    with hold_folder_lock(runs), pytest.raises(SystemExit) as exited:
+        main(["--settings", str(tmp_path / "other.json")])
+
+    assert exited.value.code == 1
+    assert f"Another PyScribe already uses the folder {runs}" in capsys.readouterr().err
 
 
 @dataclass
@@ -286,6 +302,36 @@ def test_the_page_gets_the_controller_of_the_saved_settings(launch: Launch, tmp_
 
     assert launch.controller.save_dir == tmp_path / "runs"
     assert [d.id for d in launch.controller.devices] == [MIC.id]
+
+
+def test_the_first_start_chooses_the_device_this_computer_can_use(
+    launch: Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launch.settings.write_text(json.dumps({"save_dir": str(launch.settings.parent / "runs")}))
+    monkeypatch.setattr(app_module, "default_device", lambda: ComputeDevice.CPU)
+
+    launch.start()
+
+    assert launch.controller.transcription.options.device is ComputeDevice.CPU
+
+
+def test_a_stored_device_is_kept(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(app_module, "default_device", lambda: ComputeDevice.CPU)
+
+    launch.start()
+
+    assert launch.controller.transcription.options.device is ComputeDevice.CUDA
+
+
+def test_closing_the_app_frees_the_save_folder(launch: Launch) -> None:
+    launch.start()
+    with pytest.raises(AlreadyRunningError):
+        hold_folder_lock(launch.controller.save_dir)
+
+    for handler in launch.shutdown_handlers:
+        handler()
+
+    hold_folder_lock(launch.controller.save_dir).close()
 
 
 def test_closing_the_app_ends_a_running_summary(launch: Launch) -> None:

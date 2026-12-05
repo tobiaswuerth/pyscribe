@@ -16,8 +16,9 @@ from pyscribe.audio.importer import recover_interrupted
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
+from pyscribe.engine.hardware import default_device
 from pyscribe.jobs.manager import JobManager
-from pyscribe.storage.instance import AlreadyRunningError, hold_instance_lock
+from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_instance_lock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import SettingsError, SettingsStore, default_settings_path
 from pyscribe.summary.claude_cli import ClaudeCli
@@ -93,8 +94,13 @@ def port_is_free(port: int) -> bool:
 
 
 def create_controller(settings_path: Path) -> AppController:
-    settings_store = SettingsStore(settings_path)
+    """Build the app on the saved settings.
+
+    Raises AlreadyRunningError if another PyScribe records into their save folder.
+    """
+    settings_store = SettingsStore(settings_path, default_device=default_device())
     settings = settings_store.load()
+    folder_lock = FolderLock(settings.save_dir)
     store = RunStore(settings.save_dir)
     backend = default_backend()
     summarizer = ClaudeCli()
@@ -108,6 +114,7 @@ def create_controller(settings_path: Path) -> AppController:
         now=local_now,
         summarizer=summarizer,
         stop_summaries=summarizer.shutdown,
+        folder_lock=folder_lock,
     )
     controller = AppController(services, settings)
     for run_id in recover_interrupted(store):
@@ -159,7 +166,7 @@ def main(argv: list[str] | None = None) -> None:
             parser.exit(1, PORT_BUSY.format(port=port))
         try:
             controller = create_controller(args.settings)
-        except SettingsError as error:
+        except (SettingsError, AlreadyRunningError) as error:
             parser.exit(1, f"{error}\n")
         _serve(controller, args.mode, port)
 

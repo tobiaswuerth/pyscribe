@@ -9,6 +9,8 @@ releases the lock when the process ends, even after a crash, so a leftover file 
 """
 
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib import import_module
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -81,3 +83,33 @@ def hold_folder_lock(save_dir: Path) -> BinaryIO:
         f"Another PyScribe already uses the folder {save_dir}. Close it, or choose another folder."
     )
     return hold_lock(save_dir / FOLDER_LOCK, already_running=message)
+
+
+class FolderLock:
+    """The lock of the save folder this process records into, which follows a change of folder."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self._handle = hold_folder_lock(folder)
+
+    @contextmanager
+    def moving(self, folder: Path) -> Iterator[None]:
+        """Lock `folder` for the change made in the block, then free the old folder.
+
+        Raises AlreadyRunningError, before the block runs, if another PyScribe uses `folder`. If
+        the block fails, the new folder is freed and the old one stays locked.
+        """
+        if folder == self.folder:
+            yield
+            return
+        handle = hold_folder_lock(folder)
+        try:
+            yield
+        except BaseException:
+            handle.close()
+            raise
+        self._handle.close()
+        self._handle, self.folder = handle, folder
+
+    def close(self) -> None:
+        self._handle.close()

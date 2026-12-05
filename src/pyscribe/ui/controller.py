@@ -42,6 +42,7 @@ from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL, Access, Huggi
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.storage.instance import AlreadyRunningError, FolderLock
 from pyscribe.storage.runs import (
     NOTES_FILE,
     TRANSCRIPT_JSON,
@@ -86,6 +87,8 @@ class Services:
     summarizer: Summarizer
     stop_summaries: Callable[[], None]
     """Ends the summary that is running, so the app can close without waiting for Claude."""
+    folder_lock: FolderLock
+    """Holds the save folder, so that no other PyScribe records into it."""
     local_runner: Callable[[], Runner] = LocalRunner
     hub: HuggingFace = field(default_factory=HuggingFace)
 
@@ -171,7 +174,10 @@ class AppController:
             self._s.monitor.watch(self.devices)
 
     def levels(self) -> dict[str, float]:
-        """Live meter level 0..1 of every device, recording or not; revives stopped meters."""
+        """Live meter level 0..1 of every device, selected or not; revives stopped meters.
+
+        Seeing which device is active makes the right one easy to pick.
+        """
         self._s.monitor.revive()
         return self._s.monitor.levels()
 
@@ -265,7 +271,11 @@ class AppController:
             msg = f"{folder} is not an existing folder. Create it first or choose another one."
             raise ValueError(msg)
         # Saved first, so a failed write leaves recordings going where the UI says they go.
-        self._save(self.settings.model_copy(update={"save_dir": folder}))
+        try:
+            with self._s.folder_lock.moving(folder):
+                self._save(self.settings.model_copy(update={"save_dir": folder}))
+        except AlreadyRunningError as error:
+            raise ValueError(str(error)) from error
         self._s.store.root = folder
         self._s.jobs.load_existing()
         self._changed()
@@ -560,7 +570,7 @@ class AppController:
         return saved
 
     def shutdown(self) -> None:
-        """End a running summary and save the recording, then release devices and stop jobs.
+        """End a running summary, save the recording, release devices, stop jobs, free the folder.
 
         Whatever fails on the way, the rest still happens.
         """
@@ -568,6 +578,7 @@ class AppController:
             self._s.stop_summaries()
         finally:
             with ExitStack() as cleanup:
+                cleanup.callback(self._s.folder_lock.close)
                 cleanup.callback(self._s.jobs.shutdown)
                 cleanup.callback(self._s.monitor.close)
                 if self._s.recorder.status().state is not RecorderState.IDLE:

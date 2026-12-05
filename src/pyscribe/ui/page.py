@@ -126,6 +126,8 @@ class Page:
         self._lost_reported: frozenset[str] = frozenset()
         self._reasons_reported: dict[str, str] = {}
         self._error_reported: str | None = None
+        self._silent_reported: frozenset[str] = frozenset()
+        self._notice_reported: str | None = None
         self._confirmed: Callable[[], None] | None = None
         self._busy = asyncio.Lock()
         """Held while a slow recorder call runs off the event loop; the buttons wait for it."""
@@ -1194,6 +1196,20 @@ class Page:
             if self._reasons_reported.get(device_id) != reason:
                 self.notify(reason, kind="warning", timeout=0, close_button="OK")
         self._reasons_reported = dict(status.lost_reasons)
+        for device in self.c.devices:
+            if device.id in status.silent - self._silent_reported:
+                self.notify(
+                    f"Nothing has played on {device.name} for a minute. On a call, the call may "
+                    "use another output of the same headset (Bluetooth hands-free): select that "
+                    "one too.",
+                    kind="warning",
+                    timeout=15000,
+                    close_button="OK",
+                )
+        self._silent_reported = status.silent
+        if status.notice is not None and status.notice != self._notice_reported:
+            self.notify(status.notice, kind="warning", timeout=0, close_button="OK")
+        self._notice_reported = status.notice
         if status.error is not None and status.error != self._error_reported:
             self.notify(status.error, kind="negative", timeout=0, close_button="OK")
         self._error_reported = status.error

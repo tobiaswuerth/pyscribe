@@ -38,6 +38,7 @@ from pyscribe.domain.transcription import PRESETS, ComputeDevice, preset
 from pyscribe.engine.hub import Access
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.storage.instance import FolderLock
 from pyscribe.storage.runs import INFO_FILE, RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.summary.claude_cli import Notes
@@ -103,6 +104,7 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
     recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, run_loop=False)
     jobs = JobManager(store, now=lambda: NOW)
     summarizer = FakeSummarizer()
+    folder_lock = FolderLock(tmp_path / "runs")
 
     def runner() -> Runner:
         return LocalRunner(target)
@@ -119,6 +121,7 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
         summarizer=summarizer,
         stop_summaries=lambda: None,
         hub=(hub or FakeHub()).hub(tmp_path / "models"),
+        folder_lock=folder_lock,
     )
     controller = AppController(services, settings_store.load())
     controller.refresh_devices()
@@ -148,6 +151,7 @@ async def _env(tmp_path: Path, target: str, hub: FakeHub | None = None) -> Async
             )
     finally:
         jobs.shutdown()
+        folder_lock.close()
 
 
 @pytest.fixture
@@ -3016,3 +3020,47 @@ async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env
     assert not env.user.notify.contains("already")
     env.user.find(marker="stop").click()
     await settle()
+
+
+async def test_a_speaker_that_plays_nothing_is_reported_once_per_silence(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status = [RecorderStatus(state=RecorderState.IDLE)]
+    monkeypatch.setattr(env.controller, "recorder_status", lambda: status[0])
+    assert env.user.client
+    client = env.user.client
+
+    async def tick_with(silent: frozenset[str]) -> None:
+        status[0] = RecorderStatus(
+            state=RecorderState.RECORDING,
+            run_id="2026-11-26_09-30-00",
+            devices=frozenset({SPEAKERS.id}),
+            silent=silent,
+        )
+        with client:
+            await env.page.tick()
+
+    def reports() -> int:
+        return sum("Nothing has played on Speakers B" in m for m in env.user.notify.messages)
+
+    await tick_with(frozenset({SPEAKERS.id}))
+    await tick_with(frozenset({SPEAKERS.id}))
+    assert reports() == 1
+    await tick_with(frozenset())
+    await tick_with(frozenset({SPEAKERS.id}))
+
+    assert reports() == 2
+
+
+async def test_a_recording_that_paused_by_itself_says_why_once(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notice = "The computer was asleep for 42 minutes, so the recording was paused."
+    status = RecorderStatus(state=RecorderState.PAUSED, run_id="2026-11-26_09-30-00", notice=notice)
+    monkeypatch.setattr(env.controller, "recorder_status", lambda: status)
+    assert env.user.client
+    with env.user.client:
+        await env.page.tick()
+        await env.page.tick()
+
+    assert sum(notice in m for m in env.user.notify.messages) == 1

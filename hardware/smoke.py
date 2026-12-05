@@ -45,6 +45,7 @@ from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.storage.instance import FolderLock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore, TranscriptionSettings
 from pyscribe.summary.claude_cli import ClaudeCli
@@ -96,9 +97,11 @@ class Smoke:
     store: RunStore = field(init=False)
     jobs: JobManager = field(init=False)
     run_id: str = field(init=False)
+    folder_lock: FolderLock = field(init=False)
 
     def __post_init__(self) -> None:
         self.store = RunStore(self.root / "runs")
+        self.folder_lock = FolderLock(self.store.root)
         self.jobs = JobManager(self.store, now=now)
         self.jobs.start()
         self.run_id = import_audio(self.store, self.dialog("de"), now()).id
@@ -124,7 +127,9 @@ class Smoke:
                 now=now,
                 summarizer=summarizer,
                 stop_summaries=summarizer.shutdown,
-            )
+                folder_lock=self.folder_lock,
+            ),
+            settings,
         )
 
     def dialog(self, language: str) -> Path:

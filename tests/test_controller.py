@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pytest
@@ -32,6 +33,7 @@ from pyscribe.engine.hub import Access
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner
+from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_folder_lock
 from pyscribe.storage.runs import RunStore, RunStoreError
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.summary.claude_cli import ClaudeCli, Notes, SummaryError
@@ -56,6 +58,7 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
     store = RunStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC])
     jobs = JobManager(store, now=lambda: NOW)
+    folder_lock = FolderLock(tmp_path / "runs")
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend, clock=clock),
@@ -69,11 +72,13 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
         summarizer=FakeSummarizer(),
         stop_summaries=lambda: None,
         hub=FakeHub().hub(tmp_path / "models"),
+        folder_lock=folder_lock,
     )
     controller = AppController(services, settings_store.load())
     controller.refresh_devices()
     yield controller
     jobs.shutdown()
+    folder_lock.close()
 
 
 def test_store_follows_the_saved_folder(controller: AppController, tmp_path: Path) -> None:
@@ -228,6 +233,46 @@ def test_save_folder_that_cannot_be_saved_changes_nothing(
 
     assert controller.save_dir == tmp_path / "runs"
     assert controller.run_dir("2026-11-26_09-30-00").parent == tmp_path / "runs"
+
+
+def test_a_folder_another_pyscribe_uses_is_refused(
+    controller: AppController, tmp_path: Path
+) -> None:
+    taken = tmp_path / "taken"
+    taken.mkdir()
+    other = hold_folder_lock(taken)
+
+    with pytest.raises(ValueError, match="Another PyScribe already uses the folder"):
+        controller.set_save_dir(taken)
+
+    assert controller.save_dir == tmp_path / "runs"
+    assert controller._s.settings_store.load().save_dir == tmp_path / "runs"
+    other.close()
+
+
+def test_the_lock_follows_the_folder(controller: AppController, tmp_path: Path) -> None:
+    (tmp_path / "new").mkdir()
+
+    controller.set_save_dir(tmp_path / "new")
+
+    hold_folder_lock(tmp_path / "runs").close()  # the old folder is free for another PyScribe
+    with pytest.raises(AlreadyRunningError):
+        hold_folder_lock((tmp_path / "new").resolve())
+
+
+def test_every_device_is_metered_whether_selected_or_not(controller: AppController) -> None:
+    """Seeing which device is active helps choosing the right one to record."""
+    backend = cast("FakeBackend", controller._s.backend)
+    backend.devices.append(SPEAKERS)
+    controller.refresh_devices()
+
+    def metered() -> set[str]:
+        return {s.device.id for s in backend.opened if s.active}
+
+    assert metered() == {MIC.id, SPEAKERS.id}
+    controller.toggle_device(SPEAKERS.id)
+    controller.toggle_device(MIC.id)
+    assert metered() == {MIC.id, SPEAKERS.id}
 
 
 def test_only_present_devices_can_be_recorded(controller: AppController) -> None:
@@ -675,10 +720,10 @@ def test_levels_reopen_a_meter_whose_device_came_back(
     dropped.active = False  # unplugged, or reset by a call app
     clock.advance(RECONNECT_EVERY_S)
 
-    controller.levels()
+    controller.levels()  # the meter reopens on its own thread, so the UI tick never waits
 
+    wait_until(lambda: backend.streams[MIC.id] is not dropped)
     assert dropped.closed
-    assert backend.streams[MIC.id] is not dropped
     assert backend.streams[MIC.id].active
 
 

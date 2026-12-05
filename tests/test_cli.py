@@ -10,15 +10,17 @@ from pyscribe import app
 from pyscribe.worker import server
 
 
-@pytest.mark.parametrize("main", [app.main, server.main], ids=["pyscribe", "pyscribe-worker"])
-def test_the_commands_report_the_installed_version(
-    main: Callable[[list[str]], None], capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("main", "name"), [(app.main, "pyscribe"), (server.main, "pyscribe-worker")]
+)
+def test_the_commands_report_their_name_and_the_installed_version(
+    main: Callable[[list[str]], None], name: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as exited:
         main(["--version"])
 
     assert exited.value.code == 0
-    assert capsys.readouterr().out.split() == ["pyscribe", version("pyscribe-app")]
+    assert capsys.readouterr().out.split() == [name, version("pyscribe-app")]
 
 
 def test_python_dash_m_pyscribe_runs_the_command(
