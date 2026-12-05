@@ -71,7 +71,7 @@ def test_a_tap_delivers_mono_blocks_stamped_by_the_clock(monkeypatch: pytest.Mon
 
 @pytest.mark.parametrize(
     "fmt",
-    [FakeTapFormat(is_float=False), FakeTapFormat(bits=16), FakeTapFormat(rate=44_100.0)],
+    [FakeTapFormat(is_float=False), FakeTapFormat(bits=16)],
 )
 def test_a_buffer_in_an_unexpected_format_is_dropped_and_reported_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fmt: FakeTapFormat
@@ -99,17 +99,44 @@ def test_a_tap_reopened_after_a_format_change_follows_the_rate_the_device_has_no
     backend = _backend(monkeypatch, tap, FakeClock(), world)
     blocks: list[list[float]] = []
     device = backend.list_devices()[0]
-    stale = backend.open_stream(device, lambda *_: None)
-    tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, FakeTapFormat(rate=44_100.0)))
-    assert not is_active(stale)
 
     world.devices[1]["default_samplerate"] = 44_100.0  # the speakers were switched to 44.1 kHz
     [now] = [d for d in backend.list_devices() if d.name == device.name]
     backend.open_stream(now, lambda block, _t: blocks.append(block.tolist()))
-    tap.sessions[1].on_buffer(FakeTapBuffer(_STEREO, FakeTapFormat(rate=44_100.0)))
+    tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, FakeTapFormat(rate=44_100.0)))
 
     assert now.sample_rate == 44_100
     assert blocks == [[0.5, 0.25]]
+
+
+def _long_buffer(rate: float, frames: int = 960) -> FakeTapBuffer:
+    return FakeTapBuffer(np.full((frames, 2), 0.25, dtype=np.float32), FakeTapFormat(rate=rate))
+
+
+def test_a_tap_whose_device_changed_rate_keeps_delivering_at_the_rate_of_its_track(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    tap = FakeCatapWorld()
+    backend = _backend(monkeypatch, tap, FakeClock())
+    blocks: list[int] = []
+    stream = backend.open_stream(
+        backend.list_devices()[0], lambda block, _t: blocks.append(len(block))
+    )
+    on_buffer = tap.sessions[0].on_buffer
+
+    with caplog.at_level(logging.WARNING):
+        on_buffer(_long_buffer(48_000.0))
+        on_buffer(_long_buffer(24_000.0))  # a headset dropped to its call profile
+        on_buffer(_long_buffer(24_000.0))
+        on_buffer(_long_buffer(48_000.0))
+        on_buffer(_long_buffer(48_000.0))
+
+    assert is_active(stream)  # not lost, so there is no reopening every two seconds
+    assert sum(blocks[1:3]) == pytest.approx(2 * 960 * 2, abs=2)  # 24 kHz audio at 48 kHz
+    assert blocks[0] == blocks[3] == blocks[4] == 960
+    assert [r.getMessage() for r in caplog.records] == [
+        "Fixture Speaker now runs at 24000 Hz; its track keeps 48000 Hz, so the audio is converted"
+    ]
 
 
 @pytest.mark.parametrize("failure", ["fail_record", "fail_start"])

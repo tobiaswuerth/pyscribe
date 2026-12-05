@@ -3,16 +3,19 @@ import os
 import shutil
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 import soundfile as sf
 from fake_core import CrashingBackend
 from fakes import (
     FakeBackend,
     FakeClock,
+    FakeStream,
     FullDiskWriter,
     make_device,
     returns_within,
@@ -20,9 +23,9 @@ from fakes import (
 )
 
 from pyscribe.audio import recorder as recorder_module
-from pyscribe.audio.backend import RECONNECT_EVERY_S
-from pyscribe.audio.recorder import GAP_SETTLE_S, LOST_AFTER_S, Recorder
-from pyscribe.domain.devices import DeviceKind, RecorderState
+from pyscribe.audio.backend import RECONNECT_EVERY_S, BlockCallback
+from pyscribe.audio.recorder import GAP_SETTLE_S, LOST_AFTER_S, SILENT_AFTER_S, Recorder
+from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackKind
 from pyscribe.storage.runs import RunStore
@@ -237,19 +240,42 @@ def test_invalid_actions_are_rejected(
     recorder.stop()
 
 
-def test_failed_open_closes_streams_already_opened(
+def test_a_start_where_no_device_opens_fails_and_leaves_nothing_behind(
     env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
 ) -> None:
-    recorder, backend, _, _ = env
+    recorder, backend, _, store = env
     mic, out = backend.devices
-    backend.fail_open.add(out.id)
+    backend.fail_open.update({mic.id, out.id})
 
     with pytest.raises(OSError, match="busy"):
         recorder.start([mic, out])
 
     assert recorder.status().state is RecorderState.IDLE
-    assert not backend.streams[mic.id].active
-    assert store_is_empty(env[3])
+    assert store_is_empty(store)
+
+
+def test_a_device_that_cannot_be_opened_at_start_is_lost_and_recorded_once_it_opens(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, store = env
+    mic, out = backend.devices
+    backend.fail_open.add(mic.id)
+
+    run_id = recorder.start([mic, out])  # the headset was unplugged since the last refresh
+
+    status = recorder.status()
+    assert status.devices == {mic.id, out.id}
+    assert status.lost == {mic.id}
+    assert "busy" in status.lost_reasons[mic.id]
+    backend.fail_open.clear()
+    clock.advance(RECONNECT_EVERY_S)
+    recorder.pump()
+    backend.emit(mic.id, 0.5, at=clock.now())
+    recorder.pump()
+    assert recorder.status().lost == frozenset()
+    info = recorder.stop()
+    assert [t.label for t in info.tracks] == ["Mic", "System"]
+    assert len(_frames(store, run_id, info.tracks[0].file)) == round(info.duration_s * RATE)
 
 
 def store_is_empty(store: RunStore) -> bool:
@@ -729,6 +755,145 @@ def test_a_device_that_returns_at_another_rate_is_lost_and_the_reason_is_reporte
     assert len(_frames(store, run_id, info.tracks[0].file)) == round(info.duration_s * RATE)
 
 
+def test_a_speaker_that_plays_nothing_for_a_minute_is_reported_silent(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, _ = env
+    mic, out = backend.devices
+    recorder.start([mic, out])
+
+    def listen(seconds: int) -> None:
+        for _ in range(seconds):
+            clock.advance(1.0)
+            backend.emit(mic.id, 1.0, at=clock.now())  # a quiet room is not a finding
+            recorder.pump()
+
+    listen(int(SILENT_AFTER_S) - 1)
+    assert recorder.status().silent == frozenset()
+
+    listen(2)
+    assert recorder.status().silent == {out.id}
+
+    recorder.pause()
+    assert recorder.status().silent == frozenset()
+    recorder.resume()
+    backend.emit(out.id, 0.1, at=clock.now())  # something plays
+    recorder.pump()
+    assert recorder.status().silent == frozenset()
+    backend.emit(out.id, 0.1, at=clock.now(), value=0.0)  # digital silence is not sound
+    listen(int(SILENT_AFTER_S) + 1)
+    assert recorder.status().silent == {out.id}
+    recorder.stop()
+
+
+def test_a_computer_that_slept_during_the_recording_pauses_it_instead_of_recording_the_sleep(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, store = env
+    mic, out = backend.devices
+    run_id = recorder.start([mic, out])
+    for _ in range(10):
+        clock.advance(0.1)
+        backend.emit(mic.id, 0.1, at=clock.now())
+        recorder.pump()
+
+    clock.advance(8 * 3600)  # the lid was closed; this clock kept counting
+    recorder.pump()
+
+    status = recorder.status()
+    assert status.state is RecorderState.PAUSED
+    assert status.elapsed_s == pytest.approx(1.0)
+    assert status.notice is not None
+    assert "asleep" in status.notice
+    recorder.resume()
+    assert recorder.status().notice is None
+    for _ in range(10):
+        clock.advance(0.1)
+        backend.emit(mic.id, 0.1, at=clock.now())
+        recorder.pump()
+    info = recorder.stop()
+
+    assert info.duration_s == pytest.approx(2.0)
+    for track in info.tracks:
+        assert len(_frames(store, run_id, track.file)) == pytest.approx(2000, abs=50)
+
+
+def test_a_stalled_process_whose_devices_kept_delivering_is_not_paused(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, _ = env
+    mic = backend.devices[0]
+    recorder.start([mic])
+
+    for _ in range(600):  # the pump thread starved for a minute; the callbacks did not
+        clock.advance(0.1)
+        backend.emit(mic.id, 0.1, at=clock.now())
+    recorder.pump()
+
+    assert recorder.status().state is RecorderState.RECORDING
+    assert recorder.status().elapsed_s == pytest.approx(60.0)
+    recorder.stop()
+
+
+def test_a_slow_start_is_not_taken_for_a_sleep(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, _ = env
+    mic = backend.devices[0]
+    backend.slow_open = release = threading.Event()
+    starter = threading.Thread(target=lambda: recorder.start([mic]), daemon=True)
+    starter.start()
+    assert backend.opening.wait(5)
+    clock.advance(60.0)  # a permission prompt that took a minute
+    release.set()
+    starter.join(5)
+
+    recorder.pump()
+
+    assert recorder.status().state is RecorderState.RECORDING
+    recorder.stop()
+
+
+def test_a_listed_device_that_cannot_be_opened_again_says_why_once(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore], caplog: pytest.LogCaptureFixture
+) -> None:
+    recorder, backend, clock, _ = env
+    mic = backend.devices[0]
+    recorder.start([mic])
+    backend.streams[mic.id].active = False
+    backend.fail_open.add(mic.id)  # as WASAPI refuses a rate the device no longer has
+
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            clock.advance(RECONNECT_EVERY_S)
+            recorder.pump()
+
+    assert (
+        "is present but cannot be opened: Device Mic A is busy"
+        in (recorder.status().lost_reasons[mic.id])
+    )
+    assert len(caplog.records) == 1
+    recorder.stop()
+
+
+def test_a_device_that_is_not_listed_any_more_is_just_unplugged(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, _ = env
+    mic = backend.devices[0]
+    recorder.start([mic])
+    backend.streams[mic.id].active = False
+    backend.fail_open.add(mic.id)
+    backend.devices.clear()
+
+    clock.advance(RECONNECT_EVERY_S)
+    recorder.pump()
+
+    assert recorder.status().lost == {mic.id}
+    assert recorder.status().lost_reasons == {}
+    recorder.stop()
+
+
 def test_status_does_not_wait_for_a_device_that_is_being_reopened(
     env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
 ) -> None:
@@ -898,7 +1063,7 @@ def test_a_recording_can_start_after_a_start_that_failed(
 ) -> None:
     recorder, backend, _, _ = env
     mic, out = backend.devices
-    backend.fail_open.add(out.id)
+    backend.fail_open.update({mic.id, out.id})
     with pytest.raises(OSError, match="busy"):
         recorder.start([mic, out])
     backend.fail_open.clear()
@@ -964,6 +1129,222 @@ def test_a_gap_of_a_single_frame_is_padded(
     info = recorder.stop()
 
     assert len(_frames(store, run_id, info.tracks[0].file)) == 1000
+
+
+def _count_frames_written(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Make the recorder's audio files report the size of every write, and return that list."""
+    writes: list[int] = []
+
+    class CountingFile(sf.SoundFile):
+        def write(self, data: npt.ArrayLike) -> None:
+            writes.append(len(np.asarray(data)))
+            super().write(data)
+
+    monkeypatch.setattr(sf, "SoundFile", CountingFile)
+    return writes
+
+
+def test_a_speaker_that_stays_silent_for_hours_is_padded_a_little_at_a_time(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorder, backend, clock, store = env
+    out = backend.devices[1]
+    writes = _count_frames_written(monkeypatch)
+    run_id = recorder.start([out])
+
+    for _ in range(3600):  # one hour of nothing playing, pumped once a second
+        clock.advance(1.0)
+        recorder.pump()
+
+    pumped = list(writes)
+    info = recorder.stop()
+
+    assert max(pumped) <= RATE * 1.5  # no pump writes more than the time since the last
+    assert sum(pumped) >= (3600 - recorder_module.QUIET_PAD_LAG_S - 1) * RATE
+    assert max(writes) <= (recorder_module.QUIET_PAD_LAG_S + 1) * RATE  # Stop pads only the lag
+    assert len(_frames(store, run_id, info.tracks[0].file)) == 3600 * RATE
+
+
+@dataclass
+class _SlowCloseStream(FakeStream):
+    """A stream whose device takes seconds to release, as a Pulse or Bluetooth device can."""
+
+    closing: threading.Event = field(default_factory=threading.Event)
+    release: threading.Event = field(default_factory=threading.Event)
+
+    def close(self) -> None:
+        self.closing.set()
+        assert self.release.wait(10), "the test never let the close finish"
+        super().close()
+
+
+@dataclass
+class _SlowCloseBackend(FakeBackend):
+    closing: threading.Event = field(default_factory=threading.Event)
+    release: threading.Event = field(default_factory=threading.Event)
+
+    def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
+        stream = _SlowCloseStream(device, on_block, closing=self.closing, release=self.release)
+        with self.lock:
+            self.streams[device.id] = stream
+            self.opened.append(stream)
+        return stream
+
+
+def _slow_close_recorder(tmp_path: Path) -> tuple[Recorder, _SlowCloseBackend, FakeClock]:
+    mic = make_device("Mic A", DeviceKind.INPUT, RATE)
+    backend = _SlowCloseBackend(devices=[mic])
+    clock = FakeClock()
+    recorder = Recorder(
+        backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW, run_loop=False
+    )
+    return recorder, backend, clock
+
+
+def _in_background(function: Callable[[], object]) -> threading.Thread:
+    thread = threading.Thread(target=function, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_status_does_not_wait_for_stop_to_close_the_streams(tmp_path: Path) -> None:
+    recorder, backend, _ = _slow_close_recorder(tmp_path)
+    recorder.start(backend.devices)
+    stopper = _in_background(recorder.stop)
+    try:
+        assert backend.closing.wait(5)
+
+        assert returns_within(recorder.status)
+        assert recorder.status().state is RecorderState.RECORDING
+    finally:
+        backend.release.set()
+        stopper.join(5)
+
+    assert recorder.status().state is RecorderState.IDLE
+
+
+def test_status_does_not_wait_for_a_removed_device_to_close(tmp_path: Path) -> None:
+    recorder, backend, _ = _slow_close_recorder(tmp_path)
+    recorder.start(backend.devices)
+    remover = _in_background(lambda: recorder.remove_device(backend.devices[0].id))
+    try:
+        assert backend.closing.wait(5)
+
+        assert returns_within(recorder.status)
+    finally:
+        backend.release.set()
+        remover.join(5)
+
+    assert recorder.status().devices == frozenset()
+    recorder.stop()
+
+
+def test_a_recording_stopped_while_a_device_is_being_removed_ends_once_and_the_removal_is_a_no_op(
+    tmp_path: Path,
+) -> None:
+    recorder, backend, _ = _slow_close_recorder(tmp_path)
+    recorder.start(backend.devices)
+    remover = _in_background(lambda: recorder.remove_device(backend.devices[0].id))
+    try:
+        assert backend.closing.wait(5)
+
+        info = (
+            recorder.stop()
+        )  # the removal still holds the stream, so this does not close it again
+    finally:
+        backend.release.set()
+        remover.join(5)
+
+    assert info.state is RecordingState.COMPLETE
+    assert not remover.is_alive()
+    assert recorder.status().state is RecorderState.IDLE
+
+
+def test_status_does_not_wait_for_the_streams_of_a_recording_that_failed(tmp_path: Path) -> None:
+    recorder, backend, clock = _slow_close_recorder(tmp_path)
+    mic = backend.devices[0]
+    recorder.start([mic])
+    session = recorder._session
+    assert session is not None
+    session.tracks[0].writer.close()
+    session.tracks[0].writer = FullDiskWriter()
+    clock.advance(1.0)
+    backend.emit(mic.id, 1.0, at=clock.now())
+    pumper = _in_background(recorder.pump)
+    try:
+        assert backend.closing.wait(5)
+
+        assert returns_within(recorder.status)
+        assert "No space left" in (recorder.status().error or "")
+    finally:
+        backend.release.set()
+        pumper.join(5)
+    recorder.stop()
+
+
+def test_stopping_twice_at_once_stops_once_and_refuses_the_other(tmp_path: Path) -> None:
+    recorder, backend, _ = _slow_close_recorder(tmp_path)
+    recorder.start(backend.devices)
+    results: list[object] = []
+
+    def stop() -> None:
+        try:
+            results.append(recorder.stop())
+        except InvalidTransitionError as error:
+            results.append(error)
+
+    stoppers = [_in_background(stop), _in_background(stop)]
+    try:
+        assert backend.closing.wait(5)
+    finally:
+        backend.release.set()
+        for stopper in stoppers:
+            stopper.join(5)
+
+    assert sorted(type(r).__name__ for r in results) == ["InvalidTransitionError", "RunInfo"]
+
+
+def test_a_device_cannot_be_added_once_stop_has_begun(tmp_path: Path) -> None:
+    recorder, backend, _ = _slow_close_recorder(tmp_path)
+    recorder.start(backend.devices)
+    stopper = _in_background(recorder.stop)
+    try:
+        assert backend.closing.wait(5)
+
+        with pytest.raises(InvalidTransitionError, match="No recording"):
+            recorder.add_device(make_device("Mic C", DeviceKind.INPUT, RATE))
+    finally:
+        backend.release.set()
+        stopper.join(5)
+
+
+def test_a_pump_still_reopening_a_device_does_not_outlive_its_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recorder_module, "PUMP_INTERVAL_S", 0.001)
+    monkeypatch.setattr(recorder_module, "PUMP_JOIN_S", 0.05)
+    mic = make_device("Mic A", DeviceKind.INPUT, RATE)
+    backend = FakeBackend(devices=[mic])
+    clock = FakeClock()
+    recorder = Recorder(backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW)
+    recorder.start([mic])
+    backend.streams[mic.id].active = False
+    backend.slow_open = release = threading.Event()
+    clock.advance(RECONNECT_EVERY_S)
+    try:
+        assert backend.opening.wait(5)  # the loop is inside the reopen
+        recorder.stop()  # gives up waiting for it
+    finally:
+        release.set()
+
+    recorder.start([mic])
+
+    def pumps() -> list[threading.Thread]:
+        return [t for t in threading.enumerate() if t.name == "recorder"]
+
+    wait_until(lambda: len(pumps()) == 1)
+    recorder.stop()
+    wait_until(lambda: not pumps())
 
 
 def _reopen_in_flight(

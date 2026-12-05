@@ -12,7 +12,7 @@ import sounddevice as sd
 from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock, device_errors
 from pyscribe.audio.mixdown import downmix
 from pyscribe.audio.owned import OwnedStream
-from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
+from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id, distinct_ids
 
 _BUFFER_S = 0.02
 
@@ -52,7 +52,11 @@ class PortAudioBackend:
                 dtype="float32",
                 callback=callback,
             )
-            stream.start()
+            try:
+                stream.start()
+            except BaseException:
+                stream.close(ignore_errors=True)
+                raise
             self._open_streams += 1
 
         def shut() -> None:
@@ -90,4 +94,4 @@ def _scan() -> list[tuple[AudioDevice, int]]:
             channels=channels,
         )
         found.append((device, index))
-    return found
+    return distinct_ids(found)

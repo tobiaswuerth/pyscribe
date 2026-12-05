@@ -46,6 +46,21 @@ def test_microphones_and_monitors_are_listed_at_the_server_rate(
     ]
 
 
+def test_two_sources_with_the_same_name_are_two_devices_that_open_separately(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sources = [FakeSource("USB Mic", channels=1), FakeSource("USB Mic", channels=1)]
+    backend = _backend(monkeypatch, sources)
+
+    first, second = backend.list_devices()
+    stream = backend.open_stream(second, lambda *_: None)
+    wait_until(lambda: bool(sources[1].recorder_args))
+    stream.close()
+
+    assert (first.id, second.id) == ("input:USB Mic", "input:USB Mic (2)")
+    assert sources[0].recorder_args == {}  # the first one was left alone
+
+
 def test_a_stream_delivers_mono_blocks_until_it_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     sources = _sources()
     clock = FakeClock()

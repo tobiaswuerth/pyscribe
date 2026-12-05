@@ -5,24 +5,43 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+import av
+import soundfile as sf
+from av.stream import Disposition
+
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, track_labels
-from pyscribe.engine.audio_io import AudioDecodeError, decoded_duration, probe
+from pyscribe.engine.audio_io import (
+    SAMPLE_RATE,
+    AudioDecodeError,
+    decode_mono_16k,
+    decoded_duration,
+    probe,
+)
 from pyscribe.storage.runs import RunStore
 
 logger = logging.getLogger(__name__)
 
 
 def import_audio(store: RunStore, source: Path, created: datetime) -> RunInfo:
-    """Copy `source` into a new run folder. Raises AudioDecodeError for files without audio."""
-    duration, rate = probe(source)
+    """Bring `source` into a new run folder. Raises AudioDecodeError for files without audio.
+
+    An audio file is copied as it is. A video is stored as its sound alone (16 kHz FLAC, the rate
+    the models use), because its header duration is the picture's and only the sound is used.
+    """
+    video = _has_picture(source)
+    audio = decode_mono_16k(source) if video else None
+    duration, rate = (len(audio) / SAMPLE_RATE, SAMPLE_RATE) if audio is not None else probe(source)
     if duration <= 0:
         msg = f"{source.name} contains no audio."
         raise AudioDecodeError(msg)
     run_id, path = store.create_run_dir(created)
-    file = f"01-audio{source.suffix.lower()}"
+    file = "01-audio.flac" if video else f"01-audio{source.suffix.lower()}"
     try:
         staging = path / f".{file}.partial"
-        shutil.copyfile(source, staging)
+        if audio is None:
+            shutil.copyfile(source, staging)
+        else:
+            sf.write(staging, audio, SAMPLE_RATE, format="FLAC", subtype="PCM_16")
         staging.replace(path / file)
         info = RunInfo(
             id=run_id,
@@ -46,6 +65,19 @@ def import_audio(store: RunStore, source: Path, created: datetime) -> RunInfo:
         shutil.rmtree(path, ignore_errors=True)
         raise
     return info
+
+
+def _has_picture(path: Path) -> bool:
+    """Whether the file is a video; the cover art of an mp3 or m4a does not make it one."""
+    try:
+        with av.open(str(path)) as container:
+            return any(
+                not stream.disposition & Disposition.attached_pic
+                for stream in container.streams.video
+            )
+    except av.FFmpegError as error:
+        msg = f"Cannot read {path}: {error}"
+        raise AudioDecodeError(msg) from error
 
 
 def recover_interrupted(store: RunStore) -> list[str]:

@@ -74,6 +74,19 @@ def test_watch_replaces_the_device_set(setup: tuple[LevelMonitor, FakeBackend, F
     assert set(monitor.levels()) == {OUT.id}
 
 
+def test_only_the_watched_devices_get_a_stream_as_the_set_changes(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, _ = setup
+
+    monitor.watch([MIC])
+    assert [s.device for s in backend.opened] == [MIC]
+
+    monitor.watch([OUT])
+    assert [s.device for s in backend.opened if s.active] == [OUT]
+    assert set(monitor.levels()) == {OUT.id}
+
+
 def test_a_device_that_cannot_be_opened_is_reported_not_fatal(
     setup: tuple[LevelMonitor, FakeBackend, FakeClock],
 ) -> None:
@@ -127,15 +140,15 @@ def test_a_meter_whose_device_comes_back_moves_again(
     backend.fail_open.add(MIC.id)
 
     clock.advance(RECONNECT_EVERY_S)
-    monitor.revive()
+    _revive(monitor)
     assert MIC.id in monitor.problems()
 
     backend.fail_open.discard(MIC.id)
-    monitor.revive()  # too soon: devices are not hammered with open attempts
+    _revive(monitor)  # too soon: devices are not hammered with open attempts
     assert MIC.id in monitor.problems()
     unplugged = backend.streams[MIC.id]
     clock.advance(RECONNECT_EVERY_S)
-    monitor.revive()
+    _revive(monitor)
     assert unplugged.closed
     backend.streams[MIC.id].emit(0.02, at=clock.now(), value=0.1)
 
@@ -155,6 +168,12 @@ def test_dropping_a_device_that_never_opened_leaves_the_others_running(
     assert backend.streams[OUT.id].active
     assert set(monitor.levels()) == {OUT.id}
     assert monitor.problems() == {}
+
+
+def _revive(monitor: LevelMonitor) -> None:
+    monitor.revive()
+    for thread in [t for t in threading.enumerate() if t.name == "meter-revive"]:
+        thread.join(5)
 
 
 def _unplug(monitor: LevelMonitor, backend: FakeBackend, clock: FakeClock) -> None:
@@ -238,17 +257,17 @@ def test_a_device_that_stays_unavailable_is_warned_about_once_per_state_change(
         monitor.watch([MIC])
         for _ in range(3):
             clock.advance(RECONNECT_EVERY_S)
-            monitor.revive()
+            _revive(monitor)
         assert len(caplog.records) == 1  # not every two seconds for ever
 
         backend.fail_open.discard(MIC.id)
         clock.advance(RECONNECT_EVERY_S)
-        monitor.revive()
+        _revive(monitor)
         assert monitor.problems() == {}
         backend.streams[MIC.id].active = False
         backend.fail_open.add(MIC.id)
         clock.advance(RECONNECT_EVERY_S)
-        monitor.revive()
+        _revive(monitor)
 
     assert [r.levelno for r in caplog.records] == [logging.WARNING, logging.WARNING]
     assert all("Mic A" in r.message and "busy" in r.message for r in caplog.records)
@@ -262,7 +281,7 @@ def test_a_meter_is_reopened_with_the_device_as_the_backend_lists_it_now(
     relisted = MIC.model_copy(update={"sample_rate": 2 * MIC.sample_rate})
     backend.devices[0] = relisted
 
-    monitor.revive()
+    _revive(monitor)
 
     assert backend.streams[MIC.id].device == relisted
 
@@ -313,6 +332,41 @@ def test_the_thread_that_reopens_a_device_cannot_keep_the_process_alive(
         started = [t for t in threading.enumerate() if t not in before]
         assert started
         assert all(t.daemon for t in started)
+    finally:
+        release.set()
+    wait_until(lambda: backend.streams[MIC.id].active)
+
+
+def test_a_reopen_that_takes_longer_than_the_retry_interval_leaks_no_stream(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, clock = setup
+    _unplug(monitor, backend, clock)
+    backend.slow_open = release = threading.Event()
+    try:
+        monitor.revive()
+        assert backend.opening.wait(5)
+        clock.advance(RECONNECT_EVERY_S)
+
+        monitor.revive()  # the first reopen is still in flight: no second one for this meter
+    finally:
+        release.set()
+
+    wait_until(lambda: backend.streams[MIC.id].active)
+    assert monitor.problems() == {}
+    monitor.close()
+    assert len(backend.opened) == 2
+    assert not [s for s in backend.opened if s.active]
+
+
+def test_revive_does_not_wait_for_the_device_it_reopens(
+    setup: tuple[LevelMonitor, FakeBackend, FakeClock],
+) -> None:
+    monitor, backend, clock = setup
+    _unplug(monitor, backend, clock)
+    backend.slow_open = release = threading.Event()
+    try:
+        assert returns_within(monitor.revive, 0.05)
     finally:
         release.set()
     wait_until(lambda: backend.streams[MIC.id].active)

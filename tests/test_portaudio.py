@@ -44,6 +44,23 @@ def test_only_devices_with_inputs_are_listed(monkeypatch: pytest.MonkeyPatch) ->
     ]
 
 
+def test_two_microphones_with_the_same_name_are_two_devices_that_open_separately(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = FakeSoundDeviceWorld(
+        [sd_device("USB Mic", inputs=1), sd_device("USB Mic", inputs=1, rate=16_000.0)]
+    )
+    backend = _backend(monkeypatch, world, FakeClock())
+
+    first, second = backend.list_devices()
+    backend.open_stream(second, lambda *_: None)
+
+    assert (first.id, second.id) == ("input:USB Mic", "input:USB Mic (2)")
+    assert second.name == "USB Mic (2)"
+    assert world.streams[0].kwargs["device"] == 1  # the second one, not the first with that name
+    assert [d.id for d in backend.list_devices()] == [first.id, second.id]  # and stably so
+
+
 def test_a_listing_rescans_only_while_no_stream_is_open(monkeypatch: pytest.MonkeyPatch) -> None:
     world = _world()
     backend = _backend(monkeypatch, world, FakeClock())
@@ -110,6 +127,20 @@ def test_a_portaudio_error_while_opening_becomes_an_os_error(
     world.calls.clear()
     backend.list_devices()
     assert world.calls == ["terminate", "initialize"]  # a failed open holds no slot
+
+
+def test_a_stream_that_cannot_start_is_closed_so_retries_do_not_leak_native_streams(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world()
+    backend = _backend(monkeypatch, world, FakeClock())
+    device = backend.list_devices()[0]
+    world.fail_start = True
+
+    with pytest.raises(OSError, match="cannot start"):
+        backend.open_stream(device, lambda *_: None)
+
+    assert [s.closed_with for s in world.streams] == [[True]]
 
 
 def test_a_stream_that_fails_to_close_is_still_released(monkeypatch: pytest.MonkeyPatch) -> None:

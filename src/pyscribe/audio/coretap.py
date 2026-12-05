@@ -12,8 +12,9 @@ import catap
 import numpy as np
 import sounddevice as sd
 
-from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock, device_errors
+from pyscribe.audio.backend import Block, BlockCallback, Clock, MonotonicClock, device_errors
 from pyscribe.audio.mixdown import downmix
+from pyscribe.audio.resample import LinearResampler
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 
 _FLOAT32_BITS = 32
@@ -54,6 +55,34 @@ class TapStream:
             logger.exception("Core Audio tap did not close cleanly")
 
 
+class _RateAdapter:
+    """Convert what a tap delivers to the rate of the track.
+
+    That is the rate listed when the recording opened the device. The listing is cached and a
+    device can change rate meanwhile (output switched to 44.1 kHz, AirPods in a call), so the
+    track's rate cannot be taken from it again.
+    """
+
+    def __init__(self, device: AudioDevice) -> None:
+        self._device = device
+        self._rate = device.sample_rate
+        self._resampler: LinearResampler | None = None
+
+    def __call__(self, block: Block, rate: int) -> Block:
+        if rate != self._rate:
+            self._rate = rate
+            self._resampler = None
+            if rate != self._device.sample_rate:
+                self._resampler = LinearResampler(rate, self._device.sample_rate)
+                logger.warning(
+                    "%s now runs at %d Hz; its track keeps %d Hz, so the audio is converted",
+                    self._device.name,
+                    rate,
+                    self._device.sample_rate,
+                )
+        return block if self._resampler is None else self._resampler(block)
+
+
 class CoreAudioTapBackend:
     def __init__(self, clock: Clock | None = None) -> None:
         self._clock = clock or MonotonicClock()
@@ -82,13 +111,11 @@ class CoreAudioTapBackend:
         clock = self._clock
         unusable = threading.Event()
 
+        adapter = _RateAdapter(device)
+
         def on_buffer(buffer: catap.AudioBuffer) -> None:
             fmt = buffer.format
-            if (
-                not fmt.is_float
-                or fmt.bits_per_sample != _FLOAT32_BITS
-                or (round(fmt.sample_rate) != device.sample_rate)
-            ):
+            if not fmt.is_float or fmt.bits_per_sample != _FLOAT32_BITS:
                 # The stream turns inactive, so the recorder reports the device lost and reopens it
                 # with the format it has now; nothing else would show that it went silent.
                 if not unusable.is_set():
@@ -97,7 +124,7 @@ class CoreAudioTapBackend:
                 return
             samples = np.frombuffer(buffer.data, dtype=np.float32)
             frames = samples.reshape(buffer.frame_count, fmt.num_channels)
-            on_block(downmix(frames), clock.now())
+            on_block(adapter(downmix(frames), round(fmt.sample_rate)), clock.now())
 
         try:
             session = catap.record_device(device.name, on_buffer=on_buffer)
