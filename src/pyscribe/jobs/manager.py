@@ -361,9 +361,11 @@ class JobManager:
                 status = status.model_copy(update={"remote_job": self._left_behind(run_id, job)})
         # Saved before anyone waiting for the end can see it, so that they may delete the run.
         # Not under the lock: a slow disk must not stop everybody who reads a status.
-        self._save_quietly(run_id, status, "the status")
-        with self._lock:
-            self._statuses[run_id] = status
+        try:
+            self._save_quietly(run_id, status, "the status")
+        finally:
+            with self._lock:  # whatever went wrong, this process must not show a dead job running
+                self._statuses[run_id] = status
 
     def _left_behind(self, run_id: str, job: RunningJob) -> str | None:
         """Return what a finished job leaves on a worker: its own address, else an older job's.

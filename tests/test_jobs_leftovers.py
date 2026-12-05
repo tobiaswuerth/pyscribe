@@ -1,5 +1,6 @@
 """What the job queue does with remote jobs left behind, failed saves and a crash's evidence."""
 
+import logging
 import os
 import threading
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,7 @@ import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
 
 from pyscribe.domain.errors import UserError
-from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, Failed
@@ -274,3 +275,40 @@ def test_a_run_that_is_being_queued_cannot_be_queued_a_second_time(tmp_path: Pat
     first.join(30)
 
     assert len(failures) == 1
+
+
+def test_a_damaged_transcript_is_no_proof_that_a_crashed_job_finished(tmp_path: Path) -> None:
+    store, run_id = stored_run(tmp_path, NOW)
+    (store.run_dir(run_id) / "transcript.json").write_text("{not json", encoding="utf-8")
+
+    manager = _crashed_while_running(store, run_id, NOW - timedelta(hours=1))
+
+    assert _status(manager, run_id).state is JobState.FAILED
+
+
+class _BreaksOnFinish(RunStore):
+    """A store with a bug: it raises something that is no disk problem for a finished status."""
+
+    def save_status(self, run_id: str, status: JobStatus) -> None:
+        if status.state in FINISHED:
+            msg = "unexpected"
+            raise ValueError(msg)
+        super().save_status(run_id, status)
+
+
+def test_an_unexpected_failure_to_record_the_outcome_still_ends_the_job_and_the_queue_goes_on(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, first = stored_run(tmp_path, NOW)
+    _, second = stored_run(tmp_path, NOW + timedelta(seconds=1))
+    manager = started_manager(_BreaksOnFinish(tmp_path), NOW)
+    try:
+        with caplog.at_level(logging.ERROR):
+            _run(manager, first, ScriptedRunner(ScriptedJob([Failed("no")])))
+            _run(manager, second, ScriptedRunner(ScriptedJob([Done(TRANSCRIPT)])))
+    finally:
+        manager.shutdown()
+
+    assert _status(manager, first).state is JobState.FAILED
+    assert _status(manager, second).state is JobState.DONE
+    assert f"Could not record the outcome of {first}" in caplog.text

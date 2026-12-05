@@ -906,3 +906,14 @@ def test_the_runner_quiets_the_http_library_which_logs_every_poll() -> None:
     RemoteRunner(URL, "fixture-token")
 
     assert logging.getLogger("httpx2").level == logging.WARNING
+
+
+def test_a_status_answered_by_a_server_error_counts_as_an_outage_and_is_asked_again() -> None:
+    answers = [httpx2.Response(502, text="bad gateway"), _status(JobState.QUEUED)]
+    wire = _Wire(lambda _request: answers.pop(0))
+    job = RemoteJob(wire.client, JOB_URL)
+
+    assert job.poll(0.0) is None
+    assert job.poll(0.0) == Progress("Waiting on the remote worker", 0.0)
+
+    assert not job.finished
