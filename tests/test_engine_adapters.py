@@ -1,5 +1,6 @@
 """The model adapters against fake libraries: what they pass in and what they return."""
 
+import importlib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -166,6 +167,24 @@ def test_whisper_does_not_run_on_empty_audio(monkeypatch: pytest.MonkeyPatch) ->
     assert created[0].calls == []
 
 
+def test_whisper_loads_cublas_12_before_the_model_on_the_gpu_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_whisper(monkeypatch, [])
+    events: list[str] = []
+
+    def model(path: str, device: str, compute_type: str) -> FakeWhisperModel:
+        events.append(f"model on {device}")
+        return FakeWhisperModel(path, device, compute_type)
+
+    monkeypatch.setattr(whisper, "load_cublas", lambda: events.append("cuBLAS 12"))
+    monkeypatch.setattr(whisper, "WhisperModel", model)
+    for device in (ComputeDevice.CUDA, ComputeDevice.CPU):
+        whisper.WhisperRecognizer(preset("german-turbo"), device, lambda _s, _f: None)
+
+    assert events == ["cuBLAS 12", "model on cuda", "model on cpu"]
+
+
 def test_conversion_writes_ctranslate2_model_tokenizer_and_preprocessor(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -233,6 +252,15 @@ class FakePipeline:
     def __call__(self, inputs: dict[str, object]) -> object:
         self.inputs.append(inputs)
         return self.result
+
+
+def test_pyannote_reads_the_engines_telemetry_setting_as_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pyscribe.engine sets PYANNOTE_METRICS_ENABLED to "0" (see test_engine_privacy.py)."""
+    monkeypatch.setenv("PYANNOTE_METRICS_ENABLED", "0")
+
+    assert importlib.import_module("pyannote.audio.telemetry.metrics").is_metrics_enabled() is False
 
 
 def _pipeline_loading(monkeypatch: pytest.MonkeyPatch, outcome: object | Exception) -> list[str]:

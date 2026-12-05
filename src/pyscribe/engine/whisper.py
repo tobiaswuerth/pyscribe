@@ -11,6 +11,7 @@ from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import ComputeDevice, ModelPreset
 from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
+from pyscribe.engine.cuda_libs import load_cublas
 from pyscribe.engine.models import ensure_converted
 
 _BATCH = {ComputeDevice.CUDA: 16, ComputeDevice.CPU: 4}
@@ -22,6 +23,8 @@ class WhisperRecognizer:
         if preset.needs_conversion:
             report("Preparing model (first use downloads and converts it)", 0.0)
         path = ensure_converted(preset, convert_whisper)
+        if device is ComputeDevice.CUDA:
+            load_cublas()
         self._device = device
         self._pipeline = BatchedInferencePipeline(
             WhisperModel(path, device=device.value, compute_type=_COMPUTE_TYPE[device])

@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 - unreleased
+## 2.0.0 - 2026-12-05
 
 PyScribe is now a desktop app instead of a set of command-line scripts. Nothing from 1.x carries
 over: recordings, settings and commands are new.
@@ -69,6 +69,9 @@ over: recordings, settings and commands are new.
 - An engine process ends by itself if the app is killed, so it does not keep the GPU busy.
 - Choosing the GPU on a computer without one fails at once, before any model loads, with a
   message to choose the CPU.
+- The Whisper models run on the GPU with any CUDA build of PyTorch, including the CUDA 13 builds
+  `--torch-backend auto` installs on current NVIDIA drivers: PyScribe brings the CUDA 12 cuBLAS
+  that their engine (CTranslate2) needs.
 - A copied, renamed or restored recording folder is its own recording; changing it no longer
   touches the original. Nothing written after a recording was deleted brings its folder back.
 - Settings and recording files saved with a byte order mark (as some Windows editors do) are
@@ -84,6 +87,8 @@ over: recordings, settings and commands are new.
 - The app answers only requests addressed to this computer (no DNS rebinding), and its pages
   load images only from the app itself: an image link in a summary cannot call out.
 - ONNX Runtime's telemetry is turned off; on Linux it otherwise writes a device id into the cache.
+  So is pyannote's, which otherwise reports every speaker separation (audio duration, speaker
+  settings, a session id) to its server.
 - Summaries: a hung `claude` (also one started through npm's `.cmd` shim) is ended after the
   timeout; one summary per recording runs at a time; titles from Claude are cleaned and limited
   like typed ones; unexpected answers give a message. Every front matter value is quoted.

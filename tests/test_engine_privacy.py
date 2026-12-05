@@ -34,5 +34,23 @@ def test_the_engine_turns_off_onnxruntime_telemetry(tmp_path: Path) -> None:
     assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
 
 
+def _import_engine(result: "Queue[str]") -> None:
+    os.environ.pop("PYANNOTE_METRICS_ENABLED", None)
+    importlib.import_module("pyscribe.engine")
+    result.put(os.environ.get("PYANNOTE_METRICS_ENABLED", "unset"))
+
+
+def test_the_engine_turns_off_pyannote_telemetry() -> None:
+    """Otherwise pyannote reports every diarization (duration, speaker settings) to its server."""
+    context = mp.get_context("spawn")
+    result: Queue[str] = context.Queue()
+    process = context.Process(target=_import_engine, args=(result,))
+    process.start()
+    setting = result.get(timeout=20)
+    process.join(timeout=20)
+
+    assert setting == "0"
+
+
 def test_an_explicit_telemetry_choice_is_kept(tmp_path: Path) -> None:
     assert _telemetry_setting(tmp_path, choice="0") == "0"

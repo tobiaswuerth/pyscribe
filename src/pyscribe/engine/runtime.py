@@ -3,7 +3,7 @@
 Imported only inside the engine process by its dotted path, so the UI never loads torch.
 """
 
-import torch  # before whisper: CTranslate2 loads torch's CUDA/cuDNN DLLs on Windows
+import torch  # before whisper: CTranslate2 uses the cuDNN that torch loads
 
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import AsrEngine, ComputeDevice, ModelPreset

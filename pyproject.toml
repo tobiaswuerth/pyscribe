@@ -59,6 +59,10 @@ dependencies = [
     # Transcription engine. Installed with `--torch-backend auto`, uv picks the CUDA, CPU or
     # Apple build of torch for the machine; the gpu and cpu groups pick it for development.
     "faster-whisper>=1.2.1",
+    # CTranslate2 needs cuBLAS 12, which torch's CUDA 13 builds lack (engine/cuda_libs.py loads
+    # it); its CUDA builds exist for these platforms only. Torch's CUDA 12.6 build pins cuBLAS
+    # 12.6, and CTranslate2 runs with it.
+    "nvidia-cublas-cu12>=12.6; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64')",
     "onnx-asr[hub]>=0.12",
     "pyannote-audio>=4.1.1",
     "torch>=2.11",
@@ -101,7 +105,7 @@ gpu = [
     "torchcodec",
     # torch's CUDA build warns without Triton and only depends on it on Linux. Keep the minor
     # version on the one torch pins there (a test checks this against uv.lock).
-    "triton-windows>=3.6,<3.7; sys_platform == 'win32'",
+    "triton-windows>=3.9,<3.10; sys_platform == 'win32'",
 ]
 cpu = ["torch>=2.11", "torchaudio>=2.11", "torchcodec"]
 
@@ -115,20 +119,22 @@ module-name = "pyscribe"
 [tool.uv]
 default-groups = ["dev", "gpu"]
 conflicts = [[{ group = "cpu" }, { group = "gpu" }]]
+# Lock only versions with a Windows wheel: nvidia-cublas-cu12's newest has none.
+required-environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
 
 [tool.uv.sources]
 torch = [
     { index = "pytorch-cpu", group = "cpu" },
-    { index = "pytorch-cu128", group = "gpu", marker = "sys_platform != 'darwin'" },
+    { index = "pytorch-cu132", group = "gpu", marker = "sys_platform != 'darwin'" },
 ]
 torchaudio = [
     { index = "pytorch-cpu", group = "cpu" },
-    { index = "pytorch-cu128", group = "gpu", marker = "sys_platform != 'darwin'" },
+    { index = "pytorch-cu132", group = "gpu", marker = "sys_platform != 'darwin'" },
 ]
-# pyannote's decoder. PyPI's Linux build needs CUDA torch; the CUDA index has no Windows build.
+# pyannote's decoder. PyPI's Linux build needs CUDA torch; Windows keeps PyPI's build.
 torchcodec = [
     { index = "pytorch-cpu", group = "cpu" },
-    { index = "pytorch-cu128", group = "gpu", marker = "sys_platform == 'linux'" },
+    { index = "pytorch-cu132", group = "gpu", marker = "sys_platform == 'linux'" },
 ]
 
 [[tool.uv.index]]
@@ -137,8 +143,8 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [[tool.uv.index]]
-name = "pytorch-cu128"
-url = "https://download.pytorch.org/whl/cu128"
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
 [tool.vulture]
