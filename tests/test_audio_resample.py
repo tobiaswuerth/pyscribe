@@ -1,7 +1,7 @@
 import numpy as np
 import numpy.typing as npt
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from pyscribe.audio.resample import LinearResampler
@@ -31,6 +31,7 @@ def test_a_tone_keeps_its_pitch_and_its_length(source: int, target: int) -> None
     assert np.abs(out[5:-5] - expected[5:-5]).max() < 0.05
 
 
+@example(blocks=[1, 1], source=96_000)  # the second block ends before the next output sample
 @given(
     blocks=st.lists(st.integers(min_value=1, max_value=2000), min_size=1, max_size=20),
     source=st.sampled_from([8_000, 16_000, 44_100, 48_000, 96_000]),

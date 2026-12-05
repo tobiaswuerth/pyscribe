@@ -1140,7 +1140,7 @@ def _count_frames_written(monkeypatch: pytest.MonkeyPatch) -> list[int]:
             writes.append(len(np.asarray(data)))
             super().write(data)
 
-    monkeypatch.setattr(recorder_module.sf, "SoundFile", CountingFile)
+    monkeypatch.setattr(sf, "SoundFile", CountingFile)
     return writes
 
 

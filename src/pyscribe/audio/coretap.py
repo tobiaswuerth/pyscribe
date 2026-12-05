@@ -56,9 +56,12 @@ class TapStream:
 
 
 class _RateAdapter:
-    """Converts what a tap delivers to the rate of the track, which is the rate listed when the
-    recording opened the device. The listing is cached and a device can change rate meanwhile
-    (output switched to 44.1 kHz, AirPods in a call), so this must not depend on it."""
+    """Convert what a tap delivers to the rate of the track.
+
+    That is the rate listed when the recording opened the device. The listing is cached and a
+    device can change rate meanwhile (output switched to 44.1 kHz, AirPods in a call), so the
+    track's rate cannot be taken from it again.
+    """
 
     def __init__(self, device: AudioDevice) -> None:
         self._device = device

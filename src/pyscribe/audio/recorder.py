@@ -12,7 +12,9 @@ inserting frames as soon as it is ALIGN_TOLERANCE_S off (see `pyscribe.domain.ti
 Stop fills each track up to the clock, so every track ends within ALIGN_TOLERANCE_S of the
 recording's duration: exactly, unless the clock of its device runs fast.
 
-Opening a device can take seconds, so streams are opened outside the lock that `status` takes.
+Opening or closing a device can take seconds, so streams are opened and closed outside the lock
+that `status` takes. A track that receives nothing is padded up to QUIET_PAD_LAG_S behind the
+clock on every pump, so no write is long.
 """
 
 import logging
@@ -256,8 +258,7 @@ class Recorder:
         try:
             for device in devices:
                 self._open_track(session, device)
-            if all(t.problem for t in session.tracks):
-                raise OSError(session.tracks[0].problem)
+            _require_an_open_device(session)
             session.last_tick = self._clock.now()
             self._save(session, RecordingState.RECORDING)
         except BaseException:
@@ -375,9 +376,9 @@ class Recorder:
         self._close_failed_streams()
 
     def _pause_if_asleep(self, session: _Session, now: float) -> None:
-        """Pause at the last pump when the pump did not run for SUSPEND_GAP_S and no device
-        delivered anything meanwhile, which is what a sleeping computer looks like.
+        """Pause at the last pump if the computer seems to have slept.
 
+        That is: the pump did not run for SUSPEND_GAP_S and no device delivered anything meanwhile.
         The clock keeps counting through sleep on Windows, so otherwise every track would be
         padded with the whole sleep (hours of silence to write and later transcribe).
         """
@@ -455,8 +456,11 @@ class Recorder:
             logger.warning("%s", message)
 
     def _pump_forever(self, stopping: threading.Event) -> None:
-        """Pump until `stopping` is set; each recording has its own event, so a pump still busy
-        reopening a device when the next recording starts ends on its own."""
+        """Pump until `stopping` is set.
+
+        Each recording has its own event, so a pump still busy reopening a device when the next
+        recording starts ends on its own.
+        """
         while not stopping.wait(PUMP_INTERVAL_S):
             try:
                 self.pump()
@@ -473,8 +477,10 @@ class Recorder:
                 self._close_failed_streams()
 
     def _open_track(self, session: _Session, device: AudioDevice) -> _Track:
-        """Open the device first: if that fails, no file is left behind for a device that is
-        missing; it gets a lost track that is opened again later."""
+        """Open the device first, so a failing stream leaves no file behind.
+
+        A device that cannot be opened gets a lost track, which is opened again later.
+        """
         inbox = _Inbox()
         try:
             stream = self._backend.open_stream(device, inbox.put)
@@ -668,6 +674,12 @@ class Recorder:
             msg = "No recording is running."
             raise InvalidTransitionError(msg)
         return self._session
+
+
+def _require_an_open_device(session: _Session) -> None:
+    """Refuse a start in which not one device could be opened, with the first reason."""
+    if all(t.problem for t in session.tracks):
+        raise OSError(session.tracks[0].problem)
 
 
 class _UnavailableStream:

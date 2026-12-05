@@ -1,5 +1,7 @@
 """Converting audio from the rate a device delivers to the rate its track is recorded at."""
 
+import math
+
 import numpy as np
 
 from pyscribe.audio.backend import Block
@@ -25,7 +27,7 @@ class LinearResampler:
             return block
         # Index 0 of `joined` is the previous block's last sample, so block[i] sits at i + 1.
         joined = np.concatenate(([self._last], block))
-        count = max(int((len(block) - 1 - self._next) / self._step) + 1, 0)
+        count = max(math.floor((len(block) - 1 - self._next) / self._step) + 1, 0)
         positions = self._next + 1 + np.arange(count) * self._step
         self._next += count * self._step - len(block)
         self._last = block[-1]
