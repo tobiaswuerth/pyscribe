@@ -270,6 +270,16 @@ def test_http_status_sends_the_headers() -> None:
     assert "x-probe: yes" in server.requests[0].lower()
 
 
+def test_http_status_names_itself_as_github_requires() -> None:
+    """GitHub's API answers 403 to a request without a User-Agent."""
+    with _serving([204, 204]) as server:
+        http_status(server.url, {})
+        http_status(server.url, {"User-Agent": "custom"})
+
+    assert "user-agent: pyscribe-release" in server.requests[0].lower()
+    assert "user-agent: custom" in server.requests[1].lower()
+
+
 def test_http_status_names_the_address_it_could_not_reach() -> None:
     with socket.socket() as closed:
         closed.bind(("127.0.0.1", 0))
