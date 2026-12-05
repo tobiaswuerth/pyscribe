@@ -1,5 +1,6 @@
 import asyncio
 import json
+import shutil
 from collections.abc import Iterator, MutableMapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -401,6 +402,21 @@ def test_concurrent_deletes_of_a_finished_job_get_204_once_and_404_otherwise(
         codes = sorted(pool.map(delete, range(8)))
 
     assert codes == [204] + [404] * 7
+
+
+def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) -> None:
+    """What a delete running at the same moment leaves: the status still known, the folder gone.
+
+    The concurrent test above reaches this only when its threads happen to overlap.
+    """
+    run_id = _upload(worker, "a.flac").json()["id"]
+    wait_until(lambda: _finished(worker, run_id), 60)
+    shutil.rmtree(worker.store.run_dir(run_id))
+
+    response = worker.client().delete(f"/v1/jobs/{run_id}", headers=HEADERS)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": f"No job {run_id}."}
 
 
 @pytest.mark.parametrize(
