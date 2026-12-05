@@ -404,8 +404,8 @@ class Page:
             ui.icon("graphic_eq").classes("text-6xl ps-muted")
             ui.label("Ready to record").classes("text-xl font-semibold")
             ui.label(
-                "Tick the microphones and speakers to record in the panel on the right (the speaker "
-                "icon in the header opens it in a narrow window), then press Record. "
+                "Tick the microphones and speakers to record in the panel on the right (the speaker"
+                " icon in the header opens it in a narrow window), then press Record. "
                 "Recordings are transcribed when you stop."
             ).classes("ps-muted max-w-md")
             setup = self.c.setup()
