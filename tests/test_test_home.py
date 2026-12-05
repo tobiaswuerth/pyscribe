@@ -12,6 +12,7 @@ from conftest import MODELS_CACHE_VARIABLE, PAGE_CHECK_RETRIES
 from nicegui.testing.user import User
 
 from pyscribe.engine.models import models_dir
+from pyscribe.engine.process import TELEMETRY_OFF
 from pyscribe.storage.settings import Settings, default_settings_path
 from pyscribe.summary.claude_cli import ClaudeCli, SummaryError
 
@@ -38,6 +39,11 @@ def test_library_files_go_to_a_test_folder_outside_the_home(variable: str) -> No
 
     assert path.parent.name.startswith("pyscribe-test-caches-")
     assert not path.is_relative_to(_unused_home())
+
+
+def test_tests_that_load_the_ml_libraries_themselves_send_no_telemetry() -> None:
+    """Like the engine process: on Linux, ONNX Runtime writes a device id into the cache."""
+    assert {name: os.environ.get(name) for name in TELEMETRY_OFF} == TELEMETRY_OFF
 
 
 def test_the_claude_command_tests_could_reach_only_fails() -> None:

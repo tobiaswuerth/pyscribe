@@ -15,6 +15,8 @@ import platformdirs
 import pytest
 from nicegui.testing.user import User
 
+from pyscribe.engine.process import TELEMETRY_OFF
+
 pytest_plugins = ["pytester"]
 
 _HOME = pytest.StashKey[Path]()
@@ -88,6 +90,9 @@ def pytest_configure(config: pytest.Config) -> None:
     # Linux) its cookie. Point them at a test folder.
     os.environ["MPLCONFIGDIR"] = str(caches / "matplotlib")
     os.environ["PULSE_COOKIE"] = str(caches / "pulse-cookie")
+    # Tests that load ONNX Runtime or pyannote themselves switch telemetry off as the engine
+    # process does (test_engine_privacy.py clears these to test the engine).
+    os.environ.update(TELEMETRY_OFF)
     os.environ["PATH"] = str(_claude_guard(caches / "bin")) + os.pathsep + os.environ["PATH"]
     for variable in _VARIABLES:
         os.environ[variable] = str(home / variable.lower())
