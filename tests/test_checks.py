@@ -1,10 +1,12 @@
 import copy
 import importlib
+import os
 import re
 import runpy
 import sys
 import tomllib
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,7 @@ from tools.checks import (
     undeclared_imports,
     wheel_problems,
 )
+from tools.stubs import stubbed_modules, stubs, stubtest_output
 
 MARK = "#"
 """Samples spell the comment marker apart, or the repository check would flag this file."""
@@ -601,7 +604,7 @@ def test_run_reports_problems_and_exit_codes(
 def test_the_repository_passes_its_own_checks(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["tools", *CHECKS])
+    monkeypatch.setattr(sys, "argv", ["tools", *CHECKS, "stubs"])
 
     with pytest.raises(SystemExit) as exited:
         runpy.run_module("tools", run_name="__main__")
@@ -611,3 +614,87 @@ def test_the_repository_passes_its_own_checks(
 
 def test_importing_the_entry_point_runs_nothing() -> None:
     assert importlib.import_module("tools.__main__").run is run
+
+
+def test_stubs_are_found_by_library_name_with_namespace_packages_spelled_out(
+    tmp_path: Path,
+) -> None:
+    typings = tmp_path / "typings"
+    for name in ("alpha/__init__.pyi", "beta.pyi", "ns/inner/__init__.pyi", "ns/other.pyi"):
+        _repo(typings, {name: ""})
+
+    assert stubbed_modules(typings) == ["alpha", "beta", "ns.inner", "ns.other"]
+
+
+def test_a_stub_that_disagrees_with_its_library_is_reported_but_a_partial_one_is_not(
+    tmp_path: Path,
+) -> None:
+    _repo(tmp_path / "typings", {"lib.pyi": ""})
+    asked: list[tuple[Sequence[str], Path]] = []
+    said = (
+        'lib.f is inconsistent, stub does not have parameter "extra"\n'
+        'lib.g is inconsistent, runtime parameter "x" is not keyword-only\n'
+        "lib.C is inconsistent, metaclass differs\n"
+        "lib.Word is not present at runtime\n"
+        "\n"
+        'lib.h is inconsistent, stub parameter "index" differs from runtime parameter "n"\n'
+    )
+
+    def compare(modules: Sequence[str], typings: Path) -> str:
+        asked.append((modules, typings))
+        return said
+
+    problems = stubs(tmp_path, compare)
+
+    assert asked == [(["lib"], tmp_path / "typings")]
+    fix = "; fix the stub to match the library."
+    assert problems == [
+        "typings: lib.Word is not present at runtime" + fix,
+        'typings: lib.h is inconsistent, stub parameter "index" differs from runtime parameter "n"'
+        + fix,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("platform", "checked"),
+    [
+        ("win32", ["common", "pyaudiowpatch"]),
+        ("linux", ["common", "soundcard"]),
+        ("darwin", ["catap", "common", "sounddevice"]),
+    ],
+)
+def test_a_stub_of_a_library_that_installs_on_one_os_is_checked_on_that_os_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, checked: list[str]
+) -> None:
+    names = ["common", "pyaudiowpatch", "soundcard", "sounddevice", "catap"]
+    _repo(tmp_path / "typings", {f"{name}.pyi": "" for name in names})
+    monkeypatch.setattr(sys, "platform", platform)
+    asked: list[Sequence[str]] = []
+
+    def compare(modules: Sequence[str], typings: Path) -> str:
+        del typings
+        asked.append(modules)
+        return ""
+
+    assert stubs(tmp_path, compare) == []
+    assert sorted(asked[0]) == checked
+
+
+def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library = tmp_path / "lib"
+    _repo(library, {"stubbed_demo.py": "def add(first, second):\n    return first + second\n"})
+    monkeypatch.syspath_prepend(str(library))
+    typings = tmp_path / "typings"
+    _repo(typings, {"stubbed_demo.pyi": "def add(first: int, other: int) -> int: ...\n"})
+    before = os.environ.get("MYPYPATH")
+
+    output = stubtest_output(["stubbed_demo"], typings)
+
+    assert 'stubbed_demo.add is inconsistent, stub parameter "other" differs' in output
+    assert os.environ.get("MYPYPATH") == before
+
+
+def test_the_stubs_of_the_repository_match_the_installed_libraries() -> None:
+    assert stubs(Path(__file__).resolve().parents[1]) == []

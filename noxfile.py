@@ -69,12 +69,13 @@ def _said(session: nox.Session, *command: str) -> str:
 
 @nox.session
 def lint(session: nox.Session) -> None:
-    """Hooks over every file, architecture rules and dead code."""
+    """Hooks over every file, architecture rules, dead code and the hand-written library stubs."""
     if untracked := _said(session, "git", "ls-files", "--others", "--exclude-standard"):
         session.error(f"Track or ignore these; the hooks check tracked files only:\n{untracked}")
     _gate(session, "prek", "run", "--all-files", "--show-diff-on-failure")
     _gate(session, "lint-imports")
     _gate(session, "vulture")
+    _gate(session, "python", "-m", "tools", "stubs")
 
 
 @nox.session
