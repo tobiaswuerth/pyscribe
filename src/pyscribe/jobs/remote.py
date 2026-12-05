@@ -1,5 +1,6 @@
 """Runs jobs on a remote PyScribe worker (see `jobs.protocol` for the API)."""
 
+import io
 import logging
 import queue
 import re
@@ -9,7 +10,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
-from typing import BinaryIO, Literal, assert_type
+from typing import Literal, assert_type
 
 import httpx2
 from pydantic import ValidationError
@@ -63,7 +64,7 @@ _BODY_LIMIT = 200
 
 
 def _detail(response: httpx2.Response) -> str:
-    """What the answer says, short: the worker's `detail` text, else the start of the body."""
+    """Return what the answer says, short: the worker's `detail` text, else the body's start."""
     try:
         detail = response.json()["detail"]
     except (ValueError, KeyError, TypeError):
@@ -100,44 +101,43 @@ def update_hint(worker_version: str, app_version: str = __version__) -> str:
         shown = worker_version or "an older version"
         return f"The worker runs PyScribe {shown}, this app {app_version}: update the worker."
     if worker and app and worker > app:
-        return f"The worker runs PyScribe {worker_version}, this app {app_version}: update this app."
+        return (
+            f"The worker runs PyScribe {worker_version}, this app {app_version}: update this app."
+        )
     return (
         f"The worker runs PyScribe {worker_version}, this app {app_version}: "
         "update the older of the two."
     )
 
 
-class _AbortableFile:
+class _AbortableFile(io.BufferedReader):
     """A track file whose reading stops with an error once the job is aborted.
 
     Without this an aborted upload would run on to its end, with the track files held open.
     """
 
-    def __init__(self, file: BinaryIO, cancel: CancelSignal) -> None:
-        self._file = file
+    def __init__(self, path: Path, cancel: CancelSignal) -> None:
+        super().__init__(io.FileIO(path))
         self._cancel = cancel
 
-    def read(self, size: int = -1) -> bytes:
+    def read(self, size: int | None = -1, /) -> bytes:
         if self._cancel.is_set():
             msg = "The upload was aborted."
             raise RemoteError(msg)
-        return self._file.read(size)
-
-    def fileno(self) -> int:
-        return self._file.fileno()
-
-    def seek(self, offset: int, whence: int = 0) -> int:
-        return self._file.seek(offset, whence)
-
-    def tell(self) -> int:
-        return self._file.tell()
+        return super().read(size)
 
 
 @dataclass
-class _Hint:
-    """What the worker's answer to the question before the upload says about versions."""
+class _Transfer:
+    """One upload: what is sent where, and what the worker said about its version meanwhile."""
 
-    text: str = ""
+    client: httpx2.Client
+    run_dir: Path
+    info: RunInfo
+    manifest: Manifest
+    cancel: CancelSignal
+    hint: str = ""
+    """Which side to update, once the worker has answered the question before the upload."""
 
 
 @contextmanager
@@ -181,9 +181,9 @@ class RemoteRunner:
             msg = "The upload was aborted."
             raise RemoteError(msg)
         client = self._open_client()
-        hint = _Hint()
+        transfer = _Transfer(client, run_dir, info, manifest, cancel)
         upload = _Upload(
-            lambda: self._upload(client, run_dir, info, manifest, cancel, hint),
+            lambda: self._upload(transfer),
             lambda outcome: self._abandon(client, outcome),
         )
         try:
@@ -195,7 +195,7 @@ class RemoteRunner:
             raise RemoteError(msg) from error
         except ValidationError as error:
             client.close()
-            msg = f"The server at {self._url} is not a PyScribe worker. {hint.text}"
+            msg = f"The server at {self._url} is not a PyScribe worker. {transfer.hint}"
             raise RemoteError(msg.strip()) from error
         except BaseException:
             client.close()
@@ -203,7 +203,7 @@ class RemoteRunner:
         if created is None:
             msg = "The upload was aborted."
             raise RemoteError(msg)
-        return RemoteJob(client, f"{self._url}/jobs/{created.id}", cancel, hint.text)
+        return RemoteJob(client, f"{self._url}/jobs/{created.id}", cancel, transfer.hint)
 
     def release(self, reference: str) -> bool:
         """Delete a job of this worker that an earlier PyScribe left there; False if it is not one.
@@ -235,40 +235,31 @@ class RemoteRunner:
         client.headers["Authorization"] = f"Bearer {self._token}"
         return client
 
-    def _upload(
-        self,
-        client: httpx2.Client,
-        run_dir: Path,
-        info: RunInfo,
-        manifest: Manifest,
-        cancel: CancelSignal,
-        hint: _Hint,
-    ) -> Created:
-        self._preflight(client, manifest.options, hint)
+    def _upload(self, transfer: _Transfer) -> Created:
+        self._preflight(transfer)
         for _ in range(UPLOAD_ATTEMPTS - 1):
             try:
-                return self._post_job(client, run_dir, info, manifest, cancel, hint.text)
+                return self._post_job(transfer)
             except _NOT_PROCESSED as error:
-                if cancel.is_set():
+                if transfer.cancel.is_set():
                     raise
                 logger.warning("Upload to %s failed (%s); trying again", self._url, error)
-                cancel.wait(RETRY_DELAY_S)
-        return self._post_job(client, run_dir, info, manifest, cancel, hint.text)
+                transfer.cancel.wait(RETRY_DELAY_S)
+        return self._post_job(transfer)
 
-    def _preflight(
-        self, client: httpx2.Client, options: TranscriptionOptions, hint: _Hint
-    ) -> None:
+    def _preflight(self, transfer: _Transfer) -> None:
         """Ask the worker about itself before the (possibly huge) upload.
 
         Only a worker that says it has no Hugging Face token stops the job here; whatever else
         goes wrong with the question is reported by the upload itself.
         """
         try:
-            health = Health.model_validate_json(client.get(f"{self._url}/health").content)
+            answer = transfer.client.get(f"{self._url}/health").content
+            health = Health.model_validate_json(answer)
         except (httpx2.HTTPError, ValidationError):
             return
-        hint.text = update_hint(health.version)
-        if options.diarize and health.hf_token is False:
+        transfer.hint = update_hint(health.version)
+        if transfer.manifest.options.diarize and health.hf_token is False:
             msg = (
                 "The remote worker has no Hugging Face token, which speaker separation needs. "
                 "On the worker, accept the speaker model's terms and log in with `hf auth login` "
@@ -276,31 +267,29 @@ class RemoteRunner:
             )
             raise RemoteError(msg)
 
-    def _post_job(
-        self,
-        client: httpx2.Client,
-        run_dir: Path,
-        info: RunInfo,
-        manifest: Manifest,
-        cancel: CancelSignal,
-        hint: str,
-    ) -> Created:
+    def _post_job(self, transfer: _Transfer) -> Created:
         with ExitStack() as files:
             parts = [
                 (
                     "files",
                     (
                         t.file,
-                        _AbortableFile(files.enter_context((run_dir / t.file).open("rb")), cancel),
+                        files.enter_context(
+                            _AbortableFile(transfer.run_dir / t.file, transfer.cancel)
+                        ),
                     ),
                 )
-                for t in info.tracks
+                for t in transfer.info.tracks
             ]
-            with _timeout(client, UPLOAD_TIMEOUT):
-                response = client.post(
-                    f"{self._url}/jobs", data={"manifest": manifest.model_dump_json()}, files=parts
+            with _timeout(transfer.client, UPLOAD_TIMEOUT):
+                response = transfer.client.post(
+                    f"{self._url}/jobs",
+                    data={"manifest": transfer.manifest.model_dump_json()},
+                    files=parts,
                 )
-        return Created.model_validate_json(_check(response, "accept the job", hint).content)
+        return Created.model_validate_json(
+            _check(response, "accept the job", transfer.hint).content
+        )
 
     def _abandon(self, client: httpx2.Client, outcome: Created | Exception) -> None:
         """Clean up after an upload that ended after Abort: nobody will ever follow its job."""
@@ -477,6 +466,7 @@ class RemoteJob:
             try:
                 outcome.put(self._client.get(url))
             except Exception as error:
+                logger.info("The status request ended with an error", exc_info=True)
                 outcome.put(error)
 
         threading.Thread(target=get, name="remote-poll", daemon=True).start()

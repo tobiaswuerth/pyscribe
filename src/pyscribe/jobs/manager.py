@@ -52,7 +52,7 @@ class JobManager:
         self._cancels: dict[str, CancelSignal] = {}
         """The abort signal of the running job."""
         self._orphans: dict[str, str] = {}
-        """Jobs left on a worker (by a crash, or an outage during this session): address -> run id."""
+        """Jobs left on a worker (by a crash or an outage): address -> run id."""
         self._queueing: set[str] = set()
         """Runs whose first status is being written by `enqueue`."""
         self._running: str | None = None
@@ -366,7 +366,7 @@ class JobManager:
             self._statuses[run_id] = status
 
     def _left_behind(self, run_id: str, job: RunningJob) -> str | None:
-        """What a finished job leaves on a worker: its own address, else an older job's.
+        """Return what a finished job leaves on a worker: its own address, else an older job's.
 
         Whatever is named here is released before the next remote job starts.
         """

@@ -60,8 +60,11 @@ class Settings(BaseModel):
 
 class SettingsStore:
     def __init__(self, path: Path, default_device: ComputeDevice | None = None) -> None:
-        """`default_device` is the device a computer that stored none gets (the model's default
-        if None): the first start chooses it once, and from then on the stored choice rules."""
+        """Read and write the settings file.
+
+        `default_device` is the device a computer that stored none gets (the model's default if
+        None): the first start chooses it once, and from then on the stored choice rules.
+        """
         self.path = path
         self._default_device = default_device
 

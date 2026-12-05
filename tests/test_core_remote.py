@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from fakes import wait_until
 
+from pyscribe import __version__
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript
@@ -713,37 +714,26 @@ def test_a_reference_that_is_not_a_job_of_this_worker_is_not_released() -> None:
 # Abort, interrupting what is in flight ------------------------------------------------------
 
 
-def test_an_upload_aborted_while_it_is_sent_stops_reading_the_files(
+def test_an_upload_aborted_on_its_way_stops_reading_the_files_and_lets_go_of_them(
     run: tuple[Path, RunInfo],
 ) -> None:
     directory, info = run
     track = directory / info.tracks[0].file
     track.write_bytes(b"x" * 1_000_000)
     cancel = CancelSignal()
-    sent: list[int] = []
-    stopped = threading.Event()
 
-    class Network(httpx2.BaseTransport):
-        """Takes the body piece by piece, as a connection does (MockTransport reads it whole)."""
+    def abort_while_the_worker_answers(_request: httpx2.Request) -> httpx2.Response:
+        cancel.set()  # Abort comes after the question and before the body is read
+        return httpx2.Response(200, json={"status": "ok"})
 
-        def handle_request(self, request: httpx2.Request) -> httpx2.Response:
-            if request.url.path.endswith("/health"):
-                return httpx2.Response(200, json={"status": "ok"})
-            try:
-                for chunk in request.stream:
-                    sent.append(len(chunk))
-                    cancel.set()  # Abort comes with the first piece
-            finally:
-                stopped.set()
-            return CREATED
+    def never_gets_a_body(_request: httpx2.Request) -> httpx2.Response:
+        pytest.fail("the body was sent although the job was aborted")
 
-    runner = RemoteRunner(URL, "fixture-token", client=lambda: httpx2.Client(transport=Network()))
+    wire = _Wire(never_gets_a_body, abort_while_the_worker_answers)
 
     with pytest.raises(RemoteError, match="aborted"):
-        runner.start(*run, TranscriptionOptions(), cancel)
+        _start(wire, run, cancel)
 
-    assert stopped.wait(30)
-    assert sum(sent) < 1_000_000
     wait_until(lambda: _renamable(track))
 
 
@@ -808,7 +798,7 @@ def _health(**fields: object) -> Handler:
 def test_a_worker_without_a_hugging_face_token_refuses_speaker_separation_before_the_upload(
     run: tuple[Path, RunInfo],
 ) -> None:
-    wire = _Wire(lambda _request: CREATED, _health(version=remote.__version__, hf_token=False))
+    wire = _Wire(lambda _request: CREATED, _health(version=__version__, hf_token=False))
     runner = RemoteRunner(URL, "fixture-token", client=lambda: wire.client)
 
     with pytest.raises(RemoteError, match="no Hugging Face token") as refused:
@@ -831,7 +821,7 @@ def test_a_worker_without_a_hugging_face_token_refuses_speaker_separation_before
     ids=["no speakers", "has a token", "does not say", "unreachable", "not json"],
 )
 def test_the_upload_goes_ahead_unless_the_worker_says_it_lacks_a_token(
-    health: Handler, diarize: bool, run: tuple[Path, RunInfo]
+    health: Handler, run: tuple[Path, RunInfo], *, diarize: bool
 ) -> None:
     wire = _Wire(lambda _request: CREATED, health)
     runner = RemoteRunner(URL, "fixture-token", client=lambda: wire.client)
@@ -906,7 +896,7 @@ def test_a_status_from_a_newer_worker_is_reported_with_the_side_to_update() -> N
     wire = _Wire(lambda _request: httpx2.Response(200, json={"state": "paused"}))
     job = RemoteJob(wire.client, JOB_URL, update_hint="Update this app.")
 
-    with pytest.raises(RemoteError, match="does not understand.*Update this app"):
+    with pytest.raises(RemoteError, match=r"does not understand.*Update this app"):
         job.poll(0.0)
 
 

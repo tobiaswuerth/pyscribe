@@ -38,9 +38,12 @@ logger = logging.getLogger(__name__)
 
 
 def _sort_key(entry: "RunEntry") -> tuple[datetime, str, int]:
-    """When the run began (unlike the folder name, a clock that is not turned back at a daylight
-    saving change or carried across time zones), then the folder name and the number that tells
-    runs of the same second apart (-2 after the first)."""
+    """Return when the run began, then the folder name and the number of the run in its second.
+
+    The start is not read from the folder name, whose clock is turned back at a daylight saving
+    change and carried across time zones. The number tells runs of the same second apart (-2
+    after the first).
+    """
     stamp = entry.id[:_STAMP_LENGTH]
     if entry.info:
         began = entry.info.created

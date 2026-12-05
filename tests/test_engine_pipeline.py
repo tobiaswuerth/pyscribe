@@ -411,7 +411,7 @@ def test_a_stale_staging_folder_that_cannot_be_deleted_does_not_stop_the_convers
 
 
 def _cut_flac(path: Path, keep: int) -> None:
-    """A track whose header was only partly written when the computer died."""
+    """Cut a track short, as when its header was only partly written at a crash."""
     _write_tone(path, 1.0)
     path.write_bytes(path.read_bytes()[:keep])
 

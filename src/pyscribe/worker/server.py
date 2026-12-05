@@ -39,14 +39,11 @@ from pyscribe.storage.runs import RunStore, RunStoreError
 RETENTION = timedelta(days=1)
 CANCEL_WAIT_S = 15.0
 MIN_TOKEN_LENGTH = 16
-GENERATE_TOKEN = 'python -c "import secrets; print(secrets.token_urlsafe(32))"'
+GENERATE_COMMAND = 'python -c "import secrets; print(secrets.token_urlsafe(32))"'
+MAX_PORT = 65535
 RESTARTED = "The remote worker was restarted before this job finished. Start it again."
 _COPY_CHUNK = 1024 * 1024
 logger = logging.getLogger(__name__)
-
-
-def _stored_hf_token() -> str | None:
-    return huggingface_hub.get_token()
 
 
 class _Worker:
@@ -56,17 +53,15 @@ class _Worker:
         manager: JobManager,
         now: Callable[[], datetime],
         runner: Callable[[], Runner],
-        hf_token: Callable[[], str | None],
     ) -> None:
         self.store = store
         self.manager = manager
         self.now = now
         self.runner = runner
-        self.hf_token = hf_token
         self._removing = threading.Lock()
 
     def health(self) -> Health:
-        return Health(version=__version__, hf_token=bool(self.hf_token()))
+        return Health(version=__version__, hf_token=bool(huggingface_hub.get_token()))
 
     def create(
         self, manifest: Annotated[str, Form()], files: Annotated[list[UploadFile], File()]
@@ -185,10 +180,9 @@ def create_app(
     *,
     now: Callable[[], datetime],
     runner: Callable[[], Runner] = LocalRunner,
-    hf_token: Callable[[], str | None] = _stored_hf_token,
 ) -> FastAPI:
     check_token(token)
-    worker = _Worker(store, manager, now, runner, hf_token)
+    worker = _Worker(store, manager, now, runner)
     worker.purge_old()
     job = f"{API}/jobs/{{run_id}}"
     app = FastAPI(title="PyScribe worker", version="1")
@@ -220,18 +214,18 @@ def create_app(
 def check_token(token: str) -> None:
     """Refuse a token that is missing or too short to resist guessing on a network."""
     if not token:
-        msg = f"The worker needs a token; set {AUTH_ENV_VAR}. Make one with: {GENERATE_TOKEN}"
+        msg = f"The worker needs a token; set {AUTH_ENV_VAR}. Make one with: {GENERATE_COMMAND}"
         raise ValueError(msg)
     if len(token) < MIN_TOKEN_LENGTH:
         msg = (
             f"The worker token must have at least {MIN_TOKEN_LENGTH} characters; a short one can "
-            f"be guessed. Make one with: {GENERATE_TOKEN}"
+            f"be guessed. Make one with: {GENERATE_COMMAND}"
         )
         raise ValueError(msg)
 
 
 def _port(text: str) -> int:
-    if not text.isdigit() or not 1 <= int(text) <= 65535:
+    if not text.isdigit() or not 1 <= int(text) <= MAX_PORT:
         msg = f"{text!r} is not a port; use a number from 1 to 65535."
         raise argparse.ArgumentTypeError(msg)
     return int(text)
@@ -255,7 +249,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--host",
         default="127.0.0.1",
-        help="Address to listen on; 0.0.0.0 accepts computers on the network. Default: %(default)s.",
+        help="Where to listen; 0.0.0.0 accepts computers on the network. Default: %(default)s.",
     )
     parser.add_argument("--port", type=_port, default=DEFAULT_PORT, help="Default: %(default)s.")
     parser.add_argument(

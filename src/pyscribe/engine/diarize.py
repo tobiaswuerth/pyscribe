@@ -27,8 +27,10 @@ class DiarizationUnavailableError(UserError):
 
 
 def _cause(error: Exception) -> str:
-    """The short reason: the HTTP status Hugging Face answered, else the first line of the error
-    (the rest is request ids and repeated advice)."""
+    """Return the short reason of a failed load: the HTTP status, else the error's first line.
+
+    The rest of a Hugging Face error is request ids and advice that the text above repeats.
+    """
     if isinstance(error, HfHubHTTPError):
         return f"HTTP {error.response.status_code}"
     lines = str(error).strip().splitlines()

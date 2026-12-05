@@ -38,7 +38,7 @@ class Transcript(_Frozen):
     model: str
     language: str
     job_started_at: datetime | None = None
-    """When the job that made this began; lets a restart tell this job's transcript from an older one."""
+    """When the job that made this began; tells a restart whose transcript this is."""
 
 
 def assign_speakers(words: Sequence[Word], turns: Sequence[SpeakerTurn]) -> list[str | None]:

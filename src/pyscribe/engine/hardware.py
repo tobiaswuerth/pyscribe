@@ -17,7 +17,7 @@ def has_nvidia_driver() -> bool:
 def default_device(
     platform: str = sys.platform, nvidia_driver: Callable[[], bool] = has_nvidia_driver
 ) -> ComputeDevice:
-    """The device a first start should choose: the GPU only where an NVIDIA driver is present.
+    """Choose the device of a first start: the GPU only where an NVIDIA driver is present.
 
     A Mac has no CUDA at all, and a computer without the driver would fail its first
     transcription on the GPU the settings otherwise start with.

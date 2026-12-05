@@ -49,13 +49,16 @@ DiarizerFactory = Callable[[ComputeDevice], Diarizer]
 
 
 def _read_tracks(paths: Iterable[str], report: Report) -> Audio:
-    """Mix the tracks that can be read. One a crash left with a damaged header is skipped, so the
-    other tracks of the recording are not lost with it; if none can be read, the job fails."""
-    paths = list(map(Path, paths))
+    """Mix the tracks that can be read.
+
+    One that a crash left with a damaged header is skipped, so the other tracks of the recording
+    are not lost with it; if none can be read, the job fails.
+    """
+    files = [Path(path) for path in paths]
     unreadable: list[AudioDecodeError] = []
 
     def readable() -> Iterator[Audio]:
-        for path in paths:
+        for path in files:
             try:
                 yield decode_mono_16k(path)
             except AudioDecodeError as error:
@@ -64,7 +67,7 @@ def _read_tracks(paths: Iterable[str], report: Report) -> Audio:
                 unreadable.append(error)
 
     audio = mix_down(readable())
-    if len(unreadable) == len(paths):
+    if len(unreadable) == len(files):
         raise unreadable[0]
     return audio
 

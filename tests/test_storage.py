@@ -323,8 +323,10 @@ def test_a_settings_file_that_is_not_settings_is_an_error_naming_the_file(
 
 
 def test_runs_are_listed_by_when_they_began_not_by_their_folder_names(tmp_path: Path) -> None:
-    """After the clock is turned back an hour (daylight saving), the later run has the earlier
-    name; the same happens when the computer travels west."""
+    """List a run made after the clock was turned back (daylight saving) above the earlier one.
+
+    The later run has the earlier name; the same happens when the computer travels west.
+    """
     store = RunStore(tmp_path)
     first, _ = store.create_run_dir(datetime(2026, 10, 25, 2, 30, tzinfo=UTC))
     second, _ = store.create_run_dir(datetime(2026, 10, 25, 2, 15, tzinfo=UTC))

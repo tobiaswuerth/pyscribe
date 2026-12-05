@@ -36,6 +36,6 @@ def test_a_driver_is_found_by_its_tool_or_its_library(
     monkeypatch: pytest.MonkeyPatch, tool: str | None, library: str | None, *, expected: bool
 ) -> None:
     monkeypatch.setattr(shutil, "which", lambda name: tool if name == "nvidia-smi" else None)
-    monkeypatch.setattr(ctypes.util, "find_library", lambda name: library)
+    monkeypatch.setattr(ctypes.util, "find_library", lambda _name: library)
 
     assert has_nvidia_driver() is expected

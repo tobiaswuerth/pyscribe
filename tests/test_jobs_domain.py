@@ -2,8 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.errors import UserError, describe
+from pyscribe.domain.errors import InvalidTransitionError, UserError, describe
 from pyscribe.domain.jobs import JobState, JobStatus, recover_after_restart, transition
 
 NOW = datetime(2026, 11, 26, 12, 0, tzinfo=UTC)

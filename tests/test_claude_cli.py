@@ -27,9 +27,9 @@ def test_runs_as_isolated_text_generation(monkeypatch: pytest.MonkeyPatch, tmp_p
     seen: dict[str, object] = {}
     real_notes = claude_cli._notes
 
-    def capture(done: subprocess.CompletedProcess[bytes]) -> Notes:
+    def capture(done: subprocess.CompletedProcess[bytes], *, api_key_ignored: bool) -> Notes:
         seen.update(json.loads(json.loads(done.stdout)["result"]))
-        return real_notes(done)
+        return real_notes(done, api_key_ignored=api_key_ignored)
 
     monkeypatch.setattr(claude_cli, "_notes", capture)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")  # would bill an API account instead
@@ -65,7 +65,7 @@ def test_runs_as_isolated_text_generation(monkeypatch: pytest.MonkeyPatch, tmp_p
 )
 @pytest.mark.parametrize("key_set", [True, False])
 def test_a_missing_login_says_that_an_api_key_in_the_environment_is_not_used(
-    key_set: bool, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch, *, key_set: bool
 ) -> None:
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "not_logged_in")
     if key_set:

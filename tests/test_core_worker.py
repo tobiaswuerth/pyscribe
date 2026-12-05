@@ -4,6 +4,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import huggingface_hub
 import pytest
 import uvicorn
 from fake_core import ScriptedJob, ScriptedRunner
@@ -15,7 +16,7 @@ from pyscribe import __version__
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.protocol import AUTH_ENV_VAR
+from pyscribe.jobs.protocol import AUTH_ENV_VAR, DEFAULT_PORT
 from pyscribe.storage.runs import RunStore
 from pyscribe.worker import server
 from pyscribe.worker.server import create_app, ensure_port_is_free, main
@@ -27,8 +28,10 @@ HEADERS = {"Authorization": f"Bearer {AUTH}"}
 
 @pytest.fixture(autouse=True)
 def _port_is_not_probed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """These tests never listen; a worker of the owner on the default port must not matter."""
+    """Skip the probe of the port: these tests never listen, whatever runs on this computer."""
     monkeypatch.setattr(server, "ensure_port_is_free", lambda _host, _port: None)
+
+
 MANIFEST = json.dumps({"options": {}, "tracks": ["01-mic.flac"]})
 
 
@@ -293,18 +296,19 @@ def test_the_worker_version_and_help_name_the_worker_and_its_defaults(
         main(["--help"])
     help_text = " ".join(capsys.readouterr().out.split())
     assert "Default: 127.0.0.1" in help_text
-    assert f"Default: {server.DEFAULT_PORT}" in help_text
+    assert f"Default: {DEFAULT_PORT}" in help_text
     assert "Where uploaded jobs are kept" in help_text
     assert "worker" in help_text.split("--data-dir", 1)[1]  # its default folder is shown
 
 
 @pytest.mark.parametrize("stored", [None, "hf_fictional"])
 def test_health_tells_the_version_and_whether_the_worker_has_a_hugging_face_token(
-    tmp_path: Path, stored: str | None
+    tmp_path: Path, stored: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: stored)
     store = RunStore(tmp_path)
     manager = JobManager(store, now=lambda: NOW)
-    app = create_app(store, manager, AUTH, now=lambda: NOW, hf_token=lambda: stored)
+    app = create_app(store, manager, AUTH, now=lambda: NOW)
 
     answer = TestClient(app).get("/v1/health").json()  # needs no token
 

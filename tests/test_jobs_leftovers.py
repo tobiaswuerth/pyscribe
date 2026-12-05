@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
 
+from pyscribe.domain.errors import UserError
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.domain.errors import UserError
 from pyscribe.engine.api import Done, Failed
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import RunningJob

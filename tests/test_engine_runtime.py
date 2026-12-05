@@ -3,6 +3,7 @@ import sys
 import pytest
 import torch
 
+from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import (
     ComputeDevice,
@@ -11,7 +12,6 @@ from pyscribe.domain.transcription import (
 )
 from pyscribe.engine import runtime
 from pyscribe.engine.api import EngineRequest
-from pyscribe.domain.errors import UserError
 from pyscribe.engine.diarize import PyannoteDiarizer
 
 

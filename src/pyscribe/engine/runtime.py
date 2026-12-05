@@ -22,7 +22,6 @@ from pyscribe.engine.parakeet import ParakeetRecognizer
 from pyscribe.engine.pipeline import Recognizer, transcribe_tracks
 from pyscribe.engine.whisper import WhisperRecognizer
 
-
 _CHOOSE_CPU = "choose Processor (CPU) as the device in the transcription settings."
 
 
@@ -39,7 +38,8 @@ def _uses_the_device(options: TranscriptionOptions) -> bool:
 
 def _no_cuda() -> UserError:
     """Say why there is no GPU to use: the cause decides what the user should do."""
-    if sys.platform == "darwin":
+    on_a_mac = sys.platform == "darwin"  # a variable, so that no platform check hides the rest
+    if on_a_mac:
         return UserError(f"A Mac has no CUDA GPU; {_CHOOSE_CPU}")
     if torch.version.cuda is None:
         return UserError(
