@@ -303,8 +303,10 @@ def test_every_workflow_step_runs_in_bash_on_every_os(workflow: str) -> None:
 @pytest.mark.parametrize(
     ("workflow", "job"), [("ci.yml", "checks"), ("ci.yml", "tests"), ("highest.yml", "highest")]
 )
-def test_linux_jobs_that_import_soundcard_start_a_sound_server_first(workflow: str, job: str) -> None:
-    """soundcard connects to PulseAudio when imported (the stub check does); runners have none."""
+def test_linux_jobs_that_import_soundcard_start_a_sound_server_first(
+    workflow: str, job: str
+) -> None:
+    """The soundcard library connects to PulseAudio when imported; the runners have none."""
     text = _text(".github", "workflows", workflow).replace("\r\n", "\n")
     jobs = re.split(r"^  (?=[a-z-]+:\n)", text, flags=re.MULTILINE)
     [found] = [j for j in jobs if j.startswith(f"{job}:")]
