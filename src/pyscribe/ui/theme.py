@@ -57,15 +57,15 @@ DARK = Palette(
 )
 BADGE_TEXT = "#ffffff"
 BADGES = {
-    "recording": "#c62828",
+    "recording": "#c2185b",
     "paused": "#b45309",
     "recorded": "#616161",
     "queued": "#546e7a",
     "transcribing": "#1565c0",
     "transcribed": "#2e7d32",
     "failed": "#c62828",
-    "aborted": "#b45309",
-    "interrupted": "#b45309",
+    "aborted": "#6d4c41",
+    "interrupted": "#8e24aa",
     "unreadable": "#b71c1c",
 }
 """Background of each status badge, named like the lower-cased `status_text`; text is white."""

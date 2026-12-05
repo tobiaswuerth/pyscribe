@@ -37,3 +37,14 @@ def test_importing_the_main_module_starts_nothing() -> None:
     module = importlib.import_module("pyscribe.__main__")
 
     assert module.main is app.main
+
+
+def test_the_usage_line_names_the_command_even_when_run_with_python_dash_m(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["__main__.py"])
+
+    with pytest.raises(SystemExit):
+        app.main(["--help"])
+
+    assert capsys.readouterr().out.startswith("usage: pyscribe ")

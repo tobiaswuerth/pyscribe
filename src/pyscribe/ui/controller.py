@@ -165,6 +165,11 @@ class AppController:
     def devices_of(self, kind: DeviceKind) -> list[AudioDevice]:
         return [d for d in self.devices if d.kind is kind]
 
+    def missing_devices(self) -> list[str]:
+        """Name the selected devices that are not plugged in, so a grey Record button says why."""
+        known = {d.id for d in self.devices}
+        return sorted(device_id.split(":", 1)[-1] for device_id in self.selected - known)
+
     def toggle_device(self, device_id: str) -> None:
         device = next((d for d in self.devices if d.id == device_id), None)
         if device is None:

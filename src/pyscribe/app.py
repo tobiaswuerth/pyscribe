@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_PORT = 8080
 MAX_PORT = 65535
 HOST = "127.0.0.1"
+SERVING = "PyScribe serves http://{host}:{port} (Ctrl+C stops it)"
 PORT_BUSY = "Port {port} is already in use. Choose another one with --port.\n"
 
 
@@ -87,7 +88,9 @@ def create_controller(settings_path: Path) -> AppController:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Record audio devices and transcribe them.")
+    parser = argparse.ArgumentParser(
+        prog="pyscribe", description="Record audio devices and transcribe them."
+    )
     parser.add_argument("--version", action="version", version=f"pyscribe {__version__}")
     parser.add_argument(
         "--settings",
@@ -133,6 +136,8 @@ def _serve(controller: AppController, mode: str, port: int | None) -> None:
     app.on_shutdown(controller.shutdown)
     protect(app)
     native = mode == "window"
+    if port is not None:
+        logger.info(SERVING.format(host=HOST, port=port))
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
 
     async def root() -> None:

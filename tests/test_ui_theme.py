@@ -107,3 +107,7 @@ def test_the_style_sheet_is_built_from_these_colours() -> None:
         assert f".{badge_class(name)} {{ background: {colour}; color: {BADGE_TEXT}; }}" in CSS
     for number in range(SPEAKER_COLOURS):
         assert f".transcript .spk-{number} {{ color: var(--ps-spk-{number}); }}" in CSS
+
+
+def test_no_two_statuses_share_a_badge_colour() -> None:
+    assert len(set(BADGES.values())) == len(BADGES)

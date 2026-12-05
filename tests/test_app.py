@@ -333,3 +333,20 @@ def test_a_recording_a_crash_cut_off_is_recovered_on_start(
 
     assert store.load_info(run_id).state is RecordingState.INTERRUPTED
     assert f"Recording {run_id} was interrupted" in caplog.text
+
+
+@pytest.mark.parametrize("mode", ["browser", "server"])
+def test_the_web_modes_say_where_they_serve_and_how_to_stop(
+    launch: Launch, caplog: pytest.LogCaptureFixture, mode: str
+) -> None:
+    with caplog.at_level(logging.INFO, logger=app_module.__name__):
+        launch.start("--mode", mode, "--port", "8123")
+
+    assert "PyScribe serves http://127.0.0.1:8123 (Ctrl+C stops it)" in caplog.text
+
+
+def test_window_mode_names_no_address(launch: Launch, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger=app_module.__name__):
+        launch.start()
+
+    assert "serves" not in caplog.text

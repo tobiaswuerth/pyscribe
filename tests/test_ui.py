@@ -30,7 +30,7 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder, RecorderStatus
 from pyscribe.domain.devices import DeviceKind, RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
-from pyscribe.domain.notes import RunNotes, Summary, SummaryModel
+from pyscribe.domain.notes import TITLE_MAX, RunNotes, Summary, SummaryModel
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance, format_duration
 from pyscribe.domain.transcription import PRESETS, ComputeDevice, preset
@@ -579,9 +579,10 @@ async def test_a_summary_names_the_entry_and_can_be_copied(env: Env) -> None:
 
     user.find(marker=f"summarize:{run_id}").click()
 
-    await _until(lambda: user.notify.contains("Summary ready"), deadline_s=10)
+    await _until(lambda: user.notify.contains("Summary of 'Plan für Q1' ready"), deadline_s=10)
     await settle()
     await user.should_see("Plan für Q1")  # the title, in the list and the heading
+    await user.should_see("Summarize again")
     await user.should_see(marker=f"summary:{run_id}")
     user.find(marker=f"copy-summary:{run_id}").click()
     await settle()
@@ -2135,6 +2136,9 @@ async def test_the_last_recording_device_cannot_be_unticked(env: Env) -> None:
 
     user.find(marker=device_marker(MIC.id)).click()
     await settle()
+    await user.should_see("Stop recording 'Mic A'?")
+    user.find(marker="confirm").click()
+    await settle()
 
     assert user.notify.contains(
         "A recording needs at least one device. Stop the recording instead."
@@ -2748,3 +2752,157 @@ async def test_a_change_elsewhere_does_not_redraw_the_shown_recording(env: Env) 
     await settle()
 
     assert env.user.find(marker=f"text:{run_id}").elements.pop().id == shown
+
+
+def _all_buttons(env: Env) -> list[ui.button]:
+    return [e for e in env.page.client.elements.values() if isinstance(e, ui.button)]
+
+
+async def test_every_button_text_is_written_as_typed_not_in_capitals(env: Env) -> None:
+    env.user.find(marker="settings").click()
+    await settle()
+    env.controller.set_remote("http://worker.example.com:41738", "")
+    env.page.settings.refresh()
+    await settle()
+
+    buttons = _all_buttons(env)
+
+    assert len(buttons) > 8
+    for button in buttons:
+        if button.text:
+            assert "no-caps" in button.props, button.text
+
+
+async def test_the_settings_help_names_the_command_without_markup(env: Env) -> None:
+    env.user.find(marker="settings").click()
+
+    await env.user.should_see("the 'claude' command")
+    await env.user.should_not_see("`")
+
+
+async def test_the_two_tokens_are_told_apart(env_without_token: Env) -> None:
+    env = env_without_token
+    env.user.find(marker="settings").click()
+    await settle()
+    token = env.user.find(marker="hf-token").elements.pop()
+    assert token.props["label"] == "Hugging Face token"
+
+    env.controller.set_remote("http://worker.example.com:41738", "")
+    env.page.settings.refresh()
+    await settle()
+
+    assert env.user.find(marker="remote-token").elements.pop().props["label"] == "Worker token"
+
+
+async def test_a_title_cannot_be_typed_beyond_the_limit(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+
+    field = env.user.find(marker=f"title:{run_id}").elements.pop()
+
+    assert int(field.props["maxlength"]) == TITLE_MAX
+
+
+async def test_markdown_is_offered_only_when_there_is_something_to_copy(env: Env) -> None:
+    [run_id] = _old_runs(env, 1)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    env.user.find(marker=f"run:{run_id}").click()
+    await settle()
+    await env.user.should_see(marker=f"delete:{run_id}")
+
+    await env.user.should_not_see(marker=f"copy-md:{run_id}")
+
+    env.store.save_notes(
+        run_id, RunNotes(summary=Summary(markdown="M", model="sonnet", created=NOW))
+    )
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    await env.user.should_see(marker=f"copy-md:{run_id}")
+
+
+async def test_the_level_meters_are_not_red_while_recording(env: Env) -> None:
+    await _start_recording(env)
+
+    meter = env.user.find(marker="level-" + device_marker(MIC.id)).elements.pop()
+
+    assert "negative" not in str(meter.props["color"])
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_the_folder_is_shown_with_its_slashes_in_place(env: Env) -> None:
+    label = env.user.find(marker="save-dir").elements.pop()
+    assert isinstance(label, ui.label)
+
+    assert label.text == "‎" + str(env.controller.save_dir) + "‎"
+
+
+async def test_the_devices_list_keeps_a_device_the_recording_still_holds(env: Env) -> None:
+    await _start_recording(env)
+    env.backend.devices.remove(MIC)
+
+    env.user.find(marker="refresh-devices").click()
+    await settle()
+
+    await env.user.should_see(marker=device_marker(MIC.id))
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_a_mis_click_on_a_live_device_asks_before_it_leaves_the_recording(
+    env: Env,
+) -> None:
+    await _start_recording(env)
+    env.user.find(marker=device_marker(SPEAKERS.id)).click()
+    await settle()
+    assert env.controller.recorder_status().devices == {MIC.id, SPEAKERS.id}
+
+    env.user.find(marker=device_marker(SPEAKERS.id)).click()
+    await settle()
+    await env.user.should_see("Stop recording 'Speakers B'?")
+    assert env.controller.recorder_status().devices == {MIC.id, SPEAKERS.id}
+    assert _button(env, "confirm").text == "Remove"
+    env.user.find(marker="confirm").click()
+    await settle()
+
+    assert env.controller.recorder_status().devices == {MIC.id}
+    env.user.find(marker="stop").click()
+    await settle()
+
+
+async def test_a_selected_device_that_is_unplugged_is_named(env: Env) -> None:
+    env.user.find(marker=device_marker(MIC.id)).click()
+    await settle()
+    env.backend.devices.remove(MIC)
+
+    env.user.find(marker="refresh-devices").click()
+    await settle()
+
+    await env.user.should_see("Selected but not connected: Mic A")
+    assert not _button(env, "start").enabled
+
+
+async def test_no_devices_found_says_what_to_check(env: Env) -> None:
+    env.backend.devices.clear()
+
+    env.user.find(marker="refresh-devices").click()
+
+    await env.user.should_see("Microphone and System Audio Recording")
+
+
+async def test_escape_in_the_title_drops_what_was_typed(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+    title = env.user.find(marker=f"title:{run_id}")
+
+    title.type("Typo")
+    title.trigger("keydown.escape")
+    await settle()
+
+    assert env.store.load_notes(run_id).title is None
+    [field] = title.elements
+    assert isinstance(field, ui.input)
+    assert field.value == ""
+
+
+async def test_the_confirmation_can_be_answered_from_the_keyboard(env: Env) -> None:
+    assert "autofocus" in _button(env, "confirm").props

@@ -4,6 +4,7 @@
   through DNS rebinding (its own host name pointing at 127.0.0.1) and read or delete recordings.
 - Images only from the app itself: summaries and transcripts are rendered as Markdown, and an image
   link in them would make the page request whatever address it names.
+- Never inside another site's frame: a hidden frame could otherwise click Delete for the user.
 """
 
 from starlette.applications import Starlette
@@ -12,7 +13,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
-CONTENT_SECURITY_POLICY = "img-src 'self' data: blob:"
+CONTENT_SECURITY_POLICY = "img-src 'self' data: blob:; frame-ancestors 'none'"
 
 
 class ContentSecurityPolicy:
