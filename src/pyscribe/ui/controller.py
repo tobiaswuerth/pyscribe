@@ -356,7 +356,8 @@ class AppController:
         if access is Access.TERMS_NOT_ACCEPTED:
             msg = (
                 "The token works, but its account has not accepted the speaker model's terms "
-                f"yet: open {TERMS_URL}, accept them, then check again."
+                f"yet: open {TERMS_URL}, accept them, then check again. A fine-grained token also "
+                "needs read access to public gated repos."
             )
             raise ValueError(msg)
         if access is Access.REJECTED:

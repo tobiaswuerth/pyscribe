@@ -19,6 +19,7 @@ from pyscribe.engine.models import whisper_model_path
 TERMS_URL = f"https://huggingface.co/{DIARIZATION_REPO}"
 TOKENS_URL = "https://huggingface.co/settings/tokens"
 SIGNUP_URL = "https://huggingface.co/join"
+UNAUTHORIZED = 401
 
 
 class Access(StrEnum):
@@ -35,9 +36,9 @@ class HubError(RuntimeError):
 def _check_access(token: str) -> Access:
     try:
         huggingface_hub.auth_check(DIARIZATION_REPO, token=token)
-    except GatedRepoError:  # a subclass of RepositoryNotFoundError: catch it first
-        return Access.TERMS_NOT_ACCEPTED
-    except RepositoryNotFoundError:
+    except RepositoryNotFoundError as error:  # GatedRepoError is one; 401 means a bad token
+        if isinstance(error, GatedRepoError) and error.response.status_code != UNAUTHORIZED:
+            return Access.TERMS_NOT_ACCEPTED
         return Access.REJECTED
     except (HfHubHTTPError, OSError) as error:
         msg = f"Could not reach Hugging Face ({error}). Check the internet connection."
