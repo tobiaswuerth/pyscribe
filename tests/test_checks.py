@@ -1,15 +1,22 @@
+import copy
 import importlib
+import re
 import runpy
 import sys
 import tomllib
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
+import coverage.config
 import pytest
 
 from tools.checks import (
+    ALLOWED_ENTRIES,
     ALLOWED_PER_FILE_IGNORES,
     CHECKS,
+    REQUIRED_ENTRIES,
+    REQUIRED_SETTINGS,
     allowed_suppressions,
     compare_suppressions,
     declared_dependencies,
@@ -79,6 +86,13 @@ def test_every_kind_of_suppression_is_found_with_its_code(tmp_path: Path) -> Non
         ("Noqa: slf001", "noqa: SLF001"),
         ("TYPE: IGNORE[arg-type]", "type: ignore[arg-type]"),
         ("mypy: ignore-errors", "mypy: ignore-errors"),
+        ('mypy: disable-error-code="arg-type"', "mypy: disable-error-code"),
+        ("mypy: allow-untyped-defs", "mypy: allow-untyped-defs"),
+        ("pragma no cover", "pragma: no cover"),
+        ("pragma nocover", "pragma: no cover"),
+        ("PRAGMA NO COVER", "pragma: no cover"),
+        ("pragma no branch", "pragma: no branch"),
+        ("pyright: basic", "pyright: basic"),
         ("fmt: off", "fmt: off"),
         ("fmt: skip", "fmt: skip"),
         ("pyright: ignore", "pyright: ignore"),
@@ -93,6 +107,15 @@ def test_every_way_to_switch_a_check_off_is_found_in_any_case(
     root = _repo(tmp_path, {"m.py": f"x = 1  {MARK} {comment}\n"})
 
     assert found_suppressions(root, python_files(root)) == Counter({("m.py", code): 1})
+
+
+def test_every_comment_coverage_excludes_by_default_is_found(tmp_path: Path) -> None:
+    patterns = [*coverage.config.DEFAULT_EXCLUDE[:1], *coverage.config.DEFAULT_PARTIAL]
+    spellings = ["pragma: no cover", "pragma no cover", "PRAGMA:NO COVER", "pragma:no branch"]
+    for spelling in spellings:
+        assert any(re.search(pattern, f"{MARK} {spelling}") for pattern in patterns)
+        root = _repo(tmp_path, {"m.py": f"x = 1  {MARK} {spelling}\n"})
+        assert found_suppressions(root, python_files(root)), spelling
 
 
 @pytest.mark.parametrize(
@@ -266,35 +289,126 @@ def test_varargs_keyword_only_and_positional_only_parameters_are_local_names() -
     assert len(_twin_places(a=first, b=second)) == 1
 
 
-def _config(**tool: object) -> dict[str, object]:
+def _set(tool: dict[str, Any], path: tuple[str, ...], value: object) -> None:
+    table = tool
+    for key in path[:-1]:
+        table = table.setdefault(key, {})
+    table[path[-1]] = value
+
+
+def _gate() -> dict[str, Any]:
+    """Build a configuration that keeps every pinned setting, from the pins themselves."""
+    tool: dict[str, Any] = {}
+    for path, wanted in REQUIRED_SETTINGS.items():
+        _set(tool, path, copy.deepcopy(wanted))
+    for path, required in REQUIRED_ENTRIES.items():
+        _set(tool, path, sorted(required))
     return {"tool": tool}
 
 
-def test_settings_that_stay_as_pinned_pass() -> None:
-    config = _config(
-        coverage={"run": {"branch": True}, "report": {"fail_under": 100}},
-        mypy={"strict": True},
-        ruff={"lint": {"per-file-ignores": {"tests/**": ["S101"], "scripts/**": ["T201"]}}},
-    )
+def _with(path: tuple[str, ...], value: object) -> dict[str, Any]:
+    config = _gate()
+    _set(config["tool"], path, value)
+    return config
 
+
+def _where(path: tuple[str, ...]) -> str:
+    return f"[tool.{'.'.join(path[:-1])}] {path[-1]}"
+
+
+def test_settings_that_stay_as_pinned_pass() -> None:
+    config = _gate()
     assert loosened_settings(config) == []
     pinned = {glob: sorted(codes) for glob, codes in ALLOWED_PER_FILE_IGNORES.items()}
-    assert loosened_settings(_config(ruff={"lint": {"per-file-ignores": pinned}})) == []
-    assert loosened_settings({}) == []
+    config["tool"]["ruff"]["lint"]["per-file-ignores"] = pinned
+    for path, allowed in ALLOWED_ENTRIES.items():
+        _set(config["tool"], path, sorted(allowed))
+    assert loosened_settings(config) == []
+
+
+def test_the_pins_describe_the_real_configuration() -> None:
+    assert settings(Path(__file__).resolve().parents[1]) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("coverage", "report", "fail_under"), 99),
+        (("coverage", "report", "fail_under"), 1),
+        (("coverage", "report", "precision"), 0),
+        (("coverage", "run", "branch"), False),
+        (("coverage", "run", "source"), ["pyscribe"]),
+        (("mypy", "strict"), False),
+        (("mypy", "warn_unreachable"), False),
+        (("ruff", "lint", "select"), ["E", "F"]),
+        (("pytest", "ini_options", "timeout"), 0),
+        (("pytest", "ini_options", "timeout"), 600),
+        (("pytest", "ini_options", "addopts"), "-q"),
+    ],
+)
+def test_a_pinned_value_that_changes_is_rejected(path: tuple[str, ...], value: object) -> None:
+    expected = (
+        f"pyproject.toml: {_where(path)} must be {REQUIRED_SETTINGS[path]!r}; "
+        "the gate is not loosened to get green."
+    )
+    assert expected in loosened_settings(_with(path, value))
+
+
+def test_a_pinned_value_that_is_missing_is_rejected() -> None:
+    config = _gate()
+    del config["tool"]["coverage"]["report"]["fail_under"]
+
+    assert len(loosened_settings(config)) == 1
+    assert len(loosened_settings({})) == len(REQUIRED_SETTINGS) + len(REQUIRED_ENTRIES)
+
+
+@pytest.mark.parametrize(
+    ("path", "entry"),
+    [
+        (("ruff", "lint", "ignore"), "E501"),
+        (("pytest", "ini_options", "filterwarnings"), "ignore"),
+        (("mypy", "enable_error_code"), "no-any-return"),
+        (("vulture", "ignore_names"), "*Backend"),
+    ],
+)
+def test_an_entry_beyond_the_allowed_ones_is_rejected(path: tuple[str, ...], entry: str) -> None:
+    entries = sorted(REQUIRED_ENTRIES.get(path, frozenset()) | {entry})
+
+    expected = (
+        f"pyproject.toml: {_where(path)} lists {entry}; fix the code instead, "
+        "or ask to add it to ALLOWED_ENTRIES in tools/checks.py."
+    )
+    assert loosened_settings(_with(path, entries)) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("path", "entry"),
+    [
+        (("mypy", "enable_error_code"), "truthy-bool"),
+        (("pytest", "ini_options", "filterwarnings"), "error"),
+    ],
+)
+def test_an_entry_that_must_stay_cannot_be_dropped(path: tuple[str, ...], entry: str) -> None:
+    [problem] = loosened_settings(_with(path, []))
+
+    assert problem.startswith(f"pyproject.toml: {_where(path)} must list ")
+    assert entry in problem
 
 
 @pytest.mark.parametrize(
     ("section", "key"),
     [
         ("run", "omit"),
+        ("run", "include"),
         ("report", "omit"),
+        ("report", "include"),
         ("report", "exclude_lines"),
         ("report", "exclude_also"),
         ("report", "partial_branches"),
     ],
 )
 def test_coverage_settings_that_hide_code_are_rejected(section: str, key: str) -> None:
-    config = _config(coverage={section: {key: ["x"]}})
+    config = _with(("coverage", section, key), ["x"])
 
     assert loosened_settings(config) == [
         (
@@ -304,24 +418,53 @@ def test_coverage_settings_that_hide_code_are_rejected(section: str, key: str) -
     ]
 
 
-def test_mypy_that_stops_reporting_errors_is_rejected() -> None:
-    config = _config(
-        mypy={
-            "ignore_errors": True,
-            "overrides": [
-                {"module": "a", "ignore_missing_imports": True},
-                {"module": ["b", "c"], "ignore_errors": True},
-            ],
-        }
-    )
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("ignore_errors", True),
+        ("disable_error_code", ["arg-type"]),
+        ("allow_untyped_defs", True),
+        ("disallow_untyped_defs", False),
+        ("warn_return_any", False),
+        ("check_untyped_defs", False),
+    ],
+)
+def test_mypy_that_stops_reporting_errors_is_rejected(key: str, value: object) -> None:
+    config = _gate()
+    config["tool"]["mypy"][key] = value
+    config["tool"]["mypy"]["overrides"] = [
+        {"module": "a", "ignore_missing_imports": True, "disallow_any_generics": True},
+        {"module": ["b", "c"], key: value},
+    ]
 
     assert loosened_settings(config) == [
-        "pyproject.toml: [tool.mypy] ignore_errors silences type errors; fix them instead.",
+        f"pyproject.toml: [tool.mypy] {key} loosens type checking; fix the code instead.",
         (
-            "pyproject.toml: [[tool.mypy.overrides]] for ['b', 'c'] sets ignore_errors; fix the "
-            "errors instead."
+            f"pyproject.toml: [[tool.mypy.overrides]] for ['b', 'c'] sets {key}, "
+            "which loosens type checking; fix the code instead."
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    ("path", "key"),
+    [
+        (("ruff",), "exclude"),
+        (("ruff",), "extend-exclude"),
+        (("ruff", "lint"), "exclude"),
+        (("ruff", "lint"), "extend-ignore"),
+    ],
+)
+def test_ruff_settings_that_take_code_out_of_linting_are_rejected(
+    path: tuple[str, ...], key: str
+) -> None:
+    config = _with((*path, key), ["x"])
+
+    expected = (
+        f"pyproject.toml: [tool.{'.'.join(path)}] {key} takes code or rules out of the "
+        "linting; fix the code instead."
+    )
+    assert loosened_settings(config) == [expected]
 
 
 @pytest.mark.parametrize("key", ["per-file-ignores", "extend-per-file-ignores"])
@@ -331,7 +474,7 @@ def test_ruff_ignores_beyond_the_pinned_set_are_rejected(key: str) -> None:
         "src/**": ["T201", "E501", "B008", "ANN001"],
         "scripts/**": ["T201"],
     }
-    config = _config(ruff={"lint": {key: ignores}})
+    config = _with(("ruff", "lint", key), ignores)
 
     fix = "fix the code instead, or ask to add it to ALLOWED_PER_FILE_IGNORES in tools/checks.py."
     start = f"pyproject.toml: [tool.ruff.lint.{key}]"
@@ -342,11 +485,12 @@ def test_ruff_ignores_beyond_the_pinned_set_are_rejected(key: str) -> None:
 
 
 def test_settings_of_a_repository_are_read_from_its_pyproject(tmp_path: Path) -> None:
-    root = _repo(tmp_path, {"pyproject.toml": "[tool.coverage.report]\nfail_under = 100\n"})
-    assert settings(root) == []
+    real = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    root = _repo(tmp_path, {"pyproject.toml": ""})
+    assert len(settings(root)) == len(REQUIRED_SETTINGS) + len(REQUIRED_ENTRIES)
 
-    (root / "pyproject.toml").write_text('[tool.coverage.report]\nomit = ["x.py"]\n', "utf-8")
-    assert len(settings(root)) == 1
+    (root / "pyproject.toml").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
+    assert settings(root) == []
 
 
 PYPROJECT = (

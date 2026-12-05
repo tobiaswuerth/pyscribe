@@ -2,7 +2,7 @@
 # fails on any suppression not listed here and on entries that no longer match the code.
 
 [[allowed]]
-path = "scripts/smoke.py"
+path = "hardware/smoke.py"
 code = "noqa: S603"
 reason = "Starts PyScribe itself with a fixed argument list, no shell."
 

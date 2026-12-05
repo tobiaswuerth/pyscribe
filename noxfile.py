@@ -166,13 +166,13 @@ def audio(session: nox.Session) -> None:
 
 @nox.session
 def smoke(session: nox.Session) -> None:
-    """End to end with real devices, models, GPU and CPU; arguments go to scripts/smoke.py."""
+    """End to end with real devices, models, GPU and CPU; arguments go to hardware/smoke.py."""
     session.run(
         "uv",
         "run",
         "--locked",
         "python",
-        "scripts/smoke.py",
+        "hardware/smoke.py",
         *session.posargs,
         env=_in(ROOT / ".nox" / "smoke"),
         external=True,
@@ -181,13 +181,13 @@ def smoke(session: nox.Session) -> None:
 
 @nox.session
 def bench(session: nox.Session) -> None:
-    """Word error rate and speed of the model presets; arguments go to scripts/bench.py."""
+    """Word error rate and speed of the model presets; arguments go to hardware/bench.py."""
     session.run(
         "uv",
         "run",
         "--locked",
         "python",
-        "scripts/bench.py",
+        "hardware/bench.py",
         *session.posargs,
         env=_in(ROOT / ".nox" / "smoke"),
         external=True,

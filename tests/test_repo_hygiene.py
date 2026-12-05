@@ -250,7 +250,7 @@ def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() ->
 
 
 def test_every_script_keeps_the_line_breaks_of_its_description_in_the_help() -> None:
-    for script in sorted((ROOT / "scripts").glob("*.py")):
+    for script in sorted(ROOT.glob("scripts/*.py")) + sorted(ROOT.glob("hardware/*.py")):
         calls = [
             node
             for node in ast.walk(ast.parse(script.read_text(encoding="utf-8")))
