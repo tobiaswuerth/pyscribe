@@ -52,7 +52,11 @@ class PortAudioBackend:
                 dtype="float32",
                 callback=callback,
             )
-            stream.start()
+            try:
+                stream.start()
+            except BaseException:
+                stream.close(ignore_errors=True)
+                raise
             self._open_streams += 1
 
         def shut() -> None:

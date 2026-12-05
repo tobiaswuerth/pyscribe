@@ -112,6 +112,20 @@ def test_a_portaudio_error_while_opening_becomes_an_os_error(
     assert world.calls == ["terminate", "initialize"]  # a failed open holds no slot
 
 
+def test_a_stream_that_cannot_start_is_closed_so_retries_do_not_leak_native_streams(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world()
+    backend = _backend(monkeypatch, world, FakeClock())
+    device = backend.list_devices()[0]
+    world.fail_start = True
+
+    with pytest.raises(OSError, match="cannot start"):
+        backend.open_stream(device, lambda *_: None)
+
+    assert [s.closed_with for s in world.streams] == [[True]]
+
+
 def test_a_stream_that_fails_to_close_is_still_released(monkeypatch: pytest.MonkeyPatch) -> None:
     world = _world()
     backend = _backend(monkeypatch, world, FakeClock())
