@@ -1,0 +1,245 @@
+"""What the job queue does with remote jobs left behind, failed saves and a crash's evidence."""
+
+import os
+import threading
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
+
+from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.transcript import Transcript
+from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine.api import Done, Failed
+from pyscribe.jobs.manager import JobManager
+from pyscribe.storage.runs import RunStore, RunStoreError
+
+NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
+OPTIONS = TranscriptionOptions()
+TRANSCRIPT = Transcript(utterances=(), model="tiny", language="de")
+LEFT = "http://worker.example/v1/jobs/left"
+NEW = "http://worker.example/v1/jobs/new"
+
+
+class _Store(RunStore):
+    """A run store whose status writes fail with `error`, or wait for `gate`, once armed."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.error: Exception | None = None
+        self.gate: threading.Event | None = None
+        self.gated_state = JobState.FAILED
+        self.saving = threading.Event()
+
+    def save_status(self, run_id: str, status: JobStatus) -> None:
+        if self.error is not None:
+            raise self.error
+        if self.gate is not None and status.state is self.gated_state:
+            self.saving.set()
+            self.gate.wait(30)
+        super().save_status(run_id, status)
+
+
+class _Releasing(ScriptedRunner):
+    """Releases every job it is asked about, and remembers which."""
+
+    def __init__(self, job: ScriptedJob) -> None:
+        super().__init__(job)
+        self.asked: list[str] = []
+
+    def release(self, reference: str) -> bool:
+        self.asked.append(reference)
+        return True
+
+
+def _run(manager: JobManager, run_id: str, runner: ScriptedRunner) -> None:
+    manager.enqueue(run_id, OPTIONS, runner)
+    assert manager.wait_idle(timeout=30)
+
+
+def _status(manager: JobManager, run_id: str) -> JobStatus:
+    status = manager.status(run_id)
+    assert status is not None
+    return status
+
+
+def test_a_job_left_on_the_worker_during_this_session_is_released_before_the_next_job(
+    tmp_path: Path,
+) -> None:
+    store, first = stored_run(tmp_path, NOW)
+    _, second = stored_run(tmp_path, NOW + timedelta(seconds=1))
+    manager = started_manager(store, NOW)
+    runner = _Releasing(ScriptedJob([Done(TRANSCRIPT)]))
+    try:
+        _run(manager, first, ScriptedRunner(ScriptedJob([Failed("lost")], reference=LEFT)))
+        _run(manager, second, runner)
+    finally:
+        manager.shutdown()
+
+    assert runner.asked == [LEFT]
+    assert _status(manager, first).remote_job is None
+
+
+def test_transcribing_a_run_again_still_releases_the_job_it_left_behind(tmp_path: Path) -> None:
+    store, run_id = stored_run(tmp_path, NOW)
+    manager = started_manager(store, NOW)
+    runner = _Releasing(ScriptedJob([Done(TRANSCRIPT)], reference=NEW))
+    try:
+        _run(manager, run_id, ScriptedRunner(ScriptedJob([Failed("lost")], reference=LEFT)))
+        _run(manager, run_id, runner)
+    finally:
+        manager.shutdown()
+
+    assert runner.asked == [LEFT]
+
+
+def test_a_local_job_does_not_erase_the_remote_job_an_earlier_run_left(tmp_path: Path) -> None:
+    store, run_id = stored_run(tmp_path, NOW)
+    manager = started_manager(store, NOW)
+    try:
+        _run(manager, run_id, ScriptedRunner(ScriptedJob([Failed("lost")], reference=LEFT)))
+        _run(manager, run_id, ScriptedRunner(ScriptedJob([Done(TRANSCRIPT)])))
+    finally:
+        manager.shutdown()
+
+    stored = store.load_status(run_id)
+    assert stored is not None
+    assert stored.remote_job == LEFT
+
+
+@pytest.mark.parametrize("error", [PermissionError("locked"), RunStoreError("gone")])
+def test_cancelling_a_queued_job_works_although_its_status_cannot_be_saved(
+    tmp_path: Path, error: Exception
+) -> None:
+    store = _Store(tmp_path)
+    _, run_id = stored_run(tmp_path, NOW)
+    manager = JobManager(store, now=lambda: NOW)  # not started: the job stays queued
+    manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob()))
+    store.error = error
+
+    manager.cancel(run_id)
+
+    assert _status(manager, run_id).state is JobState.CANCELLED
+
+
+def test_status_readers_do_not_wait_while_a_finished_job_is_written(tmp_path: Path) -> None:
+    store = _Store(tmp_path)
+    _, run_id = stored_run(tmp_path, NOW)
+    manager = started_manager(store, NOW)
+    store.gate = gate = threading.Event()
+    try:
+        manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob([Failed("no")])))
+        assert store.saving.wait(30)
+        reader = threading.Thread(target=manager.statuses)
+        reader.start()
+        reader.join(5)
+        blocked = reader.is_alive()
+    finally:
+        gate.set()
+        manager.shutdown()
+
+    assert not blocked
+
+
+def test_nobody_sees_a_job_finish_before_its_status_is_saved(tmp_path: Path) -> None:
+    store = _Store(tmp_path)
+    _, run_id = stored_run(tmp_path, NOW)
+    manager = started_manager(store, NOW)
+    store.gate = gate = threading.Event()
+    try:
+        manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob([Failed("no")])))
+        assert store.saving.wait(30)
+        seen_early = manager.wait_finished(run_id, timeout=0.3)
+    finally:
+        gate.set()
+        manager.shutdown()
+
+    assert not seen_early
+
+
+def _crashed_while_running(store: RunStore, run_id: str, started: datetime) -> JobManager:
+    store.save_status(run_id, JobStatus(state=JobState.RUNNING, started_at=started))
+    manager = JobManager(store, now=lambda: NOW)
+    manager.load_existing()
+    return manager
+
+
+def _set_mtime(path: Path, when: datetime) -> None:
+    os.utime(path, (when.timestamp(), when.timestamp()))
+
+
+def test_a_transcript_of_this_job_counts_whatever_the_clock_of_the_disk_says(
+    tmp_path: Path,
+) -> None:
+    store, run_id = stored_run(tmp_path, NOW)
+    started = NOW - timedelta(hours=1)
+    store.save_transcript(run_id, TRANSCRIPT.model_copy(update={"job_started_at": started}))
+    _set_mtime(store.run_dir(run_id) / "transcript.json", started - timedelta(days=1))
+
+    manager = _crashed_while_running(store, run_id, started)
+
+    assert _status(manager, run_id).state is JobState.DONE
+
+
+def test_a_transcript_of_an_earlier_job_does_not_count_whatever_the_clock_says(
+    tmp_path: Path,
+) -> None:
+    store, run_id = stored_run(tmp_path, NOW)
+    started = NOW - timedelta(hours=1)
+    earlier = started - timedelta(days=2)
+    store.save_transcript(run_id, TRANSCRIPT.model_copy(update={"job_started_at": earlier}))
+    _set_mtime(store.run_dir(run_id) / "transcript.json", NOW + timedelta(days=1))
+
+    manager = _crashed_while_running(store, run_id, started)
+
+    assert _status(manager, run_id).state is JobState.FAILED
+
+
+def test_a_saved_transcript_carries_the_start_of_the_job_that_made_it(tmp_path: Path) -> None:
+    store, run_id = stored_run(tmp_path, NOW)
+    manager = started_manager(store, NOW)
+    try:
+        _run(manager, run_id, ScriptedRunner(ScriptedJob([Done(TRANSCRIPT)])))
+    finally:
+        manager.shutdown()
+
+    saved = store.load_transcript(run_id)
+    assert saved is not None
+    assert saved.job_started_at == NOW
+
+
+def test_jobs_found_unfinished_after_a_restart_fail_with_the_text_the_owner_chose(
+    tmp_path: Path,
+) -> None:
+    store, run_id = stored_run(tmp_path, NOW)
+    store.save_status(run_id, JobStatus(state=JobState.QUEUED))
+    manager = JobManager(store, now=lambda: NOW, restart_message="The worker restarted.")
+
+    manager.load_existing()
+
+    assert _status(manager, run_id).error == "The worker restarted."
+
+
+def test_a_run_that_is_being_queued_cannot_be_queued_a_second_time(tmp_path: Path) -> None:
+    store = _Store(tmp_path)
+    _, run_id = stored_run(tmp_path, NOW)
+    manager = JobManager(store, now=lambda: NOW)
+    store.gated_state = JobState.QUEUED
+    store.gate = gate = threading.Event()
+    failures: list[Exception] = []
+
+    def enqueue() -> None:
+        try:
+            manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob()))
+        except RuntimeError as error:
+            failures.append(error)
+
+    first = threading.Thread(target=enqueue)
+    first.start()
+    assert store.saving.wait(30)
+    enqueue()
+    gate.set()
+    first.join(30)
+
+    assert len(failures) == 1

@@ -150,14 +150,6 @@ class RunStore:
             return None
         return Transcript.model_validate_json(self._read(run_id, TRANSCRIPT_JSON))
 
-    def transcript_saved_at(self, run_id: str) -> datetime | None:
-        """When the transcript was written, or None if the run has none."""
-        try:
-            modified = (self.run_dir(run_id) / TRANSCRIPT_JSON).stat().st_mtime
-        except FileNotFoundError:
-            return None
-        return datetime.fromtimestamp(modified, UTC)
-
     def save_notes(self, run_id: str, notes: RunNotes) -> None:
         self._write(run_id, NOTES_FILE, notes.model_dump_json(indent=2))
 
