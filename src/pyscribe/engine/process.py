@@ -20,6 +20,11 @@ if TYPE_CHECKING:
     from multiprocessing.queues import Queue
 
 KILL_TIMEOUT_S = 5.0
+TELEMETRY_OFF = {"ORT_DISABLE_TELEMETRY": "1", "PYANNOTE_METRICS_ENABLED": "0"}
+"""What the libraries of the engine process read before they import: on Linux, onnxruntime
+otherwise writes a device id and a telemetry database into the user's cache, and pyannote reports
+every diarization (duration, speaker settings, a session id) to its server. An explicit choice of
+the user, made in the environment, is kept."""
 _DRAIN_AFTER_EXIT_S = 1.0
 
 
@@ -37,6 +42,8 @@ def _exit_with_parent() -> None:
 
 
 def _child(target: str, request_json: str, events: "Queue[EngineEvent]") -> None:
+    for name, value in TELEMETRY_OFF.items():
+        os.environ.setdefault(name, value)
     threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
 
     def report(stage: str, fraction: float) -> None:

@@ -7,7 +7,8 @@ separated once by diarization instead of per device.
 Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.
 """
 
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Protocol
 
@@ -20,10 +21,17 @@ from pyscribe.domain.transcript import (
 )
 from pyscribe.domain.transcription import ComputeDevice, ModelPreset, preset
 from pyscribe.engine.api import EngineRequest, Report
-from pyscribe.engine.audio_io import SAMPLE_RATE, Audio, decode_mono_16k, mix_down
+from pyscribe.engine.audio_io import (
+    SAMPLE_RATE,
+    Audio,
+    AudioDecodeError,
+    decode_mono_16k,
+    mix_down,
+)
 
 ASR_SHARE = 0.85
 """Share of the progress bar given to recognition; diarization gets the rest."""
+logger = logging.getLogger(__name__)
 
 
 class Recognizer(Protocol):
@@ -38,6 +46,27 @@ class Diarizer(Protocol):
 
 RecognizerFactory = Callable[[ModelPreset, ComputeDevice, Report], Recognizer]
 DiarizerFactory = Callable[[ComputeDevice], Diarizer]
+
+
+def _read_tracks(paths: Iterable[str], report: Report) -> Audio:
+    """Mix the tracks that can be read. One a crash left with a damaged header is skipped, so the
+    other tracks of the recording are not lost with it; if none can be read, the job fails."""
+    paths = list(map(Path, paths))
+    unreadable: list[AudioDecodeError] = []
+
+    def readable() -> Iterator[Audio]:
+        for path in paths:
+            try:
+                yield decode_mono_16k(path)
+            except AudioDecodeError as error:
+                logger.warning("Skipping the unreadable track %s: %s", path.name, error)
+                report(f"Skipping the unreadable track {path.name}", 0.0)
+                unreadable.append(error)
+
+    audio = mix_down(readable())
+    if len(unreadable) == len(paths):
+        raise unreadable[0]
+    return audio
 
 
 def transcribe_tracks(
@@ -55,7 +84,7 @@ def transcribe_tracks(
     report("Loading speech model", 0.0)
     recognizer = load_recognizer(preset(options.model), options.device, report)
     report("Reading audio", 0.0)
-    audio = mix_down(decode_mono_16k(Path(path)) for path in request.tracks)
+    audio = _read_tracks(request.tracks, report)
     words = recognizer.transcribe(
         audio, options.language, lambda fraction: report("Transcribing", ASR_SHARE * fraction)
     )

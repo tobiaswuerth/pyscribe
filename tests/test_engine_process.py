@@ -43,6 +43,12 @@ def test_exception_in_child_becomes_failed_event() -> None:
     assert events == [Failed("RuntimeError: Grafikkarte überhitzt")]
 
 
+def test_an_error_meant_for_the_user_is_reported_without_its_class_name() -> None:
+    events = _events(EngineJob(REQUEST, "engine_targets:explain"))
+
+    assert events == [Failed("Choose another device in the settings.")]
+
+
 def test_child_crash_without_event_is_reported() -> None:
     events = _events(EngineJob(REQUEST, "engine_targets:die"))
 

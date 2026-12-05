@@ -9,6 +9,7 @@ from huggingface_hub.errors import HfHubHTTPError
 from pyannote.audio import Pipeline
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
 
+from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import SpeakerTurn
 from pyscribe.domain.transcription import DIARIZATION_REPO, ComputeDevice
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
@@ -21,8 +22,17 @@ _ACCESS_HELP = (
 )
 
 
-class DiarizationUnavailableError(RuntimeError):
+class DiarizationUnavailableError(UserError):
     pass
+
+
+def _cause(error: Exception) -> str:
+    """The short reason: the HTTP status Hugging Face answered, else the first line of the error
+    (the rest is request ids and repeated advice)."""
+    if isinstance(error, HfHubHTTPError):
+        return f"HTTP {error.response.status_code}"
+    lines = str(error).strip().splitlines()
+    return lines[0][:200] if lines else type(error).__name__
 
 
 class PyannoteDiarizer:
@@ -30,10 +40,10 @@ class PyannoteDiarizer:
         try:
             pipeline = Pipeline.from_pretrained(DIARIZATION_REPO)
         except (OSError, ValueError, HfHubHTTPError) as error:
-            msg = f"Cannot load {DIARIZATION_REPO}: {error}\n{_ACCESS_HELP}"
+            msg = f"{_ACCESS_HELP}\n(Cannot load {DIARIZATION_REPO}: {_cause(error)})"
             raise DiarizationUnavailableError(msg) from error
         if pipeline is None:
-            msg = f"Cannot load {DIARIZATION_REPO}.\n{_ACCESS_HELP}"
+            msg = f"{_ACCESS_HELP}\n(Cannot load {DIARIZATION_REPO}.)"
             raise DiarizationUnavailableError(msg)
         self._pipeline = pipeline.to(torch.device(device.value))
 
