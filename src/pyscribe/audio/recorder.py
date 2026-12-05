@@ -36,7 +36,7 @@ from pyscribe.audio.backend import (
     Clock,
     InputStream,
     MonotonicClock,
-    relisted,
+    listed_now,
 )
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
@@ -347,14 +347,18 @@ class Recorder:
 
     def _reconnect(self, session: _Session, track: _Track) -> None:
         """Open a lost device again as the backend lists it now, without holding the lock."""
-        device = relisted(self._backend, track.device)
+        listed = listed_now(self._backend, track.device)
+        device = listed or track.device
         if device.sample_rate != track.device.sample_rate:
             self._report_rate_change(track, device)
             return
         try:
             stream = self._backend.open_stream(device, track.inbox.put)
         except OSError as error:
-            logger.info("%s is still unavailable: %s", device.name, error)
+            if listed is not None:  # a device that is not listed is just unplugged
+                self._report_problem(
+                    track, f"{device.name} is present but cannot be opened: {error}"
+                )
             return
         # It counts as back once audio arrives (see `lost`), so a dead device does not flap.
         with self._lock:
@@ -379,6 +383,10 @@ class Recorder:
             "silent until the device is set back; start a new recording to capture it at the new "
             "rate."
         )
+        self._report_problem(track, message)
+
+    def _report_problem(self, track: _Track, message: str) -> None:
+        """Show why a lost device stays lost, and log it once, not at every retry."""
         with self._lock:
             changed = track.problem != message
             track.problem = message

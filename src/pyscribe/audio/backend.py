@@ -62,14 +62,19 @@ def device_errors(what: str) -> Iterator[None]:
         raise OSError(msg) from error
 
 
+def listed_now(backend: AudioBackend, device: AudioDevice) -> AudioDevice | None:
+    """Return the device as the backend lists it now (same id), or None if it is not listed."""
+    try:
+        listed = backend.list_devices()
+    except OSError:
+        return None
+    return next((d for d in listed if d.id == device.id), None)
+
+
 def relisted(backend: AudioBackend, device: AudioDevice) -> AudioDevice:
-    """Return the device as the backend lists it now (same id), for opening it again.
+    """Return the device as the backend lists it now, for opening it again.
 
     A device that came back may have changed its rate or channels; one that is not listed (or a
     listing that fails) leaves the known description, and opening it reports what is wrong.
     """
-    try:
-        listed = backend.list_devices()
-    except OSError:
-        return device
-    return next((d for d in listed if d.id == device.id), device)
+    return listed_now(backend, device) or device

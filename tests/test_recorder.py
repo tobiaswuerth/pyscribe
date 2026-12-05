@@ -755,6 +755,46 @@ def test_a_device_that_returns_at_another_rate_is_lost_and_the_reason_is_reporte
     assert len(_frames(store, run_id, info.tracks[0].file)) == round(info.duration_s * RATE)
 
 
+def test_a_listed_device_that_cannot_be_opened_again_says_why_once(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore], caplog: pytest.LogCaptureFixture
+) -> None:
+    recorder, backend, clock, _ = env
+    mic = backend.devices[0]
+    recorder.start([mic])
+    backend.streams[mic.id].active = False
+    backend.fail_open.add(mic.id)  # as WASAPI refuses a rate the device no longer has
+
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            clock.advance(RECONNECT_EVERY_S)
+            recorder.pump()
+
+    assert (
+        "is present but cannot be opened: Device Mic A is busy"
+        in (recorder.status().lost_reasons[mic.id])
+    )
+    assert len(caplog.records) == 1
+    recorder.stop()
+
+
+def test_a_device_that_is_not_listed_any_more_is_just_unplugged(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, _ = env
+    mic = backend.devices[0]
+    recorder.start([mic])
+    backend.streams[mic.id].active = False
+    backend.fail_open.add(mic.id)
+    backend.devices.clear()
+
+    clock.advance(RECONNECT_EVERY_S)
+    recorder.pump()
+
+    assert recorder.status().lost == {mic.id}
+    assert recorder.status().lost_reasons == {}
+    recorder.stop()
+
+
 def test_status_does_not_wait_for_a_device_that_is_being_reopened(
     env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
 ) -> None:
@@ -1056,7 +1096,9 @@ def _slow_close_recorder(tmp_path: Path) -> tuple[Recorder, _SlowCloseBackend, F
     mic = make_device("Mic A", DeviceKind.INPUT, RATE)
     backend = _SlowCloseBackend(devices=[mic])
     clock = FakeClock()
-    recorder = Recorder(backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW, run_loop=False)
+    recorder = Recorder(
+        backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW, run_loop=False
+    )
     return recorder, backend, clock
 
 
