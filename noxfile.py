@@ -309,15 +309,16 @@ def fresh_wsl(session: nox.Session) -> None:
 def push(session: nox.Session) -> None:
     """Run what must pass before a push, side by side; each check writes .nox/push-<name>.log."""
     with ThreadPoolExecutor(len(PUSH_CHECKS)) as pool:
-        passed = list(pool.map(partial(_check_passes, session), PUSH_CHECKS))
+        passed = list(pool.map(partial(_check_passes, session, logs=ROOT / ".nox"), PUSH_CHECKS))
     if failing := [name for name, ok in zip(PUSH_CHECKS, passed, strict=True) if not ok]:
         logs = ", ".join(f".nox/push-{name}.log" for name in failing)
         session.error(f"{', '.join(failing)} failed; see {logs}")
 
 
-def _check_passes(session: nox.Session, name: str) -> bool:
-    """Run one nox session in its own nox process, its output into its log."""
-    with (ROOT / ".nox" / f"push-{name}.log").open("w", encoding="utf-8") as log:
+def _check_passes(session: nox.Session, name: str, logs: Path) -> bool:
+    """Run one nox session in its own nox process, its output into its log in `logs`."""
+    logs.mkdir(parents=True, exist_ok=True)  # a fresh clone has none
+    with (logs / f"push-{name}.log").open("w", encoding="utf-8") as log:
         try:
             session.run(sys.executable, "-m", "nox", "-s", name, stdout=log, external=True)
         except CommandFailed:

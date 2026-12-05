@@ -7,7 +7,7 @@ import re
 import sys
 import tomllib
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, cast
 
 import nox
 import pytest
@@ -268,6 +268,23 @@ def test_the_gate_runs_before_a_commit_and_from_fresh_clones_with_lowest_before_
     assert "fresh" in noxfile.PUSH_CHECKS
     assert ("fresh-wsl" in noxfile.PUSH_CHECKS) == (sys.platform == "win32")
     assert "entry: uv run --only-group=nox nox -s push\n" in hooks
+
+
+class _SessionThatWrites:
+    """Stands in for a nox session: `run` writes one line to the output it is given."""
+
+    def run(self, *_command: str, stdout: IO[str], **_options: object) -> None:
+        stdout.write("ran\n")
+
+
+def test_a_push_check_writes_its_log_where_nox_has_made_no_folder_yet(tmp_path: Path) -> None:
+    """A fresh clone has no .nox folder until something creates it."""
+    noxfile = importlib.import_module("noxfile")
+    logs = tmp_path / ".nox"
+
+    assert noxfile._check_passes(cast("nox.Session", _SessionThatWrites()), "fresh", logs)
+
+    assert (logs / "push-fresh.log").read_text(encoding="utf-8") == "ran\n"
 
 
 def test_the_real_models_run_weekly_with_their_downloads_cached() -> None:
