@@ -1239,6 +1239,27 @@ def test_status_does_not_wait_for_a_removed_device_to_close(tmp_path: Path) -> N
     recorder.stop()
 
 
+def test_a_recording_stopped_while_a_device_is_being_removed_ends_once_and_the_removal_is_a_no_op(
+    tmp_path: Path,
+) -> None:
+    recorder, backend, _ = _slow_close_recorder(tmp_path)
+    recorder.start(backend.devices)
+    remover = _in_background(lambda: recorder.remove_device(backend.devices[0].id))
+    try:
+        assert backend.closing.wait(5)
+
+        info = (
+            recorder.stop()
+        )  # the removal still holds the stream, so this does not close it again
+    finally:
+        backend.release.set()
+        remover.join(5)
+
+    assert info.state is RecordingState.COMPLETE
+    assert not remover.is_alive()
+    assert recorder.status().state is RecorderState.IDLE
+
+
 def test_status_does_not_wait_for_the_streams_of_a_recording_that_failed(tmp_path: Path) -> None:
     recorder, backend, clock = _slow_close_recorder(tmp_path)
     mic = backend.devices[0]

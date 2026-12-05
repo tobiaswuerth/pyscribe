@@ -697,9 +697,10 @@ _UNAVAILABLE = _UnavailableStream()
 def _begin_closing(tracks: Sequence[_Track]) -> list[InputStream]:
     """Mark the open tracks as closing, so no reconnect adds a stream; return their streams.
 
-    Closing a stream can take seconds, so the caller does it without holding the lock.
+    Closing a stream can take seconds, so the caller does it without holding the lock. A track
+    that is already closing is left to whoever began that.
     """
-    open_tracks = [t for t in tracks if t.open]
+    open_tracks = [t for t in tracks if t.open and not t.closing]
     for track in open_tracks:
         track.closing = True
     return [t.stream for t in open_tracks]
