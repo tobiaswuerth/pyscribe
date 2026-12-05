@@ -136,6 +136,8 @@ class AppController:
         self.selected: set[str] = set(self.settings.selected_devices)
         self._summaries = threading.Lock()
         self._summarizing: set[str] = set()
+        self.revision = 0
+        """Counts the changes to recordings made through this controller, for every window."""
 
     # Devices -----------------------------------------------------------------------------------
 
@@ -240,6 +242,7 @@ class AppController:
         self._save(self.settings.model_copy(update={"save_dir": folder}))
         self._s.store.root = folder
         self._s.jobs.load_existing()
+        self._changed()
 
     # Transcription settings --------------------------------------------------------------------
 
@@ -407,6 +410,7 @@ class AppController:
             raise ValueError(msg)
         notes = self._load_notes(run_id)
         self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
+        self._changed()
 
     @property
     def summary_model(self) -> SummaryModel:
@@ -434,6 +438,7 @@ class AppController:
             title = notes.title or clean_title(written.title)[:TITLE_MAX].strip() or None
             updated = notes.model_copy(update={"summary": summary, "title": title})
             self._s.store.save_notes(run_id, updated)
+        self._changed()
         return updated
 
     @contextmanager
@@ -488,12 +493,14 @@ class AppController:
             msg = "Delete the audio only after the recording was transcribed."
             raise InvalidTransitionError(msg)
         self._s.store.delete_audio(run_id)
+        self._changed()
 
     def delete_run(self, run_id: str) -> None:
         """Delete a recording with its audio, transcript and status."""
         self._ensure_idle(run_id)
         self._s.store.delete_run(run_id)
         self._s.jobs.forget(run_id)
+        self._changed()
 
     def _ensure_idle(self, run_id: str) -> None:
         if self._s.recorder.status().run_id == run_id:
@@ -505,7 +512,9 @@ class AppController:
             raise InvalidTransitionError(msg)
 
     def import_file(self, source: Path) -> Saved:
-        return self._queued(import_audio(self._s.store, source, self._s.now()))
+        saved = self._queued(import_audio(self._s.store, source, self._s.now()))
+        self._changed()
+        return saved
 
     def shutdown(self) -> None:
         """End a running summary and save the recording, then release devices and stop jobs.
@@ -520,6 +529,10 @@ class AppController:
                 cleanup.callback(self._s.monitor.close)
                 if self._s.recorder.status().state is not RecorderState.IDLE:
                     self._s.recorder.stop()
+
+    def _changed(self) -> None:
+        with self._summaries:
+            self.revision += 1
 
     def _save(self, settings: Settings) -> None:
         self._s.settings_store.save(settings)

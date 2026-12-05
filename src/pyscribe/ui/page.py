@@ -127,9 +127,17 @@ class Page:
         self.show_list(await self.read_runs())
         self.selected = self.views[0].id if self.views else None
         self.shown = self.read_selected()
-        with ui.left_drawer(bordered=True).props(f"width=320 breakpoint={LEFT_DRAWER_FROM_PX}").classes("ps-drawer") as self.left:
+        with (
+            ui.left_drawer(bordered=True)
+            .props(f"width=320 breakpoint={LEFT_DRAWER_FROM_PX}")
+            .classes("ps-drawer") as self.left
+        ):
             self.recordings()
-        with ui.right_drawer(bordered=True).props(f"width=300 breakpoint={RIGHT_DRAWER_FROM_PX}").classes("ps-drawer") as self.right:
+        with (
+            ui.right_drawer(bordered=True)
+            .props(f"width=300 breakpoint={RIGHT_DRAWER_FROM_PX}")
+            .classes("ps-drawer") as self.right
+        ):
             self.sources()
         with ui.header().classes("ps-header items-center gap-2 px-3 py-2"):
             ui.button(icon="menu", on_click=self.left.toggle).props(
@@ -825,7 +833,7 @@ class Page:
 
     def select(self, run_id: str) -> None:
         self.choose(run_id)
-        self.show_run()
+        self.show_run(force=True)
 
     def choose(self, run_id: str) -> None:
         """Mark a recording as selected; the list is not rebuilt, so it keeps its scroll."""
@@ -880,13 +888,27 @@ class Page:
         views = await self.read_runs()
         if ticket != self._reloads:  # a newer read is on its way; this one may be out of date
             return
+        self.keep_selection(views)
         self.show_list(views)
         self.run_list.refresh()
         self.show_run()
 
-    def show_run(self) -> None:
+    def keep_selection(self, views: list[RunView] | None) -> None:
+        """If the selected recording is gone, select the next older one, else the newer one."""
+        if views is None or self.selected is None or any(v.id == self.selected for v in views):
+            return
+        old = next((n for n, v in enumerate(self.views) if v.id == self.selected), 0)
+        if views:
+            self.choose(views[min(old, len(views) - 1)].id)
+        else:
+            self.selected = None
+
+    def show_run(self, *, force: bool = False) -> None:
         """Redraw the selected recording; a title field in use keeps its text and focus."""
-        self.shown = view = self.read_selected()
+        view = self.read_selected()
+        if view is not None and view == self.shown and not force:  # nothing shown: the welcome
+            return
+        self.shown = view
         edit = self.title
         if not (edit and view and edit.run_id == view.id and edit.busy()):
             self.title_field.refresh()
@@ -990,6 +1012,7 @@ class Page:
         finally:
             if not shown:
                 self.summarizing.discard(run_id)
+        self.detail.refresh()  # the button stops loading even when the summary failed
         await self.refresh_runs()
 
     def copy_transcript(self, run_id: str) -> None:
@@ -1078,9 +1101,9 @@ class Page:
             status.run_id,
         )
 
-    @staticmethod
-    def jobs_key(statuses: dict[str, JobStatus]) -> tuple[object, ...]:
-        return tuple(sorted((run_id, s.state) for run_id, s in statuses.items()))
+    def jobs_key(self, statuses: dict[str, JobStatus]) -> tuple[object, ...]:
+        states = tuple(sorted((run_id, s.state) for run_id, s in statuses.items()))
+        return (states, self.c.revision)
 
     def report_devices(self, status: RecorderStatus) -> None:
         for device in self.c.devices:

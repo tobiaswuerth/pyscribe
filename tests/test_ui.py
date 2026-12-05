@@ -2683,3 +2683,68 @@ async def test_the_devices_stay_beside_the_recording_in_a_half_screen_window(env
     assert right < half_screen_px
     assert left > right
     assert env.page.clock.visible  # the recording state stays in the header at any width
+
+
+async def test_a_rename_made_in_another_window_shows_up_here(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+
+    env.controller.set_title(run_id, "Budget Q1")  # what another window does
+
+    await env.user.should_see("Budget Q1")
+
+
+async def test_a_recording_deleted_in_another_window_leaves_the_list_here(env: Env) -> None:
+    first, second = _old_runs(env, 2)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    env.user.find(marker=f"run:{second}").click()
+    await settle()
+
+    env.controller.delete_run(second)
+
+    await env.user.should_not_see(marker=f"run:{second}")
+    await env.user.should_see(marker=f"title:{first}")
+
+
+async def test_deleting_the_shown_recording_shows_the_next_older_one(env: Env) -> None:
+    oldest, middle, newest = _old_runs(env, 3)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    env.user.find(marker=f"run:{middle}").click()
+    await settle()
+
+    env.user.find(marker=f"delete:{middle}").click()
+    await settle()
+    await env.user.should_see("This cannot be undone")
+    env.user.find(marker="confirm").click()
+    await settle()
+
+    await env.user.should_see(marker=f"title:{oldest}")
+    assert env.page.selected == oldest
+    assert newest != oldest
+
+
+async def test_deleting_the_oldest_shown_recording_shows_the_newer_one(env: Env) -> None:
+    oldest, newest = _old_runs(env, 2)
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    env.user.find(marker=f"run:{oldest}").click()
+    await settle()
+
+    env.user.find(marker=f"delete:{oldest}").click()
+    await settle()
+    await env.user.should_see("This cannot be undone")
+    env.user.find(marker="confirm").click()
+    await settle()
+
+    await env.user.should_see(marker=f"title:{newest}")
+
+
+async def test_a_change_elsewhere_does_not_redraw_the_shown_recording(env: Env) -> None:
+    run_id = await _transcribed_recording(env)
+    shown = env.user.find(marker=f"text:{run_id}").elements.pop().id
+
+    await env.page.refresh_runs()  # what any job or recorder change of another recording causes
+    await settle()
+
+    assert env.user.find(marker=f"text:{run_id}").elements.pop().id == shown
