@@ -1,4 +1,9 @@
-"""End-to-end smoke test of every user-facing feature with real devices, models and HTTP.
+"""End-to-end smoke test with real devices, models and HTTP, and the app's user flows.
+
+The `flows` and `recorded` steps drive the app's controller as the window does: import a file or
+record, transcribe, rename, summarize (with tests/fake_claude.py in place of Claude), delete the
+audio, delete the entry. Not covered here: Hugging Face connect (it needs the owner's token),
+window mode and the page itself (tests/test_ui*.py drive those).
 
     uv run nox -s smoke                    # needs a CUDA GPU and audio devices
     uv run nox -s smoke -- --skip gpu cpu  # skip steps by name (see STEPS)
@@ -30,6 +35,7 @@ import uvicorn
 from fleurs import clips, normalise
 
 from pyscribe.audio.importer import import_audio
+from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
@@ -40,7 +46,9 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
-from pyscribe.storage.settings import Settings, SettingsStore
+from pyscribe.storage.settings import Settings, SettingsStore, TranscriptionSettings
+from pyscribe.summary.claude_cli import ClaudeCli
+from pyscribe.ui.controller import AppController, Services
 from pyscribe.worker.server import create_app
 
 JOB_DEADLINE_S = 900.0
@@ -55,6 +63,7 @@ ENGLISH = (
     TranscriptionOptions(model="english-parakeet", device=ComputeDevice.CPU, language="en"),
 )
 RECOGNISED_SHARE = 0.6
+FAKE_CLAUDE = Path(__file__).resolve().parents[1] / "tests" / "fake_claude.py"
 logger = logging.getLogger("smoke")
 
 
@@ -93,6 +102,30 @@ class Smoke:
         self.jobs = JobManager(self.store, now=now)
         self.jobs.start()
         self.run_id = import_audio(self.store, self.dialog("de"), now()).id
+
+    def controller(self, options: TranscriptionOptions) -> AppController:
+        """Build the app's controller over this smoke test's store, as the window does."""
+        backend = default_backend()
+        settings = Settings(
+            save_dir=self.store.root,
+            transcription=TranscriptionSettings(options=options, auto_transcribe=True),
+        )
+        settings_store = SettingsStore(self.root / "flows-settings.json")
+        settings_store.save(settings)
+        summarizer = ClaudeCli([sys.executable, str(FAKE_CLAUDE)])
+        return AppController(
+            Services(
+                backend=backend,
+                monitor=LevelMonitor(backend),
+                recorder=Recorder(backend, self.store, wall_clock=now),
+                store=self.store,
+                jobs=self.jobs,
+                settings_store=settings_store,
+                now=now,
+                summarizer=summarizer,
+                stop_summaries=summarizer.shutdown,
+            )
+        )
 
     def dialog(self, language: str) -> Path:
         """Two different FLEURS readers, alternating, as one two-speaker recording."""
@@ -223,6 +256,62 @@ def step_remote(smoke: Smoke) -> None:
         worker_jobs.shutdown()
 
 
+def wait_done(smoke: Smoke, run_id: str) -> None:
+    if not smoke.jobs.wait_finished(run_id, JOB_DEADLINE_S):
+        fail(f"transcription did not finish in {JOB_DEADLINE_S:.0f} s")
+    status = smoke.jobs.status(run_id)
+    if status is None or status.state is not JobState.DONE:
+        fail(f"transcription ended as {status}")
+
+
+def check_entry_life(smoke: Smoke, controller: AppController, run_id: str) -> None:
+    """Rename, summarize, export, delete the audio and delete the entry, as the page offers."""
+    controller.set_title(run_id, "Meeting 1")
+    notes = controller.summarize(run_id)
+    if notes.title != "Meeting 1" or notes.summary is None:
+        fail(f"summarizing lost the title or wrote no summary: {notes}")
+    note = controller.markdown(run_id)
+    if "Meeting 1" not in note or "Übersicht" not in note:
+        fail("the exported note lacks the title or the summary")
+    controller.delete_audio(run_id)
+    if smoke.store.audio_bytes(run_id) or smoke.store.load_transcript(run_id) is None:
+        fail("deleting the audio must free it and keep the transcript")
+    controller.delete_run(run_id)
+    if any(view.id == run_id for view in controller.runs()):
+        fail("the deleted entry is still listed")
+
+
+def step_flows(smoke: Smoke) -> None:
+    """Import a file, transcribe it automatically on the CPU, then rename, summarize, delete."""
+    controller = smoke.controller(CPU)
+    saved = controller.import_file(smoke.dialog("de"))
+    if saved.problem:
+        fail(f"the import was not queued: {saved.problem}")
+    wait_done(smoke, saved.info.id)
+    if controller.details(saved.info.id).words == 0:
+        fail("the imported file was transcribed to no words")
+    check_entry_life(smoke, controller, saved.info.id)
+
+
+def step_recorded(smoke: Smoke) -> None:
+    """Record a microphone and a speaker through the controller; Stop transcribes by itself."""
+    controller = smoke.controller(CPU)
+    controller.refresh_devices()
+    for kind in (DeviceKind.INPUT, DeviceKind.OUTPUT):
+        if device := next(iter(controller.devices_of(kind)), None):
+            controller.toggle_device(device.id)
+    controller.start_recording()
+    threading.Event().wait(1.5)
+    controller.pause_or_resume()
+    controller.pause_or_resume()
+    threading.Event().wait(1.5)
+    saved = controller.stop_recording()
+    if saved.problem:
+        fail(f"the recording was not queued for transcription: {saved.problem}")
+    wait_done(smoke, saved.info.id)
+    controller.delete_run(saved.info.id)
+
+
 def launch_app(argv: list[str]) -> subprocess.Popen[str]:
     # A real process: NiceGUI's ui.run deliberately does nothing inside multiprocessing children.
     return subprocess.Popen(  # noqa: S603 - fixed argv
@@ -264,6 +353,8 @@ STEPS: dict[str, tuple[str, Callable[[Smoke], None]]] = {
     "cpu": ("transcribe and separate speakers on the CPU", step_cpu),
     "english": ("transcribe English on the GPU and the CPU", step_english),
     "remote": ("transcribe on a remote worker over HTTP", step_remote),
+    "flows": ("import, auto-transcribe, rename, summarize, delete via the controller", step_flows),
+    "recorded": ("record, stop and auto-transcribe via the controller", step_recorded),
     "app": ("start the app, serve the page, refuse a second instance", step_app),
 }
 
