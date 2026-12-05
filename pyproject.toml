@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "2.0.0"
+version = "2.1.0"
 description = "Record microphones and system audio, transcribe meetings on your own machine, summarize with Claude."
 readme = "README.md"
 license = "MIT"
@@ -34,7 +34,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "av>=14",
+    "av>=14.1",  # av.stream.Disposition tells a video from an audio file's cover art
     "ctranslate2>=4.9",
     "fastapi>=0.165",
     "httpx2>=2.16",

@@ -27,8 +27,13 @@ What it enforces:
   its reason in `tools/allowed_suppressions.toml`; no coverage exclusions, no mypy
   `ignore_errors`, no new ruff per-file ignores.
 - No function body written twice (renamed variables do not hide a copy).
-- Every third-party import in `src/pyscribe` is a declared dependency.
+- Every third-party import in `src/pyscribe` is a declared dependency; the domain layer imports
+  only the standard library and pydantic.
+- The hand-written stubs in `typings/` match the installed libraries (mypy's stubtest).
 - Text files are UTF-8 without a byte order mark; the app loads no ML library at start-up.
+
+The model adapters are tested against fakes in the gate, and against the real ML libraries with
+tiny models by `uv run nox -s models` (it downloads about 0.8 GB) and the weekly CI run.
 
 ## How to change things
 

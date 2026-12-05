@@ -1,5 +1,72 @@
 # Changelog
 
+## 2.1.0 - 2026-12-05
+
+### Recording
+
+- A level meter whose device stopped no longer keeps it open, so Refresh finds newly plugged
+  devices again, and the window no longer waits while a meter's device is reopened.
+- The window stays responsive while Record, Stop or a device change opens and closes devices;
+  pressing a button again meanwhile does nothing. Long stretches of silence on a speaker no
+  longer freeze it either.
+- A selected device that cannot be opened no longer stops the recording: the others record, and
+  it joins once it opens. Removing a device during a recording asks first.
+- A recording pauses while the computer sleeps instead of recording the sleep as silence;
+  **Resume** continues it. A speaker that has played nothing for a minute is pointed out, since a
+  call may use another output of the same headset.
+- On macOS, a speaker whose sample rate changes (AirPods during a call, say) keeps recording;
+  its sound is converted instead of lost.
+- Two devices with the same name are listed separately, as "(2)", "(3)".
+- An added video is stored as its sound alone (FLAC), with the sound's length.
+- Closing the window during a recording saves it and queues its transcription.
+
+### Transcription
+
+- The first start chooses the device the computer can use: the processor on a Mac or without an
+  NVIDIA driver, the GPU otherwise. A PyTorch without CUDA support is named as such, with the fix.
+- Engine errors read as sentences that say what to do, without Python class names.
+- One PyScribe runs per save folder, also with another settings file, so a second one cannot mark
+  the first one's work as interrupted.
+- A crash-recovered recording with one damaged track is transcribed from the others. An aborted
+  model conversion leaves no half-converted copy behind.
+- Recordings are listed by when they began, also across a change of daylight saving time.
+
+### Remote worker
+
+- A job left on the worker by a network outage, or by an Abort the worker did not answer, is
+  released during the session, also when the recording is transcribed again.
+- Abort stops an upload at once and no longer waits for a slow worker.
+- The worker refuses tokens shorter than 16 characters and says how to make one; `--port` is
+  checked, and a port in use is named at start.
+- The worker reports its version and whether it has a Hugging Face token. Without one, a job with
+  speaker separation is refused before the upload; when app and worker versions differ, errors say
+  which side to update. A restarted worker is named as the cause of a lost job.
+
+### Interface
+
+- Windows narrower than a laptop screen, down to a phone's width, reach the devices and the
+  recordings through buttons in the header; the recording state stays visible.
+- Every open window shows renames, summaries, deletes and imports from the others within a second.
+  Deleting the shown recording selects the next one. A redraw keeps the selected text and the
+  keyboard focus.
+- Progress shows percentages, in the list as well. The summary button reads **Summarize again**
+  once there is a summary; a title is limited while typing.
+- Hugging Face: a mistyped token is called rejected (not "terms not accepted"), and a stored token
+  can be replaced in the settings.
+- The save folder can no longer change while a summary or an import runs.
+- The folder path shows correctly on macOS and Linux. **Copy** says when the clipboard refused.
+- Other websites cannot embed PyScribe's page. The browser and server modes print their address.
+- Messages are also kept in `pyscribe.log` in the platform's log folder (1 MB, three older files).
+- Clearer wording, colours and dialogs throughout.
+
+### Project
+
+- The gate's own checks are harder to loosen; the hand-written library stubs are checked
+  against the libraries; the domain layer may import only the standard library and pydantic.
+- The model adapters run weekly against the real ML libraries with tiny models
+  (`nox -s models`); the smoke script drives the app's own flows.
+- CI runs each test file alone and the lowest dependency versions on Windows, macOS and Linux.
+
 ## 2.0.0 - 2026-12-05
 
 PyScribe is now a desktop app instead of a set of command-line scripts. Nothing from 1.x carries
