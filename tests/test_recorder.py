@@ -24,7 +24,7 @@ from fakes import (
 
 from pyscribe.audio import recorder as recorder_module
 from pyscribe.audio.backend import RECONNECT_EVERY_S, BlockCallback
-from pyscribe.audio.recorder import GAP_SETTLE_S, LOST_AFTER_S, Recorder
+from pyscribe.audio.recorder import GAP_SETTLE_S, LOST_AFTER_S, SILENT_AFTER_S, Recorder
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackKind
@@ -753,6 +753,35 @@ def test_a_device_that_returns_at_another_rate_is_lost_and_the_reason_is_reporte
     assert recorder.status().lost_reasons == {}
     info = recorder.stop()
     assert len(_frames(store, run_id, info.tracks[0].file)) == round(info.duration_s * RATE)
+
+
+def test_a_speaker_that_plays_nothing_for_a_minute_is_reported_silent(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, clock, _ = env
+    mic, out = backend.devices
+    recorder.start([mic, out])
+    clock.advance(SILENT_AFTER_S - 1)
+    backend.emit(mic.id, 0.1, at=clock.now())  # a microphone in a quiet room is not a finding
+    recorder.pump()
+    assert recorder.status().silent == frozenset()
+
+    clock.advance(2)
+    backend.emit(mic.id, 0.1, at=clock.now())
+    recorder.pump()
+    assert recorder.status().silent == {out.id}
+
+    recorder.pause()
+    assert recorder.status().silent == frozenset()
+    recorder.resume()
+    backend.emit(out.id, 0.1, at=clock.now())  # something plays
+    recorder.pump()
+    assert recorder.status().silent == frozenset()
+    backend.emit(out.id, 0.1, at=clock.now(), value=0.0)  # digital silence is not sound
+    clock.advance(SILENT_AFTER_S + 1)
+    recorder.pump()
+    assert recorder.status().silent == {out.id}
+    recorder.stop()
 
 
 def test_a_listed_device_that_cannot_be_opened_again_says_why_once(

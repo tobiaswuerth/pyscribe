@@ -62,6 +62,10 @@ SILENCE_CHUNK_S = 10.0
 LOST_AFTER_S = 2.0
 """A microphone delivers audio continuously, even in silence; no block for this long means it is
 gone (unplugged, disabled). Loopback devices legitimately deliver nothing while nothing plays."""
+SILENT_AFTER_S = 60.0
+"""A speaker with nothing playing for this long is reported (see `RecorderStatus.silent`)."""
+SOUND_LEVEL = 1e-4
+"""Peak amplitude (-80 dBFS) above which a block counts as sound, not silence or rounding."""
 _TRACK_KIND = {DeviceKind.INPUT: TrackKind.INPUT, DeviceKind.OUTPUT: TrackKind.OUTPUT}
 _FILE_KIND = {DeviceKind.INPUT: "mic", DeviceKind.OUTPUT: "system"}
 logger = logging.getLogger(__name__)
@@ -78,6 +82,9 @@ class RecorderStatus:
     """Why a lost device is not recorded again, where it is more than "unplugged"."""
     error: str | None = None
     """Why the recording stopped capturing; it still has to be stopped to keep what was written."""
+    silent: frozenset[str] = frozenset()
+    """Speakers that have played nothing for SILENT_AFTER_S. On a call this can mean the call uses
+    another output of the same headset (a Bluetooth headset has a hands-free one)."""
 
 
 class _Writer(Protocol):
@@ -121,6 +128,8 @@ class _Track:
     open: bool = True
     problem: str | None = None
     """Why the device cannot be opened again, when it is not just gone."""
+    last_sound: float = 0.0
+    """Monotonic time of the last block with anything but silence in it (or of opening)."""
     closing: bool = False
     """Set once the track is being closed (its stream outside the lock), so it is not reopened."""
 
@@ -184,7 +193,18 @@ class Recorder:
                 lost=frozenset(t.device.id for t in lost),
                 lost_reasons={t.device.id: t.problem for t in lost if t.problem is not None},
                 error=session.failure,
+                silent=frozenset(
+                    t.device.id for t in open_tracks if self._silent(session, t, now=now)
+                ),
             )
+
+    @staticmethod
+    def _silent(session: _Session, track: _Track, *, now: float) -> bool:
+        timeline = session.timeline
+        if track.device.kind is not DeviceKind.OUTPUT or timeline.paused:
+            return False
+        quiet_s = timeline.active_seconds(at=now) - timeline.active_seconds(at=track.last_sound)
+        return quiet_s >= SILENT_AFTER_S
 
     def start(self, devices: Sequence[AudioDevice]) -> str:
         if not devices:
@@ -445,7 +465,9 @@ class Recorder:
         )
         now = self._clock.now()
         inbox.heard_at = max(inbox.heard_at, now)
-        track = _Track(device, info, writer, inbox, stream, retried_at=now, problem=problem)
+        track = _Track(
+            device, info, writer, inbox, stream, retried_at=now, problem=problem, last_sound=now
+        )
         session.tracks.append(track)
         return track
 
@@ -488,6 +510,8 @@ class Recorder:
                 return
             if session.timeline.is_paused_at(at=stamp):
                 continue
+            if np.abs(block).max(initial=0.0) > SOUND_LEVEL:
+                track.last_sound = max(track.last_sound, stamp)
             seconds = session.timeline.active_seconds(at=stamp)
             end = expected_frames(active_seconds=seconds, sample_rate=rate)
             track.pending.append(_Pending(block, stamp, end))
