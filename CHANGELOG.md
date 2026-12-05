@@ -2,6 +2,11 @@
 
 ## 2.1.1 - 2026-12-05
 
+### Remote worker
+
+- A remote job asks the worker for its status at once, also on a computer that has just
+  started; it used to wait for the first second after start-up to pass.
+
 ### Project
 
 - The gate (`uv run nox`) runs in about two minutes instead of twenty:

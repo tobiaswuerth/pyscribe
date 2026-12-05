@@ -377,7 +377,7 @@ class RemoteJob:
         self._finished = False
         self._delivered = False
         self._deleted = False
-        self._last_check = 0.0
+        self._last_check: float | None = None
         self._unreachable_since: float | None = None
         self._wait = threading.Event()
 
@@ -394,7 +394,8 @@ class RemoteJob:
         if self._finished or self._delivered:
             return None
         self._wait.wait(timeout)
-        if monotonic() - self._last_check < self._timing.status_every_s:
+        asked = self._last_check
+        if asked is not None and monotonic() - asked < self._timing.status_every_s:
             return None
         self._last_check = monotonic()
         try:

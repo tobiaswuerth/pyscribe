@@ -176,7 +176,10 @@ def test_a_job_that_cannot_be_deleted_on_the_worker_is_logged_and_still_closed(
     assert wire.client.is_closed
 
 
-def test_the_worker_is_asked_at_most_once_per_status_interval() -> None:
+def test_the_worker_is_asked_at_once_and_then_at_most_once_per_status_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(remote, "monotonic", lambda: 5.0)  # a computer that has just started
     wire = _Wire(lambda _request: _status(JobState.QUEUED))
     job = RemoteJob(wire.client, JOB_URL, timing=replace(FAST, status_every_s=3600.0))
 

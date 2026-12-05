@@ -56,6 +56,9 @@ PARALLEL = ("-n", str(WORKERS), "--dist=worksteal")
 """pytest-xdist's options; worksteal evens out files of very different lengths."""
 ALONE = ("pytest", "-q", "--no-header", "-p", "no:cacheprovider")
 """One test file's run; without the cache, runs side by side do not write the same files."""
+ALONE_TMP = ROOT / ".nox" / "alone"
+"""Each file's run gets a temporary folder of its own here: runs side by side that share
+pytest's default one delete each other's old folders and fail on Windows."""
 FRESH_SESSIONS = (*nox.options.sessions, "lowest")
 """What a fresh clone runs: the gate, and the tests at the version floors."""
 PUSH_CHECKS = ("fresh", *(("fresh-wsl",) if platform.system() == "Windows" else ()))
@@ -139,7 +142,9 @@ def tests(session: nox.Session) -> None:
 def alone(session: nox.Session) -> None:
     """Each test file in its own process, so none depends on another having run first."""
     paths = [str(path.relative_to(ROOT)) for path in sorted((ROOT / "tests").glob("test_*.py"))]
-    if failing := _side_by_side(session, {path: (*ALONE, path) for path in paths}):
+    ALONE_TMP.mkdir(parents=True, exist_ok=True)  # pytest makes each run's folder, not its parent
+    runs = {path: (*ALONE, f"--basetemp={ALONE_TMP / Path(path).stem}", path) for path in paths}
+    if failing := _side_by_side(session, runs):
         session.error(f"These test files fail on their own: {', '.join(failing)}")
 
 
