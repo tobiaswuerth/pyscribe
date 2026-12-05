@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import socket
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,6 +18,7 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.storage.instance import AlreadyRunningError, hold_instance_lock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import SettingsError, SettingsStore, default_settings_path
+from pyscribe.summary.claude_cli import ClaudeCli
 from pyscribe.ui.controller import AppController, Services
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
@@ -27,16 +29,40 @@ if TYPE_CHECKING:
     from pyscribe.ui.ports import Dialogs
 
 logger = logging.getLogger(__name__)
+DEFAULT_PORT = 8080
+MAX_PORT = 65535
+HOST = "127.0.0.1"
+PORT_BUSY = "Port {port} is already in use. Choose another one with --port.\n"
 
 
 def local_now() -> datetime:
     return datetime.now().astimezone()
 
 
+def port_number(text: str) -> int:
+    try:
+        port = int(text)
+    except ValueError:
+        port = 0
+    if not 1 <= port <= MAX_PORT:
+        msg = f"must be a number from 1 to {MAX_PORT}"
+        raise argparse.ArgumentTypeError(msg)
+    return port
+
+
+def port_is_free(port: int) -> bool:
+    try:
+        socket.create_server((HOST, port)).close()
+    except OSError:
+        return False
+    return True
+
+
 def create_controller(settings_path: Path) -> AppController:
     settings_store = SettingsStore(settings_path)
     store = RunStore(settings_store.load().save_dir)
     backend = default_backend()
+    summarizer = ClaudeCli()
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend),
@@ -45,20 +71,30 @@ def create_controller(settings_path: Path) -> AppController:
         jobs=JobManager(store, now=local_now),
         settings_store=settings_store,
         now=local_now,
+        summarizer=summarizer,
+        stop_summaries=summarizer.shutdown,
     )
     controller = AppController(services)
     for run_id in recover_interrupted(store):
         logger.warning("Recording %s was interrupted; its audio up to the crash was kept.", run_id)
     services.jobs.load_existing()
     services.jobs.start()
-    controller.refresh_devices()
+    try:
+        controller.refresh_devices()
+    except OSError as error:  # the window shows it, and its refresh button tries again
+        logger.warning("Could not list the audio devices: %s", error)
     return controller
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Record audio devices and transcribe them.")
     parser.add_argument("--version", action="version", version=f"pyscribe {__version__}")
-    parser.add_argument("--settings", type=Path, default=default_settings_path())
+    parser.add_argument(
+        "--settings",
+        type=Path,
+        default=default_settings_path(),
+        help="Settings file to use (default: %(default)s)",
+    )
     parser.add_argument(
         "--mode",
         choices=["window", "browser", "server"],
@@ -66,8 +102,16 @@ def main(argv: list[str] | None = None) -> None:
         help="window: desktop window (default); browser: open in the web browser; "
         "server: serve on localhost without opening anything.",
     )
-    parser.add_argument("--port", type=int, default=None, help="Port for browser/server mode.")
+    parser.add_argument(
+        "--port",
+        type=port_number,
+        default=None,
+        help=f"Port for --mode browser and --mode server (default: {DEFAULT_PORT})",
+    )
     args = parser.parse_args(argv)
+    if args.port is not None and args.mode == "window":
+        parser.error("--port only applies with --mode browser or --mode server.")
+    port = None if args.mode == "window" else args.port or DEFAULT_PORT
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
@@ -76,11 +120,13 @@ def main(argv: list[str] | None = None) -> None:
     except AlreadyRunningError as error:
         parser.exit(1, f"{error}\n")
     with lock:
+        if port is not None and not port_is_free(port):
+            parser.exit(1, PORT_BUSY.format(port=port))
         try:
             controller = create_controller(args.settings)
         except SettingsError as error:
             parser.exit(1, f"{error}\n")
-        _serve(controller, args.mode, args.port)
+        _serve(controller, args.mode, port)
 
 
 def _serve(controller: AppController, mode: str, port: int | None) -> None:
@@ -89,13 +135,13 @@ def _serve(controller: AppController, mode: str, port: int | None) -> None:
     native = mode == "window"
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
 
-    def root() -> None:
-        Page(controller, dialogs, BrowserClipboard()).render()
+    async def root() -> None:
+        await Page(controller, dialogs, BrowserClipboard()).render()
 
     ui.run(
         root,
         title="PyScribe",
-        host="127.0.0.1",
+        host=HOST,
         port=port,
         native=native,
         show=mode != "server",

@@ -1,8 +1,9 @@
 """The remote worker: `pyscribe-worker` on a machine with a GPU.
 
 Uploaded jobs are stored as runs under the worker's data folder (owner: the worker; a job's folder
-is deleted when the client deletes the job, and finished jobs older than a day are purged when the
-next job arrives).
+is deleted when the client deletes the job, and finished jobs, and folders that never got a status
+(an upload that was killed), older than a day are purged when the worker starts and when the next
+job arrives). One worker per data folder: it holds `worker.lock` there while it runs.
 """
 
 import argparse
@@ -13,6 +14,7 @@ import shutil
 import threading
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -29,7 +31,8 @@ from pyscribe.domain.transcript import Transcript
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import API, AUTH_ENV_VAR, DEFAULT_PORT, Created, Manifest
 from pyscribe.jobs.runners import LocalRunner, Runner
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.instance import AlreadyRunningError, hold_instance_lock
+from pyscribe.storage.runs import RunStore, RunStoreError
 
 RETENTION = timedelta(days=1)
 CANCEL_WAIT_S = 15.0
@@ -106,7 +109,12 @@ class _Worker:
 
     def delete(self, run_id: str) -> None:
         self.status(run_id)
-        if not self.remove(run_id):
+        try:
+            removed = self.remove(run_id)
+        except RunStoreError as error:
+            detail = f"The job's files are in use on the worker; retry. ({error})"
+            raise HTTPException(status.HTTP_409_CONFLICT, detail) from error
+        if not removed:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No job {run_id}.")
 
     def remove(self, run_id: str) -> bool:
@@ -119,19 +127,31 @@ class _Worker:
             folder = self.store.run_dir(run_id)
             if not folder.exists():
                 return False
-            shutil.rmtree(folder)
+            self.store.delete_run(run_id)
             self.manager.forget(run_id)  # only now: a folder that could not be deleted is retried
             return True
 
     def purge_old(self) -> None:
         now = self.now()
-        for run_id, current in self.manager.statuses().items():
+        known = self.manager.statuses()
+        for run_id, current in known.items():
             done_at = current.finished_at
             if current.state in FINISHED and done_at is not None and now - done_at > RETENTION:
-                try:
-                    self.remove(run_id)
-                except OSError:
-                    logger.warning("Cannot purge job %s yet; will retry", run_id, exc_info=True)
+                self._purge(run_id, partial(self.remove, run_id))
+        for run_id in self.store.folders():
+            if run_id not in known:
+                self._purge(run_id, partial(self._remove_if_old, run_id, now))
+
+    def _remove_if_old(self, run_id: str, now: datetime) -> None:
+        """Remove a folder that no job owns (an upload killed before it was queued)."""
+        if now - self.store.modified_at(run_id) > RETENTION:
+            self.store.delete_run(run_id)
+
+    def _purge(self, run_id: str, remove: Callable[[], object]) -> None:
+        try:
+            remove()
+        except (OSError, RunStoreError):
+            logger.warning("Cannot purge the folder %s yet; will retry", run_id, exc_info=True)
 
 
 def _parse_manifest(manifest: str) -> tuple[tuple[TrackInfo, ...], Manifest]:
@@ -160,6 +180,7 @@ def create_app(
         raise ValueError(msg)
 
     worker = _Worker(store, manager, now, runner)
+    worker.purge_old()
     job = f"{API}/jobs/{{run_id}}"
     app = FastAPI(title="PyScribe worker", version="1")
 
@@ -204,6 +225,19 @@ def main(argv: list[str] | None = None) -> None:
     if not token:
         parser.error(f"Set the {AUTH_ENV_VAR} environment variable to the token clients will send.")
     logging.basicConfig(level=logging.INFO)
+    already_running = (
+        f"Another PyScribe worker already uses the data folder {args.data_dir}. Stop it first, "
+        "or start this one with a different --data-dir."
+    )
+    try:
+        lock = hold_instance_lock(args.data_dir / "worker.json", already_running=already_running)
+    except AlreadyRunningError as error:
+        parser.exit(1, f"{error}\n")
+    with lock:
+        _serve(args, token)
+
+
+def _serve(args: argparse.Namespace, token: str) -> None:
     store = RunStore(args.data_dir)
 
     def utc_now() -> datetime:

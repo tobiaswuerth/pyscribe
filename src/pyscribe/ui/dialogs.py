@@ -4,17 +4,32 @@ from pathlib import Path
 
 from nicegui import ui
 
+QUOTES = "\"'"
+
+
+def typed_path(text: object) -> Path | None:
+    """Return the typed or pasted path, without quotes ("Copy as path") and with `~` expanded."""
+    if not isinstance(text, str):
+        return None
+    path = text.strip()
+    if len(path) > 1 and path[0] == path[-1] and path[0] in QUOTES:
+        path = path[1:-1].strip()
+    return Path(path).expanduser() if path else None
+
 
 async def _ask_path(title: str, initial: str) -> Path | None:
-    with ui.dialog() as dialog, ui.card().classes("w-[36rem]"):
+    # At page level, not where the button sits: a refresh of the button's area must not delete
+    # the open dialog and the path typed into it.
+    with ui.context.client.layout, ui.dialog() as dialog, ui.card().classes("w-[36rem]"):
         ui.label(title).classes("font-medium")
         field = ui.input("Path", value=initial).classes("w-full").mark("path-input")
+        field.on("keydown.enter", lambda: dialog.submit(field.value))
         with ui.row().classes("justify-end w-full"):
             ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
             ui.button("OK", on_click=lambda: dialog.submit(field.value)).mark("path-ok")
     result = await dialog
     dialog.delete()
-    return Path(result) if isinstance(result, str) and result.strip() else None
+    return typed_path(result)
 
 
 class TypedPathDialogs:

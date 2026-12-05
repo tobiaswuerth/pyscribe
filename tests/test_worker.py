@@ -10,10 +10,11 @@ from typing import Any
 import httpx2
 import pytest
 import uvicorn
+from fake_core import stored_run
 from fakes import wait_until
 from fastapi.testclient import TestClient
 
-from pyscribe.domain.jobs import FINISHED, JobState
+from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed
@@ -21,7 +22,7 @@ from pyscribe.jobs import remote
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.jobs.remote import RemoteError, RemoteRunner
-from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.jobs.runners import CancelSignal, LocalRunner, Runner, RunningJob
 from pyscribe.storage.runs import RunStore
 from pyscribe.worker.server import create_app, main
 
@@ -80,10 +81,14 @@ def local_run(tmp_path: Path) -> tuple[Path, RunInfo]:
     return run_dir, info
 
 
-def _remember(event: EngineEvent | None, into: list[EngineEvent]) -> bool:
+def _poll_into(job: RunningJob, into: list[EngineEvent]) -> bool:
+    """Poll once, keep the event; acknowledge a transcript as the app does once it is saved."""
+    event = job.poll(0.05)
     if event is not None:
         into.append(event)
-    return False
+    if isinstance(event, Done):
+        job.acknowledge()
+    return job.finished
 
 
 def test_health_needs_no_token(worker: Worker) -> None:
@@ -102,9 +107,9 @@ def test_remote_round_trip(worker: Worker, local_run: tuple[Path, RunInfo]) -> N
     run_dir, info = local_run
     runner = RemoteRunner("http://testserver", AUTH, client=worker.client)
 
-    job = runner.start(run_dir, info, TranscriptionOptions())
+    job = runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
     seen: list[EngineEvent] = []
-    wait_until(lambda: job.finished or bool(_remember(job.poll(0.05), seen)), 60)
+    wait_until(lambda: _poll_into(job, seen), 60)
 
     assert isinstance(seen[-1], Done)
     texts = [u.text for u in seen[-1].transcript.utterances]
@@ -118,7 +123,7 @@ def test_wrong_token_is_explained(worker: Worker, local_run: tuple[Path, RunInfo
     runner = RemoteRunner("http://testserver", "wrong", client=worker.client)
 
     with pytest.raises(RemoteError, match="rejected the token"):
-        runner.start(run_dir, info, TranscriptionOptions())
+        runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
 
 
 def test_manifest_and_files_must_match(worker: Worker) -> None:
@@ -154,10 +159,10 @@ def test_remote_failure_is_reported(tmp_path: Path, local_run: tuple[Path, RunIn
     try:
         run_dir, info = local_run
         job = RemoteRunner("http://testserver", AUTH, client=w.client).start(
-            run_dir, info, TranscriptionOptions()
+            run_dir, info, TranscriptionOptions(), CancelSignal()
         )
         seen: list[EngineEvent] = []
-        wait_until(lambda: job.finished or bool(_remember(job.poll(0.05), seen)), 60)
+        wait_until(lambda: _poll_into(job, seen), 60)
     finally:
         w.manager.shutdown()
 
@@ -172,10 +177,10 @@ def test_the_worker_transcribes_on_the_device_the_client_chose(
     try:
         run_dir, info = local_run
         job = RemoteRunner("http://testserver", AUTH, client=w.client).start(
-            run_dir, info, TranscriptionOptions(device=device)
+            run_dir, info, TranscriptionOptions(device=device), CancelSignal()
         )
         seen: list[EngineEvent] = []
-        wait_until(lambda: job.finished or bool(_remember(job.poll(0.05), seen)), 60)
+        wait_until(lambda: _poll_into(job, seen), 60)
     finally:
         w.manager.shutdown()
 
@@ -190,7 +195,7 @@ def test_remote_cancel_stops_and_removes_the_job(
     try:
         run_dir, info = local_run
         job = RemoteRunner("http://testserver", AUTH, client=w.client).start(
-            run_dir, info, TranscriptionOptions()
+            run_dir, info, TranscriptionOptions(), CancelSignal()
         )
         wait_until(
             lambda: any(s.state is JobState.RUNNING for s in w.manager.statuses().values()), 60
@@ -231,10 +236,10 @@ def test_network_blips_while_polling_are_retried(
 
     run_dir, info = local_run
     job = RemoteRunner("http://testserver", AUTH, client=client).start(
-        run_dir, info, TranscriptionOptions()
+        run_dir, info, TranscriptionOptions(), CancelSignal()
     )
     seen: list[EngineEvent] = []
-    wait_until(lambda: job.finished or bool(_remember(job.poll(0.05), seen)), 60)
+    wait_until(lambda: _poll_into(job, seen), 60)
 
     assert blips == {"status": 0, "transcript": 0}
     assert isinstance(seen[-1], Done)
@@ -268,7 +273,7 @@ def test_job_that_cannot_be_queued_leaves_no_folder(
     with pytest.raises(RemoteError, match="500"):
         RemoteRunner(
             "http://testserver", AUTH, client=lambda: TestClient(app, raise_server_exceptions=False)
-        ).start(run_dir, info, TranscriptionOptions())
+        ).start(run_dir, info, TranscriptionOptions(), CancelSignal())
 
     assert not store.root.exists() or list(store.root.iterdir()) == []
 
@@ -290,20 +295,20 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
     run_dir, info = local_run
     runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app))
     try:
-        runner.start(run_dir, info, TranscriptionOptions())
+        runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
         assert manager.wait_idle(timeout=60)
         [old] = manager.statuses()
         clock[0] = NOW + timedelta(days=2)
-        real_rmtree = shutil.rmtree
+        real_rename = Path.rename
 
-        def rmtree_with_old_folder_in_use(path: Path, *, ignore_errors: bool = False) -> None:
-            if path.name == old:  # on Windows, e.g. while a virus scanner reads a track
-                msg = f"{path} is in use"
+        def rename_with_old_folder_in_use(self: Path, target: Path) -> Path:
+            if self.name == old:  # on Windows, e.g. while a virus scanner reads a track
+                msg = f"{self} is in use"
                 raise PermissionError(msg)
-            real_rmtree(path, ignore_errors=ignore_errors)
+            return real_rename(self, target)
 
-        monkeypatch.setattr(shutil, "rmtree", rmtree_with_old_folder_in_use)
-        runner.start(run_dir, info, TranscriptionOptions())  # purging the old job fails
+        monkeypatch.setattr(Path, "rename", rename_with_old_folder_in_use)
+        runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())  # purging fails
         assert manager.wait_idle(timeout=60)
         assert old in manager.statuses()  # kept, so the next purge tries again
     finally:
@@ -399,6 +404,21 @@ def test_concurrent_deletes_of_a_finished_job_get_204_once_and_404_otherwise(
     assert codes == [204] + [404] * 7
 
 
+def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) -> None:
+    """What a delete running at the same moment leaves: the status still known, the folder gone.
+
+    The concurrent test above reaches this only when its threads happen to overlap.
+    """
+    run_id = _upload(worker, "a.flac").json()["id"]
+    wait_until(lambda: _finished(worker, run_id), 60)
+    shutil.rmtree(worker.store.run_dir(run_id))
+
+    response = worker.client().delete(f"/v1/jobs/{run_id}", headers=HEADERS)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": f"No job {run_id}."}
+
+
 @pytest.mark.parametrize(
     "name", ["a" * 129, "recording.json", "transcription.json", "Recording.JSON"]
 )
@@ -422,7 +442,7 @@ def test_a_token_that_cannot_be_sent_is_reported_as_such(
     runner = RemoteRunner("http://testserver", token, client=worker.client)
 
     with pytest.raises(RemoteError, match=r"token contains .*paste the token again"):
-        runner.start(run_dir, info, TranscriptionOptions())
+        runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
 
 
 def test_the_longest_allowed_track_name_is_accepted_and_the_job_can_be_cancelled(
@@ -436,3 +456,37 @@ def test_the_longest_allowed_track_name_is_accepted_and_the_job_can_be_cancelled
 
     assert cancelled.status_code == 202
     wait_until(lambda: _finished(worker, run_id))
+
+
+def _finished_job_on_disk(root: Path) -> str:
+    """Leave a finished job in a worker folder, as an earlier worker process would."""
+    store, run_id = stored_run(root, NOW)
+    store.save_status(run_id, JobStatus(state=JobState.DONE, finished_at=NOW))
+    return run_id
+
+
+def test_the_worker_deletes_jobs_that_finished_long_ago_when_it_starts(tmp_path: Path) -> None:
+    root = tmp_path / "worker"
+    old = _finished_job_on_disk(root)
+    store = RunStore(root)
+    manager = JobManager(store, now=lambda: NOW)
+    manager.load_existing()
+
+    create_app(
+        store, manager, AUTH, now=lambda: NOW + timedelta(days=2), runner=lambda: LocalRunner("x")
+    )
+
+    assert not store.run_dir(old).exists()
+    assert manager.status(old) is None
+
+
+def test_the_worker_keeps_recently_finished_jobs_when_it_starts(tmp_path: Path) -> None:
+    root = tmp_path / "worker"
+    recent = _finished_job_on_disk(root)
+    store = RunStore(root)
+    manager = JobManager(store, now=lambda: NOW)
+    manager.load_existing()
+
+    create_app(store, manager, AUTH, now=lambda: NOW, runner=lambda: LocalRunner("x"))
+
+    assert store.run_dir(recent).exists()

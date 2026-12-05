@@ -51,17 +51,31 @@ repos:
     hooks:
       - id: codespell
 
+  # The checks run in the project's environment (UV_PROJECT_ENVIRONMENT selects it in the gate and
+  # in CI), not with whatever python is on PATH; --no-sync leaves its torch build alone.
   - repo: local
     hooks:
       - id: suppressions
-        name: every noqa and type-ignore is justified
-        entry: python -m tools suppressions
+        name: every suppression is justified
+        entry: uv run --no-sync python -m tools suppressions
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: settings
+        name: no coverage, mypy or ruff setting is loosened
+        entry: uv run --no-sync python -m tools settings
         language: system
         pass_filenames: false
         always_run: true
       - id: twins
         name: no function body written twice
-        entry: python -m tools twins
+        entry: uv run --no-sync python -m tools twins
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: dependencies
+        name: every import is a declared dependency
+        entry: uv run --no-sync python -m tools dependencies
         language: system
         pass_filenames: false
         always_run: true

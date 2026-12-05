@@ -307,3 +307,14 @@ def test_notes_are_stored_with_their_format_version(tmp_path: Path) -> None:
 
     stored = json.loads((store.run_dir(run_id) / "notes.json").read_text(encoding="utf-8"))
     assert stored == {"version": 1, "title": "Weekly sync", "summary": None}
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", '{"version": 2}'])
+def test_a_settings_file_that_is_not_settings_is_an_error_naming_the_file(
+    tmp_path: Path, text: str
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(SettingsError, match=r"Cannot read settings file .*settings\.json"):
+        SettingsStore(path).load()

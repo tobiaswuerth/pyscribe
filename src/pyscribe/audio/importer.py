@@ -20,30 +20,31 @@ def import_audio(store: RunStore, source: Path, created: datetime) -> RunInfo:
         raise AudioDecodeError(msg)
     run_id, path = store.create_run_dir(created)
     file = f"01-audio{source.suffix.lower()}"
-    staging = path / f".{file}.partial"
     try:
+        staging = path / f".{file}.partial"
         shutil.copyfile(source, staging)
         staging.replace(path / file)
+        info = RunInfo(
+            id=run_id,
+            created=created,
+            duration_s=duration,
+            state=RecordingState.COMPLETE,
+            tracks=(
+                TrackInfo(
+                    file=file,
+                    label=track_labels([TrackKind.FILE])[0],
+                    kind=TrackKind.FILE,
+                    device_name=source.name,
+                    sample_rate=rate,
+                ),
+            ),
+            source="import",
+        )
+        store.save_info(info)
     except BaseException:
+        # Without recording.json the folder is unlisted, and holds a copy of the whole audio.
         shutil.rmtree(path, ignore_errors=True)
         raise
-    info = RunInfo(
-        id=run_id,
-        created=created,
-        duration_s=duration,
-        state=RecordingState.COMPLETE,
-        tracks=(
-            TrackInfo(
-                file=file,
-                label=track_labels([TrackKind.FILE])[0],
-                kind=TrackKind.FILE,
-                device_name=source.name,
-                sample_rate=rate,
-            ),
-        ),
-        source="import",
-    )
-    store.save_info(info)
     return info
 
 

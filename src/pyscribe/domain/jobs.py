@@ -40,6 +40,9 @@ class JobStatus(BaseModel):
     backend: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
+    remote_job: str | None = None
+    """Where the job runs on a remote worker while it has not been deleted there; written by the
+    app so that the next start can clean up after a crash."""
 
     def with_progress(self, stage: str, fraction: float) -> "JobStatus":
         return self.model_copy(update={"stage": stage, "progress": min(max(fraction, 0.0), 1.0)})

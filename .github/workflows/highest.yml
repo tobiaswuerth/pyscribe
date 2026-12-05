@@ -1,0 +1,32 @@
+name: Newest dependencies
+
+# `uv tool install .` ignores uv.lock and most dependencies have no upper bound, so users get the
+# newest versions. The gate tests the locked and the lowest ones; this weekly run (and a manual
+# one) tests the newest, so a release that breaks PyScribe is noticed before a user hits it.
+# It is not part of ci.yml's required check.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  UV_PYTHON: "3.12"
+
+jobs:
+  highest:
+    name: tests at the newest versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: false  # a cache would hold last week's versions
+      - name: nox -s highest
+        run: uv run --only-group=nox nox -s highest

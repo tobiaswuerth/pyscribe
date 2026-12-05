@@ -3,16 +3,19 @@
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from fakes import FakeBackend, FakeStream
 
 from pyscribe.audio.backend import BlockCallback
 from pyscribe.domain.devices import AudioDevice
-from pyscribe.domain.runs import RunInfo
+from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import EngineEvent
-from pyscribe.jobs.runners import RunningJob
+from pyscribe.jobs.manager import JobManager
+from pyscribe.jobs.runners import CancelSignal, RunningJob
+from pyscribe.storage.runs import RunStore
 
 
 @dataclass
@@ -30,22 +33,47 @@ class CrashingBackend(FakeBackend):
         return super().open_stream(device, on_block)
 
 
-class ScriptedJob:
+class PlainJob:
+    """The parts of a job that a local one does not need: nothing to remember, nothing to delete."""
+
+    reference: str | None = None
+
+    def acknowledge(self) -> None:
+        return None
+
+
+class PlainRunner:
+    """The part of a runner that a local one does not need: no jobs left behind on a backend."""
+
+    def release(self, reference: str) -> bool:
+        del reference
+        return False
+
+
+class ScriptedJob(PlainJob):
     """Plays `events` one per poll, then idles until released."""
 
     def __init__(
-        self, events: Sequence[EngineEvent] = (), hold_cancel: threading.Event | None = None
+        self,
+        events: Sequence[EngineEvent] = (),
+        hold_cancel: threading.Event | None = None,
+        reference: str | None = None,
     ) -> None:
         self._events = list(events)
         self._hold_cancel = hold_cancel
+        self.reference = reference
         self.release = threading.Event()
         self.finished = False
+        self.acknowledged = False
 
     def poll(self, timeout: float) -> EngineEvent | None:
         if self._events:
             return self._events.pop(0)
         self.release.wait(timeout)
         return None
+
+    def acknowledge(self) -> None:
+        self.acknowledged = True
 
     def cancel(self) -> None:
         """Stop the job, but only once `hold_cancel` (when given) is set: a job slow to stop."""
@@ -55,7 +83,7 @@ class ScriptedJob:
         self.release.set()
 
 
-class ScriptedRunner:
+class ScriptedRunner(PlainRunner):
     """Starts the given job for every run."""
 
     def __init__(self, job: RunningJob) -> None:
@@ -65,6 +93,30 @@ class ScriptedRunner:
     def name(self) -> str:
         return "scripted"
 
-    def start(self, run_dir: Path, info: RunInfo, options: TranscriptionOptions) -> RunningJob:
-        del run_dir, info, options
+    def start(
+        self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
+    ) -> RunningJob:
+        del run_dir, info, options, cancel
         return self.job
+
+
+def stored_run(root: Path, created: datetime) -> tuple[RunStore, str]:
+    """Make a run folder with one (empty) track, ready to be transcribed."""
+    store = RunStore(root)
+    run_id, path = store.create_run_dir(created)
+    (path / "01-mic.flac").write_bytes(b"")
+    track = TrackInfo(
+        file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000
+    )
+    info = RunInfo(
+        id=run_id, created=created, duration_s=1, state=RecordingState.COMPLETE, tracks=(track,)
+    )
+    store.save_info(info)
+    return store, run_id
+
+
+def started_manager(store: RunStore, now: datetime) -> JobManager:
+    """Make a job manager whose clock stands still at `now` and start it."""
+    manager = JobManager(store, now=lambda: now)
+    manager.start()
+    return manager

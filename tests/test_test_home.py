@@ -1,14 +1,19 @@
 """The temporary home every test runs against (see conftest.py)."""
 
+import inspect
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
 import platformdirs
 import pytest
+from conftest import PAGE_CHECK_RETRIES
+from nicegui.testing.user import User
 
 from pyscribe.engine.models import models_dir
 from pyscribe.storage.settings import Settings, default_settings_path
+from pyscribe.summary.claude_cli import ClaudeCli, SummaryError
 
 
 def _unused_home() -> Path:
@@ -35,6 +40,16 @@ def test_library_files_go_to_a_test_folder_outside_the_home(variable: str) -> No
     assert not path.is_relative_to(_unused_home())
 
 
+def test_the_claude_command_tests_could_reach_only_fails() -> None:
+    """The real one sends the transcript out and costs money."""
+    found = shutil.which("claude")
+    assert found is not None
+    assert Path(found).parent.parent.name.startswith("pyscribe-test-caches-")
+
+    with pytest.raises(SummaryError, match=r"exit code 97.*A test ran the claude command"):
+        ClaudeCli().summarize("[00:00:01] Speaker 1: Hallo", "haiku")
+
+
 def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pytester) -> None:
     pytester.makeconftest((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
     pytester.makepyfile(
@@ -53,3 +68,10 @@ def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pyt
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*wrote into the default home*settings.json*"])
+
+
+def test_page_checks_wait_long_enough_for_a_redraw() -> None:
+    """The page redraws on its next tick, after reading off the event loop (see conftest.py)."""
+    for check in (User.should_see, User.should_not_see):
+        assert inspect.signature(check).parameters["retries"].default == PAGE_CHECK_RETRIES
+    assert PAGE_CHECK_RETRIES * 0.1 >= 5  # NiceGUI retries every 0.1 s

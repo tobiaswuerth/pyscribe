@@ -8,10 +8,12 @@ import os
 import shutil
 import tempfile
 from collections.abc import Callable
+from functools import partialmethod
 from pathlib import Path
 
 import platformdirs
 import pytest
+from nicegui.testing.user import User
 
 pytest_plugins = ["pytester"]
 
@@ -46,6 +48,34 @@ def _redirected(home: Path, folder: str) -> Callable[..., Path]:
     return path
 
 
+PAGE_CHECK_RETRIES = 50
+"""NiceGUI's should_see/should_not_see retry every 0.1 s, 3 times by default. The page reads the
+recordings off the event loop and redraws on its next tick, which takes longer than 0.3 s on a
+busy CI runner: wait up to 5 s for the page to catch up."""
+
+
+@pytest.fixture(autouse=True)
+def _patient_page_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("should_see", "should_not_see"):
+        check = getattr(User, name)
+        monkeypatch.setattr(User, name, partialmethod(check, retries=PAGE_CHECK_RETRIES))
+
+
+def _claude_guard(folder: Path) -> Path:
+    """Put a `claude` that only fails first on PATH: a test must never reach the real one.
+
+    The real command sends the transcript to Anthropic and costs money; tests pass a fake program
+    to ClaudeCli instead.
+    """
+    folder.mkdir()
+    message = "A test ran the claude command"
+    (folder / "claude.cmd").write_bytes(f"@echo {message} 1>&2\r\n@exit /b 97\r\n".encode("ascii"))
+    script = folder / "claude"
+    script.write_bytes(f"#!/bin/sh\necho {message} >&2\nexit 97\n".encode("ascii"))
+    script.chmod(0o755)
+    return folder
+
+
 def pytest_configure(config: pytest.Config) -> None:
     home = Path(tempfile.mkdtemp(prefix="pyscribe-unused-home-"))
     config.stash[_HOME] = home
@@ -55,6 +85,7 @@ def pytest_configure(config: pytest.Config) -> None:
     # Linux) its cookie. Point them at a test folder.
     os.environ["MPLCONFIGDIR"] = str(caches / "matplotlib")
     os.environ["PULSE_COOKIE"] = str(caches / "pulse-cookie")
+    os.environ["PATH"] = str(_claude_guard(caches / "bin")) + os.pathsep + os.environ["PATH"]
     for variable in _VARIABLES:
         os.environ[variable] = str(home / variable.lower())
     for folder in _FOLDERS:

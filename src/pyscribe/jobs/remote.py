@@ -1,9 +1,10 @@
 """Runs jobs on a remote PyScribe worker (see `jobs.protocol` for the API)."""
 
 import logging
+import re
 import threading
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from time import monotonic
 from typing import Literal, assert_type
@@ -17,6 +18,7 @@ from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed, Progress
 from pyscribe.jobs.protocol import API, Created, Manifest
+from pyscribe.jobs.runners import CancelSignal
 
 STATUS_EVERY_S = 1.0
 OUTAGE_LIMIT_S = 120.0
@@ -24,6 +26,20 @@ OUTAGE_LIMIT_S = 120.0
 TIMEOUT = httpx2.Timeout(30.0, connect=10.0)
 UPLOAD_TIMEOUT = httpx2.Timeout(30.0, connect=10.0, read=600.0)
 """The worker answers an upload only after storing it, which takes a while for long recordings."""
+CANCEL_TIMEOUT = httpx2.Timeout(5.0)
+"""For the requests that abort a job: an unreachable worker must not make Abort wait."""
+UPLOAD_ATTEMPTS = 3
+RETRY_DELAY_S = 2.0
+_NOT_PROCESSED = (
+    httpx2.ConnectError,
+    httpx2.ConnectTimeout,
+    httpx2.WriteError,
+    httpx2.WriteTimeout,
+)
+"""Network errors before the worker can have received the whole upload. After any other (no answer
+for 600 s, a reset while waiting) the worker may already run the job, and a second upload would
+run it twice."""
+_JOB_ID = re.compile(r"[\w-]+")
 logger = logging.getLogger(__name__)
 
 
@@ -45,6 +61,16 @@ def _check(response: httpx2.Response, action: str) -> httpx2.Response:
     return response
 
 
+@contextmanager
+def _timeout(client: httpx2.Client, timeout: httpx2.Timeout) -> Iterator[None]:
+    """Use another timeout for what the client sends inside the block (its user is one thread)."""
+    normal, client.timeout = client.timeout, timeout
+    try:
+        yield
+    finally:
+        client.timeout = normal
+
+
 def check_worker_url(url: str) -> None:
     if not url.startswith(("http://", "https://")):
         msg = f"Remote worker URL must start with http:// or https://, got {url!r}."
@@ -64,11 +90,53 @@ class RemoteRunner:
     def name(self) -> str:
         return "remote"
 
-    def start(self, run_dir: Path, info: RunInfo, options: TranscriptionOptions) -> "RemoteJob":
+    def start(
+        self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
+    ) -> "RemoteJob":
         manifest = Manifest(
             options=options,
             tracks=tuple(t.file for t in info.tracks),
         )
+        client = self._open_client()
+        upload = _Upload(
+            lambda: self._upload(client, run_dir, info, manifest, cancel),
+            lambda outcome: self._abandon(client, outcome),
+        )
+        try:
+            with cancel.on_set(upload.done.set):
+                created = upload.result()
+        except (httpx2.HTTPError, ValidationError) as error:
+            client.close()
+            msg = f"Cannot reach the remote worker at {self._url}: {error}"
+            raise RemoteError(msg) from error
+        except BaseException:
+            client.close()
+            raise
+        if created is None:
+            msg = "The upload was aborted."
+            raise RemoteError(msg)
+        return RemoteJob(client, f"{self._url}/jobs/{created.id}")
+
+    def release(self, reference: str) -> bool:
+        """Delete a job of this worker that an earlier PyScribe left there; False if it is not one.
+
+        Only this worker's own job addresses are followed: the token never goes anywhere else,
+        whatever a stored file says.
+        """
+        prefix = f"{self._url}/jobs/"
+        if not (reference.startswith(prefix) and _JOB_ID.fullmatch(reference[len(prefix) :])):
+            return False
+        client = self._open_client()
+        try:
+            with _timeout(client, CANCEL_TIMEOUT):
+                response = client.delete(reference)
+        finally:
+            client.close()
+        if response.status_code != httpx2.codes.NOT_FOUND:
+            _check(response, "delete the old job")
+        return True
+
+    def _open_client(self) -> httpx2.Client:
         if not (self._token.isascii() and self._token.isprintable()):
             msg = (
                 "The worker token contains line breaks, control or non-ASCII characters; "
@@ -77,26 +145,93 @@ class RemoteRunner:
             raise RemoteError(msg)
         client = self._client()
         client.headers["Authorization"] = f"Bearer {self._token}"
-        try:
-            with ExitStack() as files:
-                parts = [
-                    ("files", (t.file, files.enter_context((run_dir / t.file).open("rb"))))
-                    for t in info.tracks
-                ]
-                polling, client.timeout = client.timeout, UPLOAD_TIMEOUT
+        return client
+
+    def _upload(
+        self,
+        client: httpx2.Client,
+        run_dir: Path,
+        info: RunInfo,
+        manifest: Manifest,
+        cancel: CancelSignal,
+    ) -> Created:
+        for _ in range(UPLOAD_ATTEMPTS - 1):
+            try:
+                return self._post_job(client, run_dir, info, manifest)
+            except _NOT_PROCESSED as error:
+                if cancel.is_set():
+                    raise
+                logger.warning("Upload to %s failed (%s); trying again", self._url, error)
+                cancel.wait(RETRY_DELAY_S)
+        return self._post_job(client, run_dir, info, manifest)
+
+    def _post_job(
+        self, client: httpx2.Client, run_dir: Path, info: RunInfo, manifest: Manifest
+    ) -> Created:
+        with ExitStack() as files:
+            parts = [
+                ("files", (t.file, files.enter_context((run_dir / t.file).open("rb"))))
+                for t in info.tracks
+            ]
+            with _timeout(client, UPLOAD_TIMEOUT):
                 response = client.post(
                     f"{self._url}/jobs", data={"manifest": manifest.model_dump_json()}, files=parts
                 )
-                client.timeout = polling
-            created = Created.model_validate_json(_check(response, "accept the job").content)
-        except (httpx2.HTTPError, ValidationError) as error:
+        return Created.model_validate_json(_check(response, "accept the job").content)
+
+    def _abandon(self, client: httpx2.Client, outcome: Created | Exception) -> None:
+        """Clean up after an upload that ended after Abort: nobody will ever follow its job."""
+        try:
+            if isinstance(outcome, Created):
+                self.release(f"{self._url}/jobs/{outcome.id}")
+        except Exception:
+            logger.warning("Could not delete the aborted job on the worker", exc_info=True)
+        finally:
             client.close()
-            msg = f"Cannot reach the remote worker at {self._url}: {error}"
-            raise RemoteError(msg) from error
-        except BaseException:
-            client.close()
-            raise
-        return RemoteJob(client, f"{self._url}/jobs/{created.id}")
+
+
+class _Upload:
+    """The upload on a thread of its own, so that Abort need not wait for the network."""
+
+    def __init__(
+        self,
+        send: Callable[[], Created],
+        abandon: Callable[[Created | Exception], None],
+    ) -> None:
+        self._send = send
+        self._abandon = abandon
+        self._lock = threading.Lock()
+        self._outcome: Created | Exception | None = None
+        self._abandoned = False
+        self.done = threading.Event()
+        """Set when the upload ended, and by Abort."""
+        threading.Thread(target=self._run, name="remote-upload", daemon=True).start()
+
+    def result(self) -> Created | None:
+        """Wait for the created job; None if Abort came first (the upload cleans up on its own)."""
+        self.done.wait()
+        with self._lock:
+            outcome = self._outcome
+            if outcome is None:
+                self._abandoned = True
+                return None
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    def _run(self) -> None:
+        outcome: Created | Exception
+        try:
+            outcome = self._send()
+        except Exception as error:
+            logger.info("The upload ended with an error", exc_info=True)
+            outcome = error
+        with self._lock:
+            self._outcome = outcome
+            abandoned = self._abandoned
+        self.done.set()
+        if abandoned:
+            self._abandon(outcome)
 
 
 class RemoteJob:
@@ -104,6 +239,8 @@ class RemoteJob:
         self._client = client
         self._url = url
         self._finished = False
+        self._delivered = False
+        self._deleted = False
         self._last_check = 0.0
         self._unreachable_since: float | None = None
         self._wait = threading.Event()
@@ -112,8 +249,13 @@ class RemoteJob:
     def finished(self) -> bool:
         return self._finished
 
+    @property
+    def reference(self) -> str | None:
+        """The job's address on the worker until the job was deleted there."""
+        return None if self._deleted else self._url
+
     def poll(self, timeout: float) -> EngineEvent | None:
-        if self._finished:
+        if self._finished or self._delivered:
             return None
         self._wait.wait(timeout)
         if monotonic() - self._last_check < STATUS_EVERY_S:
@@ -125,18 +267,31 @@ class RemoteJob:
         except _UnreachableError as error:
             return self._outage(error)
         self._unreachable_since = None
-        if isinstance(event, Done | Failed):
+        if isinstance(event, Done):
+            self._delivered = True  # deleted on the worker only once the app has saved it
+        elif isinstance(event, Failed):
             self._close(delete=True)
         return event
+
+    def acknowledge(self) -> None:
+        """Delete the job on the worker, now that the app has saved its transcript."""
+        if self._delivered and not self._finished:
+            self._close(delete=True)
 
     def cancel(self) -> None:
         if self._finished:
             return
+        if self._delivered:
+            self._close(delete=False)  # the transcript stays on the worker, for the day it keeps it
+            return
         try:
-            _check(self._client.post(f"{self._url}/cancel"), "cancel the job")
+            with _timeout(self._client, CANCEL_TIMEOUT):
+                _check(self._client.post(f"{self._url}/cancel"), "cancel the job")
         except (httpx2.HTTPError, RemoteError):
             logger.exception("Cancelling the remote job %s failed", self._url)
-        self._close(delete=True)
+            self._close(delete=False)  # a worker that does not answer will not delete either
+        else:
+            self._close(delete=True, timeout=CANCEL_TIMEOUT)
 
     def _event(self, status: JobStatus) -> EngineEvent:
         match status.state:
@@ -162,6 +317,12 @@ class RemoteJob:
         if response.is_server_error:
             msg = f"HTTP {response.status_code}"
             raise _UnreachableError(msg)
+        if response.status_code == httpx2.codes.NOT_FOUND:
+            msg = (
+                "The remote worker no longer knows this job (it was restarted or cleaned up). "
+                "Transcribe again."
+            )
+            raise RemoteError(msg)
         return _check(response, action)
 
     def _outage(self, error: _UnreachableError) -> EngineEvent | None:
@@ -174,11 +335,16 @@ class RemoteJob:
         self._close(delete=False)
         return Failed(f"Lost the remote worker for {OUTAGE_LIMIT_S:.0f} s: {error}")
 
-    def _close(self, *, delete: bool) -> None:
+    def _close(self, *, delete: bool, timeout: httpx2.Timeout = TIMEOUT) -> None:
         self._finished = True
         if delete:
             try:
-                self._client.delete(self._url)
+                with _timeout(self._client, timeout):
+                    response = self._client.delete(self._url)
             except httpx2.HTTPError:
                 logger.exception("Could not delete the finished job %s on the worker", self._url)
+            else:
+                self._deleted = (
+                    response.is_success or response.status_code == httpx2.codes.NOT_FOUND
+                )
         self._client.close()

@@ -73,6 +73,39 @@ def test_markdown_note_has_front_matter_summary_and_transcript() -> None:
     )
 
 
+def _summary(markdown: str) -> Summary:
+    return SUMMARY.model_copy(update={"markdown": markdown})
+
+
+def test_a_summary_that_has_its_own_heading_is_not_given_a_second_one() -> None:
+    summary = _summary("\n## Zusammenfassung\n\nÜbersicht.\n\n## Decisions\n\n- Go.\n")
+
+    note = markdown_note(title="Call", info=INFO, transcript=None, summary=summary)
+
+    assert note.split("\n# Call\n")[1] == (
+        "\n"
+        "## Zusammenfassung\n"
+        "\n"
+        "Übersicht.\n"
+        "\n"
+        "## Decisions\n"
+        "\n"
+        "- Go.\n"
+        "\n"
+        "## Transcript\n"
+        "\n"
+        "Not transcribed yet.\n"
+    )
+    assert "## Summary" not in note
+
+
+@pytest.mark.parametrize("markdown", ["#hashtag talk", "Kick-off agreed.\n\n## Later"])
+def test_a_summary_without_a_heading_at_its_start_is_given_one(markdown: str) -> None:
+    note = markdown_note(title="Call", info=INFO, transcript=None, summary=_summary(markdown))
+
+    assert f"## Summary\n\n{markdown}\n\n## Transcript" in note
+
+
 def test_a_note_without_transcript_or_summary_says_so() -> None:
     note = markdown_note(title="Call", info=INFO, transcript=None, summary=None)
 

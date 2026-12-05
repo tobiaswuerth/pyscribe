@@ -41,6 +41,12 @@ def hang(request: EngineRequest, report: Report) -> Transcript:
     raise AssertionError
 
 
+def linger(request: EngineRequest, report: Report) -> Transcript:
+    """Finish the job, then hang: a thread that is not a daemon keeps the process alive."""
+    threading.Thread(target=threading.Event().wait, args=(600,)).start()
+    return echo(request, report)
+
+
 def die(request: EngineRequest, report: Report) -> Transcript:
     del request, report
     os._exit(3)

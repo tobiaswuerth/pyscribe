@@ -1,6 +1,18 @@
+import logging
 import os
+import re
 import tempfile
+import time
 from pathlib import Path
+
+REPLACE_ATTEMPTS = 10
+REPLACE_DELAY_S = 0.05
+"""On Windows replacing a file fails while another process (a virus scanner, a player) has it open;
+that lasts moments, so the replacement is retried for about half a second."""
+STALE_TEMP_S = 3600.0
+_TEMP_NAME = re.compile(r"\..+\.[a-z0-9_]{8}\.tmp")
+"""What `tempfile.mkstemp` makes of the prefix and suffix used below."""
+logger = logging.getLogger(__name__)
 
 
 def write_text_atomic(path: Path, text: str) -> None:
@@ -13,7 +25,34 @@ def write_text_atomic(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        tmp.replace(path)
+        _replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+
+
+def _replace(tmp: Path, path: Path) -> None:
+    for _ in range(REPLACE_ATTEMPTS - 1):
+        try:
+            tmp.replace(path)
+        except PermissionError:
+            time.sleep(REPLACE_DELAY_S)
+        else:
+            return
+    tmp.replace(path)
+
+
+def sweep_stale_temps(folder: Path) -> None:
+    """Delete temp files that a killed process left in `folder`.
+
+    Only old ones go, so a write in progress in another process is never touched.
+    """
+    oldest_kept = time.time() - STALE_TEMP_S
+    for entry in folder.iterdir():
+        if not _TEMP_NAME.fullmatch(entry.name):
+            continue
+        try:
+            if entry.stat().st_mtime < oldest_kept:
+                entry.unlink()
+        except OSError:
+            logger.warning("Cannot remove the stale temp file %s", entry, exc_info=True)

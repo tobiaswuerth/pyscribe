@@ -18,3 +18,11 @@ updates:
     groups:
       dependencies:
         patterns: ["*"]
+    # These follow the PyTorch indexes, which Dependabot cannot resolve: it proposes versions that
+    # break the lock (triton-windows must stay on the minor the locked CUDA torch pins on Linux;
+    # a test checks that). Update them by hand with `uv lock --upgrade-package`.
+    ignore:
+      - dependency-name: torch
+      - dependency-name: torchaudio
+      - dependency-name: torchcodec
+      - dependency-name: triton-windows

@@ -14,8 +14,10 @@ from pyscribe.domain.transcription import DIARIZATION_REPO, ComputeDevice
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 
 _ACCESS_HELP = (
-    f"Accept the model's terms at https://huggingface.co/{DIARIZATION_REPO}, log in with "
-    "`uv run hf auth login` (or set HF_TOKEN), or turn off speaker separation in the settings."
+    f"Accept the model's terms at https://huggingface.co/{DIARIZATION_REPO}, then set your "
+    "Hugging Face token in PyScribe's settings (Speaker separation); when a remote worker "
+    "transcribes, set it on the worker computer instead (the HF_TOKEN environment variable). "
+    "Or turn off speaker separation in the settings."
 )
 
 

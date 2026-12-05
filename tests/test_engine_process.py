@@ -5,7 +5,7 @@ import sys
 import time
 
 import pytest
-from engine_targets import app_running_a_hanging_job
+from engine_targets import app_running_a_hanging_job, linger
 
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
@@ -112,6 +112,20 @@ def test_engine_ends_itself_when_the_app_is_killed() -> None:
         app.join(10)
 
     assert _exits_within(engine_pid, 5)  # otherwise it would hold the GPU until it finished
+
+
+def test_an_engine_that_hangs_after_its_last_event_is_killed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(process, "KILL_TIMEOUT_S", 0.5)
+    job = EngineJob(REQUEST, f"engine_targets:{linger.__name__}")
+    pid = job._process.pid or 0
+
+    events = _events(job)
+
+    assert isinstance(events[-1], Done)
+    assert not job._process.is_alive()  # it would keep the GPU memory and block the next job
+    assert _exits_within(pid, 5)
 
 
 def test_a_finished_job_can_be_cancelled_without_effect() -> None:

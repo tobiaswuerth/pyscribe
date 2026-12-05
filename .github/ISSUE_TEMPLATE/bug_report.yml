@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as the README says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach recordings, transcripts, settings files or tokens. Describe them instead.
+        Security problems: see SECURITY.md, not this form.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Select the microphone ... 2. Record ... 3. Stop"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `pyscribe --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, macOS (Apple Silicon), Linux]
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Transcribing on
+      description: This PC or a remote worker; GPU model or CPU; the model preset.
+  - type: textarea
+    id: log
+    attributes:
+      label: Messages or log lines
+      description: Copy what the app or the terminal shows. Remove names and paths you do not want public.
+      render: text

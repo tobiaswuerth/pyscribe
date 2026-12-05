@@ -43,6 +43,14 @@ over: recordings, settings and commands are new.
   and branch coverage, each test file alone, the lowest dependency versions and the built
   package, plus real recordings from virtual audio devices on macOS and Linux. Merging a dated
   version to main publishes it to PyPI and GitHub Releases. Git hooks via prek.
+- The package ships a `py.typed` marker, and starlette, huggingface_hub and ctranslate2, which
+  PyScribe imports itself, are declared dependencies. A gate check keeps every import declared.
+- A weekly CI run tests the newest versions of all dependencies (`uv run nox -s highest`), as
+  `uv tool install` would install them. Releases plan the PyPI upload and the GitHub release
+  separately, so a run that failed halfway is finished by the next one.
+- README: what leaves the computer, troubleshooting, uninstalling, shell examples for macOS and
+  Linux, and that macOS means Apple Silicon. `SECURITY.md`, `CONTRIBUTING.md`, issue and pull
+  request templates.
 
 ### Robustness
 
@@ -79,3 +87,24 @@ over: recordings, settings and commands are new.
 - Summaries: a hung `claude` (also one started through npm's `.cmd` shim) is ended after the
   timeout; one summary per recording runs at a time; titles from Claude are cleaned and limited
   like typed ones; unexpected answers give a message. Every front matter value is quoted.
+
+### Reliability, from a full review
+
+- Tracks stay within 40 ms of the shared clock: a stalled audio callback no longer shifts a track,
+  a device that opens late is padded exactly, and a device clock that runs fast or slow is
+  corrected. Interfaces with more than two channels keep the level of a microphone on one input.
+- Stop can be pressed again when saving the recording failed. A restarting sound server no longer
+  ends every track; a device that returns at another sample rate is reported with the reason.
+  The window stays responsive while a device opens. A failed import leaves no folder behind.
+- A file another program holds open (virus scanner, player) no longer stops the start, leaves a
+  finished job shown as failed, or half-deletes a recording. Settings written by a newer 2.x
+  version fall back to defaults for values this version does not know.
+- Remote worker: the job is deleted there only once the transcript is saved here; Abort is
+  immediate during an upload; uploads are retried; a job left behind by a crash is cleaned up.
+  The worker runs once per data folder and purges folders of interrupted uploads. An engine
+  that hangs after finishing is ended.
+- Interface: the title you are typing survives refreshes; the list keeps its scroll position;
+  rows and devices work with the keyboard and screen readers; colours meet WCAG AA; closing the
+  window ends a running summary; a sound server that is down at start shows a message instead of
+  no window; `--port` is validated; a recording whose transcription could not start is still
+  shown as saved, with what to fix.

@@ -7,7 +7,7 @@ from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance, format_duration
-from pyscribe.ui.formatting import format_bytes, status_text, transcript_html
+from pyscribe.ui.formatting import count_label, format_bytes, status_text, transcript_html
 
 INFO = RunInfo(
     id="2026-11-26_09-30-00",
@@ -100,3 +100,18 @@ def test_speakers_after_the_eighth_reuse_the_colours_from_the_first() -> None:
 
     colours = re.findall(r'class="spk (spk-\d+)">Speaker', html)
     assert colours == [f"spk-{i}" for i in range(8)] + ["spk-0"]
+
+
+@pytest.mark.parametrize(
+    ("count", "noun", "text"),
+    [
+        (0, "word", "0 words"),
+        (1, "word", "1 word"),
+        (2, "word", "2 words"),
+        (1202, "word", "1,202 words"),
+        (1, "speaker", "1 speaker"),
+        (3, "speaker", "3 speakers"),
+    ],
+)
+def test_counts_say_one_word_not_one_words(count: int, noun: str, text: str) -> None:
+    assert count_label(count, noun) == text

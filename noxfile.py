@@ -1,12 +1,15 @@
 """The gate: `uv run nox` runs every default session; CI runs each one as its own job.
 
 lint, types, tests and alone share one environment (.nox/gate) with the CPU build of PyTorch;
-lowest gets its own at the lowest versions the dependencies allow.
+lowest gets its own at the lowest versions the dependencies allow. highest, which CI runs weekly
+and not in the gate, does the same with the newest versions: what `uv tool install` picks up.
 """
 
+import importlib
 import platform
 import shutil
 import stat
+import sys
 import tomllib
 import zipfile
 from collections.abc import Callable
@@ -22,6 +25,7 @@ nox.options.sessions = ["lint", "types", "tests", "alone", "lowest", "package"]
 ROOT = Path(__file__).parent
 GATE = ROOT / ".nox" / "gate"
 LOWEST = ROOT / ".nox" / "lowest"
+HIGHEST = ROOT / ".nox" / "highest"
 DIST = ROOT / ".nox" / "dist"
 PLATFORMS = ("win32", "darwin", "linux")
 COMMANDS = ("pyscribe", "pyscribe-worker")
@@ -89,25 +93,36 @@ def alone(session: nox.Session) -> None:
         _gate(session, "pytest", "-q", "--no-header", str(path.relative_to(ROOT)))
 
 
-@nox.session
-def lowest(session: nox.Session) -> None:
-    """Run the tests at the lowest versions the dependency bounds allow."""
-    _remove(LOWEST)
-    session.run("uv", "venv", "--quiet", str(LOWEST), external=True)
+def _test_resolved(session: nox.Session, environment: Path, resolution: str) -> None:
+    """Install PyScribe and its tests' tools in a new environment, resolved as asked, and test."""
+    _remove(environment)
+    session.run("uv", "venv", "--quiet", str(environment), external=True)
     session.run(
         "uv",
         "pip",
         "install",
         "--quiet",
-        f"--python={LOWEST}",
-        "--resolution=lowest-direct",
+        f"--python={environment}",
+        f"--resolution={resolution}",
         "--torch-backend=cpu",
         "--group=dev",
         "--editable",
         ".",
         external=True,
     )
-    session.run("uv", "run", "--no-sync", "pytest", "-q", env=_in(LOWEST), external=True)
+    session.run("uv", "run", "--no-sync", "pytest", "-q", env=_in(environment), external=True)
+
+
+@nox.session
+def lowest(session: nox.Session) -> None:
+    """Run the tests at the lowest versions the dependency bounds allow."""
+    _test_resolved(session, LOWEST, "lowest-direct")
+
+
+@nox.session
+def highest(session: nox.Session) -> None:
+    """Run the tests at the newest versions the dependency bounds allow, ignoring uv.lock."""
+    _test_resolved(session, HIGHEST, "highest")
 
 
 @nox.session
@@ -119,9 +134,11 @@ def package(session: nox.Session) -> None:
     (sdist,) = DIST.glob("*.tar.gz")
     session.run("uvx", TWINE, "check", "--strict", str(wheel), str(sdist), external=True)
     with zipfile.ZipFile(wheel) as archive:
-        stray = [n for n in archive.namelist() if not n.startswith(("pyscribe/", "pyscribe_app-"))]
-    if stray:
-        session.error(f"The wheel holds files outside the package: {stray}")
+        # nox loads this file by path, so the repository's own package is imported from ROOT.
+        sys.path.insert(0, str(ROOT))
+        checks = importlib.import_module("tools.checks")
+        if problems := checks.wheel_problems(archive.namelist()):
+            session.error("\n".join(problems))
     version = _said(session, "uv", "version", "--short")
     for command in COMMANDS:
         reported = _said(

@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
+from pydantic import ValidationError
+
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.audio.importer import import_audio
 from pyscribe.audio.monitor import LevelMonitor
@@ -40,10 +42,22 @@ from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL, Access, Huggi
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
-from pyscribe.storage.runs import RunEntry, RunStore
+from pyscribe.storage.runs import (
+    NOTES_FILE,
+    TRANSCRIPT_JSON,
+    RunEntry,
+    RunStore,
+    RunStoreError,
+)
 from pyscribe.storage.settings import Backend, Settings, SettingsStore, TranscriptionSettings
-from pyscribe.summary.claude_cli import ClaudeCli, Notes
+from pyscribe.summary.claude_cli import Notes
 from pyscribe.ui.formatting import format_created
+
+MISSING_TRANSCRIPT = "The transcript file is missing or unreadable."
+NEEDS_WORKER_URL = "Enter the worker's URL under Settings, or transcribe on this PC."
+_UNREADABLE = (OSError, UnicodeDecodeError, ValidationError)
+_REFUSALS = (InvalidTransitionError, ValueError, OSError, RunStoreError)
+"""What a transcription can be refused with; the audio of the recording is saved regardless."""
 
 
 class Summarizer(Protocol):
@@ -59,9 +73,20 @@ class Services:
     jobs: JobManager
     settings_store: SettingsStore
     now: Callable[[], datetime]
+    summarizer: Summarizer
+    stop_summaries: Callable[[], None]
+    """Ends the summary that is running, so the app can close without waiting for Claude."""
     local_runner: Callable[[], Runner] = LocalRunner
-    summarizer: Summarizer = field(default_factory=ClaudeCli)
     hub: HuggingFace = field(default_factory=HuggingFace)
+
+
+@dataclass(frozen=True, slots=True)
+class Saved:
+    """A recording or an imported file that is stored, and whether its transcription was queued."""
+
+    info: RunInfo
+    problem: str | None = None
+    """Why the transcription was not queued and what to fix, else None."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +112,7 @@ class Setup:
 
     model: ModelPreset
     model_ready: bool
-    """The model's files are downloaded (otherwise the first transcription downloads them)."""
+    """The model's files are downloaded or held by a worker (else a run downloads them)."""
     speakers_ready: bool
     """Speaker separation is off, runs on a worker, or a Hugging Face token is stored."""
 
@@ -106,6 +131,8 @@ class AppController:
         self.settings = services.settings_store.load()
         services.store.root = self.settings.save_dir
         self.devices: list[AudioDevice] = []
+        self.device_error: str | None = None
+        """Why the devices could not be listed last time, else None."""
         self.selected: set[str] = set(self.settings.selected_devices)
         self._summaries = threading.Lock()
         self._summarizing: set[str] = set()
@@ -117,6 +144,11 @@ class AppController:
         self._s.monitor.close()
         try:
             self.devices = self._s.backend.list_devices()
+        except OSError as error:
+            self.device_error = str(error)
+            raise
+        else:
+            self.device_error = None
         finally:
             self._s.monitor.watch(self.devices)
 
@@ -136,9 +168,13 @@ class AppController:
         if device is None:
             msg = "That device is no longer available. Refresh the device list."
             raise ValueError(msg)
-        recording = self._s.recorder.status().state is not RecorderState.IDLE
+        status = self._s.recorder.status()
+        recording = status.state is not RecorderState.IDLE
         if device_id in self.selected:
             if recording:
+                if status.devices == {device_id}:
+                    msg = "A recording needs at least one device. Stop the recording instead."
+                    raise InvalidTransitionError(msg)
                 self._s.recorder.remove_device(device_id)
             self.selected.discard(device_id)
         else:
@@ -171,11 +207,19 @@ class AppController:
         else:
             self._s.recorder.pause()
 
-    def stop_recording(self) -> RunInfo:
-        info = self._s.recorder.stop()
-        if self.settings.transcription.auto_transcribe:
+    def stop_recording(self) -> Saved:
+        return self._queued(self._s.recorder.stop())
+
+    def _queued(self, info: RunInfo) -> Saved:
+        """Queue a stored recording when transcribing automatically; a refusal keeps the audio."""
+        if not self.transcription.auto_transcribe:
+            return Saved(info)
+        try:
             self.transcribe(info.id)
-        return info
+        except _REFUSALS as error:
+            problem = f"The audio is saved but was not transcribed. {error} Then press Transcribe."
+            return Saved(info, problem)
+        return Saved(info)
 
     @property
     def save_dir(self) -> Path:
@@ -204,6 +248,8 @@ class AppController:
         return self.settings.transcription
 
     def set_backend(self, backend: Backend) -> None:
+        if backend == "remote" and not self.transcription.remote_url:
+            raise ValueError(NEEDS_WORKER_URL)
         self._update(settings={"backend": backend})
 
     def set_device(self, device: ComputeDevice) -> None:
@@ -235,10 +281,14 @@ class AppController:
         self._update(settings={"auto_transcribe": enabled})
 
     def set_remote(self, url: str, token: str) -> None:
+        """Save the worker and transcribe on it from now on."""
         url = url.strip()
-        if url:
-            check_worker_url(url)
-        self._update(settings={"remote_url": url, "remote_token": token.strip()})
+        if not url:
+            raise ValueError(NEEDS_WORKER_URL)
+        check_worker_url(url)
+        self._update(
+            settings={"backend": "remote", "remote_url": url, "remote_token": token.strip()}
+        )
 
     def _update(
         self, *, settings: dict[str, object] | None = None, options: dict[str, object] | None = None
@@ -254,6 +304,8 @@ class AppController:
 
     def runner(self) -> Runner:
         if self.transcription.backend == "remote":
+            if not self.transcription.remote_url:
+                raise InvalidTransitionError(NEEDS_WORKER_URL)
             return RemoteRunner(self.transcription.remote_url, self.transcription.remote_token)
         return self._s.local_runner()
 
@@ -290,7 +342,7 @@ class AppController:
         local = self.transcription.backend == "local"
         return Setup(
             model=preset(options.model),
-            model_ready=self._s.hub.model_ready(preset(options.model)),
+            model_ready=not local or self._s.hub.model_ready(preset(options.model)),
             speakers_ready=not (local and options.diarize) or self._s.hub.token() is not None,
         )
 
@@ -331,12 +383,14 @@ class AppController:
     def abort(self, run_id: str) -> None:
         self._s.jobs.cancel(run_id)
 
-    def transcript_text(self, run_id: str) -> str | None:
-        transcript = self._s.store.load_transcript(run_id)
-        return None if transcript is None else format_transcript(transcript)
+    def transcript_text(self, run_id: str) -> str:
+        transcript = self._load_transcript(run_id)
+        if transcript is None:
+            raise RunStoreError(MISSING_TRANSCRIPT)
+        return format_transcript(transcript)
 
     def details(self, run_id: str) -> RunDetails:
-        transcript = self._s.store.load_transcript(run_id)
+        transcript = self._load_transcript(run_id)
         return RunDetails(
             transcript=transcript,
             words=word_count(transcript) if transcript else 0,
@@ -350,7 +404,7 @@ class AppController:
         if len(title) > TITLE_MAX:
             msg = f"Keep the title at most {TITLE_MAX} characters."
             raise ValueError(msg)
-        notes = self._s.store.load_notes(run_id)
+        notes = self._load_notes(run_id)
         self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
 
     @property
@@ -365,15 +419,16 @@ class AppController:
 
         Blocks for seconds to minutes; the UI calls it off its event loop.
         """
-        transcript = self._s.store.load_transcript(run_id)
+        transcript = self._load_transcript(run_id)
         if transcript is None:
             msg = "Transcribe the recording first; Claude summarizes the transcript."
             raise InvalidTransitionError(msg)
+        self._load_notes(run_id)  # a notes file that cannot be read would lose the paid summary
         with self._summary_slot(run_id):
             model = self.summary_model
             written = self._s.summarizer.summarize(format_transcript(transcript), model)
             # Read now: the title may have changed meanwhile.
-            notes = self._s.store.load_notes(run_id)
+            notes = self._load_notes(run_id)
             summary = Summary(markdown=written.markdown, model=model, created=self._s.now())
             title = notes.title or clean_title(written.title)[:TITLE_MAX].strip() or None
             updated = notes.model_copy(update={"summary": summary, "title": title})
@@ -397,13 +452,30 @@ class AppController:
     def markdown(self, run_id: str) -> str:
         """Render the entry as a Markdown note (front matter, summary, transcript)."""
         info = self._s.store.load_info(run_id)
-        notes = self._s.store.load_notes(run_id)
+        notes = self._load_notes(run_id)
         return markdown_note(
             title=notes.title or format_created(info.created),
             info=info,
-            transcript=self._s.store.load_transcript(run_id),
+            transcript=self._load_transcript(run_id),
             summary=notes.summary,
         )
+
+    def _load_notes(self, run_id: str) -> RunNotes:
+        try:
+            return self._s.store.load_notes(run_id)
+        except _UNREADABLE as error:
+            raise self._unreadable(NOTES_FILE, run_id) from error
+
+    def _load_transcript(self, run_id: str) -> Transcript | None:
+        try:
+            return self._s.store.load_transcript(run_id)
+        except _UNREADABLE as error:
+            raise self._unreadable(TRANSCRIPT_JSON, run_id) from error
+
+    def _unreadable(self, name: str, run_id: str) -> RunStoreError:
+        folder = self._s.store.run_dir(run_id)
+        msg = f"{name} in {folder} cannot be read; fix or delete it, then try again."
+        return RunStoreError(msg)
 
     def run_dir(self, run_id: str) -> Path:
         return self._s.store.run_dir(run_id)
@@ -431,19 +503,22 @@ class AppController:
             msg = "Abort the transcription of this recording first."
             raise InvalidTransitionError(msg)
 
-    def import_file(self, source: Path) -> RunInfo:
-        info = import_audio(self._s.store, source, self._s.now())
-        if self.transcription.auto_transcribe:
-            self.transcribe(info.id)
-        return info
+    def import_file(self, source: Path) -> Saved:
+        return self._queued(import_audio(self._s.store, source, self._s.now()))
 
     def shutdown(self) -> None:
-        """Save the recording, then release devices and stop jobs, whatever fails on the way."""
-        with ExitStack() as cleanup:
-            cleanup.callback(self._s.jobs.shutdown)
-            cleanup.callback(self._s.monitor.close)
-            if self._s.recorder.status().state is not RecorderState.IDLE:
-                self._s.recorder.stop()
+        """End a running summary and save the recording, then release devices and stop jobs.
+
+        Whatever fails on the way, the rest still happens.
+        """
+        try:
+            self._s.stop_summaries()
+        finally:
+            with ExitStack() as cleanup:
+                cleanup.callback(self._s.jobs.shutdown)
+                cleanup.callback(self._s.monitor.close)
+                if self._s.recorder.status().state is not RecorderState.IDLE:
+                    self._s.recorder.stop()
 
     def _save(self, settings: Settings) -> None:
         self._s.settings_store.save(settings)

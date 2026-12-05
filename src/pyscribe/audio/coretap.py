@@ -12,7 +12,8 @@ import catap
 import numpy as np
 import sounddevice as sd
 
-from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock
+from pyscribe.audio.backend import BlockCallback, Clock, MonotonicClock, device_errors
+from pyscribe.audio.mixdown import downmix
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 
 _FLOAT32_BITS = 32
@@ -25,13 +26,22 @@ logger = logging.getLogger(__name__)
 
 
 class TapStream:
-    def __init__(self, session: catap.RecordingSession) -> None:
+    def __init__(
+        self, session: catap.RecordingSession, unusable: threading.Event | None = None
+    ) -> None:
         self._session = session
+        self._unusable = unusable or threading.Event()
+        """Set when the tap delivers a format it cannot be recorded in; it is then reopened."""
         self._closed = False
 
     @property
     def active(self) -> bool:
-        return not self._closed and self._session.is_recording and not self._session.capture_failed
+        return (
+            not self._closed
+            and self._session.is_recording
+            and not self._session.capture_failed
+            and not self._unusable.is_set()
+        )
 
     def close(self) -> None:
         """Destroy the tap. Never raises, so stopping a recording always finishes."""
@@ -51,25 +61,26 @@ class CoreAudioTapBackend:
     def list_devices(self) -> list[AudioDevice]:
         """Output devices as Core Audio names them; their nominal rate is the tap's rate."""
         found: list[AudioDevice] = []
-        for info in sd.query_devices():
-            channels = int(info["max_output_channels"])
-            if channels < 1:
-                continue
-            name = str(info["name"])
-            found.append(
-                AudioDevice(
-                    id=device_id(DeviceKind.OUTPUT, name),
-                    name=name,
-                    kind=DeviceKind.OUTPUT,
-                    sample_rate=int(info["default_samplerate"]),
-                    channels=channels,
+        with device_errors("Cannot list the audio devices"):
+            for info in sd.query_devices():
+                channels = int(info["max_output_channels"])
+                if channels < 1:
+                    continue
+                name = str(info["name"])
+                found.append(
+                    AudioDevice(
+                        id=device_id(DeviceKind.OUTPUT, name),
+                        name=name,
+                        kind=DeviceKind.OUTPUT,
+                        sample_rate=int(info["default_samplerate"]),
+                        channels=channels,
+                    )
                 )
-            )
         return found
 
     def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> TapStream:
         clock = self._clock
-        warned = threading.Event()
+        unusable = threading.Event()
 
         def on_buffer(buffer: catap.AudioBuffer) -> None:
             fmt = buffer.format
@@ -78,13 +89,15 @@ class CoreAudioTapBackend:
                 or fmt.bits_per_sample != _FLOAT32_BITS
                 or (round(fmt.sample_rate) != device.sample_rate)
             ):
-                if not warned.is_set():
-                    warned.set()
+                # The stream turns inactive, so the recorder reports the device lost and reopens it
+                # with the format it has now; nothing else would show that it went silent.
+                if not unusable.is_set():
+                    unusable.set()
                     logger.error("%s delivers an unexpected format: %s", device.name, fmt)
                 return
             samples = np.frombuffer(buffer.data, dtype=np.float32)
             frames = samples.reshape(buffer.frame_count, fmt.num_channels)
-            on_block(frames.mean(axis=1, dtype=np.float32), clock.now())
+            on_block(downmix(frames), clock.now())
 
         try:
             session = catap.record_device(device.name, on_buffer=on_buffer)
@@ -92,7 +105,7 @@ class CoreAudioTapBackend:
             msg = f"Cannot record what {device.name} plays: {error}"
             raise OSError(msg) from error
         _start(session, device.name)
-        return TapStream(session)
+        return TapStream(session, unusable)
 
 
 def _start(session: catap.RecordingSession, name: str) -> None:

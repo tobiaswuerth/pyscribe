@@ -1,23 +1,97 @@
-"""The look of the PyScribe window: colour tokens for light and dark mode, and component styles."""
+"""The look of the PyScribe window: colour tokens for light and dark mode, and component styles.
 
-CSS = """
-:root {
-  --ps-bg: #f6f7f9; --ps-surface: #ffffff; --ps-border: rgba(15, 23, 42, .09);
-  --ps-text: #0f172a; --ps-muted: rgba(15, 23, 42, .58); --ps-hover: rgba(15, 23, 42, .045);
-  --ps-selected: rgba(37, 99, 235, .09); --ps-accent: #2563eb; --ps-rec: #e11d48;
-  --ps-pause: #f59e0b;
+Every colour that carries text lives in a `Palette` or in `BADGES`, so a test can check each pair
+against the WCAG AA contrast of 4.5:1.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class Palette:
+    bg: str
+    surface: str
+    text: str
+    muted: str
+    error: str
+    warning: str
+    speakers: tuple[str, ...]
+    """Transcript speaker colours; further speakers reuse them."""
+
+
+LIGHT = Palette(
+    bg="#f6f7f9",
+    surface="#ffffff",
+    text="#0f172a",
+    muted="#586174",
+    error="#b91c1c",
+    warning="#92400e",
+    speakers=(
+        "#1d4ed8",
+        "#be185d",
+        "#047857",
+        "#b45309",
+        "#6d28d9",
+        "#0e7490",
+        "#b91c1c",
+        "#4d7c0f",
+    ),
+)
+DARK = Palette(
+    bg="#111215",
+    surface="#18191d",
+    text="#e7e9ee",
+    muted="#9ca3b0",
+    error="#f87171",
+    warning="#fbbf24",
+    speakers=(
+        "#60a5fa",
+        "#f472b6",
+        "#34d399",
+        "#fbbf24",
+        "#a78bfa",
+        "#22d3ee",
+        "#f87171",
+        "#a3e635",
+    ),
+)
+BADGE_TEXT = "#ffffff"
+BADGES = {
+    "recording": "#c62828",
+    "paused": "#b45309",
+    "recorded": "#616161",
+    "queued": "#546e7a",
+    "transcribing": "#1565c0",
+    "transcribed": "#2e7d32",
+    "failed": "#c62828",
+    "aborted": "#b45309",
+    "interrupted": "#b45309",
+    "unreadable": "#b71c1c",
 }
-body.body--dark {
-  --ps-bg: #111215; --ps-surface: #18191d; --ps-border: rgba(255, 255, 255, .08);
-  --ps-text: #e7e9ee; --ps-muted: rgba(231, 233, 238, .6); --ps-hover: rgba(255, 255, 255, .05);
-  --ps-selected: rgba(96, 165, 250, .14); --ps-accent: #60a5fa;
-}
+"""Background of each status badge, named like the lower-cased `status_text`; text is white."""
+SPEAKER_COLOURS = len(LIGHT.speakers)
+
+
+def _variables(palette: Palette) -> str:
+    speakers = " ".join(f"--ps-spk-{n}: {c};" for n, c in enumerate(palette.speakers))
+    return (
+        f"--ps-bg: {palette.bg}; --ps-surface: {palette.surface}; --ps-text: {palette.text}; "
+        f"--ps-muted: {palette.muted}; --ps-error: {palette.error}; "
+        f"--ps-warning: {palette.warning}; {speakers}"
+    )
+
+
+_COMPONENTS = """
 body { background: var(--ps-bg); color: var(--ps-text); }
 body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
 .q-header.ps-header { background: var(--ps-surface); color: var(--ps-text);
                       border-bottom: 1px solid var(--ps-border); }
 .q-drawer.ps-drawer, .ps-drawer .q-drawer__content { background: var(--ps-surface); }
+/* Quasar's colour classes are `!important` inside a cascade layer, which nothing outside a layer
+   can outrank: elements styled here are created with color=None, so they carry none. */
 .ps-muted { color: var(--ps-muted); }
+.ps-error { color: var(--ps-error); }
+.ps-warning { color: var(--ps-warning); }
 .ps-section { font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
               color: var(--ps-muted); }
 .ps-card { background: var(--ps-surface); border: 1px solid var(--ps-border); border-radius: 12px; }
@@ -35,6 +109,8 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
 .device-row.recording { border-color: var(--ps-rec); }
 .device-row.paused { border-color: var(--ps-pause); }
 .device-row.lost { border: 1px dashed var(--ps-rec); }
+.run-item:focus-visible, .device-row:focus-visible { outline: 2px solid var(--ps-accent);
+                                                     outline-offset: 1px; }
 
 .rec-dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--ps-rec); flex: none;
            animation: rec-pulse 1.2s ease-in-out infinite; }
@@ -54,13 +130,47 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
 .transcript .ts { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .78rem;
                   color: var(--ps-muted); padding-top: .15rem; }
 .transcript .spk { font-size: .8rem; font-weight: 600; padding-top: .1rem; }
-.transcript .spk-0 { color: #2563eb; } .transcript .spk-1 { color: #db2777; }
-.transcript .spk-2 { color: #059669; } .transcript .spk-3 { color: #d97706; }
-.transcript .spk-4 { color: #7c3aed; } .transcript .spk-5 { color: #0891b2; }
-.transcript .spk-6 { color: #dc2626; } .transcript .spk-7 { color: #65a30d; }
 @media (max-width: 640px) {
   .transcript .utt { grid-template-columns: 1fr; gap: 0; }
 }
 .summary h2 { font-size: 1rem; font-weight: 650; margin: .8rem 0 .3rem; }
 .summary ul { margin: .2rem 0 .2rem 1.1rem; list-style: disc; }
 """
+
+
+def _speaker_classes() -> str:
+    return "\n".join(
+        f".transcript .spk-{n} {{ color: var(--ps-spk-{n}); }}" for n in range(SPEAKER_COLOURS)
+    )
+
+
+def badge_class(status: str) -> str:
+    """Return the CSS class that colours the badge of a status text such as "Transcribed"."""
+    return f"ps-badge-{status.lower()}"
+
+
+def _badge_classes() -> str:
+    return "\n".join(
+        f".{badge_class(name)} {{ background: {colour}; color: {BADGE_TEXT}; }}"
+        for name, colour in BADGES.items()
+    )
+
+
+CSS = "\n".join(
+    [
+        ":root {",
+        f"  {_variables(LIGHT)}",
+        "  --ps-border: rgba(15, 23, 42, .09); --ps-hover: rgba(15, 23, 42, .045);",
+        "  --ps-selected: rgba(37, 99, 235, .09); --ps-accent: #2563eb; --ps-rec: #e11d48;",
+        "  --ps-pause: #f59e0b;",
+        "}",
+        "body.body--dark {",
+        f"  {_variables(DARK)}",
+        "  --ps-border: rgba(255, 255, 255, .08); --ps-hover: rgba(255, 255, 255, .05);",
+        "  --ps-selected: rgba(96, 165, 250, .14); --ps-accent: #60a5fa;",
+        "}",
+        _COMPONENTS,
+        _speaker_classes(),
+        _badge_classes(),
+    ]
+)

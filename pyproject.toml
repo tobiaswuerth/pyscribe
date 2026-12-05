@@ -15,6 +15,7 @@ keywords = [
     "meeting-notes",
     "audio-recording",
     "obsidian",
+    "apple-silicon",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -34,8 +35,10 @@ classifiers = [
 ]
 dependencies = [
     "av>=14",
+    "ctranslate2>=4.9",
     "fastapi>=0.165",
     "httpx2>=2.16",
+    "huggingface_hub>=2.4",
     "nicegui>=4.1,<5",
     # FastAPI 0.165 calls opentelemetry._logs.get_logger as 1.45 defines it; 1.46 changed it, so
     # every request fails. Lift once FastAPI uses opentelemetry.logs.
@@ -51,6 +54,7 @@ dependencies = [
     "sounddevice>=0.5; sys_platform == 'darwin'",
     "soundcard>=0.4.6; sys_platform == 'linux'",
     "soundfile>=0.13",
+    "starlette>=1.10",
     "uvicorn>=0.32",
     # Transcription engine. Installed with `--torch-backend auto`, uv picks the CUDA, CPU or
     # Apple build of torch for the machine; the gpu and cpu groups pick it for development.
@@ -92,14 +96,14 @@ nox = ["nox>=2025.5"]
 # gpu (the default) is CUDA on Windows and Linux and the standard build on macOS; CI and the
 # gate use cpu: `uv sync --no-group gpu --group cpu`.
 gpu = [
-    "torch>=2.9",
-    "torchaudio>=2.9",
+    "torch>=2.11",
+    "torchaudio>=2.11",
     "torchcodec",
     # torch's CUDA build warns without Triton and only depends on it on Linux. Keep the minor
     # version on the one torch pins there (a test checks this against uv.lock).
     "triton-windows>=3.6,<3.7; sys_platform == 'win32'",
 ]
-cpu = ["torch>=2.9", "torchaudio>=2.9", "torchcodec"]
+cpu = ["torch>=2.11", "torchaudio>=2.11", "torchcodec"]
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]

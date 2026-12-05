@@ -20,7 +20,9 @@ from pyscribe.engine.runtime import load_recognizer
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--language", choices=list(LANGUAGES), default="de")
     parser.add_argument("--presets", nargs="+", help="default: every preset for the language")
     parser.add_argument("--device", choices=[d.value for d in ComputeDevice], default="cuda")
