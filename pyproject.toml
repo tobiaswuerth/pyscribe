@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "2.1.0"
+version = "2.1.1"
 description = "Record microphones and system audio, transcribe meetings on your own machine, summarize with Claude."
 readme = "README.md"
 license = "MIT"
@@ -82,15 +82,21 @@ pyscribe-worker = "pyscribe.worker.server:main"
 
 [dependency-groups]
 dev = [
-    "hypothesis>=6.120",
+    # Measured on the lowest versions, tests spread over 8 workers: below 6.135.19 Hypothesis
+    # keeps its generator where gc.get_referrers does not see it once conftest freezes the heap,
+    # and warns in CI; below 6.151.5 a first draw in a worker stalls past its too_slow check.
+    "hypothesis>=6.151.5",
     "import-linter>=2.1",
     "jiwer>=4",
     "mypy>=1.15",
     { include-group = "nox" },
-    "pytest>=8.3",
-    "pytest-asyncio>=0.25",
+    "pytest>=8.4",
+    # Below 1.4 an event loop is left unclosed when tests run in some orders (as pytest-xdist
+    # spreads them); its sockets then fail a later test. 1.4 needs pytest 8.4.
+    "pytest-asyncio>=1.4",
     "pytest-cov>=7",
     "pytest-timeout>=2.3",
+    "pytest-xdist>=3.8",
     "prek>=0.3",
     "ruff>=0.9",
     "vulture>=2.14",
@@ -226,11 +232,7 @@ enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["scripts", "hardware", "."]
-addopts = "-q --strict-markers -m 'not audio_devices and not models'"
-markers = [
-    "audio_devices: needs real or virtual audio devices; CI runs these in its audio job",
-    "models: runs the real ML libraries on CPU with tiny models; `nox -s models` and the weekly job",
-]
+addopts = "-q --strict-markers"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 timeout = 30

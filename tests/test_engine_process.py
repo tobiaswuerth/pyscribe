@@ -120,16 +120,22 @@ def test_engine_ends_itself_when_the_app_is_killed() -> None:
     assert _exits_within(engine_pid, 5)  # otherwise it would hold the GPU until it finished
 
 
-def test_an_engine_that_hangs_after_its_last_event_is_killed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(process, "KILL_TIMEOUT_S", 0.5)
-    job = EngineJob(REQUEST, f"engine_targets:{linger.__name__}")
+def test_an_engine_that_hangs_after_its_last_event_is_killed_after_the_kill_timeout() -> None:
+    job = EngineJob(REQUEST, f"engine_targets:{linger.__name__}", kill_timeout_s=0.5)
     pid = job._process.pid or 0
+    events: list[EngineEvent] = []
+    longest_poll = 0.0
 
-    events = _events(job)
+    for _ in range(120):
+        began = time.monotonic()
+        if (event := job.poll(timeout=0.5)) is not None:
+            events.append(event)
+        longest_poll = max(longest_poll, time.monotonic() - began)
+        if job.finished:
+            break
 
     assert isinstance(events[-1], Done)
+    assert longest_poll < 3  # the default timeout would take 5 s, twice
     assert not job._process.is_alive()  # it would keep the GPU memory and block the next job
     assert _exits_within(pid, 5)
 

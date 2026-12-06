@@ -32,7 +32,7 @@ HIDING_COVERAGE = {
     "report": ("omit", "include", "exclude_lines", "exclude_also", "partial_branches"),
 }
 """Coverage settings that take code out of the measurement."""
-ADDOPTS = "-q --strict-markers -m 'not audio_devices and not models'"
+ADDOPTS = "-q --strict-markers"
 REQUIRED_SETTINGS: Mapping[tuple[str, ...], object] = {
     ("coverage", "report", "fail_under"): 100,
     ("coverage", "report", "precision"): 2,

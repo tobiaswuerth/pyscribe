@@ -62,7 +62,11 @@ def _child(target: str, request_json: str, events: "Queue[EngineEvent]") -> None
 
 
 class EngineJob:
-    def __init__(self, request: EngineRequest, target: str) -> None:
+    def __init__(
+        self, request: EngineRequest, target: str, kill_timeout_s: float = KILL_TIMEOUT_S
+    ) -> None:
+        """Run `target` on `request` in an engine process; stopping it waits `kill_timeout_s`."""
+        self._kill_timeout_s = kill_timeout_s
         context = mp.get_context("spawn")
         self._events: Queue[EngineEvent] = context.Queue()
         self._process: BaseProcess = context.Process(
@@ -105,10 +109,10 @@ class EngineJob:
     def _stop(self) -> None:
         if self._process.is_alive():
             self._process.terminate()
-            self._process.join(KILL_TIMEOUT_S)
+            self._process.join(self._kill_timeout_s)
         if self._process.is_alive():
             self._process.kill()
-            self._process.join(KILL_TIMEOUT_S)
+            self._process.join(self._kill_timeout_s)
 
     def _next(self, timeout: float) -> EngineEvent | None:
         try:
@@ -120,7 +124,7 @@ class EngineJob:
         if self._finished:
             return
         self._finished = True
-        self._process.join(KILL_TIMEOUT_S)
+        self._process.join(self._kill_timeout_s)
         self._stop()  # an engine that hangs after its last event would keep its GPU memory
         self._events.close()
         self._events.cancel_join_thread()

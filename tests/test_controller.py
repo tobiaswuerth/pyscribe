@@ -62,9 +62,7 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend, clock=clock),
-        recorder=Recorder(
-            backend, store, clock=FakeClock(), wall_clock=lambda: NOW, run_loop=False
-        ),
+        recorder=Recorder(backend, store, clock=FakeClock(), wall_clock=lambda: NOW, pump=None),
         store=store,
         jobs=jobs,
         settings_store=settings_store,

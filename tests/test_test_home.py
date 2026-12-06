@@ -1,6 +1,6 @@
-"""The temporary home every test runs against (see conftest.py)."""
+"""The temporary home every test runs against, and how the test run is set up (see conftest.py)."""
 
-import inspect
+import gc
 import os
 import shutil
 import tempfile
@@ -8,13 +8,14 @@ from pathlib import Path
 
 import platformdirs
 import pytest
-from conftest import MODELS_CACHE_VARIABLE, PAGE_CHECK_RETRIES
-from nicegui.testing.user import User
+from conftest import MODELS_CACHE_VARIABLE
 
 from pyscribe.engine.models import models_dir
 from pyscribe.engine.process import TELEMETRY_OFF
 from pyscribe.storage.settings import Settings, default_settings_path
 from pyscribe.summary.claude_cli import ClaudeCli, SummaryError
+
+CONFTEST = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
 
 
 def _unused_home() -> Path:
@@ -57,7 +58,7 @@ def test_the_claude_command_tests_could_reach_only_fails() -> None:
 
 
 def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pytester) -> None:
-    pytester.makeconftest((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
+    pytester.makeconftest(CONFTEST)
     pytester.makepyfile(
         test_careless="""
         import platformdirs
@@ -70,7 +71,7 @@ def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pyt
         """
     )
 
-    result = pytester.runpytest_subprocess("-p", "no:randomly")
+    result = pytester.runpytest_subprocess()
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*wrote into the default home*settings.json*"])
@@ -79,7 +80,7 @@ def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pyt
 def test_the_models_tests_keep_their_downloads_in_the_folder_they_are_given(
     pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pytester.makeconftest((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
+    pytester.makeconftest(CONFTEST)
     pytester.makepyfile(
         test_cache="""
         import os
@@ -92,13 +93,55 @@ def test_the_models_tests_keep_their_downloads_in_the_folder_they_are_given(
     )
     monkeypatch.setenv(MODELS_CACHE_VARIABLE, str(tmp_path / "downloads"))
 
-    result = pytester.runpytest_subprocess("-p", "no:randomly")
+    result = pytester.runpytest_subprocess()
 
     assert result.ret == pytest.ExitCode.OK
 
 
-def test_page_checks_wait_long_enough_for_a_redraw() -> None:
-    """The page redraws on its next tick, after reading off the event loop (see conftest.py)."""
-    for check in (User.should_see, User.should_not_see):
-        assert inspect.signature(check).parameters["retries"].default == PAGE_CHECK_RETRIES
-    assert PAGE_CHECK_RETRIES * 0.1 >= 5  # NiceGUI retries every 0.1 s
+def test_tests_that_need_downloads_or_audio_devices_run_only_when_named(
+    pytester: pytest.Pytester,
+) -> None:
+    """`nox -s models` and `nox -s audio` name their folders; other runs need not import them."""
+    pytester.makeconftest(CONFTEST)
+    pytester.makepyfile(test_unit="def test_unit():\n    pass\n")
+    for folder in ("models", "devices"):
+        (pytester.path / folder).mkdir()
+        (pytester.path / folder / f"test_{folder}.py").write_text("def test_it():\n    pass\n")
+
+    plain = pytester.runpytest_subprocess()
+    named = pytester.runpytest_subprocess("models", "devices")
+
+    plain.assert_outcomes(passed=1)
+    named.assert_outcomes(passed=2)
+
+
+def test_a_pytester_run_reads_only_its_own_configuration(pytester: pytest.Pytester) -> None:
+    """Not the settings of a checkout around its temporary folder (`nox -s fresh` puts it in one).
+
+    With those it collects from that checkout down, through other tests' temporary folders.
+    """
+    pytester.makepyfile(
+        test_root="""
+        from pathlib import Path
+
+
+        def test_rooted_in_its_own_folder(pytestconfig):
+            here = Path.cwd().resolve()
+            assert pytestconfig.rootpath.resolve() == here
+            assert pytestconfig.inipath is not None
+            assert pytestconfig.inipath.resolve().parent == here
+        """
+    )
+
+    result = pytester.runpytest_subprocess()
+
+    result.assert_outcomes(passed=1)
+
+
+def test_what_collection_built_is_left_out_of_garbage_collection() -> None:
+    """Frozen objects are no longer walked by garbage collection.
+
+    NiceGUI's user fixture collects twice per test; walking every module and collected test each
+    time cost minutes per run.
+    """
+    assert gc.get_freeze_count() > len(gc.get_objects())

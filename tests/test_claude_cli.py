@@ -141,12 +141,11 @@ def test_a_claude_that_takes_too_long_is_stopped_with_everything_it_started(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, through_shim: bool
 ) -> None:
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
-    monkeypatch.setattr(claude_cli, "TIMEOUT_S", 1.0)
     command = _shim(tmp_path) if through_shim else FAKE
     started = time.monotonic()
 
     with pytest.raises(SummaryError, match=r"did not answer within [\d.]+ min; try again\."):
-        ClaudeCli(command).summarize(TRANSCRIPT, "haiku")
+        ClaudeCli(command, timeout_s=1.0).summarize(TRANSCRIPT, "haiku")
 
     assert time.monotonic() - started < 5
 
@@ -209,10 +208,9 @@ def test_the_wait_is_reported_in_minutes(
         raise subprocess.TimeoutExpired(argv, 180.0)
 
     monkeypatch.setattr(claude_cli, "_spawn", spawn)
-    monkeypatch.setattr(claude_cli, "TIMEOUT_S", 180.0)
 
     with pytest.raises(SummaryError, match=r"did not answer within 3 min; try again\."):
-        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+        ClaudeCli(FAKE, timeout_s=180.0).summarize(TRANSCRIPT, "haiku")
 
 
 def test_posix_ends_the_whole_process_group(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -22,8 +22,6 @@ from pyscribe.engine.diarize import DiarizationUnavailableError, PyannoteDiarize
 from pyscribe.engine.parakeet import ParakeetRecognizer
 from pyscribe.engine.whisper import WhisperRecognizer, convert_whisper
 
-pytestmark = pytest.mark.models  # tests/models/download.py fetches the models first
-
 CLIP_SECONDS = 3
 TINY_WHISPER = ModelPreset(
     id="tiny",

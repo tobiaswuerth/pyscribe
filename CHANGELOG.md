@@ -1,5 +1,43 @@
 # Changelog
 
+## 2.1.1 - 2026-12-06
+
+### Remote worker
+
+- A remote job asks the worker for its status at once, also on a computer that has just
+  started; it used to wait for the first second after start-up to pass.
+
+### Project
+
+- The gate (`uv run nox`) runs in about two minutes instead of twenty:
+  - The tests run in several processes (pytest-xdist).
+  - Each test file runs alone, several at a time.
+  - mypy checks Windows, macOS and Linux at once, each with its own cache.
+  - Two measured causes of the slow test run are gone. The stub check left mypy's model of the
+    libraries (about two million objects) in the test process, which slowed every later garbage
+    collection. Tests that need downloads or audio devices were imported on every run; they are
+    now collected only by `nox -s models` and `nox -s audio`.
+- `uv run nox -s push`, which the pre-push hook runs, runs the gate and the lowest dependency
+  versions from fresh clones of HEAD on Windows and in WSL side by side. The lowest versions left
+  the commit gate.
+- The interface tests run without engine processes and without the longer waits they were given;
+  the timings that tests used to patch are parameters (remote worker, Claude command, engine
+  process, PulseAudio, recorder).
+- The development tools need pytest 8.4 and pytest-asyncio 1.4: older pytest-asyncio leaves an
+  event loop open when the tests run in some orders, which then fails a later test.
+- Hypothesis needs 6.151.5. Older ones fail property tests at random when the tests run in
+  several processes: a first example takes over a second to draw, or (in CI) a warning that
+  their random generator could be garbage collected.
+- Three remote-worker tests wait for the upload or status request that Abort leaves running to
+  end, instead of letting it run on into later tests. One of them looked at the track file before
+  the upload had opened it, which on Linux and macOS left the abort check uncovered in most runs.
+- The stress test of Abort racing the job queue keeps its statuses in memory. Flushing a few
+  hundred of them to the disk took longer than the 30 s a test may run on a Windows CI runner,
+  which then ended the test process.
+- The tests that run pytest themselves give it a configuration of its own. Without one it took
+  the settings of a checkout around its temporary folder (`nox -s push` puts that folder in one)
+  and, on Windows, failed when another test's temporary folder vanished meanwhile.
+
 ## 2.1.0 - 2026-12-05
 
 ### Recording

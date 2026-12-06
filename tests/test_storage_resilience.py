@@ -67,7 +67,6 @@ def _refuse_for(monkeypatch: pytest.MonkeyPatch, method: str, name: str) -> list
 def test_a_file_that_is_briefly_held_by_another_program_is_replaced_once_it_is_free(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(atomic, "REPLACE_DELAY_S", 0.0)
     target = tmp_path / "transcription.json"
     write_text_atomic(target, "old")
     real_replace = Path.replace
@@ -90,7 +89,6 @@ def test_a_file_that_is_briefly_held_by_another_program_is_replaced_once_it_is_f
 def test_a_file_that_stays_held_keeps_its_old_content_and_the_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(atomic, "REPLACE_DELAY_S", 0.0)
     target = tmp_path / "transcription.json"
     write_text_atomic(target, "old")
     attempts: list[Path] = []

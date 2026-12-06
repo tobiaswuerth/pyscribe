@@ -1,13 +1,20 @@
-import importlib
 import logging
 import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 import pytest
-from fake_audio_libs import FakeSource, SoundServer, build_backend, is_active, soundcard_module
+from fake_audio_libs import (
+    FakeSource,
+    SoundServer,
+    build_backend,
+    is_active,
+    load_adapter,
+    soundcard_module,
+)
 from fakes import FakeClock, make_device, wait_until
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend, InputStream
@@ -134,14 +141,14 @@ def test_a_device_that_never_opens_times_out_and_is_stopped(
 ) -> None:
     sources = _sources()
     sources[0].gate.clear()
-    backend = _backend(monkeypatch, sources)
-    pulse = importlib.import_module("pyscribe.audio.pulse")
-    monkeypatch.setattr(pulse, "_OPEN_TIMEOUT_S", 0.05)
-    monkeypatch.setattr(pulse, "_CLOSE_TIMEOUT_S", 0.05)
+    pulse = load_adapter(monkeypatch, "pulse", {"soundcard": soundcard_module(sources)})
+    backend = pulse.PulseBackend(timeouts=pulse.PulseTimeouts(open_s=0.05, close_s=0.05))
+    started = time.monotonic()
 
     try:
         with pytest.raises(OSError, match=r"Example Mic did not start within 0 s\."):
             backend.open_stream(backend.list_devices()[0], lambda *_: None)
+        assert time.monotonic() - started < 2  # waited the given timeouts, not the default 5 + 3 s
     finally:
         sources[0].gate.set()
 
@@ -203,7 +210,7 @@ def test_a_sound_server_restart_loses_one_track_not_the_recording(
         RunStore(tmp_path),
         clock=clock,
         wall_clock=lambda: datetime(2026, 11, 26, tzinfo=UTC),
-        run_loop=False,
+        pump=None,
     )
     mic, other = backend.list_devices()
     recorder.start([mic, other])

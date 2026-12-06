@@ -22,18 +22,22 @@ BOOM = LocalRunner("engine_targets:boom")
 HANG = LocalRunner("engine_targets:hang")
 
 
+TRACK = TrackInfo(
+    file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000
+)
+
+
+def _info(run_id: str) -> RunInfo:
+    return RunInfo(
+        id=run_id, created=NOW, duration_s=1, state=RecordingState.COMPLETE, tracks=(TRACK,)
+    )
+
+
 def _store_with_run(tmp_path: Path) -> tuple[RunStore, str]:
     store = RunStore(tmp_path)
     run_id, path = store.create_run_dir(NOW)
-    (path / "01-mic.flac").write_bytes(b"")
-    track = TrackInfo(
-        file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000
-    )
-    store.save_info(
-        RunInfo(
-            id=run_id, created=NOW, duration_s=1, state=RecordingState.COMPLETE, tracks=(track,)
-        )
-    )
+    (path / TRACK.file).write_bytes(b"")
+    store.save_info(_info(run_id))
     return store, run_id
 
 
@@ -249,9 +253,27 @@ class _InstantRunner(PlainRunner):
         return _InstantJob()
 
 
+class _MemoryStore(RunStore):
+    """Keeps the statuses the manager saves in memory, so a stress test times the manager.
+
+    A RunStore flushes every status to the disk: on CI runners the few hundred of the race below
+    took longer than a test may run.
+    """
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.saved: dict[str, JobStatus] = {}
+
+    def save_status(self, run_id: str, status: JobStatus) -> None:
+        self.saved[run_id] = status
+
+    def load_info(self, run_id: str) -> RunInfo:
+        return _info(run_id)
+
+
 def test_cancel_racing_the_worker_never_errors(tmp_path: Path) -> None:
-    store = RunStore(tmp_path)
-    run_ids = [_store_with_run(tmp_path)[1] for _ in range(150)]
+    store = _MemoryStore(tmp_path / "never-written")
+    run_ids = [f"2026-11-26_12-00-00-{n}" for n in range(2, 152)]
     manager = JobManager(store, now=lambda: NOW)
     manager.start()
     try:
@@ -259,11 +281,13 @@ def test_cancel_racing_the_worker_never_errors(tmp_path: Path) -> None:
             for run_id in run_ids:
                 manager.enqueue(run_id, OPTIONS, _InstantRunner())
                 manager.cancel(run_id)  # the worker may be picking this very job up right now
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=10)
     finally:
         manager.shutdown()
 
     assert all((s := manager.status(r)) is not None and s.state in FINISHED for r in run_ids)
+    assert store.saved == manager.statuses()  # the last status saved is the one reported
+    assert not store.root.exists()  # the disk would make the run time depend on the runner
 
 
 class _Store(RunStore):

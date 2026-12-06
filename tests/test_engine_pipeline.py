@@ -8,6 +8,7 @@ import pytest
 import soundfile as sf
 from hypothesis import given
 from hypothesis import strategies as st
+from hypothesis.extra.numpy import arrays
 
 from pyscribe.domain.transcript import SpeakerTurn, Word
 from pyscribe.domain.transcription import ComputeDevice, ModelPreset, TranscriptionOptions, preset
@@ -311,11 +312,10 @@ def test_speaker_model_problems_surface_before_the_long_recognition(tmp_path: Pa
 
 
 tracks_st = st.lists(
-    st.lists(st.floats(-1, 1, allow_nan=False, width=32), max_size=50).map(
-        lambda xs: np.asarray(xs, dtype=np.float32)
-    ),
+    arrays(np.float32, st.integers(0, 50), elements=st.floats(-1, 1, allow_nan=False, width=32)),
     max_size=5,
 )
+"""Up to five tracks of up to 50 samples; arrays() draws a track at once, not sample by sample."""
 
 
 @given(tracks_st)
