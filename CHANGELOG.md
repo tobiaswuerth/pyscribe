@@ -25,6 +25,9 @@
   process, PulseAudio, recorder).
 - The development tools need pytest 8.4 and pytest-asyncio 1.4: older pytest-asyncio leaves an
   event loop open when the tests run in some orders, which then fails a later test.
+- Hypothesis needs 6.151.5. Older ones fail property tests at random when the tests run in
+  several processes: a first example takes over a second to draw, or (in CI) a warning that
+  their random generator could be garbage collected.
 
 ## 2.1.0 - 2026-12-05
 

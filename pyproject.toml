@@ -82,7 +82,10 @@ pyscribe-worker = "pyscribe.worker.server:main"
 
 [dependency-groups]
 dev = [
-    "hypothesis>=6.120",
+    # Measured on the lowest versions, tests spread over 8 workers: below 6.135.19 Hypothesis
+    # keeps its generator where gc.get_referrers does not see it once conftest freezes the heap,
+    # and warns in CI; below 6.151.5 a first draw in a worker stalls past its too_slow check.
+    "hypothesis>=6.151.5",
     "import-linter>=2.1",
     "jiwer>=4",
     "mypy>=1.15",

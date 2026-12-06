@@ -2330,7 +2330,7 @@ cpu = [
     { name = "torchcodec", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "pyscribe-app", group = "cpu" } },
 ]
 dev = [
-    { name = "hypothesis", specifier = ">=6.120" },
+    { name = "hypothesis", specifier = ">=6.151.5" },
     { name = "import-linter", specifier = ">=2.1" },
     { name = "jiwer", specifier = ">=4" },
     { name = "mypy", specifier = ">=1.15" },
