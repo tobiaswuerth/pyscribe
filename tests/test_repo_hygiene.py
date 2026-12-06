@@ -414,7 +414,26 @@ def _long_waits(source: str, limit: float) -> list[int]:
             and (waits := _waited(node)) is not None
             and waits >= allowed
         ]
+        lines += [
+            default.lineno
+            for node in ast.walk(top)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            for name, default in _defaults(node.args)
+            if re.search("timeout|deadline|seconds|wait", name)
+            and isinstance(default.value, int | float)
+            and default.value >= allowed
+        ]
     return sorted(lines)
+
+
+def _defaults(arguments: ast.arguments) -> list[tuple[str, ast.Constant]]:
+    """Pair each parameter that has a written-out default with that default."""
+    positional = [*arguments.posonlyargs, *arguments.args][-len(arguments.defaults) or None :]
+    pairs = [
+        *zip(positional if arguments.defaults else [], arguments.defaults, strict=True),
+        *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+    ]
+    return [(arg.arg, value) for arg, value in pairs if isinstance(value, ast.Constant)]
 
 
 def _waited(node: ast.expr) -> float | None:
@@ -442,6 +461,11 @@ def _waited(node: ast.expr) -> float | None:
         ("def test():\n    assert returns_within(stop, 45)\n", [2]),
         ("def poll():\n    end = time.monotonic() + 120\n", [2]),
         ("def poll():\n    end = monotonic() + 29\n", []),
+        ("def events(job, deadline_s: float = 60.0):\n    pass\n", [1]),
+        ("async def until(ready, deadline_s=30):\n    pass\n", [1]),
+        ("def helper(*, timeout=45):\n    pass\n", [1]),
+        ("def arrivals(blocks, age_s=40.0):\n    pass\n", []),
+        ("def events(job, deadline_s=WAIT_S):\n    pass\n", []),
         ("class Fake:\n    def save(self):\n        self.gate.wait(30)\n", [3]),
         ("def test():\n    done.wait(29)\n", []),
         ("def test():\n    done.wait(WAIT_S)\n", []),

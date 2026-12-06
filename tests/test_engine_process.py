@@ -19,7 +19,7 @@ REQUEST = EngineRequest(
 )
 
 
-def _events(job: EngineJob, deadline_s: float = 60.0) -> list[EngineEvent]:
+def _events(job: EngineJob, deadline_s: float = WAIT_S) -> list[EngineEvent]:
     events: list[EngineEvent] = []
     end = time.monotonic() + deadline_s
     while not job.finished and time.monotonic() < end:
@@ -62,7 +62,8 @@ def test_child_crash_without_event_is_reported() -> None:
 def test_cancel_kills_a_hanging_job() -> None:
     job = EngineJob(REQUEST, "engine_targets:hang")
     first = None
-    while first is None:
+    end = time.monotonic() + WAIT_S
+    while first is None and time.monotonic() < end:
         first = job.poll(timeout=1.0)
     assert first == Progress("Hanging", 0.1)
 
@@ -128,7 +129,8 @@ def test_an_engine_that_hangs_after_its_last_event_is_killed_after_the_kill_time
     events: list[EngineEvent] = []
     longest_poll = 0.0
 
-    for _ in range(120):
+    end = time.monotonic() + WAIT_S
+    while time.monotonic() < end:
         began = time.monotonic()
         if (event := job.poll(timeout=0.5)) is not None:
             events.append(event)
