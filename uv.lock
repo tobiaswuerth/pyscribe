@@ -198,9 +198,9 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/90/fa/5c2be1f96dc179f83cdd3bb267edbd1f47d08f756785c016d5c2163901a7/asteroid-filterbanks-0.4.0.tar.gz", hash = "sha256:415f89d1dcf2b13b35f03f7a9370968ac4e6fa6800633c522dac992b283409b9", size = 24599, upload-time = "2021-04-09T20:03:07.456Z" }
@@ -484,40 +484,40 @@ wheels = [
 
 [package.optional-dependencies]
 cublas = [
-    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 cudart = [
-    { name = "nvidia-cuda-runtime", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-cuda-runtime", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 cufft = [
-    { name = "nvidia-cufft", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-cufft", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 cufile = [
-    { name = "nvidia-cufile", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-cufile", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 cupti = [
-    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 cusolver = [
-    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-cusolver", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-cusolver", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 cusparse = [
-    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 nvjitlink = [
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 nvrtc = [
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 nvtx = [
-    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' or extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 
 [[package]]
@@ -828,7 +828,7 @@ wheels = [
 
 [[package]]
 name = "huggingface-hub"
-version = "2.4.0"
+version = "2.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -841,9 +841,9 @@ dependencies = [
     { name = "tqdm" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b5/3b/2fcef1eabe52aec90fc8cd253cc154da1d02a446d7bbcdec59b4a51d4be7/huggingface_hub-2.4.0.tar.gz", hash = "sha256:13a6158b9e3393d9d3f248ce99074d50c2a0a1449fb9d8e2f710751e2084c188", size = 1066194, upload-time = "2026-10-29T15:30:12.321Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/75/2a/b00ccb0cb53e46f2d1fef791bab4daefcdea5ec8deae478efee52a67b988/huggingface_hub-2.5.0.tar.gz", hash = "sha256:6ad8a9ea6f7e7b193f16cd94616cd2291fcde073bd20c28a73b567bfcc2ed94d", size = 1077448, upload-time = "2026-11-26T15:42:21.504Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d4/55/ff47f1b082ecf5f43f4bc1e3b932d68eead171dabbbd1a92666c686301d7/huggingface_hub-2.4.0-py3-none-any.whl", hash = "sha256:42ecfd93ede47bdd333daebbf66a32d7bfe2e18752754fe4d2d4f98a0179d801", size = 857021, upload-time = "2026-10-29T15:30:10.421Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/fa/918231dbefebfee731685a29f7677c7105bf59901532c416aa333a91959f/huggingface_hub-2.5.0-py3-none-any.whl", hash = "sha256:f8565260f2031f5a62301d01d8d80bf6f889390f3c3f1b1cfe6d7e10b5a02db8", size = 863578, upload-time = "2026-11-26T15:42:19.807Z" },
 ]
 
 [[package]]
@@ -1007,9 +1007,9 @@ version = "0.2.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1d/c6/5c2aea2b11ead1680bb5b17c996def31f8ccade471cada37cdb93855e06f/julius-0.2.8.tar.gz", hash = "sha256:d691e651200930affea4f6c849c26e95fec846087281ae3d1a7757eac90253d5", size = 48081, upload-time = "2026-06-03T16:05:34.52Z" }
 wheels = [
@@ -1079,9 +1079,9 @@ dependencies = [
     { name = "pytorch-lightning" },
     { name = "pyyaml" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchmetrics" },
     { name = "tqdm" },
     { name = "typing-extensions" },
@@ -1951,19 +1951,19 @@ dependencies = [
     { name = "rich" },
     { name = "safetensors" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch-audiomentations" },
     { name = "torchaudio", version = "2.11.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchaudio", version = "2.11.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchcodec", version = "0.17.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchcodec", version = "1.0.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchcodec", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform != 'linux' and extra != 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchcodec", version = "1.0.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchcodec", version = "1.0.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torchcodec", version = "1.0.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform == 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchmetrics" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/65/d5/c5543a5285e20b1353c94b1a0bb16eaa8c910201086b1f56a7cf3b214b49/pyannote_audio-4.1.1.tar.gz", hash = "sha256:a872e46483a96e01e61977e59ac9c0ddf24e983c1b735ce757f68ce4ba7c717c", size = 9651586, upload-time = "2026-11-19T20:48:25.937Z" }
@@ -2244,13 +2244,13 @@ dependencies = [
     { name = "soundfile" },
     { name = "starlette" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchaudio", version = "2.11.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchaudio", version = "2.11.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "transformers" },
     { name = "uvicorn" },
 ]
@@ -2280,12 +2280,12 @@ dev = [
     { name = "vulture" },
 ]
 gpu = [
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "torchcodec", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform != 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "torchcodec", version = "1.0.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "torchcodec", version = "1.0.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform != 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "torchcodec", version = "1.0.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform == 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "triton-windows", marker = "sys_platform == 'win32'" },
 ]
 nox = [
@@ -2580,9 +2580,9 @@ dependencies = [
     { name = "packaging" },
     { name = "pyyaml" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchmetrics" },
     { name = "tqdm" },
     { name = "typing-extensions" },
@@ -2600,9 +2600,9 @@ dependencies = [
     { name = "numpy" },
     { name = "scikit-learn" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "tqdm" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9b/80/6e61b1a91debf4c1b47d441f9a9d7fe2aabcdd9575ed70b2811474eb95c3/pytorch-metric-learning-2.9.0.tar.gz", hash = "sha256:27a626caf5e2876a0fd666605a78cb67ef7597e25d7a68c18053dd503830701f", size = 84530, upload-time = "2025-08-17T17:11:19.501Z" }
@@ -3058,18 +3058,18 @@ resolution-markers = [
 dependencies = [
     { name = "cuda-bindings", marker = "(sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "filelock", marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
-    { name = "fsspec", marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
-    { name = "jinja2", marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
-    { name = "networkx", marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "filelock", marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "fsspec", marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "jinja2", marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "networkx", marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "setuptools", marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
-    { name = "sympy", marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "setuptools", marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "sympy", marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "triton", marker = "(sys_platform == 'linux' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "typing-extensions", marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "typing-extensions", marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/17/24/7b9b755e8c4dd2395c6a94bab6a4ed8aded1735ff2538bc63cbba8abeddd/torch-2.15.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:593e5fd0c204284890d1c3dff643be34e549e1d24523e13402510f960d4da438", size = 138558517, upload-time = "2026-10-28T15:16:35.918Z" },
@@ -3116,20 +3116,20 @@ resolution-markers = [
     "sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "cuda-bindings", marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "filelock", marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "fsspec", marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "jinja2", marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "networkx", marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "setuptools", marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "sympy", marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "triton", marker = "(sys_platform == 'linux' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
-    { name = "typing-extensions", marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "cuda-bindings", marker = "(sys_platform == 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "filelock", marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "fsspec", marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "jinja2", marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "networkx", marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "setuptools", marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "sympy", marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "triton", marker = "(sys_platform == 'linux' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
+    { name = "typing-extensions", marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cu132/torch-2.15.0%2Bcu132-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:b72cf81b4700684763b9439416b6cb70c0c1f1ded371a16add93349e45d81019", upload-time = "2026-10-28T13:23:00Z" },
@@ -3144,14 +3144,14 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "julius" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch-pitch-shift" },
     { name = "torchaudio", version = "2.11.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchaudio", version = "2.11.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/31/8d/2f8fd7e34c75f5ee8de4310c3bd3f22270acd44d1f809e2fe7c12fbf35f8/torch_audiomentations-0.12.0.tar.gz", hash = "sha256:b02d4c5eb86376986a53eb405cca5e34f370ea9284411237508e720c529f7888", size = 52094, upload-time = "2025-01-15T09:07:01.071Z" }
 wheels = [
@@ -3166,13 +3166,13 @@ dependencies = [
     { name = "packaging" },
     { name = "primepy" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchaudio", version = "2.11.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torchaudio", version = "2.11.1", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torchaudio", version = "2.11.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torchaudio", version = "2.11.1+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/79/a6/722a832bca75d5079f6731e005b3d0c2eec7c6c6863d030620952d143d57/torch_pitch_shift-1.2.5.tar.gz", hash = "sha256:6e1c7531f08d0f407a4c55e5ff8385a41355c5c5d27ab7fa08632e51defbd0ed", size = 4725, upload-time = "2024-09-25T19:10:12.922Z" }
 wheels = [
@@ -3205,7 +3205,7 @@ resolution-markers = [
     "sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32' and extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'",
 ]
 dependencies = [
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/95/2a/c2b0f44906f8a4e8d90facdf68bc76bb14e72a0cbb9cc0457ca1c2fcd101/torchaudio-2.11.1-py3-none-macosx_14_0_arm64.whl", hash = "sha256:917667ab3e357d286b0e2405a33dc538e4344d554b72e1b2b03382a4352ca857", size = 699189, upload-time = "2026-10-28T15:21:42.129Z" },
@@ -3244,7 +3244,7 @@ resolution-markers = [
     "sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cu132/torchaudio-2.11.1%2Bcu132-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:7b0e2a7f61c3a9bbeae0c3ef3bf944695bc4be760d74f85af92f85035e38c9d8", upload-time = "2026-10-28T14:19:51Z" },
@@ -3335,9 +3335,9 @@ dependencies = [
     { name = "numpy" },
     { name = "packaging" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu' or extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra != 'group-12-pyscribe-app-cpu' and extra != 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-cpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' or extra == 'group-12-pyscribe-app-cpu') and extra == 'group-12-pyscribe-app-gpu'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'group-12-pyscribe-app-gpu') or (extra == 'group-12-pyscribe-app-cpu' and extra == 'group-12-pyscribe-app-gpu')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/81/34/39b8b749333db56c0585d7a11fa62a283c087bb1dfc897d69fb8cedbefb1/torchmetrics-1.9.0.tar.gz", hash = "sha256:a488609948600df52d3db4fcdab02e62aab2a85ef34da67037dc3e65b8512faa", size = 581765, upload-time = "2026-03-09T17:41:22.443Z" }
 wheels = [
