@@ -130,6 +130,7 @@ def test_concurrent_status_writes_do_not_corrupt(tmp_path: Path) -> None:
         t.start()
     for t in threads:
         t.join(timeout=10)
+        assert not t.is_alive()
 
     status = store.load_status(run_id)
     assert status is not None

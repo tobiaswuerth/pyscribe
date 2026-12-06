@@ -65,5 +65,6 @@ def test_importing_the_engine_leaves_the_environment_of_the_app_alone() -> None:
     child.start()
     changed = result.get(timeout=60)
     child.join(timeout=30)
+    assert not child.is_alive()
 
     assert changed == []

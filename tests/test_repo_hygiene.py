@@ -67,6 +67,7 @@ def test_starting_the_app_does_not_load_ml_libraries() -> None:
     process.start()
     loaded = result.get(timeout=120)
     process.join(timeout=30)
+    assert not process.is_alive()
 
     assert loaded == []
 
@@ -309,6 +310,58 @@ def test_every_script_keeps_the_line_breaks_of_its_description_in_the_help() -> 
             assert formatter == "argparse.RawDescriptionHelpFormatter", (
                 f"{script.name}: pass formatter_class=argparse.RawDescriptionHelpFormatter"
             )
+
+
+def _unchecked_joins(source: str) -> list[int]:
+    """Lines that join a thread or process with a timeout and do not look whether it ended.
+
+    The statement after the join must use `<what was joined>.is_alive()`.
+    """
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        for block in (getattr(node, name, None) for name in ("body", "orelse", "finalbody")):
+            if not isinstance(block, list) or not block:
+                continue
+            for statement, after in zip(block, [*block[1:], None], strict=True):
+                match statement:
+                    case ast.Expr(
+                        value=ast.Call(func=ast.Attribute(attr="join") as join) as call
+                    ) if call.args or call.keywords:
+                        checked = f"{ast.unparse(join.value)}.is_alive()"
+                        if after is None or checked not in ast.unparse(after):
+                            lines.append(statement.lineno)
+    return sorted(lines)
+
+
+@pytest.mark.parametrize(
+    ("source", "flagged"),
+    [
+        ("t.join(5)\n", [1]),
+        ("t.join(timeout=5)\nx = 1\n", [1]),
+        ("for t in ts:\n    t.join(5)\n", [2]),
+        ("t.join(5)\nassert not t.is_alive()\n", []),
+        ("t.join(5)\nended = not t.is_alive()\n", []),
+        ("t.join(5)\nassert not other.is_alive()\n", [1]),
+        ("t.join()\n", []),  # no timeout: it cannot pass silently
+        ("text = ', '.join(parts)\n", []),
+    ],
+)
+def test_unchecked_joins_are_found(source: str, flagged: list[int]) -> None:
+    assert _unchecked_joins(source) == flagged
+
+
+def test_every_join_with_a_timeout_in_the_tests_looks_whether_it_ended() -> None:
+    """A join that times out returns silently; the test then goes on as if the work had ended."""
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{line}"
+        for path in sorted((ROOT / "tests").rglob("*.py"))
+        for line in _unchecked_joins(path.read_text(encoding="utf-8"))
+    ]
+
+    assert found == [], (
+        "assert not <it>.is_alive() right after these joins, or wrap the threads in "
+        f"fakes.threads_end(): {found}"
+    )
 
 
 def test_what_tools_and_editors_write_into_the_folder_is_ignored() -> None:

@@ -851,6 +851,7 @@ def test_a_slow_start_is_not_taken_for_a_sleep(
     clock.advance(60.0)  # a permission prompt that took a minute
     release.set()
     starter.join(5)
+    assert not starter.is_alive()
 
     recorder.pump()
 
@@ -918,6 +919,7 @@ def test_status_does_not_wait_for_a_device_that_is_being_reopened(
     finally:
         release.set()
         pump.join(5)
+        assert not pump.is_alive()
 
     assert backend.streams[mic.id] is not unplugged
     assert backend.streams[mic.id].active
@@ -941,11 +943,13 @@ def test_a_device_reopened_while_the_recording_stops_is_closed_again(
         done: list[object] = []
         stopper = threading.Thread(target=lambda: done.append(recorder.stop()), daemon=True)
         stopper.start()
-        stopper.join(2)  # Stop does not wait for the open that is in flight
+        stopper.join(2)
+        assert not stopper.is_alive()  # Stop does not wait for the open that is in flight
         assert done
     finally:
         release.set()
         pump.join(5)
+        assert not pump.is_alive()
 
     assert not any(s.active for s in backend.opened)
 
@@ -967,6 +971,7 @@ def test_status_does_not_wait_for_a_device_that_is_being_added(
     finally:
         release.set()
         adder.join(5)
+        assert not adder.is_alive()
 
     assert recorder.status().devices == {mic.id, out.id}
     recorder.stop()
@@ -995,6 +1000,7 @@ def test_a_device_added_while_the_recording_stops_is_closed_again(
     finally:
         release.set()
         adder.join(5)
+        assert not adder.is_alive()
 
     assert len(errors) == 1
     assert not backend.streams[out.id].active
@@ -1016,6 +1022,7 @@ def test_the_same_device_added_twice_at_once_is_recorded_once(
         release.set()
         for adder in adders:
             adder.join(5)
+            assert not adder.is_alive()
 
     info = recorder.stop()
     assert [t.file[:2] for t in info.tracks] == ["01", "02"]
@@ -1042,6 +1049,7 @@ def test_status_does_not_wait_for_a_recording_that_is_starting(
     finally:
         release.set()
         starter.join(5)
+        assert not starter.is_alive()
 
     assert recorder.status().state is RecorderState.RECORDING
     recorder.stop()
@@ -1221,6 +1229,7 @@ def test_status_does_not_wait_for_stop_to_close_the_streams(tmp_path: Path) -> N
     finally:
         backend.release.set()
         stopper.join(5)
+        assert not stopper.is_alive()
 
     assert recorder.status().state is RecorderState.IDLE
 
@@ -1236,6 +1245,7 @@ def test_status_does_not_wait_for_a_removed_device_to_close(tmp_path: Path) -> N
     finally:
         backend.release.set()
         remover.join(5)
+        assert not remover.is_alive()
 
     assert recorder.status().devices == frozenset()
     recorder.stop()
@@ -1256,9 +1266,9 @@ def test_a_recording_stopped_while_a_device_is_being_removed_ends_once_and_the_r
     finally:
         backend.release.set()
         remover.join(5)
+        assert not remover.is_alive()
 
     assert info.state is RecordingState.COMPLETE
-    assert not remover.is_alive()
     assert recorder.status().state is RecorderState.IDLE
 
 
@@ -1281,6 +1291,7 @@ def test_status_does_not_wait_for_the_streams_of_a_recording_that_failed(tmp_pat
     finally:
         backend.release.set()
         pumper.join(5)
+        assert not pumper.is_alive()
     recorder.stop()
 
 
@@ -1302,6 +1313,7 @@ def test_stopping_twice_at_once_stops_once_and_refuses_the_other(tmp_path: Path)
         backend.release.set()
         for stopper in stoppers:
             stopper.join(5)
+            assert not stopper.is_alive()
 
     assert sorted(type(r).__name__ for r in results) == ["InvalidTransitionError", "RunInfo"]
 
@@ -1318,6 +1330,7 @@ def test_a_device_cannot_be_added_once_stop_has_begun(tmp_path: Path) -> None:
     finally:
         backend.release.set()
         stopper.join(5)
+        assert not stopper.is_alive()
 
 
 def test_a_pump_still_reopening_a_device_does_not_outlive_its_recording(
@@ -1373,6 +1386,7 @@ def test_a_device_reopened_after_it_was_removed_is_closed_again(
     recorder.remove_device(backend.devices[0].id)
     release.set()
     pump.join(5)
+    assert not pump.is_alive()
 
     assert not any(s.active for s in backend.opened)
     recorder.stop()
@@ -1388,6 +1402,7 @@ def test_a_device_reopened_after_the_recording_failed_is_closed_again(
         recorder._fail(session, "No space left on device")
     release.set()
     pump.join(5)
+    assert not pump.is_alive()
 
     assert not any(s.active for s in backend.opened)
     recorder.stop()
