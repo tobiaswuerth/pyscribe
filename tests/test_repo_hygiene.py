@@ -11,6 +11,7 @@ from typing import IO, TYPE_CHECKING, Any, cast
 
 import nox
 import pytest
+from fakes import WAIT_S
 
 from pyscribe.domain.transcription import PRESETS
 from pyscribe.engine.process import TELEMETRY_OFF
@@ -65,8 +66,8 @@ def test_starting_the_app_does_not_load_ml_libraries() -> None:
     result: Queue[list[str]] = context.Queue()
     process = context.Process(target=_loaded_heavy_modules, args=(result,))
     process.start()
-    loaded = result.get(timeout=120)
-    process.join(timeout=30)
+    loaded = result.get(timeout=WAIT_S)
+    process.join(timeout=WAIT_S)
     assert not process.is_alive()
 
     assert loaded == []
@@ -362,6 +363,90 @@ def test_every_join_with_a_timeout_in_the_tests_looks_whether_it_ended() -> None
         "assert not <it>.is_alive() right after these joins, or wrap the threads in "
         f"fakes.threads_end(): {found}"
     )
+
+
+TEST_TIMEOUT_S = float(
+    tomllib.loads(_text("pyproject.toml"))["tool"]["pytest"]["ini_options"]["timeout"]
+)
+"""What pytest-timeout gives a test. On Windows it then ends the whole xdist worker, and CI shows
+only "worker crashed", without the test's own message."""
+_WAITS = {"wait", "join", "wait_idle", "wait_finished", "get", "result"}
+_WAIT_FUNCTIONS = {"wait_until", "returns_within"}
+ENGINE_PROCESS_ONLY = {"engine_targets.py"}
+"""Runs only in spawned engine processes, where a long wait stands for work that never ends: the
+test process never waits for it."""
+
+
+def _wait_seconds(call: ast.Call) -> float | None:
+    """Return how many seconds a call waits, if it is a wait whose number is written out."""
+    func = call.func
+    name = func.attr if isinstance(func, ast.Attribute) else ast.unparse(func)
+    if name not in _WAITS | _WAIT_FUNCTIONS:
+        return None
+    given = [k.value for k in call.keywords if k.arg in {"timeout", "seconds"}]
+    if name in {"wait", "join"} and call.args:  # Queue.get and dict.get take other positionals
+        given.append(call.args[0])
+    numbers = [v.value for v in given if isinstance(v, ast.Constant)]
+    return next((float(n) for n in numbers if isinstance(n, int | float)), None)
+
+
+def _marked_timeout(node: ast.AST) -> float | None:
+    for decorator in getattr(node, "decorator_list", []):
+        match decorator:
+            case ast.Call(args=[ast.Constant(value=int() | float() as seconds)]) if (
+                ast.unparse(decorator.func) == "pytest.mark.timeout"
+            ):
+                return float(seconds)
+    return None
+
+
+def _long_waits(source: str, limit: float) -> list[int]:
+    """Lines whose wait is as long as the test may run (its own timeout mark, else `limit`)."""
+    lines = []
+    for top in ast.parse(source).body:
+        allowed = _marked_timeout(top) or limit
+        lines += [
+            node.lineno
+            for node in ast.walk(top)
+            if isinstance(node, ast.Call)
+            and (waits := _wait_seconds(node)) is not None
+            and waits >= allowed
+        ]
+    return sorted(lines)
+
+
+@pytest.mark.parametrize(
+    ("source", "flagged"),
+    [
+        ("def test():\n    done.wait(30)\n", [2]),
+        ("def test():\n    manager.wait_idle(timeout=60)\n", [2]),
+        ("def test():\n    queue.get(timeout=30)\n", [2]),
+        ("def test():\n    wait_until(ready, timeout=45)\n", [2]),
+        ("class Fake:\n    def save(self):\n        self.gate.wait(30)\n", [3]),
+        ("def test():\n    done.wait(29)\n", []),
+        ("def test():\n    done.wait(WAIT_S)\n", []),
+        ("def test():\n    mapping.get(30)\n", []),
+        ("@pytest.mark.timeout(60)\ndef test():\n    done.wait(45)\n", []),
+    ],
+)
+def test_long_waits_are_found(source: str, flagged: list[int]) -> None:
+    assert _long_waits(source, limit=30) == flagged
+
+
+def test_every_wait_in_the_tests_ends_before_the_test_timeout() -> None:
+    """Then a hang fails as an assertion that names what was awaited, also on Windows."""
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{line}"
+        for path in sorted((ROOT / "tests").rglob("*.py"))
+        if path.name not in ENGINE_PROCESS_ONLY
+        for line in _long_waits(path.read_text(encoding="utf-8"), TEST_TIMEOUT_S)
+    ]
+
+    assert found == [], f"wait at most fakes.WAIT_S (or mark the test's timeout): {found}"
+
+
+def test_the_longest_wait_leaves_the_test_time_to_report() -> None:
+    assert WAIT_S <= TEST_TIMEOUT_S - 10
 
 
 def test_what_tools_and_editors_write_into_the_folder_is_ignored() -> None:

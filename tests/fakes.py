@@ -116,6 +116,12 @@ def frequent_thread_switches() -> Iterator[None]:
         sys.setswitchinterval(previous)
 
 
+WAIT_S = 20.0
+"""The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a
+hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the
+whole xdist worker, and CI shows only "worker crashed" (test_repo_hygiene.py checks this)."""
+
+
 def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

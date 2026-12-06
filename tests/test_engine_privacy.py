@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from engine_targets import say_telemetry
+from fakes import WAIT_S
 
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
@@ -63,8 +64,8 @@ def test_importing_the_engine_leaves_the_environment_of_the_app_alone() -> None:
     result: Queue[list[str]] = context.Queue()
     child = context.Process(target=_import_what_the_app_imports, args=(result,))
     child.start()
-    changed = result.get(timeout=60)
-    child.join(timeout=30)
+    changed = result.get(timeout=WAIT_S)
+    child.join(timeout=WAIT_S)
     assert not child.is_alive()
 
     assert changed == []

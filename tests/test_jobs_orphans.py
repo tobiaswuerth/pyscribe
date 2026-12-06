@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, stored_run
-from fakes import wait_until
+from fakes import WAIT_S, wait_until
 
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcript import Transcript
@@ -47,7 +47,7 @@ def _run_one_job(manager: JobManager, store: RunStore, runner: _Runner) -> str:
     manager.start()
     try:
         manager.enqueue(run_id, OPTIONS, runner)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
     return run_id
@@ -141,10 +141,10 @@ def test_an_orphan_whose_run_got_a_newer_job_leaves_that_job_recorded(tmp_path: 
     # The worker could not be asked about FIRST (not its job); the run is transcribed again.
     try:
         manager.enqueue(crashed, OPTIONS, offline)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
         _, other = stored_run(tmp_path, NOW + timedelta(minutes=5))
         manager.enqueue(other, OPTIONS, _Runner(lambda reference: reference == FIRST))
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -161,6 +161,6 @@ def test_the_reference_of_a_running_job_is_visible_while_it_runs(tmp_path: Path)
 
         wait_until(lambda: (s := manager.status(run_id)) is not None and s.remote_job == FIRST)
         manager.cancel(run_id)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()

@@ -3,6 +3,7 @@ import threading
 
 import pytest
 from fakes import (
+    WAIT_S,
     FakeBackend,
     FakeClock,
     frequent_thread_switches,
@@ -125,7 +126,7 @@ def test_concurrent_refreshes_leave_no_stream_running(
         for thread in threads:
             thread.start()
         for thread in threads:
-            thread.join(timeout=60)
+            thread.join(timeout=WAIT_S)
             assert not thread.is_alive()
     monitor.close()
 

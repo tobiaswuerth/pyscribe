@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import coverage.config
 import pytest
+from fakes import WAIT_S
 
 from tools.checks import (
     ALLOWED_ENTRIES,
@@ -747,8 +748,8 @@ def test_comparing_stubs_leaves_mypys_model_of_the_libraries_out_of_the_asking_p
     result: Queue[int] = context.Queue()
     process = context.Process(target=_objects_left_by_comparing, args=(typings, result))
     process.start()
-    left = result.get(timeout=120)
-    process.join(timeout=30)
+    left = result.get(timeout=WAIT_S)
+    process.join(timeout=WAIT_S)
     assert not process.is_alive()
 
     assert left < 5_000

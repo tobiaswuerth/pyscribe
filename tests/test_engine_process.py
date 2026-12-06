@@ -6,6 +6,7 @@ import time
 
 import pytest
 from engine_targets import app_running_a_hanging_job, explain, linger
+from fakes import WAIT_S
 
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
@@ -112,7 +113,7 @@ def test_engine_ends_itself_when_the_app_is_killed() -> None:
     app = context.Process(target=app_running_a_hanging_job, args=(engine_pids,))
     app.start()
     try:
-        engine_pid = engine_pids.get(timeout=60)
+        engine_pid = engine_pids.get(timeout=WAIT_S)
     finally:
         app.kill()  # like Task Manager or a crash: the app gets no chance to clean up
         app.join(10)

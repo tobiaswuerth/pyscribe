@@ -1,6 +1,7 @@
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,8 +15,10 @@ from fakes import (
     FakeClock,
     FakeHub,
     FakeSummarizer,
+    frequent_thread_switches,
     make_device,
     read_only_settings,
+    threads_end,
     wait_until,
 )
 
@@ -24,9 +27,9 @@ from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.jobs import JobState
+from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import TITLE_MAX, SummaryModel
-from pyscribe.domain.runs import RunInfo
+from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.domain.transcription import ComputeDevice, preset
 from pyscribe.engine.hub import Access
@@ -996,6 +999,170 @@ def test_the_folder_cannot_change_while_a_file_is_imported(
     assert len(refusals) == 1
     assert controller.save_dir == tmp_path / "runs"
     controller.set_save_dir(tmp_path / "new")  # the import is over
+
+
+def _folder_change_held(
+    controller: AppController, target: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[threading.Thread, threading.Event]:
+    """Start changing the folder to `target`; it stops after its checks until the event is set."""
+    moving, release = threading.Event(), threading.Event()
+    real = controller._s.folder_lock.moving
+
+    @contextmanager
+    def held(folder: Path) -> Iterator[None]:
+        moving.set()
+        assert release.wait(10), "the test never let the change finish"
+        with real(folder):
+            yield
+
+    monkeypatch.setattr(controller._s.folder_lock, "moving", held)
+    changer = threading.Thread(target=controller.set_save_dir, args=(target,))
+    changer.start()
+    assert moving.wait(10)
+    return changer, release
+
+
+@pytest.mark.parametrize("work", ["record", "transcribe", "summarize", "import"])
+def test_no_work_on_the_recordings_starts_while_the_folder_changes(
+    controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work: str
+) -> None:
+    """It would land in the old folder, or look for its recording in the new one."""
+    run_id = _transcribed_run(controller)
+    controller.set_diarize(enabled=False)
+    source = tmp_path / "Vortrag.flac"
+    sf.write(source, np.zeros(1600, dtype=np.float32), 16_000, format="FLAC")
+    (tmp_path / "new").mkdir()
+    starts: dict[str, Callable[[], object]] = {
+        "record": controller.start_recording,
+        "transcribe": lambda: controller.transcribe(run_id),
+        "summarize": lambda: controller.summarize(run_id),
+        "import": lambda: controller.import_file(source),
+    }
+    changer, release = _folder_change_held(controller, tmp_path / "new", monkeypatch)
+    try:
+        with pytest.raises(InvalidTransitionError, match="folder is being changed"):
+            starts[work]()
+    finally:
+        release.set()
+        changer.join(10)
+        assert not changer.is_alive()
+
+    assert controller.save_dir == (tmp_path / "new").resolve()
+
+
+def test_recordings_started_while_the_folder_keeps_changing_each_end_whole_in_one_folder(
+    controller: AppController, tmp_path: Path
+) -> None:
+    folders = [tmp_path / "a", tmp_path / "b"]
+    for folder in folders:
+        folder.mkdir()
+    controller.set_auto_transcribe(enabled=False)
+    recorded: list[str] = []
+    stop = threading.Event()
+
+    def switch() -> None:
+        turn = 0
+        while not stop.wait(0.002):  # a person changes the folder now and then, not nonstop
+            with suppress(InvalidTransitionError):  # refused while something works: expected
+                controller.set_save_dir(folders[turn % 2])
+            turn += 1
+
+    def record() -> None:
+        for _ in range(100):
+            with suppress(InvalidTransitionError):  # refused while the folder changes
+                recorded.append(controller.start_recording())
+                controller.stop_recording()
+
+    with frequent_thread_switches(), threads_end():
+        switcher = threading.Thread(target=switch)
+        switcher.start()
+        try:
+            record()
+        finally:
+            stop.set()  # also when a recording failed: the switcher would run on forever
+
+    # Every recording starts at the same fake time, so two folders can hold the same id.
+    found = [e for root in [tmp_path / "runs", *folders] for e in RunStore(root).list_runs()]
+    assert recorded
+    assert sorted(e.id for e in found) == sorted(recorded)
+    assert all(e.info is not None and e.info.state is RecordingState.COMPLETE for e in found)
+
+
+def test_a_recording_goes_into_the_new_folder_once_it_changed(
+    controller: AppController, tmp_path: Path
+) -> None:
+    (tmp_path / "new").mkdir()
+    controller.set_save_dir(tmp_path / "new")
+
+    run_id = controller.start_recording()
+    controller.stop_recording()
+
+    assert (controller.save_dir / run_id).is_dir()
+    assert controller.save_dir == (tmp_path / "new").resolve()
+
+
+def test_a_refused_change_of_folder_does_not_hold_off_recording(
+    controller: AppController, tmp_path: Path
+) -> None:
+    with pytest.raises(ValueError, match="not an existing folder"):
+        controller.set_save_dir(tmp_path / "missing")
+
+    run_id = controller.start_recording()
+    controller.stop_recording()
+
+    assert (tmp_path / "runs" / run_id).is_dir()
+
+
+def test_the_folder_cannot_change_while_a_recording_opens_its_devices(
+    controller: AppController, tmp_path: Path
+) -> None:
+    """The recording's folder is made before the recorder reports that it records."""
+    (tmp_path / "new").mkdir()
+    backend = cast("FakeBackend", controller._s.backend)
+    backend.slow_open = release = threading.Event()
+    starter = threading.Thread(target=controller.start_recording)
+    starter.start()
+    try:
+        assert backend.opening.wait(10)
+        with pytest.raises(InvalidTransitionError, match="Wait for"):
+            controller.set_save_dir(tmp_path / "new")
+    finally:
+        release.set()
+        starter.join(10)
+        assert not starter.is_alive()
+
+    assert controller.save_dir == tmp_path / "runs"
+    controller.stop_recording()
+
+
+def test_the_folder_cannot_change_while_a_transcription_is_being_queued(
+    controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The queue counts the job only once its first status is written."""
+    run_id = _transcribed_run(controller)
+    controller.set_diarize(enabled=False)
+    (tmp_path / "new").mkdir()
+    saving, release = threading.Event(), threading.Event()
+    real = controller._s.store.save_status
+
+    def slow(run: str, status: JobStatus) -> None:
+        saving.set()
+        assert release.wait(10), "the test never let the write finish"
+        real(run, status)
+
+    monkeypatch.setattr(controller._s.store, "save_status", slow)
+    queuer = threading.Thread(target=controller.transcribe, args=(run_id,))
+    queuer.start()
+    try:
+        assert saving.wait(10)
+        with pytest.raises(InvalidTransitionError, match="Wait for"):
+            controller.set_save_dir(tmp_path / "new")
+    finally:
+        release.set()
+        queuer.join(10)
+        assert not queuer.is_alive()
+
+    assert controller.save_dir == tmp_path / "runs"
 
 
 @pytest.mark.parametrize(

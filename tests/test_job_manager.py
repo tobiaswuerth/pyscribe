@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from fake_core import PlainJob, PlainRunner
-from fakes import frequent_thread_switches, wait_until
+from fakes import WAIT_S, frequent_thread_switches, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
@@ -52,7 +52,7 @@ def test_job_runs_and_saves_transcript(tmp_path: Path) -> None:
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, ECHO)
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -71,7 +71,7 @@ def test_failure_is_recorded_with_its_message(tmp_path: Path) -> None:
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, BOOM)
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -89,7 +89,7 @@ def test_running_job_can_be_aborted(tmp_path: Path) -> None:
         manager.enqueue(run_id, OPTIONS, HANG)
         wait_until(lambda: (s := manager.status(run_id)) is not None and s.stage == "Hanging", 60)
         manager.cancel(run_id)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -110,7 +110,7 @@ def test_queued_job_is_cancelled_without_running(tmp_path: Path) -> None:
         assert second_status is not None
         assert second_status.state is JobState.CANCELLED
         manager.cancel(first)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -123,7 +123,7 @@ def test_cannot_enqueue_twice(tmp_path: Path) -> None:
         with pytest.raises(InvalidTransitionError):
             manager.enqueue(run_id, OPTIONS, HANG)
         manager.cancel(run_id)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -133,9 +133,9 @@ def test_finished_job_can_be_restarted(tmp_path: Path) -> None:
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, ECHO)
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
         manager.enqueue(run_id, TranscriptionOptions(model="parakeet-cpu"), ECHO)
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -217,7 +217,7 @@ def test_error_while_following_a_job_fails_it_and_the_queue_keeps_working(tmp_pa
     try:
         manager.enqueue(first, OPTIONS, _RunnerOfBrokenJobs())
         manager.enqueue(second, OPTIONS, ECHO)
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -310,7 +310,7 @@ def test_progress_that_cannot_be_saved_does_not_fail_the_job(tmp_path: Path) -> 
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, ECHO)
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -332,7 +332,7 @@ def test_enqueue_that_cannot_be_saved_changes_nothing(tmp_path: Path) -> None:
         assert not manager.busy
         full[0] = False
         manager.enqueue(run_id, OPTIONS, ECHO)  # works once the file is free again
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -349,10 +349,10 @@ def test_job_whose_start_cannot_be_saved_fails_and_the_queue_goes_on(tmp_path: P
     manager = _manager(store)
     try:
         manager.enqueue(first, OPTIONS, ECHO)
-        assert manager.wait_finished(first, timeout=60)
+        assert manager.wait_finished(first, timeout=WAIT_S)
         broken.clear()
         manager.enqueue(second, OPTIONS, ECHO)
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -401,7 +401,7 @@ def test_job_that_breaks_and_cannot_be_stopped_still_fails(tmp_path: Path) -> No
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, _RunnerOfUnstoppableJobs())
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 

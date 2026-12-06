@@ -12,7 +12,7 @@ import huggingface_hub
 import pytest
 import uvicorn
 from fake_core import stored_run
-from fakes import wait_until
+from fakes import WAIT_S, wait_until
 from fastapi.testclient import TestClient
 
 from pyscribe import __version__
@@ -314,7 +314,7 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
     runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app), timing=FAST)
     try:
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
         [old] = manager.statuses()
         clock[0] = NOW + timedelta(days=2)
         real_rename = Path.rename
@@ -327,7 +327,7 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
 
         monkeypatch.setattr(Path, "rename", rename_with_old_folder_in_use)
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())  # purging fails
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
         assert old in manager.statuses()  # kept, so the next purge tries again
     finally:
         manager.shutdown()
