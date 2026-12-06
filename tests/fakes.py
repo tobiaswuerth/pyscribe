@@ -126,6 +126,20 @@ def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
     raise AssertionError(msg)
 
 
+@contextmanager
+def threads_end(timeout: float = 10.0) -> Iterator[None]:
+    """Fail unless every thread started in the block ends within `timeout` after it.
+
+    Work a test leaves running goes on into later tests, and what it covers depends on timing.
+    """
+    before = set(threading.enumerate())
+    yield
+    deadline = time.monotonic() + timeout
+    for thread in set(threading.enumerate()) - before:
+        thread.join(max(0.0, deadline - time.monotonic()))
+        assert not thread.is_alive(), f"{thread.name} still runs after the test"
+
+
 def returns_within(function: Callable[[], object], seconds: float = 2.0) -> bool:
     """Whether `function` completes in time: a call stuck behind a lock or an open does not."""
     thread = threading.Thread(target=function, daemon=True)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from fakes import wait_until
+from fakes import threads_end, wait_until
 
 from pyscribe import __version__
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -623,7 +623,8 @@ def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_
 def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_answers(
     run: tuple[Path, RunInfo],
 ) -> None:
-    with socket.create_server(("127.0.0.1", 0)) as server:
+    # The upload Abort leaves behind ends once the worker drops the connection.
+    with threads_end(), socket.create_server(("127.0.0.1", 0)) as server:
         server.settimeout(30)
         url = f"http://127.0.0.1:{server.getsockname()[1]}"
         cancel = CancelSignal()
@@ -765,10 +766,12 @@ def test_an_upload_aborted_on_its_way_stops_reading_the_files_and_lets_go_of_the
 
     wire = _Wire(never_gets_a_body, abort_while_the_worker_answers)
 
-    with pytest.raises(RemoteError, match="aborted"):
+    # Abort does not wait for the upload, which ends on its own. Only then is the file looked at:
+    # on Linux and macOS it could be renamed even while open.
+    with threads_end(), pytest.raises(RemoteError, match="aborted"):
         _start(wire, run, cancel)
 
-    wait_until(lambda: _renamable(track))
+    assert _renamable(track)
 
 
 def _renamable(path: Path) -> bool:
@@ -807,15 +810,16 @@ def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer()
     wire = _Wire(handler)
     job = RemoteJob(wire.client, JOB_URL, cancel, timing=FAST)
     polled: list[object] = []
-    poller = threading.Thread(target=lambda: polled.append(job.poll(0.0)))
-    poller.start()
-    assert asking.wait(30)
+    # The status request Abort leaves behind ends once the worker answers.
+    with threads_end():
+        poller = threading.Thread(target=lambda: polled.append(job.poll(0.0)))
+        poller.start()
+        assert asking.wait(30)
 
-    cancel.set()
-    poller.join(5)
-    returned = not poller.is_alive()
-    slow.set()
-    poller.join(30)
+        cancel.set()
+        poller.join(5)
+        returned = not poller.is_alive()
+        slow.set()
 
     assert returned
     assert polled == [None]

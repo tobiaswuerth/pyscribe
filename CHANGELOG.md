@@ -28,6 +28,9 @@
 - Hypothesis needs 6.151.5. Older ones fail property tests at random when the tests run in
   several processes: a first example takes over a second to draw, or (in CI) a warning that
   their random generator could be garbage collected.
+- Three remote-worker tests wait for the upload or status request that Abort leaves running to
+  end, instead of letting it run on into later tests. One of them looked at the track file before
+  the upload had opened it, which on Linux and macOS left the abort check uncovered in most runs.
 
 ## 2.1.0 - 2026-12-05
 
