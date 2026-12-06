@@ -242,7 +242,8 @@ class AppController:
             self._s.recorder.pause()
 
     def stop_recording(self) -> Saved:
-        return self._queued(self._s.recorder.stop())
+        with self._work():  # the recorder is idle once stopped; its run is still to be queued
+            return self._queued(self._s.recorder.stop())
 
     def _queued(self, info: RunInfo) -> Saved:
         """Queue a stored recording when transcribing automatically; a refusal keeps the audio."""
@@ -283,6 +284,8 @@ class AppController:
 
     def _ensure_nothing_works(self) -> None:
         """Refuse a change of folder while anything works on the recordings (hold the lock)."""
+        if self._moving:
+            raise InvalidTransitionError(MOVING)
         if self._s.recorder.status().state is not RecorderState.IDLE:
             msg = "Stop the recording before changing the folder."
             raise InvalidTransitionError(msg)
@@ -479,8 +482,9 @@ class AppController:
         if len(title) > TITLE_MAX:
             msg = f"Keep the title at most {TITLE_MAX} characters."
             raise ValueError(msg)
-        notes = self._load_notes(run_id)
-        self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
+        with self._work():
+            notes = self._load_notes(run_id)
+            self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
         self._changed()
 
     @property
@@ -560,18 +564,20 @@ class AppController:
 
     def delete_audio(self, run_id: str) -> None:
         """Free the space of a transcribed recording; its transcript stays."""
-        self._ensure_idle(run_id)
-        if self._s.store.load_transcript(run_id) is None:
-            msg = "Delete the audio only after the recording was transcribed."
-            raise InvalidTransitionError(msg)
-        self._s.store.delete_audio(run_id)
+        with self._work():
+            self._ensure_idle(run_id)
+            if self._s.store.load_transcript(run_id) is None:
+                msg = "Delete the audio only after the recording was transcribed."
+                raise InvalidTransitionError(msg)
+            self._s.store.delete_audio(run_id)
         self._changed()
 
     def delete_run(self, run_id: str) -> None:
         """Delete a recording with its audio, transcript and status."""
-        self._ensure_idle(run_id)
-        self._s.store.delete_run(run_id)
-        self._s.jobs.forget(run_id)
+        with self._work():
+            self._ensure_idle(run_id)
+            self._s.store.delete_run(run_id)
+            self._s.jobs.forget(run_id)
         self._changed()
 
     def _ensure_idle(self, run_id: str) -> None:
@@ -610,7 +616,7 @@ class AppController:
                 cleanup.callback(self._s.jobs.shutdown)
                 cleanup.callback(self._s.monitor.close)
                 if self._s.recorder.status().state is not RecorderState.IDLE:
-                    self._queued(self._s.recorder.stop())  # the status tells the next start
+                    self.stop_recording()  # the status tells the next start
 
     def _changed(self) -> None:
         with self._lock:

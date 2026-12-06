@@ -4,12 +4,13 @@
 
 ### Recording
 
-- The save folder can no longer change under work that is just starting. While a recording
-  opens its devices (seconds, if the system asks for microphone access), a transcription writes
-  its first status, a summary is written or a file is imported, changing the folder is refused;
-  while the folder changes, such work is refused with "The save folder is being changed; try
-  again in a moment." A recording started at that moment used to stay in the old folder, and
-  stopping it failed.
+- The save folder can no longer change under work on the recordings. While a recording opens its
+  devices (seconds, if the system asks for microphone access) or is stopped and queued, a
+  transcription writes its first status, a summary is written, a file is imported, a title is
+  saved or a recording or its audio is deleted, changing the folder is refused. While the folder
+  changes (also from another window), such work and a second change are refused with "The save
+  folder is being changed; try again in a moment." A recording started at that moment used to
+  stay in the old folder, and stopping it failed.
 
 ### Project
 

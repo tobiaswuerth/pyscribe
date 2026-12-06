@@ -40,7 +40,7 @@ from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_fold
 from pyscribe.storage.runs import RunStore, RunStoreError
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.summary.claude_cli import ClaudeCli, Notes, SummaryError
-from pyscribe.ui.controller import MISSING_TRANSCRIPT, AppController, Services
+from pyscribe.ui.controller import MISSING_TRANSCRIPT, AppController, Saved, Services
 
 NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
@@ -1022,7 +1022,19 @@ def _folder_change_held(
     return changer, release
 
 
-@pytest.mark.parametrize("work", ["record", "transcribe", "summarize", "import"])
+@pytest.mark.parametrize(
+    "work",
+    [
+        "record",
+        "transcribe",
+        "summarize",
+        "import",
+        "title",
+        "delete audio",
+        "delete",
+        "change folder",
+    ],
+)
 def test_no_work_on_the_recordings_starts_while_the_folder_changes(
     controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work: str
 ) -> None:
@@ -1032,11 +1044,16 @@ def test_no_work_on_the_recordings_starts_while_the_folder_changes(
     source = tmp_path / "Vortrag.flac"
     sf.write(source, np.zeros(1600, dtype=np.float32), 16_000, format="FLAC")
     (tmp_path / "new").mkdir()
+    (tmp_path / "other").mkdir()
     starts: dict[str, Callable[[], object]] = {
         "record": controller.start_recording,
         "transcribe": lambda: controller.transcribe(run_id),
         "summarize": lambda: controller.summarize(run_id),
         "import": lambda: controller.import_file(source),
+        "title": lambda: controller.set_title(run_id, "Planung"),
+        "delete audio": lambda: controller.delete_audio(run_id),
+        "delete": lambda: controller.delete_run(run_id),
+        "change folder": lambda: controller.set_save_dir(tmp_path / "other"),
     }
     changer, release = _folder_change_held(controller, tmp_path / "new", monkeypatch)
     try:
@@ -1133,6 +1150,39 @@ def test_the_folder_cannot_change_while_a_recording_opens_its_devices(
 
     assert controller.save_dir == tmp_path / "runs"
     controller.stop_recording()
+
+
+def test_the_folder_cannot_change_between_stopping_a_recording_and_queueing_it(
+    controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recorder is idle once it stopped, but its run is still to be transcribed."""
+    controller.set_diarize(enabled=False)
+    (tmp_path / "new").mkdir()
+    controller.start_recording()
+    stopped, release = threading.Event(), threading.Event()
+    real = controller._s.recorder.stop
+
+    def slow() -> RunInfo:
+        info = real()
+        stopped.set()
+        assert release.wait(10), "the test never let the stop finish"
+        return info
+
+    monkeypatch.setattr(controller._s.recorder, "stop", slow)
+    saved: list[Saved] = []
+    stopper = threading.Thread(target=lambda: saved.append(controller.stop_recording()))
+    stopper.start()
+    try:
+        assert stopped.wait(10)
+        with pytest.raises(InvalidTransitionError, match="Wait for"):
+            controller.set_save_dir(tmp_path / "new")
+    finally:
+        release.set()
+        stopper.join(10)
+        assert not stopper.is_alive()
+
+    assert [s.problem for s in saved] == [None]
+    assert controller.save_dir == tmp_path / "runs"
 
 
 def test_the_folder_cannot_change_while_a_transcription_is_being_queued(
