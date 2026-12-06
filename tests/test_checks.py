@@ -749,6 +749,7 @@ def test_comparing_stubs_leaves_mypys_model_of_the_libraries_out_of_the_asking_p
     process.start()
     left = result.get(timeout=120)
     process.join(timeout=30)
+    assert not process.is_alive()
 
     assert left < 5_000
 

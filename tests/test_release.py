@@ -215,12 +215,14 @@ class _Server:
 @contextmanager
 def _serving(statuses: list[int]) -> Iterator[_Server]:
     server = _Server()
-    thread = threading.Thread(target=server.serve, args=(statuses,))
+    # A daemon, so a test that fails before its last request leaves no process waiting on exit.
+    thread = threading.Thread(target=server.serve, args=(statuses,), daemon=True)
     thread.start()
     try:
         yield server
-    finally:
         thread.join(timeout=10)
+        assert not thread.is_alive(), "the test server still waits for a request"
+    finally:
         server.listener.close()
 
 

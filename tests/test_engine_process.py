@@ -116,6 +116,7 @@ def test_engine_ends_itself_when_the_app_is_killed() -> None:
     finally:
         app.kill()  # like Task Manager or a crash: the app gets no chance to clean up
         app.join(10)
+        assert not app.is_alive()
 
     assert _exits_within(engine_pid, 5)  # otherwise it would hold the GPU until it finished
 
@@ -181,6 +182,7 @@ def test_cancel_kills_a_process_that_survives_terminate(monkeypatch: pytest.Monk
     finally:
         real.kill()
         real.join(10)
+        assert not real.is_alive()
 
     assert stubborn.calls == [
         ("terminate", None),

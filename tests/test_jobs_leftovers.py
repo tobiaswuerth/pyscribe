@@ -273,6 +273,7 @@ def test_a_run_that_is_being_queued_cannot_be_queued_a_second_time(tmp_path: Pat
     enqueue()
     gate.set()
     first.join(30)
+    assert not first.is_alive()
 
     assert len(failures) == 1
 

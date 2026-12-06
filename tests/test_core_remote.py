@@ -612,6 +612,7 @@ def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_
     assert uploading.wait(30)
     cancel.set()
     starter.join(10)
+    assert not starter.is_alive()
 
     with caplog.at_level(logging.WARNING):
         answered.set()

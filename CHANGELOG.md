@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.2 - unreleased
+
+### Project
+
+- Every test that waits for a thread or process with a timeout checks that it ended. A wait that
+  timed out used to pass silently, and the test went on as if the work were done. A check in
+  `tests/test_repo_hygiene.py` finds any new one.
+
 ## 2.1.1 - 2026-12-06
 
 ### Remote worker

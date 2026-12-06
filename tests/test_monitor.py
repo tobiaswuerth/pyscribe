@@ -126,6 +126,7 @@ def test_concurrent_refreshes_leave_no_stream_running(
             thread.start()
         for thread in threads:
             thread.join(timeout=60)
+            assert not thread.is_alive()
     monitor.close()
 
     assert not [s.device.name for s in backend.opened if s.active]
@@ -174,6 +175,7 @@ def _revive(monitor: LevelMonitor) -> None:
     monitor.revive()
     for thread in [t for t in threading.enumerate() if t.name == "meter-revive"]:
         thread.join(5)
+        assert not thread.is_alive()
 
 
 def _unplug(monitor: LevelMonitor, backend: FakeBackend, clock: FakeClock) -> None:
@@ -221,6 +223,7 @@ def test_revive_does_not_wait_for_a_watch_that_is_opening(
     finally:
         release.set()
         watcher.join(5)
+        assert not watcher.is_alive()
 
     wait_until(lambda: backend.streams[MIC.id] is not unplugged)
     assert backend.streams[MIC.id].active
@@ -314,6 +317,7 @@ def test_problems_are_always_messages_while_meters_open_and_fail(
         stop.set()
         for thread in threads:
             thread.join(10)
+            assert not thread.is_alive()
 
     assert all(isinstance(m, str) for snapshot in snapshots for m in snapshot.values())
 
