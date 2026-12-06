@@ -410,11 +410,25 @@ def _long_waits(source: str, limit: float) -> list[int]:
         lines += [
             node.lineno
             for node in ast.walk(top)
-            if isinstance(node, ast.Call)
-            and (waits := _wait_seconds(node)) is not None
+            if isinstance(node, ast.expr)
+            and (waits := _waited(node)) is not None
             and waits >= allowed
         ]
     return sorted(lines)
+
+
+def _waited(node: ast.expr) -> float | None:
+    """Return the seconds a wait, or a deadline made as `monotonic() + N`, allows if written out."""
+    match node:
+        case ast.Call():
+            return _wait_seconds(node)
+        case ast.BinOp(
+            op=ast.Add(),
+            left=ast.Call(func=clock),
+            right=ast.Constant(value=int() | float() as seconds),
+        ) if ast.unparse(clock).endswith("monotonic"):
+            return float(seconds)
+    return None
 
 
 @pytest.mark.parametrize(
@@ -426,6 +440,8 @@ def _long_waits(source: str, limit: float) -> list[int]:
         ("def test():\n    wait_until(ready, timeout=45)\n", [2]),
         ("def test():\n    wait_until(ready, 60)\n", [2]),
         ("def test():\n    assert returns_within(stop, 45)\n", [2]),
+        ("def poll():\n    end = time.monotonic() + 120\n", [2]),
+        ("def poll():\n    end = monotonic() + 29\n", []),
         ("class Fake:\n    def save(self):\n        self.gate.wait(30)\n", [3]),
         ("def test():\n    done.wait(29)\n", []),
         ("def test():\n    done.wait(WAIT_S)\n", []),

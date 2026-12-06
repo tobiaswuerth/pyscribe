@@ -24,7 +24,7 @@ REQUEST = EngineRequest(tracks=("a.flac",), options=TranscriptionOptions())
 
 def _switches_in_engine() -> str:
     job = EngineJob(REQUEST, f"engine_targets:{say_telemetry.__name__}")
-    end = time.monotonic() + 120
+    end = time.monotonic() + WAIT_S
     while not job.finished and time.monotonic() < end:
         event = job.poll(0.5)
         if isinstance(event, Done):
