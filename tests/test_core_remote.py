@@ -626,7 +626,7 @@ def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_
 ) -> None:
     # The upload Abort leaves behind ends once the worker drops the connection.
     with threads_end(), socket.create_server(("127.0.0.1", 0)) as server:
-        server.settimeout(30)
+        server.settimeout(WAIT_S)
         url = f"http://127.0.0.1:{server.getsockname()[1]}"
         cancel = CancelSignal()
         outcome: list[RemoteError] = []

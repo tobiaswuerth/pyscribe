@@ -371,7 +371,9 @@ TEST_TIMEOUT_S = float(
 )
 """What pytest-timeout gives a test. On Windows it then ends the whole xdist worker, and CI shows
 only "worker crashed", without the test's own message."""
-_WAITS = {"wait", "join", "wait_idle", "wait_finished", "get", "result"}
+_WAITS = {"wait", "join", "wait_idle", "wait_finished", "get", "result", "settimeout"}
+_FIRST_IS_TIME = {"wait", "join", "settimeout"}
+"""Waits whose first positional is the time (Queue.get and dict.get take other positionals)."""
 _WAIT_FUNCTIONS = {"wait_until", "returns_within"}
 ENGINE_PROCESS_ONLY = {"engine_targets.py"}
 """Runs only in spawned engine processes, where a long wait stands for work that never ends: the
@@ -385,7 +387,7 @@ def _wait_seconds(call: ast.Call) -> float | None:
     if name not in _WAITS | _WAIT_FUNCTIONS:
         return None
     given = [k.value for k in call.keywords if k.arg in {"timeout", "seconds"}]
-    if name in {"wait", "join"} and call.args:  # Queue.get and dict.get take other positionals
+    if name in _FIRST_IS_TIME and call.args:
         given.append(call.args[0])
     if name in _WAIT_FUNCTIONS and len(call.args) > 1:  # (what to wait for, how long)
         given.append(call.args[1])
@@ -455,6 +457,7 @@ def _waited(node: ast.expr) -> float | None:
     ("source", "flagged"),
     [
         ("def test():\n    done.wait(30)\n", [2]),
+        ("def test():\n    server.settimeout(30)\n", [2]),
         ("def test():\n    manager.wait_idle(timeout=60)\n", [2]),
         ("def test():\n    queue.get(timeout=30)\n", [2]),
         ("def test():\n    wait_until(ready, timeout=45)\n", [2]),
