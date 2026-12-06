@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 from fakes import (
+    WAIT_S,
     FakeBackend,
     FakeClock,
     FakeHub,
@@ -768,7 +769,9 @@ def test_closing_the_app_ends_a_summary_that_is_still_running(
     started = tmp_path / "started"
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
     monkeypatch.setenv("FAKE_CLAUDE_STARTED", str(started))
-    claude = ClaudeCli([sys.executable, str(Path(__file__).with_name("fake_claude.py"))])
+    claude = ClaudeCli(
+        [sys.executable, str(Path(__file__).with_name("fake_claude.py"))], timeout_s=WAIT_S
+    )
     controller._s = replace(controller._s, summarizer=claude, stop_summaries=claude.shutdown)
     errors: list[SummaryError] = []
 

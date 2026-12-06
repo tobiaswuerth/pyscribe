@@ -6,6 +6,7 @@ import multiprocessing as mp
 import re
 import sys
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, cast
 
@@ -491,6 +492,92 @@ def test_every_wait_in_the_tests_ends_before_the_test_timeout() -> None:
 
 def test_the_longest_wait_leaves_the_test_time_to_report() -> None:
     assert WAIT_S <= TEST_TIMEOUT_S - 10
+
+
+def _long_default_waits(sources: Sequence[str], limit: float) -> dict[str, str]:
+    """Map each function or class whose wait parameter defaults to `limit` s or more to it.
+
+    A call that leaves the parameter out waits that long. Defaults may name a module constant.
+    """
+    found: dict[str, str] = {}
+    for source in sources:
+        tree = ast.parse(source)
+        constants = {
+            target.id: node.value.value
+            for node in tree.body
+            if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Constant)
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            if isinstance(target, ast.Name)
+        }
+        for node in tree.body:
+            init = [n for n in getattr(node, "body", []) if getattr(n, "name", "") == "__init__"]
+            function = node if isinstance(node, ast.FunctionDef) else next(iter(init), None)
+            if not isinstance(node, ast.FunctionDef | ast.ClassDef) or function is None:
+                continue
+            for name, default in _default_expressions(cast("ast.FunctionDef", function).args):
+                seconds = constants.get(default.id) if isinstance(default, ast.Name) else None
+                if isinstance(default, ast.Constant):
+                    seconds = default.value
+                if re.search("timeout|deadline|wait", name) and (
+                    isinstance(seconds, int | float) and seconds >= limit
+                ):
+                    found[node.name] = name
+    return found
+
+
+def _default_expressions(arguments: ast.arguments) -> list[tuple[str, ast.expr]]:
+    positional = [*arguments.posonlyargs, *arguments.args][-len(arguments.defaults) or None :]
+    pairs = [
+        *zip(positional if arguments.defaults else [], arguments.defaults, strict=True),
+        *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+    ]
+    return [(arg.arg, value) for arg, value in pairs if value is not None]
+
+
+def _calls_left_to_long_defaults(source: str, long_defaults: dict[str, str]) -> list[int]:
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        called = func.attr if isinstance(func, ast.Attribute) else ast.unparse(func)
+        wanted = long_defaults.get(called)
+        if wanted is not None and wanted not in {k.arg for k in node.keywords}:
+            lines.append(node.lineno)
+    return sorted(lines)
+
+
+LIBRARY = (
+    "TIMEOUT_S = 600.0\n"
+    "class Cli:\n"
+    "    def __init__(self, command=None, timeout_s: float = TIMEOUT_S) -> None: ...\n"
+    "def output(modules, timeout_s=600.0): ...\n"
+    "def quick(timeout_s=5): ...\n"
+    "def window(outage_limit_s=120.0): ...\n"
+)
+
+
+def test_waits_that_default_to_longer_than_a_test_may_run_are_found() -> None:
+    long_defaults = _long_default_waits([LIBRARY], limit=30)
+    calls = "Cli(FAKE)\nCli(FAKE, timeout_s=WAIT_S)\noutput(m)\nquick()\nlib.output(m)\n"
+
+    assert long_defaults == {"Cli": "timeout_s", "output": "timeout_s"}
+    assert _calls_left_to_long_defaults(calls, long_defaults) == [1, 3, 5]
+
+
+def test_no_test_waits_as_long_as_a_default_made_for_real_use() -> None:
+    """Such as the ten minutes Claude may take: a hang should fail the test before its timeout."""
+    modules = [*sorted((ROOT / "src").rglob("*.py")), *sorted((ROOT / "tools").rglob("*.py"))]
+    code = [path.read_text(encoding="utf-8") for path in modules]
+    long_defaults = _long_default_waits(code, TEST_TIMEOUT_S)
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{line}"
+        for path in sorted((ROOT / "tests").rglob("*.py"))
+        for line in _calls_left_to_long_defaults(path.read_text(encoding="utf-8"), long_defaults)
+    ]
+
+    assert {"ClaudeCli", "stubtest_output"} <= set(long_defaults)
+    assert found == [], f"pass a shorter wait, such as fakes.WAIT_S: {found}"
 
 
 def test_what_tools_and_editors_write_into_the_folder_is_ignored() -> None:
