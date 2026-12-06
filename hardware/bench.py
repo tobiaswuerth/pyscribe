@@ -19,6 +19,13 @@ from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
 from pyscribe.engine.runtime import load_recognizer
 
 
+def _clip_count(text: str) -> int:
+    if not text.isdigit() or int(text) < 1:
+        msg = "must be a whole number of at least 1"
+        raise argparse.ArgumentTypeError(msg)
+    return int(text)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -26,7 +33,7 @@ def main() -> None:
     parser.add_argument("--language", choices=list(LANGUAGES), default="de")
     parser.add_argument("--presets", nargs="+", help="default: every preset for the language")
     parser.add_argument("--device", choices=[d.value for d in ComputeDevice], default="cuda")
-    parser.add_argument("--clips", type=int, default=100)
+    parser.add_argument("--clips", type=_clip_count, default=100)
     args = parser.parse_args()
     device = ComputeDevice(args.device)
     language = args.language

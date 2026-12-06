@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import coverage.config
 import pytest
+from fakes import WAIT_S
 
 from tools.checks import (
     ALLOWED_ENTRIES,
@@ -722,7 +723,7 @@ def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
     else:
         monkeypatch.setenv("MYPYPATH", before)
 
-    output = stubtest_output(["stubbed_demo"], typings)
+    output = stubtest_output(["stubbed_demo"], typings, timeout_s=WAIT_S)
 
     # mypy calls it a stub "argument" up to some version and a stub "parameter" after
     assert re.search(
@@ -733,7 +734,7 @@ def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
 
 def _objects_left_by_comparing(typings: Path, result: "Queue[int]") -> None:
     before = len(gc.get_objects())
-    stubtest_output(["stubbed_demo"], typings)
+    stubtest_output(["stubbed_demo"], typings, timeout_s=WAIT_S)
     gc.collect()
     result.put(len(gc.get_objects()) - before)
 
@@ -747,8 +748,8 @@ def test_comparing_stubs_leaves_mypys_model_of_the_libraries_out_of_the_asking_p
     result: Queue[int] = context.Queue()
     process = context.Process(target=_objects_left_by_comparing, args=(typings, result))
     process.start()
-    left = result.get(timeout=120)
-    process.join(timeout=30)
+    left = result.get(timeout=WAIT_S)
+    process.join(timeout=WAIT_S)
     assert not process.is_alive()
 
     assert left < 5_000
@@ -767,7 +768,7 @@ def test_a_stubtest_that_does_not_answer_in_time_is_stopped(
 
 def test_a_stubtest_that_ends_without_a_report_says_so(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match=r"stubtest ended \(exit code 2\) without a report"):
-        stubtest_output(["--no-such-option"], tmp_path)
+        stubtest_output(["--no-such-option"], tmp_path, timeout_s=WAIT_S)
 
 
 def test_the_domain_layer_may_import_the_standard_library_and_pydantic_only() -> None:

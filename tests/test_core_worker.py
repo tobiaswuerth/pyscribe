@@ -8,7 +8,7 @@ import huggingface_hub
 import pytest
 import uvicorn
 from fake_core import ScriptedJob, ScriptedRunner
-from fakes import wait_until
+from fakes import WAIT_S, wait_until
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -149,7 +149,7 @@ def test_deleting_a_job_that_is_slow_to_stop_asks_the_client_to_retry(
 
         early = client.delete(f"/v1/jobs/{run_id}", headers=HEADERS)
         stopped.set()
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
         late = client.delete(f"/v1/jobs/{run_id}", headers=HEADERS)
     finally:
         stopped.set()

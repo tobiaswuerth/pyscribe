@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
-from fakes import wait_until
+from fakes import WAIT_S, wait_until
 
 from pyscribe.summary import claude_cli
 from pyscribe.summary.claude_cli import ClaudeCli, Notes, SummaryError
@@ -18,7 +18,7 @@ TRANSCRIPT = "[00:00:01] Speaker 1: Grüezi, wir planen das Example-Projekt.\n"
 
 
 def test_returns_the_title_and_markdown_claude_wrote() -> None:
-    assert ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku") == Notes(
+    assert ClaudeCli(FAKE, timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku") == Notes(
         title="Plan für Q1", markdown="## Summary\n\nÜbersicht."
     )
 
@@ -36,7 +36,7 @@ def test_runs_as_isolated_text_generation(monkeypatch: pytest.MonkeyPatch, tmp_p
     monkeypatch.chdir(tmp_path)
     (tmp_path / "CLAUDE.md").write_text("project instructions", encoding="utf-8")
 
-    ClaudeCli(FAKE).summarize(TRANSCRIPT, "sonnet")
+    ClaudeCli(FAKE, timeout_s=WAIT_S).summarize(TRANSCRIPT, "sonnet")
 
     argv = seen["argv"]
     assert isinstance(argv, list)
@@ -65,7 +65,7 @@ def test_a_missing_login_says_that_an_api_key_in_the_environment_is_not_used(
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
     with pytest.raises(SummaryError) as raised:
-        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+        ClaudeCli(FAKE, timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku")
 
     assert ("ANTHROPIC_API_KEY in the environment is not used" in str(raised.value)) is key_set
     assert "run `claude` once to log in" in str(raised.value)
@@ -84,7 +84,7 @@ def test_failures_say_what_happened(mode: str, error: str, monkeypatch: pytest.M
     monkeypatch.setenv("FAKE_CLAUDE_MODE", mode)
 
     with pytest.raises(SummaryError, match=error):
-        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+        ClaudeCli(FAKE, timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku")
 
 
 def test_a_missing_claude_command_explains_how_to_install_it(
@@ -93,7 +93,7 @@ def test_a_missing_claude_command_explains_how_to_install_it(
     monkeypatch.setattr(shutil, "which", lambda _name: None)
 
     with pytest.raises(SummaryError, match=r"not found.*Install Claude Code"):
-        ClaudeCli().summarize(TRANSCRIPT, "haiku")
+        ClaudeCli(timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku")
 
 
 class _Spawned:
@@ -119,7 +119,7 @@ def test_the_command_found_on_the_path_runs_with_the_summary_arguments(
     monkeypatch.setattr(shutil, "which", lambda _name: "/opt/example/claude")
     monkeypatch.setattr(claude_cli, "_spawn", spawn)
 
-    assert ClaudeCli().summarize(TRANSCRIPT, "haiku") == Notes("T", "M")
+    assert ClaudeCli(timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku") == Notes("T", "M")
     assert ran[0][:2] == ["/opt/example/claude", "-p"]
 
 
@@ -171,7 +171,7 @@ def test_closing_the_app_ends_a_running_claude_with_everything_it_started(
     started = tmp_path / "started"
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
     monkeypatch.setenv("FAKE_CLAUDE_STARTED", str(started))
-    cli = ClaudeCli(_shim(tmp_path) if through_shim else FAKE)
+    cli = ClaudeCli(_shim(tmp_path) if through_shim else FAKE, timeout_s=WAIT_S)
     worker, errors = _summarize_in_background(cli)
     wait_until(started.exists)
     closed = time.monotonic()
@@ -187,7 +187,7 @@ def test_closing_the_app_ends_a_running_claude_with_everything_it_started(
 
 
 def test_no_claude_is_started_once_the_app_is_closing() -> None:
-    cli = ClaudeCli(FAKE)
+    cli = ClaudeCli(FAKE, timeout_s=WAIT_S)
     cli.shutdown()
 
     with pytest.raises(SummaryError, match="PyScribe is closing"):
@@ -195,7 +195,7 @@ def test_no_claude_is_started_once_the_app_is_closing() -> None:
 
 
 def test_closing_the_app_with_nothing_running_is_harmless() -> None:
-    cli = ClaudeCli(FAKE)
+    cli = ClaudeCli(FAKE, timeout_s=WAIT_S)
 
     cli.shutdown()
     cli.shutdown()
@@ -260,7 +260,7 @@ def test_an_answer_that_is_not_an_object_is_reported_not_crashed_on(
     monkeypatch.setenv("FAKE_CLAUDE_JSON", answer)
 
     with pytest.raises(SummaryError, match=r"unexpected answer.*try again"):
-        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+        ClaudeCli(FAKE, timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku")
 
 
 @pytest.mark.parametrize("mode", ["string_title", "list_summary"])
@@ -270,7 +270,7 @@ def test_a_title_or_summary_that_is_not_text_is_reported(
     monkeypatch.setenv("FAKE_CLAUDE_MODE", mode)
 
     with pytest.raises(SummaryError, match=r"unexpected answer.*try again"):
-        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+        ClaudeCli(FAKE, timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku")
 
 
 def test_a_title_from_claude_is_one_clean_line(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -279,7 +279,10 @@ def test_a_title_from_claude_is_one_clean_line(monkeypatch: pytest.MonkeyPatch) 
     reply = {"structured_output": {"title": title, "summary_markdown": "M"}}
     monkeypatch.setenv("FAKE_CLAUDE_JSON", json.dumps(reply))
 
-    assert ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku").title == "Budget ## Injected heading"
+    assert (
+        ClaudeCli(FAKE, timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku").title
+        == "Budget ## Injected heading"
+    )
 
 
 @pytest.mark.parametrize(
@@ -302,7 +305,7 @@ def test_an_error_or_half_answer_is_reported(
     monkeypatch.setenv("FAKE_CLAUDE_JSON", json.dumps(reply))
 
     with pytest.raises(SummaryError, match=error):
-        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+        ClaudeCli(FAKE, timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku")
 
 
 @pytest.mark.parametrize("mode", ["raw", "crash"])
@@ -314,7 +317,7 @@ def test_long_error_details_are_cut_to_500_characters(
     monkeypatch.setenv("FAKE_CLAUDE_STDERR", "q" * 600)
 
     with pytest.raises(SummaryError) as raised:
-        ClaudeCli(FAKE).summarize(TRANSCRIPT, "haiku")
+        ClaudeCli(FAKE, timeout_s=WAIT_S).summarize(TRANSCRIPT, "haiku")
 
     assert str(raised.value).count("q") == 500
 
@@ -324,7 +327,7 @@ def test_closing_the_app_leaves_a_claude_that_already_finished_alone(
 ) -> None:
     ended: list[int] = []
     monkeypatch.setattr(claude_cli, "_kill_tree", ended.append)
-    cli = ClaudeCli(FAKE)
+    cli = ClaudeCli(FAKE, timeout_s=WAIT_S)
     cli.summarize(TRANSCRIPT, "haiku")
 
     cli.shutdown()

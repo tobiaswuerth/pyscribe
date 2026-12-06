@@ -6,6 +6,7 @@ import time
 
 import pytest
 from engine_targets import app_running_a_hanging_job, explain, linger
+from fakes import WAIT_S
 
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
@@ -18,7 +19,7 @@ REQUEST = EngineRequest(
 )
 
 
-def _events(job: EngineJob, deadline_s: float = 60.0) -> list[EngineEvent]:
+def _events(job: EngineJob, deadline_s: float = WAIT_S) -> list[EngineEvent]:
     events: list[EngineEvent] = []
     end = time.monotonic() + deadline_s
     while not job.finished and time.monotonic() < end:
@@ -61,7 +62,8 @@ def test_child_crash_without_event_is_reported() -> None:
 def test_cancel_kills_a_hanging_job() -> None:
     job = EngineJob(REQUEST, "engine_targets:hang")
     first = None
-    while first is None:
+    end = time.monotonic() + WAIT_S
+    while first is None and time.monotonic() < end:
         first = job.poll(timeout=1.0)
     assert first == Progress("Hanging", 0.1)
 
@@ -112,7 +114,7 @@ def test_engine_ends_itself_when_the_app_is_killed() -> None:
     app = context.Process(target=app_running_a_hanging_job, args=(engine_pids,))
     app.start()
     try:
-        engine_pid = engine_pids.get(timeout=60)
+        engine_pid = engine_pids.get(timeout=WAIT_S)
     finally:
         app.kill()  # like Task Manager or a crash: the app gets no chance to clean up
         app.join(10)
@@ -127,7 +129,8 @@ def test_an_engine_that_hangs_after_its_last_event_is_killed_after_the_kill_time
     events: list[EngineEvent] = []
     longest_poll = 0.0
 
-    for _ in range(120):
+    end = time.monotonic() + WAIT_S
+    while time.monotonic() < end:
         began = time.monotonic()
         if (event := job.poll(timeout=0.5)) is not None:
             events.append(event)

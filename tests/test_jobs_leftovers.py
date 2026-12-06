@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
+from fakes import WAIT_S
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
@@ -40,7 +41,7 @@ class _Store(RunStore):
             raise self.error
         if self.gate is not None and status.state is self.gated_state:
             self.saving.set()
-            self.gate.wait(30)
+            self.gate.wait(WAIT_S)
         super().save_status(run_id, status)
 
 
@@ -58,7 +59,7 @@ class _Releasing(ScriptedRunner):
 
 def _run(manager: JobManager, run_id: str, runner: ScriptedRunner) -> None:
     manager.enqueue(run_id, OPTIONS, runner)
-    assert manager.wait_idle(timeout=30)
+    assert manager.wait_idle(timeout=WAIT_S)
 
 
 def _status(manager: JobManager, run_id: str) -> JobStatus:
@@ -133,7 +134,7 @@ def test_status_readers_do_not_wait_while_a_finished_job_is_written(tmp_path: Pa
     store.gate = gate = threading.Event()
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob([Failed("no")])))
-        assert store.saving.wait(30)
+        assert store.saving.wait(WAIT_S)
         reader = threading.Thread(target=manager.statuses)
         reader.start()
         reader.join(5)
@@ -152,7 +153,7 @@ def test_nobody_sees_a_job_finish_before_its_status_is_saved(tmp_path: Path) -> 
     store.gate = gate = threading.Event()
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob([Failed("no")])))
-        assert store.saving.wait(30)
+        assert store.saving.wait(WAIT_S)
         seen_early = manager.wait_finished(run_id, timeout=0.3)
     finally:
         gate.set()
@@ -269,10 +270,10 @@ def test_a_run_that_is_being_queued_cannot_be_queued_a_second_time(tmp_path: Pat
 
     first = threading.Thread(target=enqueue)
     first.start()
-    assert store.saving.wait(30)
+    assert store.saving.wait(WAIT_S)
     enqueue()
     gate.set()
-    first.join(30)
+    first.join(WAIT_S)
     assert not first.is_alive()
 
     assert len(failures) == 1

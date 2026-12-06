@@ -6,11 +6,13 @@ import multiprocessing as mp
 import re
 import sys
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, cast
 
 import nox
 import pytest
+from fakes import WAIT_S
 
 from pyscribe.domain.transcription import PRESETS
 from pyscribe.engine.process import TELEMETRY_OFF
@@ -65,8 +67,8 @@ def test_starting_the_app_does_not_load_ml_libraries() -> None:
     result: Queue[list[str]] = context.Queue()
     process = context.Process(target=_loaded_heavy_modules, args=(result,))
     process.start()
-    loaded = result.get(timeout=120)
-    process.join(timeout=30)
+    loaded = result.get(timeout=WAIT_S)
+    process.join(timeout=WAIT_S)
     assert not process.is_alive()
 
     assert loaded == []
@@ -362,6 +364,223 @@ def test_every_join_with_a_timeout_in_the_tests_looks_whether_it_ended() -> None
         "assert not <it>.is_alive() right after these joins, or wrap the threads in "
         f"fakes.threads_end(): {found}"
     )
+
+
+TEST_TIMEOUT_S = float(
+    tomllib.loads(_text("pyproject.toml"))["tool"]["pytest"]["ini_options"]["timeout"]
+)
+"""What pytest-timeout gives a test. On Windows it then ends the whole xdist worker, and CI shows
+only "worker crashed", without the test's own message."""
+_WAITS = {"wait", "join", "wait_idle", "wait_finished", "get", "result", "settimeout"}
+_FIRST_IS_TIME = {"wait", "join", "settimeout"}
+"""Waits whose first positional is the time (Queue.get and dict.get take other positionals)."""
+_WAIT_FUNCTIONS = {"wait_until", "returns_within"}
+ENGINE_PROCESS_ONLY = {"engine_targets.py"}
+"""Runs only in spawned engine processes, where a long wait stands for work that never ends: the
+test process never waits for it."""
+
+
+def _wait_seconds(call: ast.Call) -> float | None:
+    """Return how many seconds a call waits, if it is a wait whose number is written out."""
+    func = call.func
+    name = func.attr if isinstance(func, ast.Attribute) else ast.unparse(func)
+    if name not in _WAITS | _WAIT_FUNCTIONS:
+        return None
+    given = [k.value for k in call.keywords if k.arg in {"timeout", "seconds"}]
+    if name in _FIRST_IS_TIME and call.args:
+        given.append(call.args[0])
+    if name in _WAIT_FUNCTIONS and len(call.args) > 1:  # (what to wait for, how long)
+        given.append(call.args[1])
+    numbers = [v.value for v in given if isinstance(v, ast.Constant)]
+    return next((float(n) for n in numbers if isinstance(n, int | float)), None)
+
+
+def _marked_timeout(node: ast.AST) -> float | None:
+    for decorator in getattr(node, "decorator_list", []):
+        match decorator:
+            case ast.Call(args=[ast.Constant(value=int() | float() as seconds)]) if (
+                ast.unparse(decorator.func) == "pytest.mark.timeout"
+            ):
+                return float(seconds)
+    return None
+
+
+def _long_waits(source: str, limit: float) -> list[int]:
+    """Lines whose wait is as long as the test may run (its own timeout mark, else `limit`)."""
+    lines = []
+    for top in ast.parse(source).body:
+        allowed = _marked_timeout(top) or limit
+        lines += [
+            node.lineno
+            for node in ast.walk(top)
+            if isinstance(node, ast.expr)
+            and (waits := _waited(node)) is not None
+            and waits >= allowed
+        ]
+        lines += [
+            default.lineno
+            for node in ast.walk(top)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            for name, default in _defaults(node.args)
+            if re.search("timeout|deadline|seconds|wait", name)
+            and isinstance(default.value, int | float)
+            and default.value >= allowed
+        ]
+    return sorted(lines)
+
+
+def _defaults(arguments: ast.arguments) -> list[tuple[str, ast.Constant]]:
+    """Pair each parameter that has a written-out default with that default."""
+    positional = [*arguments.posonlyargs, *arguments.args][-len(arguments.defaults) or None :]
+    pairs = [
+        *zip(positional if arguments.defaults else [], arguments.defaults, strict=True),
+        *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+    ]
+    return [(arg.arg, value) for arg, value in pairs if isinstance(value, ast.Constant)]
+
+
+def _waited(node: ast.expr) -> float | None:
+    """Return the seconds a wait, or a deadline made as `monotonic() + N`, allows if written out."""
+    match node:
+        case ast.Call():
+            return _wait_seconds(node)
+        case ast.BinOp(
+            op=ast.Add(),
+            left=ast.Call(func=clock),
+            right=ast.Constant(value=int() | float() as seconds),
+        ) if ast.unparse(clock).endswith("monotonic"):
+            return float(seconds)
+    return None
+
+
+@pytest.mark.parametrize(
+    ("source", "flagged"),
+    [
+        ("def test():\n    done.wait(30)\n", [2]),
+        ("def test():\n    server.settimeout(30)\n", [2]),
+        ("def test():\n    manager.wait_idle(timeout=60)\n", [2]),
+        ("def test():\n    queue.get(timeout=30)\n", [2]),
+        ("def test():\n    wait_until(ready, timeout=45)\n", [2]),
+        ("def test():\n    wait_until(ready, 60)\n", [2]),
+        ("def test():\n    assert returns_within(stop, 45)\n", [2]),
+        ("def poll():\n    end = time.monotonic() + 120\n", [2]),
+        ("def poll():\n    end = monotonic() + 29\n", []),
+        ("def events(job, deadline_s: float = 60.0):\n    pass\n", [1]),
+        ("async def until(ready, deadline_s=30):\n    pass\n", [1]),
+        ("def helper(*, timeout=45):\n    pass\n", [1]),
+        ("def arrivals(blocks, age_s=40.0):\n    pass\n", []),
+        ("def events(job, deadline_s=WAIT_S):\n    pass\n", []),
+        ("class Fake:\n    def save(self):\n        self.gate.wait(30)\n", [3]),
+        ("def test():\n    done.wait(29)\n", []),
+        ("def test():\n    done.wait(WAIT_S)\n", []),
+        ("def test():\n    mapping.get(30)\n", []),
+        ("@pytest.mark.timeout(60)\ndef test():\n    done.wait(45)\n", []),
+    ],
+)
+def test_long_waits_are_found(source: str, flagged: list[int]) -> None:
+    assert _long_waits(source, limit=30) == flagged
+
+
+def test_every_wait_in_the_tests_ends_before_the_test_timeout() -> None:
+    """Then a hang fails as an assertion that names what was awaited, also on Windows."""
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{line}"
+        for path in sorted((ROOT / "tests").rglob("*.py"))
+        if path.name not in ENGINE_PROCESS_ONLY
+        for line in _long_waits(path.read_text(encoding="utf-8"), TEST_TIMEOUT_S)
+    ]
+
+    assert found == [], f"wait at most fakes.WAIT_S (or mark the test's timeout): {found}"
+
+
+def test_the_longest_wait_leaves_the_test_time_to_report() -> None:
+    assert WAIT_S <= TEST_TIMEOUT_S - 10
+
+
+def _long_default_waits(sources: Sequence[str], limit: float) -> dict[str, str]:
+    """Map each function or class whose wait parameter defaults to `limit` s or more to it.
+
+    A call that leaves the parameter out waits that long. Defaults may name a module constant.
+    """
+    found: dict[str, str] = {}
+    for source in sources:
+        tree = ast.parse(source)
+        constants = {
+            target.id: node.value.value
+            for node in tree.body
+            if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Constant)
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            if isinstance(target, ast.Name)
+        }
+        for node in tree.body:
+            init = [n for n in getattr(node, "body", []) if getattr(n, "name", "") == "__init__"]
+            function = node if isinstance(node, ast.FunctionDef) else next(iter(init), None)
+            if not isinstance(node, ast.FunctionDef | ast.ClassDef) or function is None:
+                continue
+            for name, default in _default_expressions(cast("ast.FunctionDef", function).args):
+                seconds = constants.get(default.id) if isinstance(default, ast.Name) else None
+                if isinstance(default, ast.Constant):
+                    seconds = default.value
+                if re.search("timeout|deadline|wait", name) and (
+                    isinstance(seconds, int | float) and seconds >= limit
+                ):
+                    found[node.name] = name
+    return found
+
+
+def _default_expressions(arguments: ast.arguments) -> list[tuple[str, ast.expr]]:
+    positional = [*arguments.posonlyargs, *arguments.args][-len(arguments.defaults) or None :]
+    pairs = [
+        *zip(positional if arguments.defaults else [], arguments.defaults, strict=True),
+        *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+    ]
+    return [(arg.arg, value) for arg, value in pairs if value is not None]
+
+
+def _calls_left_to_long_defaults(source: str, long_defaults: dict[str, str]) -> list[int]:
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        called = func.attr if isinstance(func, ast.Attribute) else ast.unparse(func)
+        wanted = long_defaults.get(called)
+        if wanted is not None and wanted not in {k.arg for k in node.keywords}:
+            lines.append(node.lineno)
+    return sorted(lines)
+
+
+LIBRARY = (
+    "TIMEOUT_S = 600.0\n"
+    "class Cli:\n"
+    "    def __init__(self, command=None, timeout_s: float = TIMEOUT_S) -> None: ...\n"
+    "def output(modules, timeout_s=600.0): ...\n"
+    "def quick(timeout_s=5): ...\n"
+    "def window(outage_limit_s=120.0): ...\n"
+)
+
+
+def test_waits_that_default_to_longer_than_a_test_may_run_are_found() -> None:
+    long_defaults = _long_default_waits([LIBRARY], limit=30)
+    calls = "Cli(FAKE)\nCli(FAKE, timeout_s=WAIT_S)\noutput(m)\nquick()\nlib.output(m)\n"
+
+    assert long_defaults == {"Cli": "timeout_s", "output": "timeout_s"}
+    assert _calls_left_to_long_defaults(calls, long_defaults) == [1, 3, 5]
+
+
+def test_no_test_waits_as_long_as_a_default_made_for_real_use() -> None:
+    """Such as the ten minutes Claude may take: a hang should fail the test before its timeout."""
+    modules = [*sorted((ROOT / "src").rglob("*.py")), *sorted((ROOT / "tools").rglob("*.py"))]
+    code = [path.read_text(encoding="utf-8") for path in modules]
+    long_defaults = _long_default_waits(code, TEST_TIMEOUT_S)
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{line}"
+        for path in sorted((ROOT / "tests").rglob("*.py"))
+        for line in _calls_left_to_long_defaults(path.read_text(encoding="utf-8"), long_defaults)
+    ]
+
+    assert {"ClaudeCli", "stubtest_output"} <= set(long_defaults)
+    assert found == [], f"pass a shorter wait, such as fakes.WAIT_S: {found}"
 
 
 def test_what_tools_and_editors_write_into_the_folder_is_ignored() -> None:

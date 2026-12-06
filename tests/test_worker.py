@@ -12,7 +12,7 @@ import huggingface_hub
 import pytest
 import uvicorn
 from fake_core import stored_run
-from fakes import wait_until
+from fakes import WAIT_S, wait_until
 from fastapi.testclient import TestClient
 
 from pyscribe import __version__
@@ -128,7 +128,7 @@ def test_remote_round_trip(worker: Worker, local_run: tuple[Path, RunInfo]) -> N
 
     job = runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
     seen: list[EngineEvent] = []
-    wait_until(lambda: _poll_into(job, seen), 60)
+    wait_until(lambda: _poll_into(job, seen), WAIT_S)
 
     assert isinstance(seen[-1], Done)
     texts = [u.text for u in seen[-1].transcript.utterances]
@@ -181,7 +181,7 @@ def test_remote_failure_is_reported(tmp_path: Path, local_run: tuple[Path, RunIn
             run_dir, info, TranscriptionOptions(), CancelSignal()
         )
         seen: list[EngineEvent] = []
-        wait_until(lambda: _poll_into(job, seen), 60)
+        wait_until(lambda: _poll_into(job, seen), WAIT_S)
     finally:
         w.manager.shutdown()
 
@@ -199,7 +199,7 @@ def test_the_worker_transcribes_on_the_device_the_client_chose(
             run_dir, info, TranscriptionOptions(device=device), CancelSignal()
         )
         seen: list[EngineEvent] = []
-        wait_until(lambda: _poll_into(job, seen), 60)
+        wait_until(lambda: _poll_into(job, seen), WAIT_S)
     finally:
         w.manager.shutdown()
 
@@ -217,7 +217,7 @@ def test_remote_cancel_stops_and_removes_the_job(
             run_dir, info, TranscriptionOptions(), CancelSignal()
         )
         wait_until(
-            lambda: any(s.state is JobState.RUNNING for s in w.manager.statuses().values()), 60
+            lambda: any(s.state is JobState.RUNNING for s in w.manager.statuses().values()), WAIT_S
         )
         job.cancel()
     finally:
@@ -257,7 +257,7 @@ def test_network_blips_while_polling_are_retried(
         run_dir, info, TranscriptionOptions(), CancelSignal()
     )
     seen: list[EngineEvent] = []
-    wait_until(lambda: _poll_into(job, seen), 60)
+    wait_until(lambda: _poll_into(job, seen), WAIT_S)
 
     assert blips == {"status": 0, "transcript": 0}
     assert isinstance(seen[-1], Done)
@@ -314,7 +314,7 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
     runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app), timing=FAST)
     try:
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
         [old] = manager.statuses()
         clock[0] = NOW + timedelta(days=2)
         real_rename = Path.rename
@@ -327,7 +327,7 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
 
         monkeypatch.setattr(Path, "rename", rename_with_old_folder_in_use)
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())  # purging fails
-        assert manager.wait_idle(timeout=60)
+        assert manager.wait_idle(timeout=WAIT_S)
         assert old in manager.statuses()  # kept, so the next purge tries again
     finally:
         manager.shutdown()
@@ -411,7 +411,7 @@ def test_concurrent_deletes_of_a_finished_job_get_204_once_and_404_otherwise(
 ) -> None:
     created = _upload(worker, "a.flac")
     run_id = created.json()["id"]
-    wait_until(lambda: _finished(worker, run_id), 60)
+    wait_until(lambda: _finished(worker, run_id), WAIT_S)
 
     def delete(_: int) -> int:
         return worker.client().delete(f"/v1/jobs/{run_id}", headers=HEADERS).status_code
@@ -428,7 +428,7 @@ def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) ->
     The concurrent test above reaches this only when its threads happen to overlap.
     """
     run_id = _upload(worker, "a.flac").json()["id"]
-    wait_until(lambda: _finished(worker, run_id), 60)
+    wait_until(lambda: _finished(worker, run_id), WAIT_S)
     shutil.rmtree(worker.store.run_dir(run_id))
 
     response = worker.client().delete(f"/v1/jobs/{run_id}", headers=HEADERS)

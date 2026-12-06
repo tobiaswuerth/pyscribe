@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from fake_core import PlainRunner, ScriptedJob, ScriptedRunner, started_manager, stored_run
-from fakes import wait_until
+from fakes import WAIT_S, wait_until
 
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RunInfo
@@ -78,7 +78,7 @@ def test_a_finished_job_whose_status_cannot_be_written_is_done_now_and_after_a_r
     try:
         with caplog.at_level(logging.WARNING):
             manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
-            assert manager.wait_idle(timeout=30)
+            assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -146,7 +146,7 @@ class _StartsSlowly(PlainRunner):
         del run_dir, info, options
         with cancel.on_set(self.interrupted.set):
             self.starting.set()
-            assert self.interrupted.wait(30), "Abort did not reach the runner"
+            assert self.interrupted.wait(WAIT_S), "Abort did not reach the runner"
         msg = "the upload was interrupted"
         raise ConnectionError(msg)
 
@@ -157,7 +157,7 @@ def test_abort_interrupts_a_job_that_is_still_starting(tmp_path: Path) -> None:
     runner = _StartsSlowly()
     try:
         manager.enqueue(run_id, OPTIONS, runner)
-        assert runner.starting.wait(30)
+        assert runner.starting.wait(WAIT_S)
         manager.cancel(run_id)
         assert manager.wait_finished(run_id, timeout=10)
     finally:
@@ -175,7 +175,7 @@ def test_shutting_down_interrupts_a_job_that_is_still_starting(tmp_path: Path) -
     manager = started_manager(RunStore(tmp_path), NOW)
     runner = _StartsSlowly()
     manager.enqueue(run_id, OPTIONS, runner)
-    assert runner.starting.wait(30)
+    assert runner.starting.wait(WAIT_S)
 
     manager.shutdown(timeout=10)
 
@@ -199,7 +199,7 @@ def test_abort_that_arrives_before_the_job_is_handed_over_stops_it_afterwards(
 
     try:
         manager.enqueue(run_id, OPTIONS, _AbortedWhileStarting(job))
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -214,7 +214,7 @@ def test_a_start_that_fails_without_abort_is_still_a_failure(tmp_path: Path) -> 
     runner.interrupted.set()  # the start ends at once and raises, nobody pressed Abort
     try:
         manager.enqueue(run_id, OPTIONS, runner)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -276,7 +276,7 @@ def test_the_job_is_acknowledged_only_after_the_transcript_is_saved(tmp_path: Pa
     manager = started_manager(store, NOW)
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -304,7 +304,7 @@ def test_a_transcript_that_cannot_be_saved_is_not_acknowledged_and_fails_the_job
     manager = started_manager(store, NOW)
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -332,7 +332,7 @@ def test_a_failed_acknowledgement_does_not_fail_a_saved_transcript(
     try:
         with caplog.at_level(logging.WARNING):
             manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
-            assert manager.wait_idle(timeout=30)
+            assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -357,7 +357,7 @@ def test_a_running_remote_job_is_recorded_with_the_run(tmp_path: Path) -> None:
             )
         )
         manager.cancel(run_id)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -401,10 +401,10 @@ def test_a_worker_job_left_by_a_crashed_app_is_released_before_the_next_job_star
     manager.start()
     try:
         manager.enqueue(next_run, OPTIONS, runner)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
         runner.job = ScriptedJob([Done(TRANSCRIPT)])
         manager.enqueue(crashed, OPTIONS, runner)  # transcribing the crashed run again
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -431,7 +431,7 @@ def test_an_orphan_that_could_not_be_released_is_kept_for_the_next_time(
     try:
         with caplog.at_level(logging.WARNING):
             manager.enqueue(third, OPTIONS, runner)
-            assert manager.wait_idle(timeout=30)
+            assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -470,7 +470,7 @@ def test_abort_is_not_held_up_by_releasing_orphans(tmp_path: Path) -> None:
     runner.abort = lambda: manager.cancel(next_run)
     try:
         manager.enqueue(next_run, OPTIONS, runner)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -489,7 +489,7 @@ def test_an_orphan_of_a_run_that_is_gone_is_still_released(tmp_path: Path) -> No
     manager.start()
     try:
         manager.enqueue(next_run, OPTIONS, runner)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -520,9 +520,9 @@ def test_a_run_that_vanished_fails_in_memory_and_the_queue_goes_on(
     try:
         with caplog.at_level(logging.ERROR):
             manager.enqueue(vanished, OPTIONS, ScriptedRunner(ScriptedJob()))
-            assert manager.wait_finished(vanished, timeout=30)
+            assert manager.wait_finished(vanished, timeout=WAIT_S)
             manager.enqueue(fine, OPTIONS, ScriptedRunner(ScriptedJob([Done(TRANSCRIPT)])))
-            assert manager.wait_idle(timeout=30)
+            assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 

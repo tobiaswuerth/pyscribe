@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from fakes import FakeBackend, FakeStream
+from fakes import WAIT_S, FakeBackend, FakeStream
 
 from pyscribe.audio.backend import BlockCallback
 from pyscribe.domain.devices import AudioDevice
@@ -78,7 +78,7 @@ class ScriptedJob(PlainJob):
     def cancel(self) -> None:
         """Stop the job, but only once `hold_cancel` (when given) is set: a job slow to stop."""
         if self._hold_cancel is not None:
-            self._hold_cancel.wait(30)
+            self._hold_cancel.wait(WAIT_S)
         self.finished = True
         self.release.set()
 

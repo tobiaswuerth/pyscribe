@@ -9,6 +9,7 @@ from pathlib import Path
 import platformdirs
 import pytest
 from conftest import MODELS_CACHE_VARIABLE
+from fakes import WAIT_S
 
 from pyscribe.engine.models import models_dir
 from pyscribe.engine.process import TELEMETRY_OFF
@@ -54,7 +55,7 @@ def test_the_claude_command_tests_could_reach_only_fails() -> None:
     assert Path(found).parent.parent.name.startswith("pyscribe-test-caches-")
 
     with pytest.raises(SummaryError, match=r"exit code 97.*A test ran the claude command"):
-        ClaudeCli().summarize("[00:00:01] Speaker 1: Hallo", "haiku")
+        ClaudeCli(timeout_s=WAIT_S).summarize("[00:00:01] Speaker 1: Hallo", "haiku")
 
 
 def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pytester) -> None:

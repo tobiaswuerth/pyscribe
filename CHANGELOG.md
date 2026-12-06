@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.3 - 2026-12-06
+
+### Recording
+
+- The save folder can no longer change under work on the recordings. While a recording opens its
+  devices (seconds, if the system asks for microphone access) or is stopped and queued, a
+  transcription writes its first status, a summary is written, a file is imported, a title is
+  saved or a recording or its audio is deleted, changing the folder is refused. While the folder
+  changes (also from another window), such work and a second change are refused with "The save
+  folder is being changed; try again in a moment." A recording started at that moment used to
+  stay in the old folder, and stopping it failed.
+
+### Project
+
+- A test waits at most 20 s for one thing (`fakes.WAIT_S`), less than the 30 s a test may run.
+  On Windows a test that runs out of time ends its whole test process, and CI showed only
+  "worker crashed"; now a hang fails with the test's own message. A check finds longer waits.
+- `hardware/bench.py --clips` refuses a count below 1 instead of failing on an empty list.
+
 ## 2.1.2 - 2026-12-06
 
 ### Project

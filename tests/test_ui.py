@@ -17,6 +17,7 @@ import soundfile as sf
 from engine_targets import echo
 from fake_core import PlayingRunner
 from fakes import (
+    WAIT_S,
     FakeBackend,
     FakeClock,
     FakeHub,
@@ -218,7 +219,7 @@ async def _catch_up() -> None:
     await _poll(lambda: not any(page.reading for page in PAGES))
 
 
-async def _until(predicate: Callable[[], bool], deadline_s: float = 30) -> None:
+async def _until(predicate: Callable[[], bool], deadline_s: float = WAIT_S) -> None:
     """Wait for work done off the event loop, every page catching up as it goes and after it."""
     await _poll(predicate, deadline_s, between=_catch_up)
     await _catch_up()
@@ -226,7 +227,7 @@ async def _until(predicate: Callable[[], bool], deadline_s: float = 30) -> None:
 
 async def _poll(
     predicate: Callable[[], bool],
-    deadline_s: float = 30,
+    deadline_s: float = WAIT_S,
     between: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
     for _ in range(int(deadline_s / 0.05)):

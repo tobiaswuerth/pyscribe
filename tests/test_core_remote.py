@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from fakes import threads_end, wait_until
+from fakes import WAIT_S, threads_end, wait_until
 
 from pyscribe import __version__
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -498,7 +498,7 @@ def test_abort_does_not_wait_for_an_upload_and_the_job_it_creates_is_deleted(
         seen.append(f"{request.method} {request.url.path}")
         if request.method == "POST":
             uploading.set()
-            assert answered.wait(30)
+            assert answered.wait(WAIT_S)
             return CREATED
         return httpx2.Response(204)
 
@@ -518,7 +518,7 @@ def test_abort_does_not_wait_for_an_upload_and_the_job_it_creates_is_deleted(
 
     starter = threading.Thread(target=start)
     starter.start()
-    assert uploading.wait(30)
+    assert uploading.wait(WAIT_S)
     cancel.set()
     starter.join(10)
 
@@ -591,7 +591,7 @@ def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.method == "POST":
             uploading.set()
-            assert answered.wait(30)
+            assert answered.wait(WAIT_S)
             return CREATED
         return httpx2.Response(500, text="boom")
 
@@ -609,7 +609,7 @@ def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_
 
     starter = threading.Thread(target=start)
     starter.start()
-    assert uploading.wait(30)
+    assert uploading.wait(WAIT_S)
     cancel.set()
     starter.join(10)
     assert not starter.is_alive()
@@ -626,7 +626,7 @@ def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_
 ) -> None:
     # The upload Abort leaves behind ends once the worker drops the connection.
     with threads_end(), socket.create_server(("127.0.0.1", 0)) as server:
-        server.settimeout(30)
+        server.settimeout(WAIT_S)
         url = f"http://127.0.0.1:{server.getsockname()[1]}"
         cancel = CancelSignal()
         outcome: list[RemoteError] = []
@@ -805,7 +805,7 @@ def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer()
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.method == "GET":
             asking.set()
-            slow.wait(30)
+            slow.wait(WAIT_S)
         return httpx2.Response(202)
 
     wire = _Wire(handler)
@@ -815,7 +815,7 @@ def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer()
     with threads_end():
         poller = threading.Thread(target=lambda: polled.append(job.poll(0.0)))
         poller.start()
-        assert asking.wait(30)
+        assert asking.wait(WAIT_S)
 
         cancel.set()
         poller.join(5)

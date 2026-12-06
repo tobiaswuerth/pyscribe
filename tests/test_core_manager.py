@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner
-from fakes import wait_until
+from fakes import WAIT_S, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -73,7 +73,7 @@ def test_waiting_for_a_running_job_gives_up_at_the_timeout(tmp_path: Path) -> No
         finished = manager.wait_finished(run_id, timeout=0.05)
         idle = manager.wait_idle(timeout=0.05)
         manager.cancel(run_id)
-        finished_after_cancel = manager.wait_finished(run_id, timeout=30)
+        finished_after_cancel = manager.wait_finished(run_id, timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -89,7 +89,7 @@ def test_a_running_job_cannot_be_forgotten_but_a_finished_one_can(tmp_path: Path
         ):
             manager.forget(run_id)
         manager.cancel(run_id)
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
         manager.forget(run_id)
     finally:
         manager.shutdown()
@@ -121,7 +121,7 @@ def test_progress_is_saved_at_most_once_a_second(tmp_path: Path) -> None:
     ]
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
-        assert manager.wait_idle(timeout=30)
+        assert manager.wait_idle(timeout=WAIT_S)
     finally:
         manager.shutdown()
 

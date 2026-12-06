@@ -58,6 +58,7 @@ WORD_SLACK = 40
 """The longest end of a title that is dropped to avoid cutting a word in two."""
 MISSING_TRANSCRIPT = "The transcript file is missing or unreadable."
 NEEDS_WORKER_URL = "Enter the worker's URL under Settings, or transcribe on this PC."
+MOVING = "The save folder is being changed; try again in a moment."
 _UNREADABLE = (OSError, UnicodeDecodeError, ValidationError)
 _REFUSALS = (InvalidTransitionError, ValueError, OSError, RunStoreError)
 """What a transcription can be refused with; the audio of the recording is saved regardless."""
@@ -152,9 +153,13 @@ class AppController:
         self.device_error: str | None = None
         """Why the devices could not be listed last time, else None."""
         self.selected: set[str] = set(self.settings.selected_devices)
-        self._summaries = threading.Lock()
+        self._lock = threading.Lock()
         self._summarizing: set[str] = set()
-        self._importing = 0
+        self._working = 0
+        """Work on the recordings under way: a recording starting or stopping, a transcription
+        being queued, a summary, an import, a title or a deletion."""
+        self._moving = False
+        """The save folder is being changed: no work on the recordings may start meanwhile."""
         self.revision = 0
         """Counts the changes to recordings made through this controller, for every window."""
 
@@ -228,7 +233,8 @@ class AppController:
         if not devices:
             msg = "Select at least one microphone or speaker to record."
             raise ValueError(msg)
-        return self._s.recorder.start(devices)
+        with self._work():  # the recorder reports the recording only once its devices are open
+            return self._s.recorder.start(devices)
 
     def pause_or_resume(self) -> None:
         if self._s.recorder.status().state is RecorderState.PAUSED:
@@ -237,7 +243,8 @@ class AppController:
             self._s.recorder.pause()
 
     def stop_recording(self) -> Saved:
-        return self._queued(self._s.recorder.stop())
+        with self._work():  # the recorder is idle once stopped; its run is still to be queued
+            return self._queued(self._s.recorder.stop())
 
     def _queued(self, info: RunInfo) -> Saved:
         """Queue a stored recording when transcribing automatically; a refusal keeps the audio."""
@@ -255,30 +262,56 @@ class AppController:
         return self.settings.save_dir
 
     def set_save_dir(self, path: Path) -> None:
+        with self._lock:  # one step with the start of any work, so none can slip in between
+            self._ensure_nothing_works()
+            self._moving = True
+        try:
+            folder = path.expanduser().resolve()
+            if not folder.is_dir():
+                msg = f"{folder} is not an existing folder. Create it first or choose another one."
+                raise ValueError(msg)
+            # Saved first, so a failed write leaves recordings going where the UI says they go.
+            try:
+                with self._s.folder_lock.moving(folder):
+                    self._save(self.settings.model_copy(update={"save_dir": folder}))
+            except AlreadyRunningError as error:
+                raise ValueError(str(error)) from error
+            self._s.store.root = folder
+            self._s.jobs.load_existing()
+        finally:
+            with self._lock:
+                self._moving = False
+        self._changed()
+
+    def _ensure_nothing_works(self) -> None:
+        """Refuse a change of folder while anything works on the recordings (hold the lock)."""
+        if self._moving:
+            raise InvalidTransitionError(MOVING)
         if self._s.recorder.status().state is not RecorderState.IDLE:
             msg = "Stop the recording before changing the folder."
             raise InvalidTransitionError(msg)
         if self._s.jobs.busy:
             msg = "Wait for transcriptions to finish (or abort them) before changing the folder."
             raise InvalidTransitionError(msg)
-        with self._summaries:
-            working = bool(self._summarizing) or self._importing > 0
-        if working:
-            msg = "Wait for the summary or the import to finish before changing the folder."
+        if self._working:
+            msg = (
+                "Wait for the summary or the import (or other work on the recordings) to finish "
+                "before changing the folder."
+            )
             raise InvalidTransitionError(msg)
-        folder = path.expanduser().resolve()
-        if not folder.is_dir():
-            msg = f"{folder} is not an existing folder. Create it first or choose another one."
-            raise ValueError(msg)
-        # Saved first, so a failed write leaves recordings going where the UI says they go.
+
+    @contextmanager
+    def _work(self) -> Iterator[None]:
+        """Work on the recordings in the block: the save folder cannot change meanwhile."""
+        with self._lock:
+            if self._moving:
+                raise InvalidTransitionError(MOVING)
+            self._working += 1
         try:
-            with self._s.folder_lock.moving(folder):
-                self._save(self.settings.model_copy(update={"save_dir": folder}))
-        except AlreadyRunningError as error:
-            raise ValueError(str(error)) from error
-        self._s.store.root = folder
-        self._s.jobs.load_existing()
-        self._changed()
+            yield
+        finally:
+            with self._lock:
+                self._working -= 1
 
     # Transcription settings --------------------------------------------------------------------
 
@@ -409,19 +442,22 @@ class AppController:
 
     def transcribe(self, run_id: str, model: str | None = None) -> None:
         """Queue a run with the saved options, or with another model for just this run."""
-        if self._s.store.load_info(run_id).audio_deleted:
-            msg = "The audio of this recording was deleted, so it cannot be transcribed again."
-            raise InvalidTransitionError(msg)
-        if not self.setup().speakers_ready:
-            msg = (
-                "Separating speakers needs a free Hugging Face token. Add it under Settings, "
-                f"Speaker separation (account: {SIGNUP_URL}), or turn speaker separation off."
-            )
-            raise InvalidTransitionError(msg)
-        options = self.transcription.options
-        if model is not None:
-            options = TranscriptionOptions.model_validate(options.model_dump() | {"model": model})
-        self._s.jobs.enqueue(run_id, options, self.runner())
+        with self._work():  # the queue counts the job only once its first status is written
+            if self._s.store.load_info(run_id).audio_deleted:
+                msg = "The audio of this recording was deleted, so it cannot be transcribed again."
+                raise InvalidTransitionError(msg)
+            if not self.setup().speakers_ready:
+                msg = (
+                    "Separating speakers needs a free Hugging Face token. Add it under Settings, "
+                    f"Speaker separation (account: {SIGNUP_URL}), or turn speaker separation off."
+                )
+                raise InvalidTransitionError(msg)
+            options = self.transcription.options
+            if model is not None:
+                options = TranscriptionOptions.model_validate(
+                    options.model_dump() | {"model": model}
+                )
+            self._s.jobs.enqueue(run_id, options, self.runner())
 
     def abort(self, run_id: str) -> None:
         self._s.jobs.cancel(run_id)
@@ -447,8 +483,9 @@ class AppController:
         if len(title) > TITLE_MAX:
             msg = f"Keep the title at most {TITLE_MAX} characters."
             raise ValueError(msg)
-        notes = self._load_notes(run_id)
-        self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
+        with self._work():
+            notes = self._load_notes(run_id)
+            self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
         self._changed()
 
     @property
@@ -463,27 +500,28 @@ class AppController:
 
         Blocks for seconds to minutes; the UI calls it off its event loop.
         """
-        transcript = self._load_transcript(run_id)
-        if transcript is None:
-            msg = "Transcribe the recording first; Claude summarizes the transcript."
-            raise InvalidTransitionError(msg)
-        self._load_notes(run_id)  # a notes file that cannot be read would lose the paid summary
-        with self._summary_slot(run_id):
-            model = self.summary_model
-            written = self._s.summarizer.summarize(format_transcript(transcript), model)
-            # Read now: the title may have changed meanwhile.
-            notes = self._load_notes(run_id)
-            summary = Summary(markdown=written.markdown, model=model, created=self._s.now())
-            title = notes.title or _fit(clean_title(written.title)) or None
-            updated = notes.model_copy(update={"summary": summary, "title": title})
-            self._s.store.save_notes(run_id, updated)
+        with self._work():
+            transcript = self._load_transcript(run_id)
+            if transcript is None:
+                msg = "Transcribe the recording first; Claude summarizes the transcript."
+                raise InvalidTransitionError(msg)
+            self._load_notes(run_id)  # a notes file that cannot be read would lose the summary
+            with self._summary_slot(run_id):
+                model = self.summary_model
+                written = self._s.summarizer.summarize(format_transcript(transcript), model)
+                # Read now: the title may have changed meanwhile.
+                notes = self._load_notes(run_id)
+                summary = Summary(markdown=written.markdown, model=model, created=self._s.now())
+                title = notes.title or _fit(clean_title(written.title)) or None
+                updated = notes.model_copy(update={"summary": summary, "title": title})
+                self._s.store.save_notes(run_id, updated)
         self._changed()
         return updated
 
     @contextmanager
     def _summary_slot(self, run_id: str) -> Iterator[None]:
         """Let one summary of a run be in flight, however many windows ask for it."""
-        with self._summaries:
+        with self._lock:
             if run_id in self._summarizing:
                 msg = "Claude is already summarizing this recording; wait for it to finish."
                 raise InvalidTransitionError(msg)
@@ -491,7 +529,7 @@ class AppController:
         try:
             yield
         finally:
-            with self._summaries:
+            with self._lock:
                 self._summarizing.discard(run_id)
 
     def markdown(self, run_id: str) -> str:
@@ -527,18 +565,20 @@ class AppController:
 
     def delete_audio(self, run_id: str) -> None:
         """Free the space of a transcribed recording; its transcript stays."""
-        self._ensure_idle(run_id)
-        if self._s.store.load_transcript(run_id) is None:
-            msg = "Delete the audio only after the recording was transcribed."
-            raise InvalidTransitionError(msg)
-        self._s.store.delete_audio(run_id)
+        with self._work():
+            self._ensure_idle(run_id)
+            if self._s.store.load_transcript(run_id) is None:
+                msg = "Delete the audio only after the recording was transcribed."
+                raise InvalidTransitionError(msg)
+            self._s.store.delete_audio(run_id)
         self._changed()
 
     def delete_run(self, run_id: str) -> None:
         """Delete a recording with its audio, transcript and status."""
-        self._ensure_idle(run_id)
-        self._s.store.delete_run(run_id)
-        self._s.jobs.forget(run_id)
+        with self._work():
+            self._ensure_idle(run_id)
+            self._s.store.delete_run(run_id)
+            self._s.jobs.forget(run_id)
         self._changed()
 
     def _ensure_idle(self, run_id: str) -> None:
@@ -559,13 +599,8 @@ class AppController:
         if not source.is_file():
             msg = f"No file at {source}. Paste its full path (Windows: Copy as path)."
             raise ValueError(msg)
-        with self._summaries:
-            self._importing += 1
-        try:
+        with self._work():
             saved = self._queued(import_audio(self._s.store, source, self._s.now()))
-        finally:
-            with self._summaries:
-                self._importing -= 1
         self._changed()
         return saved
 
@@ -582,10 +617,10 @@ class AppController:
                 cleanup.callback(self._s.jobs.shutdown)
                 cleanup.callback(self._s.monitor.close)
                 if self._s.recorder.status().state is not RecorderState.IDLE:
-                    self._queued(self._s.recorder.stop())  # the status tells the next start
+                    self.stop_recording()  # the status tells the next start
 
     def _changed(self) -> None:
-        with self._summaries:
+        with self._lock:
             self.revision += 1
 
     def _save(self, settings: Settings) -> None:
