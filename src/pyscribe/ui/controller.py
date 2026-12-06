@@ -156,7 +156,8 @@ class AppController:
         self._lock = threading.Lock()
         self._summarizing: set[str] = set()
         self._working = 0
-        """Recordings that are starting, transcriptions being queued, summaries and imports."""
+        """Work on the recordings under way: a recording starting or stopping, a transcription
+        being queued, a summary, an import, a title or a deletion."""
         self._moving = False
         """The save folder is being changed: no work on the recordings may start meanwhile."""
         self.revision = 0
@@ -294,8 +295,8 @@ class AppController:
             raise InvalidTransitionError(msg)
         if self._working:
             msg = (
-                "Wait for the summary or the import to finish (or for the recording or "
-                "transcription that is starting) before changing the folder."
+                "Wait for the summary or the import (or other work on the recordings) to finish "
+                "before changing the folder."
             )
             raise InvalidTransitionError(msg)
 

@@ -87,7 +87,9 @@ def test_running_job_can_be_aborted(tmp_path: Path) -> None:
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, HANG)
-        wait_until(lambda: (s := manager.status(run_id)) is not None and s.stage == "Hanging", 60)
+        wait_until(
+            lambda: (s := manager.status(run_id)) is not None and s.stage == "Hanging", WAIT_S
+        )
         manager.cancel(run_id)
         assert manager.wait_idle(timeout=WAIT_S)
     finally:

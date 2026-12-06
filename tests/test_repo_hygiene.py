@@ -386,6 +386,8 @@ def _wait_seconds(call: ast.Call) -> float | None:
     given = [k.value for k in call.keywords if k.arg in {"timeout", "seconds"}]
     if name in {"wait", "join"} and call.args:  # Queue.get and dict.get take other positionals
         given.append(call.args[0])
+    if name in _WAIT_FUNCTIONS and len(call.args) > 1:  # (what to wait for, how long)
+        given.append(call.args[1])
     numbers = [v.value for v in given if isinstance(v, ast.Constant)]
     return next((float(n) for n in numbers if isinstance(n, int | float)), None)
 
@@ -422,6 +424,8 @@ def _long_waits(source: str, limit: float) -> list[int]:
         ("def test():\n    manager.wait_idle(timeout=60)\n", [2]),
         ("def test():\n    queue.get(timeout=30)\n", [2]),
         ("def test():\n    wait_until(ready, timeout=45)\n", [2]),
+        ("def test():\n    wait_until(ready, 60)\n", [2]),
+        ("def test():\n    assert returns_within(stop, 45)\n", [2]),
         ("class Fake:\n    def save(self):\n        self.gate.wait(30)\n", [3]),
         ("def test():\n    done.wait(29)\n", []),
         ("def test():\n    done.wait(WAIT_S)\n", []),
