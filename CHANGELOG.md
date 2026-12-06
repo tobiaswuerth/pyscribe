@@ -31,6 +31,9 @@
 - Three remote-worker tests wait for the upload or status request that Abort leaves running to
   end, instead of letting it run on into later tests. One of them looked at the track file before
   the upload had opened it, which on Linux and macOS left the abort check uncovered in most runs.
+- The stress test of Abort racing the job queue keeps its statuses in memory. Flushing a few
+  hundred of them to the disk took longer than the 30 s a test may run on a Windows CI runner,
+  which then ended the test process.
 
 ## 2.1.0 - 2026-12-05
 
