@@ -1260,9 +1260,8 @@ def test_a_recording_stopped_while_a_device_is_being_removed_ends_once_and_the_r
     try:
         assert backend.closing.wait(5)
 
-        info = (
-            recorder.stop()
-        )  # the removal still holds the stream, so this does not close it again
+        # The removal still holds the stream, so this does not close it again.
+        info = recorder.stop()
     finally:
         backend.release.set()
         remover.join(5)

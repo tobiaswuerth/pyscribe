@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.3 - unreleased
+## 2.1.3 - 2026-12-06
 
 ### Recording
 
