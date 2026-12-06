@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.1 - 2026-12-05
+## 2.1.1 - 2026-12-06
 
 ### Remote worker
 
@@ -23,6 +23,8 @@
 - The interface tests run without engine processes and without the longer waits they were given;
   the timings that tests used to patch are parameters (remote worker, Claude command, engine
   process, PulseAudio, recorder).
+- The development tools need pytest 8.4 and pytest-asyncio 1.4: older pytest-asyncio leaves an
+  event loop open when the tests run in some orders, which then fails a later test.
 
 ## 2.1.0 - 2026-12-05
 

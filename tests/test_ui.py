@@ -4,6 +4,7 @@ import asyncio
 import re
 import sys
 import threading
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -201,7 +202,8 @@ async def settle() -> None:
     for _ in range(10):
         await asyncio.sleep(0)
     await _catch_up()
-    await _poll(lambda: not any(page._busy.locked() for page in PAGES))
+    # One condition, not two in turn: a call that ends starts its folder read in the same step.
+    await _poll(lambda: not any(page.reading or page._busy.locked() for page in PAGES))
     for _ in range(10):
         await asyncio.sleep(0)
 
@@ -2250,6 +2252,13 @@ async def test_a_device_is_ticked_with_the_keyboard_and_keeps_the_focus(
             focused.append(self)
 
     monkeypatch.setattr(ui.element, "run_method", record)
+    runs = env.controller.runs
+
+    def slow_disk() -> list[RunView]:
+        time.sleep(0.3)  # the page reads the folder after the toggle, then moves the focus
+        return runs()
+
+    monkeypatch.setattr(env.controller, "runs", slow_disk)
 
     env.user.find(marker=device_marker(MIC.id)).trigger(key)
     await settle()
