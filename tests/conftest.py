@@ -93,6 +93,18 @@ def pytest_configure(config: pytest.Config) -> None:
         os.environ["HF_HOME"] = models_cache
 
 
+@pytest.fixture
+def pytester(pytester: pytest.Pytester) -> pytest.Pytester:
+    """Give pytester's runs a configuration file of their own, so they read no other.
+
+    Without one they take the settings of a checkout around the temporary folder (`nox -s fresh`
+    puts it in one) and collect from there down; on Windows that fails when another test's
+    temporary folder vanishes meanwhile.
+    """
+    pytester.makeini("[pytest]\n")
+    return pytester
+
+
 def pytest_collection_finish() -> None:
     """Leave the modules and collected tests out of every later garbage collection.
 

@@ -34,6 +34,9 @@
 - The stress test of Abort racing the job queue keeps its statuses in memory. Flushing a few
   hundred of them to the disk took longer than the 30 s a test may run on a Windows CI runner,
   which then ended the test process.
+- The tests that run pytest themselves give it a configuration of its own. Without one it took
+  the settings of a checkout around its temporary folder (`nox -s push` puts that folder in one)
+  and, on Windows, failed when another test's temporary folder vanished meanwhile.
 
 ## 2.1.0 - 2026-12-05
 

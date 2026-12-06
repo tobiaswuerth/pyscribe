@@ -115,6 +115,29 @@ def test_tests_that_need_downloads_or_audio_devices_run_only_when_named(
     named.assert_outcomes(passed=2)
 
 
+def test_a_pytester_run_reads_only_its_own_configuration(pytester: pytest.Pytester) -> None:
+    """Not the settings of a checkout around its temporary folder (`nox -s fresh` puts it in one).
+
+    With those it collects from that checkout down, through other tests' temporary folders.
+    """
+    pytester.makepyfile(
+        test_root="""
+        from pathlib import Path
+
+
+        def test_rooted_in_its_own_folder(pytestconfig):
+            here = Path.cwd().resolve()
+            assert pytestconfig.rootpath.resolve() == here
+            assert pytestconfig.inipath is not None
+            assert pytestconfig.inipath.resolve().parent == here
+        """
+    )
+
+    result = pytester.runpytest_subprocess()
+
+    result.assert_outcomes(passed=1)
+
+
 def test_what_collection_built_is_left_out_of_garbage_collection() -> None:
     """Frozen objects are no longer walked by garbage collection.
 
