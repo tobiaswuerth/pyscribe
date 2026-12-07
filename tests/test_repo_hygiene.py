@@ -2,6 +2,7 @@
 
 import ast
 import importlib
+import math
 import multiprocessing as mp
 import re
 import sys
@@ -51,6 +52,22 @@ def test_text_files_are_clean_utf8(path: Path) -> None:
     text = data.decode("utf-8")  # raises if the file is not UTF-8
     found = [m for m in MOJIBAKE if m in text]
     assert not found, f"mis-encoded characters {found}: the file was saved in the wrong encoding"
+
+
+def test_no_comment_hangs_on_a_closing_bracket() -> None:
+    """A trailing comment can make the formatter spread a call over lines it would not need.
+
+    Put the comment on its own line above the statement instead.
+    """
+    hanging = re.compile(r"^[ \t]+[)\]}]+  # ", re.MULTILINE)
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{text.count('\n', 0, match.start()) + 1}"
+        for path in _text_files()
+        if path.suffix == ".py"
+        for text in [path.read_text(encoding="utf-8")]
+        for match in hanging.finditer(text)
+    ]
+    assert found == []
 
 
 HEAVY = ("torch", "faster_whisper", "pyannote", "onnx_asr", "transformers", "ctranslate2")
@@ -131,9 +148,7 @@ def test_the_readme_shows_the_worker_default_port() -> None:
 
 def test_the_coverage_floor_is_enforced_exactly() -> None:
     """Coverage rounds to `precision` before comparing: at 0, 92.84 % passes a floor of 93."""
-    report = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
-        "coverage"
-    ]["report"]
+    report = _pyproject()["tool"]["coverage"]["report"]
 
     assert report["fail_under"] > 0
     assert report["precision"] >= 2, "set [tool.coverage.report] precision = 2"
@@ -141,7 +156,7 @@ def test_the_coverage_floor_is_enforced_exactly() -> None:
 
 def test_a_plain_uv_sync_keeps_the_cuda_build_of_torch() -> None:
     """`uv run` syncs the default groups; without gpu it swaps CUDA torch for the CPU build."""
-    uv = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]
+    uv = _pyproject()["tool"]["uv"]
 
     assert "gpu" in uv["default-groups"], "keep gpu in [tool.uv] default-groups"
     for package in ("torch", "torchaudio"):
@@ -151,7 +166,7 @@ def test_a_plain_uv_sync_keeps_the_cuda_build_of_torch() -> None:
 
 def test_every_pytorch_package_comes_from_the_index_of_its_torch_build() -> None:
     """PyPI's Linux torchcodec needs CUDA torch; next to the CPU build it fails to load."""
-    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pyproject = _pyproject()
     groups, sources = pyproject["dependency-groups"], pyproject["tool"]["uv"]["sources"]
 
     for package in ("torch", "torchaudio", "torchcodec"):
@@ -163,9 +178,7 @@ def test_every_pytorch_package_comes_from_the_index_of_its_torch_build() -> None
 
 
 def test_ci_runs_the_oldest_supported_python() -> None:
-    requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
-        "requires-python"
-    ]
+    requires = _pyproject()["project"]["requires-python"]
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
     oldest = requires.removeprefix(">=").split(",")[0]
@@ -366,15 +379,16 @@ def test_every_join_with_a_timeout_in_the_tests_looks_whether_it_ended() -> None
     )
 
 
-TEST_TIMEOUT_S = float(
-    tomllib.loads(_text("pyproject.toml"))["tool"]["pytest"]["ini_options"]["timeout"]
-)
+TEST_TIMEOUT_S = float(_pyproject()["tool"]["pytest"]["ini_options"]["timeout"])
 """What pytest-timeout gives a test. On Windows it then ends the whole xdist worker, and CI shows
 only "worker crashed", without the test's own message."""
 _WAITS = {"wait", "join", "wait_idle", "wait_finished", "get", "result", "settimeout"}
 _FIRST_IS_TIME = {"wait", "join", "settimeout"}
 """Waits whose first positional is the time (Queue.get and dict.get take other positionals)."""
 _WAIT_FUNCTIONS = {"wait_until", "returns_within"}
+_WAITS_FOREVER_UNLESS_TIMED = {"wait", "join", "result"}
+"""Event.wait, Thread.join and Future.result without a time wait for good (a getter called get
+does not, so get is not among them)."""
 ENGINE_PROCESS_ONLY = {"engine_targets.py"}
 """Runs only in spawned engine processes, where a long wait stands for work that never ends: the
 test process never waits for it."""
@@ -387,6 +401,8 @@ def _wait_seconds(call: ast.Call) -> float | None:
     if name not in _WAITS | _WAIT_FUNCTIONS:
         return None
     given = [k.value for k in call.keywords if k.arg in {"timeout", "seconds"}]
+    if name in _WAITS_FOREVER_UNLESS_TIMED and not given and not call.args:
+        return math.inf
     if name in _FIRST_IS_TIME and call.args:
         given.append(call.args[0])
     if name in _WAIT_FUNCTIONS and len(call.args) > 1:  # (what to wait for, how long)
@@ -431,12 +447,11 @@ def _long_waits(source: str, limit: float) -> list[int]:
 
 def _defaults(arguments: ast.arguments) -> list[tuple[str, ast.Constant]]:
     """Pair each parameter that has a written-out default with that default."""
-    positional = [*arguments.posonlyargs, *arguments.args][-len(arguments.defaults) or None :]
-    pairs = [
-        *zip(positional if arguments.defaults else [], arguments.defaults, strict=True),
-        *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+    return [
+        (name, value)
+        for name, value in _default_expressions(arguments)
+        if isinstance(value, ast.Constant)
     ]
-    return [(arg.arg, value) for arg, value in pairs if isinstance(value, ast.Constant)]
 
 
 def _waited(node: ast.expr) -> float | None:
@@ -475,6 +490,12 @@ def _waited(node: ast.expr) -> float | None:
         ("def test():\n    done.wait(WAIT_S)\n", []),
         ("def test():\n    mapping.get(30)\n", []),
         ("@pytest.mark.timeout(60)\ndef test():\n    done.wait(45)\n", []),
+        ("class Fake:\n    def read(self):\n        self.gate.wait()\n", [3]),  # forever
+        ("def test():\n    worker.join()\n", [2]),
+        ("def test():\n    future.result()\n", [2]),
+        ("def test():\n    future.result(timeout=WAIT_S)\n", []),
+        ("def test():\n    done.wait(timeout=WAIT_S)\n", []),
+        ("def test():\n    names = registry.get()\n", []),  # a getter, not a queue
     ],
 )
 def test_long_waits_are_found(source: str, flagged: list[int]) -> None:
@@ -529,6 +550,7 @@ def _long_default_waits(sources: Sequence[str], limit: float) -> dict[str, str]:
 
 
 def _default_expressions(arguments: ast.arguments) -> list[tuple[str, ast.expr]]:
+    """Pair each parameter that has a default with the expression it defaults to."""
     positional = [*arguments.posonlyargs, *arguments.args][-len(arguments.defaults) or None :]
     pairs = [
         *zip(positional if arguments.defaults else [], arguments.defaults, strict=True),

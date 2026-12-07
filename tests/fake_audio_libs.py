@@ -451,7 +451,7 @@ class FakeRecorder:
 
     def __enter__(self) -> Self:
         self._source.entered.set()
-        self._source.gate.wait()
+        assert self._source.gate.wait(WAIT_S), "the test never let the sound server answer"
         if self._source.fail_open:
             msg = "pulse connection refused"
             raise RuntimeError(msg)
@@ -461,7 +461,7 @@ class FakeRecorder:
         self._source.left.set()
 
     def record(self, numframes: int) -> npt.NDArray[np.float32]:
-        self._source.gate.wait()
+        assert self._source.gate.wait(WAIT_S), "the test never let the sound server answer"
         if self._source.fail_read:
             msg = "pulse connection lost"
             raise RuntimeError(msg)

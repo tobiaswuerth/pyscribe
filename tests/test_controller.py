@@ -464,9 +464,8 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
     controller.set_remote(WORKER, "fixture-token")
     controller.toggle_device(MIC.id)
 
-    restarted = AppController(
-        controller._s, controller._s.settings_store.load()
-    )  # a new session reads the same settings file
+    # A new session reads the same settings file.
+    restarted = AppController(controller._s, controller._s.settings_store.load())
 
     assert restarted.settings == controller.settings
     assert restarted.save_dir == (tmp_path / "Aufnahmen").resolve()

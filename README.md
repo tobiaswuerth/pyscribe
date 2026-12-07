@@ -106,8 +106,8 @@ speakers, words, language, model, tags), ready to paste into Obsidian.
   `claude` once to log in. PyScribe uses that login; an `ANTHROPIC_API_KEY` in the environment is
   removed for the call, so a key alone does not work. PyScribe calls it with no tools, no MCP
   servers and no saved session, capped at USD 2 per summary; the transcript goes to Anthropic. A
-  summary has sections for summary, decisions, action items and open questions, and titles an
-  untitled recording.
+  summary is written in the language of the recording and has sections for summary, decisions,
+  action items and open questions; it also titles an untitled recording.
 
 ## Privacy
 

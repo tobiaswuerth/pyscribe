@@ -28,6 +28,8 @@
 
 - huggingface-hub 2.6.0 in the lock file.
 - Issues can be filed as feature requests (labelled enhancement), not only as bug reports.
+- The check that every wait in the tests ends before the test timeout also finds waits without
+  any timeout; the fake sound server's two such waits now give up after 20 s.
 
 ## 2.1.3 - 2026-12-06
 
