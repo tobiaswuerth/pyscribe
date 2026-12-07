@@ -1,9 +1,10 @@
 """End-to-end smoke test with real devices, models and HTTP, and the app's user flows.
 
-The `flows` and `recorded` steps drive the app's controller as the window does: import a file or
-record, transcribe, rename, summarize (with tests/fake_claude.py in place of Claude), delete the
-audio, delete the entry. Not covered here: Hugging Face connect (it needs the owner's token),
-window mode and the page itself (tests/test_ui*.py drive those).
+The `flows`, `several` and `recorded` steps drive the app's controller as the window does: import
+a file or record, transcribe, rename, summarize (with tests/fake_claude.py in place of Claude),
+check the counts the list shows, save the note into a notes folder, archive, delete the audio and
+the entry, and do the same to two recordings at once. Not covered here: Hugging Face connect (it
+needs the owner's token), window mode and the page itself (tests/test_ui*.py drive those).
 
     uv run nox -s smoke                    # needs a CUDA GPU and audio devices
     uv run nox -s smoke -- --skip gpu cpu  # skip steps by name (see STEPS)
@@ -106,12 +107,14 @@ class Smoke:
         self.jobs.start()
         self.run_id = import_audio(self.store, self.dialog("de"), now()).id
 
-    def controller(self, options: TranscriptionOptions) -> AppController:
+    def controller(
+        self, options: TranscriptionOptions, *, auto_transcribe: bool = True
+    ) -> AppController:
         """Build the app's controller over this smoke test's store, as the window does."""
         backend = default_backend()
         settings = Settings(
             save_dir=self.store.root,
-            transcription=TranscriptionSettings(options=options, auto_transcribe=True),
+            transcription=TranscriptionSettings(options=options, auto_transcribe=auto_transcribe),
         )
         settings_store = SettingsStore(self.root / "flows-settings.json")
         settings_store.save(settings)
@@ -269,8 +272,15 @@ def wait_done(smoke: Smoke, run_id: str) -> None:
         fail(f"transcription ended as {status}")
 
 
+def notes_folder(smoke: Smoke) -> Path:
+    """Return a folder for saved notes, as a user's Obsidian vault would be."""
+    folder = smoke.root / "vault"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
 def check_entry_life(smoke: Smoke, controller: AppController, run_id: str) -> None:
-    """Rename, summarize, export, delete the audio and delete the entry, as the page offers."""
+    """Rename, summarize, export, save and archive the note, delete audio and entry, as offered."""
     controller.set_title(run_id, "Meeting 1")
     notes = controller.summarize(run_id)
     if notes.title != "Meeting 1" or notes.summary is None:
@@ -278,6 +288,18 @@ def check_entry_life(smoke: Smoke, controller: AppController, run_id: str) -> No
     note = controller.markdown(run_id)
     if "Meeting 1" not in note or "Übersicht" not in note:
         fail("the exported note lacks the title or the summary")
+    view = controller.run(run_id)
+    counts = view.status.counts if view is not None and view.status is not None else None
+    if counts is None or not counts.words or not counts.speakers:
+        fail(f"the list would show no words or speakers for the transcribed entry: {counts}")
+    controller.set_notes_dir(notes_folder(smoke))
+    saved = controller.save_note(run_id)
+    if "Meeting 1" not in saved.name or "Übersicht" not in saved.read_text(encoding="utf-8"):
+        fail(f"the saved note {saved.name} lacks the title or the summary")
+    for archived in (True, False):
+        controller.set_archived([run_id], archived=archived)
+        if (view := controller.run(run_id)) is None or view.archived is not archived:
+            fail(f"archiving set to {archived} did not stick")
     controller.delete_audio(run_id)
     if smoke.store.audio_bytes(run_id) or smoke.store.load_transcript(run_id) is None:
         fail("deleting the audio must free it and keep the transcript")
@@ -296,6 +318,26 @@ def step_flows(smoke: Smoke) -> None:
     if controller.details(saved.info.id).words == 0:
         fail("the imported file was transcribed to no words")
     check_entry_life(smoke, controller, saved.info.id)
+
+
+def step_several(smoke: Smoke) -> None:
+    """Import two files, then transcribe, save, archive and delete them together, as selected."""
+    controller = smoke.controller(CPU, auto_transcribe=False)
+    run_ids = [controller.import_file(smoke.dialog("de")).info.id for _ in range(2)]
+    queued = controller.transcribe_all(run_ids)
+    if queued.done != tuple(run_ids):
+        fail(f"transcribing several left some out: {queued}")
+    for run_id in run_ids:
+        wait_done(smoke, run_id)
+    controller.set_notes_dir(notes_folder(smoke))
+    for outcome in (
+        controller.save_notes(run_ids),
+        controller.set_archived(run_ids, archived=True),
+        controller.delete_audio_of(run_ids),
+        controller.delete_runs(run_ids),
+    ):
+        if outcome.done != tuple(run_ids):
+            fail(f"an action on several left some out: {outcome}")
 
 
 def step_recorded(smoke: Smoke) -> None:
@@ -358,7 +400,8 @@ STEPS: dict[str, tuple[str, Callable[[Smoke], None]]] = {
     "cpu": ("transcribe and separate speakers on the CPU", step_cpu),
     "english": ("transcribe English on the GPU and the CPU", step_english),
     "remote": ("transcribe on a remote worker over HTTP", step_remote),
-    "flows": ("import, auto-transcribe, rename, summarize, delete via the controller", step_flows),
+    "flows": ("import, auto-transcribe, rename, summarize, save, delete", step_flows),
+    "several": ("transcribe, save, archive and delete two recordings together", step_several),
     "recorded": ("record, stop and auto-transcribe via the controller", step_recorded),
     "app": ("start the app, serve the page, refuse a second instance", step_app),
 }

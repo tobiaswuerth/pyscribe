@@ -240,11 +240,7 @@ async def transcribed_recording(env: Env) -> str:
 
 
 def is_listed(user: User, run_id: str) -> bool:
-    try:
-        user.find(marker=f"run:{run_id}")
-    except AssertionError:
-        return False
-    return True
+    return has_marker(user, f"run:{run_id}")
 
 
 def label_texts(user: User) -> list[str]:
