@@ -1,0 +1,19 @@
+name: Feature request
+description: An idea for something PyScribe could do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach recordings, transcripts, settings files or tokens. Describe them instead.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like PyScribe to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What for?
+      description: The task or workflow it helps with, and how you do it today.
