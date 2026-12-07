@@ -4,6 +4,7 @@ import sys
 import numpy as np
 import pytest
 from fake_audio_libs import (
+    STEREO,
     FakeCatapWorld,
     FakeSoundDeviceWorld,
     FakeTapBuffer,
@@ -17,8 +18,6 @@ from fakes import FakeClock, make_device, wait_until
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.domain.devices import DeviceKind
-
-_STEREO = np.array([[0.5, 0.5], [0.25, 0.25]], dtype=np.float32)
 
 
 def _speakers() -> FakeSoundDeviceWorld:
@@ -62,7 +61,7 @@ def test_a_tap_delivers_mono_blocks_stamped_by_the_clock(monkeypatch: pytest.Mon
     stream = backend.open_stream(
         backend.list_devices()[0], lambda block, t: blocks.append((block.tolist(), t))
     )
-    tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, FakeTapFormat()))
+    tap.sessions[0].on_buffer(FakeTapBuffer(STEREO, FakeTapFormat()))
 
     assert tap.recorded == ["Fixture Speaker"]
     assert blocks == [([0.5, 0.25], clock.now())]
@@ -82,8 +81,8 @@ def test_a_buffer_in_an_unexpected_format_is_dropped_and_reported_once(
     stream = backend.open_stream(backend.list_devices()[0], lambda block, _t: blocks.append(block))
 
     with caplog.at_level(logging.ERROR):
-        tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, fmt))
-        tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, fmt))
+        tap.sessions[0].on_buffer(FakeTapBuffer(STEREO, fmt))
+        tap.sessions[0].on_buffer(FakeTapBuffer(STEREO, fmt))
 
     assert blocks == []
     assert [r.getMessage() for r in caplog.records] == [
@@ -103,7 +102,7 @@ def test_a_tap_reopened_after_a_format_change_follows_the_rate_the_device_has_no
     world.devices[1]["default_samplerate"] = 44_100.0  # the speakers were switched to 44.1 kHz
     [now] = [d for d in backend.list_devices() if d.name == device.name]
     backend.open_stream(now, lambda block, _t: blocks.append(block.tolist()))
-    tap.sessions[0].on_buffer(FakeTapBuffer(_STEREO, FakeTapFormat(rate=44_100.0)))
+    tap.sessions[0].on_buffer(FakeTapBuffer(STEREO, FakeTapFormat(rate=44_100.0)))
 
     assert now.sample_rate == 44_100
     assert blocks == [[0.5, 0.25]]

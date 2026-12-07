@@ -6,9 +6,9 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
-import numpy as np
 import pytest
 from fake_audio_libs import (
+    STEREO,
     FakePyAudioWorld,
     assert_unplugged_device_is_refused,
     build_backend,
@@ -35,7 +35,6 @@ from pyscribe.storage.runs import RunStore
 MIC = "Headset Mic"
 LOOPBACK = "Headset Speaker [Loopback]"
 """The two endpoints Windows sets up again when a call app switches a headset to calls."""
-STEREO = np.array([[0.5, 0.5], [0.25, 0.25]], dtype=np.float32)
 
 
 def _world() -> FakePyAudioWorld:
@@ -101,9 +100,8 @@ def test_a_stream_delivers_mono_blocks_stamped_by_the_clock(
 
     stream = backend.open_stream(device, lambda block, t: blocks.append((block.tolist(), t)))
     callback = world.streams[0].callback
-    stereo = np.array([[0.5, 0.5], [0.25, 0.25]], dtype=np.float32)
 
-    results = [callback(stereo.tobytes(), 2, None, 0), callback(None, 2, None, 0)]
+    results = [callback(STEREO.tobytes(), 2, None, 0), callback(None, 2, None, 0)]
 
     assert results == [(None, 0), (None, 0)]
     assert blocks == [([0.5, 0.25], clock.now())]

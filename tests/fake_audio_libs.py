@@ -65,6 +65,10 @@ def one_hot(channels: int, channel: int, signal: npt.ArrayLike) -> npt.NDArray[n
     return frames
 
 
+STEREO = np.array([[0.5, 0.5], [0.25, 0.25]], dtype=np.float32)
+"""Two frames from a stereo device with both channels alike, so [0.5, 0.25] once mixed to mono."""
+
+
 def library(name: str, **attributes: object) -> ModuleType:
     module = ModuleType(name)
     for key, value in attributes.items():
