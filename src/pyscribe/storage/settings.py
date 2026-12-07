@@ -56,6 +56,8 @@ class Settings(BaseModel):
     selected_devices: tuple[str, ...] = ()
     transcription: TranscriptionSettings = TranscriptionSettings()
     summary_model: SummaryModel = "haiku"
+    notes_dir: Path | None = None
+    """Where notes are saved as Markdown files (an Obsidian vault, say); chosen on first use."""
 
 
 class SettingsStore:

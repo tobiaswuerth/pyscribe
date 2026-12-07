@@ -1,19 +1,24 @@
 import json
+import re
 from datetime import UTC, datetime
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from pyscribe.domain.notes import (
+    NAME_TITLE_MAX,
     TITLE_MAX,
     RunNotes,
     Summary,
     clean_title,
     markdown_note,
-    speaker_count,
-    word_count,
+    note_file_name,
+    note_recording,
+    numbered_note,
 )
 from pyscribe.domain.runs import RecordingState, RunInfo
-from pyscribe.domain.transcript import Transcript, Utterance
+from pyscribe.domain.transcript import Transcript, Utterance, speaker_count, word_count
 
 INFO = RunInfo(
     id="2026-11-26_09-30-00",
@@ -50,6 +55,7 @@ def test_markdown_note_has_front_matter_summary_and_transcript() -> None:
         'title: "Sync: \\"Q4\\" plan"\n'
         "date: 2026-11-26T09:30:00+00:00\n"
         'duration: "1:02:05"\n'
+        'recording: "2026-11-26_09-30-00"\n'
         "speakers: 2\n"
         "words: 5\n"
         'language: "de"\n'
@@ -146,6 +152,7 @@ def test_front_matter_values_are_json_string_literals(value: str, key: str) -> N
         "title",
         "date",
         "duration",
+        "recording",
         "speakers",
         "words",
         "language",
@@ -173,3 +180,61 @@ def test_the_note_heading_and_front_matter_use_the_clean_title() -> None:
     assert note.startswith('---\ntitle: "Budget ## Injected --- tags: [evil]"\n')
     assert "# Budget ## Injected --- tags: [evil]\n" in note
     assert TITLE_MAX == 200
+
+
+NOON = datetime(2026, 11, 26, 12, tzinfo=UTC)
+"""Noon in UTC is 26 November in every time zone CI and users run in, bar the far Pacific."""
+
+
+def test_a_note_file_is_named_by_its_date_and_title() -> None:
+    assert note_file_name("Weekly sync: Q4 plan?", NOON) == "20261126 - Weekly sync Q4 plan.md"
+
+
+def test_a_title_made_only_of_characters_a_file_name_cannot_hold_leaves_the_date() -> None:
+    assert note_file_name('<>:"/\\|?*', NOON) == "20261126.md"
+
+
+_UNSAFE = re.compile(r'[<>:"/\\|?*#^\[\]\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]')
+NAME_BYTES_MAX = 200
+"""What a note's file name may take, numbered " (99)" too, so that the temporary name of its
+atomic write (14 more) stays within the 255 bytes (Linux, macOS) or units (Windows) of a name."""
+
+
+@given(st.text(max_size=400))
+@example("Plan v2.")  # Windows drops a trailing dot, so the file would not be found again
+@example("Quarterly planning " * 20)  # 380 characters
+@example("\U0001f600" * 130)  # each emoji is 4 bytes in UTF-8, 2 units in UTF-16
+@example("\u5408\u540c" * 70)  # 3 bytes each in UTF-8
+@example("Plan \u202egpj.exe")  # a right-to-left override would show the name reversed
+def test_any_title_gives_a_name_that_every_system_and_obsidian_accept(title: str) -> None:
+    name = note_file_name(title, NOON)
+
+    stem = name.removesuffix(".md")
+    assert name.endswith(".md")
+    assert stem.startswith("20261126")
+    assert not _UNSAFE.search(name)
+    assert stem == stem.rstrip(" .")  # Windows drops trailing dots and spaces
+    assert len(stem) <= len("20261126 - ") + NAME_TITLE_MAX
+    assert len(numbered_note(name, 99).encode("utf-8")) <= NAME_BYTES_MAX
+    assert stem == " ".join(stem.split())
+
+
+def test_a_note_names_the_recording_it_was_made_of() -> None:
+    note = markdown_note(title="Call", info=INFO, transcript=None, summary=None)
+
+    assert note_recording(note) == INFO.id
+    assert note_recording("# My own note\n\nrecording: elsewhere\n") is None
+    assert note_recording('---\ntitle: "Mine"\n---\nrecording: "2026-11-26_09-30-00"\n') is None
+    assert note_recording('---\nrecording: "unclosed\n---\n') is None
+    assert note_recording('---\nrecording: "a" and "b"\n---\n') is None  # not one JSON string
+
+
+def test_a_numbered_note_keeps_its_date_title_and_extension() -> None:
+    assert numbered_note("20261126 - Weekly.md", 2) == "20261126 - Weekly (2).md"
+
+
+def test_archiving_is_kept_with_the_notes() -> None:
+    notes = RunNotes(title="Old", archived=True)
+
+    assert RunNotes.model_validate_json(notes.model_dump_json()).archived
+    assert not RunNotes().archived

@@ -76,9 +76,16 @@ PyScribe runs in the terminal that starts it; closing that terminal ends it. Its
 3. **Transcribe** starts by itself after **Stop** (setting *Transcribe automatically*). The arrow
    next to it picks another model for this recording; **Abort** stops a job at once.
 4. **The recording** (middle pane): edit its title; see status, length, words, speakers and audio
-   size; then **Summarize**, **Copy text**, **Copy Markdown**, **Delete audio** (keeps the
-   transcript) or **Delete** (both ask first, neither can be undone). The upload button above the
-   recordings adds an existing audio file, or the sound of a video.
+   size; then **Summarize**, **Copy text**, **Copy Markdown**, **Archive**, **Delete audio**
+   (keeps the transcript) or **Delete** (both ask first, neither can be undone). The upload button
+   above the recordings adds an existing audio file, or the sound of a video.
+5. **The recordings** (left pane) show their date and length, and once transcribed their words
+   and speakers. **Archive** takes a recording out of the list; **Show N archived recordings** at
+   its end shows them again, and **Unarchive** brings one back. Ctrl-click (Cmd-click on a Mac)
+   adds a recording to the selection, Shift-click selects a range: the middle pane then offers
+   **Transcribe**, **Summarize**, **Save notes**, **Archive**, **Delete audio** and **Delete**
+   for all of them. Each button says how many recordings it suits and leaves the others alone (a
+   recording without audio is not transcribed); what it skipped is said, with the reason.
 
 All tracks are mixed before transcription; voices are numbered by first appearance:
 
@@ -88,7 +95,11 @@ All tracks are mixed before transcription; voices are numbered by first appearan
 ```
 
 **Copy Markdown** gives title, summary and transcript with YAML front matter (date, duration,
-speakers, words, language, model, tags), ready to paste into Obsidian.
+recording, speakers, words, language, model, tags), ready to paste into Obsidian. The arrow next
+to it saves the note as a file, `YYYYMMDD - title.md`, in a notes folder chosen the first time
+(an Obsidian vault, say), where Obsidian shows it at once. Saved again, the recording's note is
+replaced only when you confirm, since you may have added to it; a note of that name from another
+recording, or one of your own, is kept, and the new one is saved as `YYYYMMDD - title (2).md`.
 
 ## First run
 
@@ -126,6 +137,7 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 | Setting | Meaning |
 |---|---|
 | Save folder | where recordings go (default `Documents/PyScribe`); change it with **Change** under the recordings list, not in the settings panel |
+| Notes folder | where **Save as a file** puts Markdown notes; asked for the first time, shown and changed under *Notes* in the settings |
 | Transcribe on | *This PC* or *Remote worker* (URL and token) |
 | Device | *Graphics card (GPU)* or *Processor (CPU)* of the computer that transcribes; Parakeet always uses the CPU |
 | Language, Model | German or English and one of its models, see below |
@@ -187,7 +199,8 @@ in the settings file.
 
 | What | Where (Windows · macOS · Linux) | Owner and lifecycle |
 |---|---|---|
-| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: `NN-mic-….flac` / `NN-system-….flac` per track (added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary) | Written by PyScribe; deleted from the app or by you. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. |
+| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: `NN-mic-….flac` / `NN-system-….flac` per track (added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, archived) | Written by PyScribe; deleted from the app or by you. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. |
+| Saved notes | `YYYYMMDD - title.md` in the notes folder | Written by **Save as a file**, under a new name or over a note you agreed to replace; yours from then on: PyScribe never deletes them. |
 | Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change; delete to reset. |
 | Instance locks | `settings.lock` next to the settings file; `.pyscribe.lock` in the save folder; `worker.lock` in the worker's data folder | Never written; the OS releases them when PyScribe or the worker exits, even after a crash, so a leftover file is harmless. |
 | Log | `pyscribe.log` in `%LOCALAPPDATA%\PyScribe\Logs` · `~/Library/Logs/PyScribe` · `~/.local/state/PyScribe/log` | Written while PyScribe runs; kept to 1 MB plus three older files (`pyscribe.log.1` to `.3`). |

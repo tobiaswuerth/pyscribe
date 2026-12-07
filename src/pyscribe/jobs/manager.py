@@ -24,13 +24,15 @@ from pyscribe.domain.jobs import (
     recover_after_restart,
     transition,
 )
+from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, Failed, Progress
 from pyscribe.jobs.runners import CancelSignal, Runner, RunningJob
-from pyscribe.storage.runs import STATUS_FILE, RunStore, RunStoreError
+from pyscribe.storage.runs import STATUS_FILE, TRANSCRIPT_JSON, RunStore, RunStoreError
 
 POLL_S = 0.2
 SAVE_PROGRESS_EVERY_S = 1.0
+_UNREADABLE = (OSError, UnicodeDecodeError, ValidationError)
 logger = logging.getLogger(__name__)
 
 
@@ -78,13 +80,13 @@ class JobManager:
         for entry in self._store.list_runs():
             try:
                 status = self._store.load_status(entry.id)
-            except (OSError, UnicodeDecodeError, ValidationError) as error:
+            except _UNREADABLE as error:
                 with self._lock:
                     self._statuses[entry.id] = self._unreadable(error)
                 continue
             if status is None:
                 continue
-            recovered = self._recover(entry.id, status)
+            recovered = self._counted(entry.id, self._recover(entry.id, status))
             if recovered != status:
                 self._save_quietly(entry.id, recovered, "the recovered status")
             with self._lock:
@@ -106,9 +108,21 @@ class JobManager:
     def _transcript_is_from(self, run_id: str, started_at: datetime | None) -> bool:
         try:
             saved = self._store.load_transcript(run_id)
-        except (OSError, UnicodeDecodeError, ValidationError):
+        except _UNREADABLE:
             return False  # a damaged transcript is no proof that the job finished
         return saved is not None and started_at is not None and saved.job_started_at == started_at
+
+    def _counted(self, run_id: str, status: JobStatus) -> JobStatus:
+        """Count the transcript of a status that a PyScribe before 2.2 wrote without counts."""
+        if status.counts is not None:
+            return status
+        try:
+            saved = self._store.load_transcript(run_id)
+        except _UNREADABLE as error:
+            folder = self._store.run_dir(run_id)
+            logger.warning("Cannot count the words of %s in %s: %s", TRANSCRIPT_JSON, folder, error)
+            return status
+        return status if saved is None else status.counting(saved)
 
     def _unreadable(self, error: Exception) -> JobStatus:
         """Shown for a run whose status file is damaged; transcribing again replaces the file."""
@@ -320,11 +334,10 @@ class JobManager:
                     self._save_quietly(run_id, status, "the progress")
             elif isinstance(event, Done):
                 started_at = self._statuses[run_id].started_at
-                self._store.save_transcript(
-                    run_id, event.transcript.model_copy(update={"job_started_at": started_at})
-                )
+                saved = event.transcript.model_copy(update={"job_started_at": started_at})
+                self._store.save_transcript(run_id, saved)
                 self._acknowledge(run_id, job)
-                self._finish(run_id, JobState.DONE, job=job)
+                self._finish(run_id, JobState.DONE, job=job, saved=saved)
                 return
             elif isinstance(event, Failed):
                 self._finish(run_id, JobState.FAILED, event.error, job)
@@ -354,9 +367,13 @@ class JobManager:
         state: JobState,
         error: str | None = None,
         job: RunningJob | None = None,
+        saved: Transcript | None = None,
     ) -> None:
+        """End the job; `saved` is the transcript it saved, whose counts the status keeps."""
         with self._lock:
             status = transition(self._statuses[run_id], state, at=self._now(), error=error)
+            if saved is not None:
+                status = status.counting(saved)
             if job is not None:
                 status = status.model_copy(update={"remote_job": self._left_behind(run_id, job)})
         # Saved before anyone waiting for the end can see it, so that they may delete the run.

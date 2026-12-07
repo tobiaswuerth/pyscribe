@@ -47,7 +47,11 @@ from pyscribe.ui.controller import (
     LOOK_FIRST_S,
     LOOK_LONGEST_S,
     MISSING_TRANSCRIPT,
+    NOTE_NUMBERS,
+    STOP_FIRST,
     AppController,
+    NoteExistsError,
+    Outcome,
     Saved,
     Services,
 )
@@ -1424,3 +1428,138 @@ def test_a_change_to_the_recordings_is_counted_for_every_window(
 
 def test_whether_a_token_is_stored_is_known(controller: AppController) -> None:
     assert controller.token_stored()
+
+
+# Several recordings at once, and notes saved as files ---------------------------------------------
+
+
+def _recorded_run(controller: AppController) -> str:
+    """Record a run that is not transcribed."""
+    controller.set_auto_transcribe(enabled=False)
+    run_id = controller.start_recording()
+    controller.stop_recording()
+    return run_id
+
+
+def test_a_recording_still_being_recorded_is_neither_transcribed_nor_archived(
+    controller: AppController,
+) -> None:
+    run_id = controller.start_recording()
+
+    queued = controller.transcribe_all([run_id])
+    archived = controller.set_archived([run_id], archived=True)
+    controller.stop_recording()
+
+    assert queued == Outcome(done=(), skipped=((run_id, STOP_FIRST),))
+    assert archived == Outcome(done=(), skipped=((run_id, STOP_FIRST),))
+
+
+def test_each_action_on_several_skips_the_recordings_it_does_not_suit(
+    controller: AppController,
+) -> None:
+    transcribed = _transcribed_run(controller)
+    recorded = _recorded_run(controller)
+    controller.delete_audio(transcribed)
+
+    assert controller.transcribe_all([transcribed]).skipped == (
+        (transcribed, "It has a transcript already; transcribe it again on its own."),
+    )
+    assert controller.delete_audio_of([transcribed]).skipped == (
+        (transcribed, "Its audio is deleted already."),
+    )
+    assert controller.set_archived([recorded], archived=False).skipped == (
+        (recorded, "It is not archived."),
+    )
+    assert controller.set_archived([recorded], archived=True).done == (recorded,)
+    assert controller.set_archived([recorded], archived=True).skipped == (
+        (recorded, "It is archived already."),
+    )
+
+
+def test_a_note_file_needs_a_folder_and_something_to_note(
+    controller: AppController, tmp_path: Path
+) -> None:
+    transcribed = _transcribed_run(controller)
+    recorded = _recorded_run(controller)
+
+    with pytest.raises(InvalidTransitionError, match="Choose a folder for notes first"):
+        controller.save_note(transcribed)
+    controller.set_notes_dir(tmp_path)
+    with pytest.raises(InvalidTransitionError, match="nothing to note yet"):
+        controller.save_note(recorded)
+    path = controller.save_note(transcribed)
+    with pytest.raises(NoteExistsError) as there:
+        controller.save_note(transcribed)
+
+    assert there.value.path == path
+    assert path.parent == tmp_path
+
+
+def test_two_recordings_with_one_title_on_one_day_get_a_note_each(
+    controller: AppController, tmp_path: Path
+) -> None:
+    controller.set_notes_dir(tmp_path)
+    first, second = _transcribed_run(controller), _transcribed_run(controller)
+    controller.set_title(first, "Weekly")
+    controller.set_title(second, "Weekly")
+
+    notes = [controller.save_note(first), controller.save_note(second)]
+    outcome = controller.save_notes([first, second])
+
+    assert [path.name for path in notes] == ["20261126 - Weekly.md", "20261126 - Weekly (2).md"]
+    assert outcome.done == ()
+    assert [why for _, why in outcome.skipped] == [
+        f"{path.name} is in {tmp_path} already." for path in notes
+    ]
+    with pytest.raises(NoteExistsError) as there:
+        controller.save_note(second)
+    assert there.value.path == notes[1]
+
+
+def test_a_note_of_ones_own_under_that_name_is_never_replaced(
+    controller: AppController, tmp_path: Path
+) -> None:
+    controller.set_notes_dir(tmp_path)
+    run_id = _transcribed_run(controller)
+    controller.set_title(run_id, "Weekly")
+    own = tmp_path / "20261126 - Weekly.md"
+    own.write_text("# Weekly\n\nMy own thoughts.\n", encoding="utf-8")
+
+    saved = controller.save_note(run_id, replace=True)
+
+    assert saved.name == "20261126 - Weekly (2).md"
+    assert own.read_text(encoding="utf-8") == "# Weekly\n\nMy own thoughts.\n"
+
+
+def test_deleting_a_recording_another_window_deleted_says_so(controller: AppController) -> None:
+    run_id = _recorded_run(controller)
+    controller.delete_run(run_id)
+
+    outcome = controller.delete_runs([run_id])
+
+    assert outcome.skipped == ((run_id, "It was deleted already."),)
+
+
+def test_a_folder_in_the_way_of_a_note_is_left_alone(
+    controller: AppController, tmp_path: Path
+) -> None:
+    controller.set_notes_dir(tmp_path)
+    run_id = _transcribed_run(controller)
+    controller.set_title(run_id, "Weekly")
+    (tmp_path / "20261126 - Weekly.md").mkdir()
+
+    assert controller.save_note(run_id).name == "20261126 - Weekly (2).md"
+
+
+def test_a_name_that_a_hundred_notes_share_is_refused(
+    controller: AppController, tmp_path: Path
+) -> None:
+    controller.set_notes_dir(tmp_path)
+    run_id = _transcribed_run(controller)
+    controller.set_title(run_id, "Weekly")
+    for number in range(1, NOTE_NUMBERS + 1):
+        name = "20261126 - Weekly.md" if number == 1 else f"20261126 - Weekly ({number}).md"
+        (tmp_path / name).write_text("Not a PyScribe note", encoding="utf-8")
+
+    with pytest.raises(InvalidTransitionError, match="holds 99 notes named like"):
+        controller.save_note(run_id)

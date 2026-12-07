@@ -24,7 +24,7 @@ async def test_the_typed_path_is_returned(ask: str) -> None:
 
     def page() -> None:
         async def pick_folder() -> None:
-            answers.append(await TypedPathDialogs().pick_folder(START))
+            answers.append(await TypedPathDialogs().pick_folder(START, "Folder for recordings"))
 
         async def pick_audio() -> None:
             answers.append(await TypedPathDialogs().pick_audio_file())
@@ -94,7 +94,7 @@ async def test_cancelling_the_dialog_gives_no_path() -> None:
 
     def page() -> None:
         async def pick() -> None:
-            answers[:] = [await TypedPathDialogs().pick_folder(START)]
+            answers[:] = [await TypedPathDialogs().pick_folder(START, "Folder for recordings")]
 
         ui.button("Folder", on_click=pick).mark("folder")
 
@@ -133,7 +133,7 @@ async def test_the_native_folder_dialog_starts_in_the_current_folder(
 ) -> None:
     window = _open_window(monkeypatch, ("picked",))
 
-    folder = await NativeDialogs().pick_folder(START)
+    folder = await NativeDialogs().pick_folder(START, "Folder for recordings")
 
     assert folder == Path("picked")
     assert window.calls == [(webview.FileDialog.FOLDER, {"directory": str(START)})]
@@ -153,7 +153,7 @@ async def test_the_native_file_dialog_offers_audio_and_video_files(
 async def test_closing_a_native_dialog_gives_no_path(monkeypatch: pytest.MonkeyPatch) -> None:
     _open_window(monkeypatch, None)
 
-    assert await NativeDialogs().pick_folder(START) is None
+    assert await NativeDialogs().pick_folder(START, "Folder for recordings") is None
     assert await NativeDialogs().pick_audio_file() is None
 
 
@@ -163,7 +163,7 @@ async def test_native_dialogs_explain_when_there_is_no_window(
     monkeypatch.setattr(app.native, "main_window", None)
 
     with pytest.raises(RuntimeError, match="native window is not open"):
-        await NativeDialogs().pick_folder(START)
+        await NativeDialogs().pick_folder(START, "Folder for recordings")
 
 
 @pytest.mark.parametrize("answer", [True, False, None])
@@ -235,7 +235,7 @@ async def test_enter_in_the_path_field_submits_it() -> None:
 
     def page() -> None:
         async def pick() -> None:
-            answers.append(await TypedPathDialogs().pick_folder(START))
+            answers.append(await TypedPathDialogs().pick_folder(START, "Folder for recordings"))
 
         ui.button("Folder", on_click=pick).mark("folder")
 
