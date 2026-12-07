@@ -67,8 +67,17 @@ class FakeBackend:
     seconds does."""
     opening: threading.Event = field(default_factory=threading.Event)
     """Set when an open has begun, so a test knows the call is inside the backend."""
+    slow_list: threading.Event | None = None
+    """Set to an event to make every listing block until the test sets it."""
+    listing: threading.Event = field(default_factory=threading.Event)
+    lists: int = 0
+    """How often the devices were listed."""
 
     def list_devices(self) -> list[AudioDevice]:
+        self.lists += 1
+        if self.slow_list is not None:
+            self.listing.set()
+            assert self.slow_list.wait(10), "the test never let the listing finish"
         if self.list_error is not None:
             raise self.list_error
         return list(self.devices)
@@ -158,10 +167,12 @@ def returns_within(function: Callable[[], object], seconds: float = 2.0) -> bool
 class FakeSummarizer:
     notes: Notes = field(default_factory=lambda: Notes("Plan für Q1", "## Summary\n\nÜbersicht."))
     error: str | None = None
-    calls: list[tuple[str, SummaryModel]] = field(default_factory=list[tuple[str, SummaryModel]])
+    calls: list[tuple[str, SummaryModel, str]] = field(
+        default_factory=list[tuple[str, SummaryModel, str]]
+    )
 
-    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
-        self.calls.append((transcript, model))
+    def summarize(self, transcript: str, model: SummaryModel, *, language: str) -> Notes:
+        self.calls.append((transcript, model, language))
         if self.error is not None:
             raise SummaryError(self.error)
         return self.notes

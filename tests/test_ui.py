@@ -33,7 +33,7 @@ from nicegui.testing.user_simulation import user_simulation
 from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder, RecorderStatus
-from pyscribe.domain.devices import DeviceKind, RecorderState
+from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import describe
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import TITLE_MAX, RunNotes, Summary, SummaryModel
@@ -48,7 +48,7 @@ from pyscribe.storage.instance import FolderLock
 from pyscribe.storage.runs import INFO_FILE, RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.summary.claude_cli import Notes
-from pyscribe.ui.controller import AppController, RunView, Saved, Services
+from pyscribe.ui.controller import LOOK_FIRST_S, AppController, RunView, Saved, Services
 from pyscribe.ui.formatting import format_created, transcript_html
 from pyscribe.ui.page import PAGE_SIZE, Page, device_choices, device_marker
 from pyscribe.ui.theme import BADGES, CSS
@@ -150,6 +150,7 @@ async def _env(tmp_path: Path, play: Play, hub: FakeHub | None = None) -> AsyncI
         stop_summaries=lambda: None,
         hub=(hub or FakeHub()).hub(tmp_path / "models"),
         folder_lock=folder_lock,
+        clock=clock.now,
     )
     controller = AppController(services, settings_store.load())
     controller.refresh_devices()
@@ -931,8 +932,8 @@ class _SlowSummarizer:
         self.release = threading.Event()
         self.calls = 0
 
-    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
-        del transcript, model
+    def summarize(self, transcript: str, model: SummaryModel, *, language: str) -> Notes:
+        del transcript, model, language
         self.calls += 1
         self.started.set()
         assert self.release.wait(timeout=10)
@@ -2951,6 +2952,42 @@ async def test_a_selected_device_that_is_unplugged_is_named(env: Env) -> None:
 
     await env.user.should_see("Selected but not connected: Mic A")
     assert not _button(env, "start").enabled
+
+
+async def _unplug_selected(env: Env, *devices: AudioDevice) -> None:
+    for device in devices:
+        if device.id not in env.controller.selected:
+            env.user.find(marker=device_marker(device.id)).click()
+            await settle()
+        env.backend.devices.remove(device)
+    env.user.find(marker="refresh-devices").click()
+    await _until(lambda: not any(d in env.controller.devices for d in devices))
+
+
+async def test_a_selected_device_that_comes_back_shows_up_without_a_refresh(env: Env) -> None:
+    await _unplug_selected(env, MIC)
+    await env.user.should_see("Selected but not connected: Mic A")
+
+    env.backend.devices.insert(0, MIC)  # plugged in again, or a KVM switch turned back
+    env.clock.advance(LOOK_FIRST_S)
+    await _until(lambda: MIC in env.controller.devices)
+
+    await env.user.should_not_see("Selected but not connected")
+    env.user.find(marker=device_marker(MIC.id))
+    assert _button(env, "start").enabled
+
+
+async def test_the_missing_devices_hint_can_be_hidden_until_another_goes_missing(
+    env: Env,
+) -> None:
+    await _unplug_selected(env, MIC)
+
+    env.user.find(marker="hide-missing-devices").click()
+    await settle()
+    await env.user.should_not_see("Selected but not connected")
+
+    await _unplug_selected(env, SPEAKERS)
+    await env.user.should_see("Selected but not connected: Mic A, Speakers B")
 
 
 async def test_no_devices_found_says_what_to_check(env: Env) -> None:

@@ -1,3 +1,4 @@
+import itertools
 import sys
 import threading
 from collections.abc import Callable, Iterator
@@ -19,6 +20,7 @@ from fakes import (
     frequent_thread_switches,
     make_device,
     read_only_settings,
+    returns_within,
     threads_end,
     wait_until,
 )
@@ -41,7 +43,14 @@ from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_fold
 from pyscribe.storage.runs import RunStore, RunStoreError
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.summary.claude_cli import ClaudeCli, Notes, SummaryError
-from pyscribe.ui.controller import MISSING_TRANSCRIPT, AppController, Saved, Services
+from pyscribe.ui.controller import (
+    LOOK_FIRST_S,
+    LOOK_LONGEST_S,
+    MISSING_TRANSCRIPT,
+    AppController,
+    Saved,
+    Services,
+)
 
 NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
@@ -75,6 +84,7 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
         stop_summaries=lambda: None,
         hub=FakeHub().hub(tmp_path / "models"),
         folder_lock=folder_lock,
+        clock=clock.now,
     )
     controller = AppController(services, settings_store.load())
     controller.refresh_devices()
@@ -94,6 +104,135 @@ def test_unplugged_selected_device_is_skipped_when_recording(controller: AppCont
     assert controller.recorder_status().devices == {MIC.id}
     assert run_id
     controller.stop_recording()
+
+
+def _looks(controller: AppController, clock: FakeClock, seconds: int) -> list[float]:
+    """Ask every second, as the page's tick does, whether to look for missing devices."""
+    looked: list[float] = []
+    for _ in range(seconds):
+        if controller.claim_device_look():
+            looked.append(clock.now())
+        clock.advance(1.0)
+    return looked
+
+
+def test_missing_devices_are_looked_for_ever_more_rarely(
+    controller: AppController, clock: FakeClock
+) -> None:
+    start = clock.now()
+
+    looked = _looks(controller, clock, 120)  # "gone" is selected but not plugged in
+
+    assert looked[0] - start == LOOK_FIRST_S
+    gaps = [later - earlier for earlier, later in itertools.pairwise(looked)]
+    assert gaps == [
+        2 * LOOK_FIRST_S,
+        4 * LOOK_FIRST_S,
+        LOOK_LONGEST_S,
+        LOOK_LONGEST_S,
+        LOOK_LONGEST_S,
+    ]
+
+
+def test_another_device_going_missing_is_looked_for_soon(
+    controller: AppController, clock: FakeClock
+) -> None:
+    _looks(controller, clock, 120)
+    controller.selected.add("input:Example Headset")
+    start = clock.now()
+
+    looked = _looks(controller, clock, 10)
+
+    assert looked[0] - start == LOOK_FIRST_S
+
+
+def test_devices_are_not_looked_for_while_recording(
+    controller: AppController, clock: FakeClock
+) -> None:
+    controller.start_recording()
+
+    assert _looks(controller, clock, 60) == []  # the list must keep the devices it records
+    controller.stop_recording()
+    assert controller.claim_device_look()
+
+
+def test_nothing_is_looked_for_when_every_selected_device_is_plugged_in(
+    controller: AppController, clock: FakeClock
+) -> None:
+    controller.selected.discard("gone")
+
+    assert _looks(controller, clock, 60) == []
+
+
+def _backend(controller: AppController) -> FakeBackend:
+    backend = controller._s.backend
+    assert isinstance(backend, FakeBackend)
+    return backend
+
+
+@pytest.mark.parametrize("listing", ["look_for_devices", "refresh_devices"])
+def test_a_recording_started_while_devices_are_listed_records_what_was_found(
+    controller: AppController, listing: str
+) -> None:
+    backend = _backend(controller)
+    headset = make_device("Example Headset")
+    controller.selected.add(headset.id)
+    backend.devices.append(headset)  # it came back; a look is about to find it
+    backend.slow_list = release = threading.Event()
+
+    with threads_end():
+        look = threading.Thread(target=getattr(controller, listing))
+        look.start()
+        assert backend.listing.wait(WAIT_S)
+        start = threading.Thread(target=controller.start_recording)
+        start.start()
+        try:
+            assert not returns_within(start.join, 0.2)  # it waits for the list being read
+        finally:
+            release.set()
+
+    assert controller.recorder_status().devices == {MIC.id, headset.id}
+    controller.stop_recording()
+
+
+def test_devices_are_not_looked_for_while_a_recording_starts(controller: AppController) -> None:
+    backend = _backend(controller)
+    backend.slow_open = release = threading.Event()
+
+    with threads_end():
+        start = threading.Thread(target=controller.start_recording)
+        start.start()
+        try:
+            assert backend.opening.wait(WAIT_S)
+            lists = backend.lists
+            assert returns_within(controller.look_for_devices)  # skipped, not waited for
+            assert backend.lists == lists
+        finally:
+            release.set()
+
+    controller.stop_recording()
+
+
+def test_a_look_claimed_before_a_recording_started_lists_nothing(
+    controller: AppController,
+) -> None:
+    controller.start_recording()
+    lists = _backend(controller).lists
+
+    controller.look_for_devices()
+
+    assert _backend(controller).lists == lists  # the list keeps the devices being recorded
+    controller.stop_recording()
+
+
+def test_a_device_list_that_cannot_be_read_on_a_look_is_reported_not_raised(
+    controller: AppController,
+) -> None:
+    _backend(controller).list_error = OSError("the host API is restarting")
+
+    controller.look_for_devices()
+
+    assert controller.device_error == "the host API is restarting"
 
 
 def test_unknown_device_is_explained(controller: AppController) -> None:
@@ -325,9 +464,8 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
     controller.set_remote(WORKER, "fixture-token")
     controller.toggle_device(MIC.id)
 
-    restarted = AppController(
-        controller._s, controller._s.settings_store.load()
-    )  # a new session reads the same settings file
+    # A new session reads the same settings file.
+    restarted = AppController(controller._s, controller._s.settings_store.load())
 
     assert restarted.settings == controller.settings
     assert restarted.save_dir == (tmp_path / "Aufnahmen").resolve()
@@ -403,9 +541,10 @@ def test_a_summary_is_saved_and_names_the_entry(controller: AppController) -> No
 
     notes = controller.summarize(run_id)
 
-    [(text, model)] = _summarizer(controller).calls
+    [(text, model, language)] = _summarizer(controller).calls
     assert text == "[00:00:00] Speaker 1: Hallo zusammen\n[00:00:02] Speaker 2: Grüezi\n"
     assert model == "haiku"
+    assert language == "German"  # the language the meeting was transcribed in, by name
     [view] = controller.runs()
     assert view.notes == notes
     assert view.notes.title == "Plan für Q1"
@@ -471,8 +610,8 @@ class _Reentrant:
         self.calls = 0
         self.refusal = ""
 
-    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
-        del transcript, model
+    def summarize(self, transcript: str, model: SummaryModel, *, language: str) -> Notes:
+        del transcript, model, language
         self.calls += 1
         if self.calls == 1:
             try:
@@ -954,8 +1093,8 @@ class _SwitchingFolder:
         self.controller, self.target = controller, target
         self.refusal = ""
 
-    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
-        del transcript, model
+    def summarize(self, transcript: str, model: SummaryModel, *, language: str) -> Notes:
+        del transcript, model, language
         try:
             self.controller.set_save_dir(self.target)
         except InvalidTransitionError as error:

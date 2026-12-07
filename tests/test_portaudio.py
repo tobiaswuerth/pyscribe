@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from fake_audio_libs import (
+    STEREO,
     FakeSoundDeviceWorld,
     PortAudioError,
     assert_unplugged_device_is_refused,
@@ -90,8 +91,7 @@ def test_a_stream_delivers_mono_blocks_stamped_by_the_clock(
         backend.list_devices()[1], lambda block, t: blocks.append((block.tolist(), t))
     )
     native = world.streams[0]
-    stereo = np.array([[0.5, 0.5], [0.25, 0.25]], dtype=np.float32)
-    native.callback(stereo, 2, None, None)
+    native.callback(STEREO, 2, None, None)
 
     assert blocks == [([0.5, 0.25], clock.now())]
     assert native.kwargs == {

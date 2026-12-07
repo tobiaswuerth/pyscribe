@@ -128,6 +128,8 @@ class Page:
         self._error_reported: str | None = None
         self._silent_reported: frozenset[str] = frozenset()
         self._notice_reported: str | None = None
+        self._missing_hidden: tuple[str, ...] = ()
+        """The missing devices whose hint the user closed; it shows again once that changes."""
         self._confirmed: Callable[[], None] | None = None
         self._busy = asyncio.Lock()
         """Held while a slow recorder call runs off the event loop; the buttons wait for it."""
@@ -301,11 +303,19 @@ class Page:
         self.rows.clear()
         if self.c.device_error:
             ui.label(self.device_problem()).classes("text-sm ps-error").mark("device-error")
-        missing = self.c.missing_devices()
-        if missing:
-            ui.label("Selected but not connected: " + ", ".join(missing)).classes(
-                "text-sm ps-muted"
-            ).mark("missing-devices")
+        missing = tuple(self.c.missing_devices())
+        if missing != self._missing_hidden:
+            self._missing_hidden = ()
+        if missing and not self._missing_hidden:
+            with ui.row().classes("items-center w-full no-wrap gap-1"):
+                ui.label("Selected but not connected: " + ", ".join(missing)).classes(
+                    "text-sm ps-muted flex-1 min-w-0"
+                ).mark("missing-devices")
+                ui.button(icon="close", on_click=partial(self.hide_missing, missing)).props(
+                    'flat round dense size=xs aria-label="Hide this hint"'
+                ).mark("hide-missing-devices").tooltip(
+                    "Hide this hint; it shows again when another device goes missing"
+                )
         for kind, title, icon in (
             (DeviceKind.INPUT, "Microphones", "mic"),
             (DeviceKind.OUTPUT, "Speakers (system audio)", "volume_up"),
@@ -323,6 +333,10 @@ class Page:
                     ui.label(NO_DEVICES).classes("text-sm ps-muted")
                 for device in devices:
                     self.device_row(device, status, icon)
+
+    def hide_missing(self, missing: tuple[str, ...]) -> None:
+        self._missing_hidden = missing
+        self.sources.refresh()
 
     def device_problem(self) -> str:
         return f"The audio devices could not be listed: {self.c.device_error}"
@@ -1137,6 +1151,8 @@ class Page:
         await self.tick()
 
     async def tick(self) -> None:
+        if self.c.claim_device_look():
+            await self.look_for_devices()
         status = self.c.recorder_status()
         recorder_key = self.recorder_key(status)
         recorder_changed = recorder_key != self._recorder_key
@@ -1166,6 +1182,13 @@ class Page:
             if badge is not None and current.state is JobState.RUNNING:
                 badge.set_text(running_text(current.progress))
 
+    async def look_for_devices(self) -> None:
+        """List the devices again to find selected ones that are missing, without a word.
+
+        A list that cannot be read says so in the devices pane, which every window redraws.
+        """
+        await run.io_bound(self.c.look_for_devices)
+
     def recorder_key(self, status: RecorderStatus) -> tuple[object, ...]:
         return (
             status.state,
@@ -1174,6 +1197,8 @@ class Page:
             status.error,
             frozenset(self.c.selected),
             status.run_id,
+            tuple(self.c.devices),  # listed again by another window or by a look
+            self.c.device_error,
         )
 
     def jobs_key(self, statuses: dict[str, JobStatus]) -> tuple[object, ...]:

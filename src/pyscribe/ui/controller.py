@@ -1,8 +1,9 @@
 """Everything the UI can do, without any UI toolkit, so it is testable on its own."""
 
 import threading
+import time
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -56,6 +57,10 @@ from pyscribe.ui.formatting import format_created
 
 WORD_SLACK = 40
 """The longest end of a title that is dropped to avoid cutting a word in two."""
+LOOK_FIRST_S = 4.0
+LOOK_LONGEST_S = 30.0
+"""Selected devices that are not plugged in are looked for after LOOK_FIRST_S, then twice as long
+after each look that does not find them, up to this: a look reopens every meter."""
 MISSING_TRANSCRIPT = "The transcript file is missing or unreadable."
 NEEDS_WORKER_URL = "Enter the worker's URL under Settings, or transcribe on this PC."
 MOVING = "The save folder is being changed; try again in a moment."
@@ -73,7 +78,7 @@ def _fit(title: str) -> str:
 
 
 class Summarizer(Protocol):
-    def summarize(self, transcript: str, model: SummaryModel) -> Notes: ...
+    def summarize(self, transcript: str, model: SummaryModel, *, language: str) -> Notes: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +97,8 @@ class Services:
     """Holds the save folder, so that no other PyScribe records into it."""
     local_runner: Callable[[], Runner] = LocalRunner
     hub: HuggingFace = field(default_factory=HuggingFace)
+    clock: Callable[[], float] = time.monotonic
+    """Seconds for timing what the controller does on its own, such as looking for devices."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,10 +169,37 @@ class AppController:
         """The save folder is being changed: no work on the recordings may start meanwhile."""
         self.revision = 0
         """Counts the changes to recordings made through this controller, for every window."""
+        self._looking_for: frozenset[str] = frozenset()
+        """The selected devices that were missing when last asked; looked for until found."""
+        self._look_wait = LOOK_FIRST_S
+        self._next_look = 0.0
+        self._listing = threading.Lock()
+        """Held while the devices are listed or a recording starts with them, so a recording
+        never starts from a list that is being replaced."""
 
     # Devices -----------------------------------------------------------------------------------
 
     def refresh_devices(self) -> None:
+        with self._listing:
+            self._list_devices()
+
+    def look_for_devices(self) -> None:
+        """List the devices again for a look that `claim_device_look` granted.
+
+        Skipped while a listing or the start of a recording is under way, or once a recording
+        started: the list must keep the devices it holds. A list that cannot be read is reported
+        as `device_error`, which the devices pane shows.
+        """
+        if not self._listing.acquire(blocking=False):
+            return
+        try:
+            if self._s.recorder.status().state is RecorderState.IDLE:
+                with suppress(OSError):
+                    self._list_devices()
+        finally:
+            self._listing.release()
+
+    def _list_devices(self) -> None:
         # The audio API only sees newly plugged devices once every stream is closed.
         self._s.monitor.close()
         try:
@@ -194,8 +228,31 @@ class AppController:
 
     def missing_devices(self) -> list[str]:
         """Name the selected devices that are not plugged in, so a grey Record button says why."""
-        known = {d.id for d in self.devices}
-        return sorted(device_id.split(":", 1)[-1] for device_id in self.selected - known)
+        return sorted(device_id.split(":", 1)[-1] for device_id in self._missing_ids())
+
+    def _missing_ids(self) -> frozenset[str]:
+        return frozenset(self.selected - {d.id for d in self.devices})
+
+    def claim_device_look(self) -> bool:
+        """Say whether to list the devices again now, to find selected ones that are missing.
+
+        So a device that comes back (plugged in again, a KVM switch turned back) shows up without
+        Refresh. Not while recording: the list must keep the devices the recording holds. A True
+        claims the look, so of several windows asking only one lists the devices.
+        """
+        now = self._s.clock()
+        missing = self._missing_ids()
+        with self._lock:
+            if missing != self._looking_for:
+                self._looking_for, self._look_wait = missing, LOOK_FIRST_S
+                self._next_look = now + LOOK_FIRST_S
+            if not missing or now < self._next_look:
+                return False
+            if self._s.recorder.status().state is not RecorderState.IDLE:
+                return False
+            self._look_wait = min(2 * self._look_wait, LOOK_LONGEST_S)
+            self._next_look = now + self._look_wait
+            return True
 
     def toggle_device(self, device_id: str) -> None:
         device = next((d for d in self.devices if d.id == device_id), None)
@@ -229,12 +286,13 @@ class AppController:
         return [d for d in self.devices if d.id in self.selected]
 
     def start_recording(self) -> str:
-        devices = self.recordable_devices()
-        if not devices:
-            msg = "Select at least one microphone or speaker to record."
-            raise ValueError(msg)
-        with self._work():  # the recorder reports the recording only once its devices are open
-            return self._s.recorder.start(devices)
+        with self._listing:  # after a listing under way: a device it finds is recorded too
+            devices = self.recordable_devices()
+            if not devices:
+                msg = "Select at least one microphone or speaker to record."
+                raise ValueError(msg)
+            with self._work():  # the recorder reports the recording once its devices are open
+                return self._s.recorder.start(devices)
 
     def pause_or_resume(self) -> None:
         if self._s.recorder.status().state is RecorderState.PAUSED:
@@ -508,7 +566,11 @@ class AppController:
             self._load_notes(run_id)  # a notes file that cannot be read would lose the summary
             with self._summary_slot(run_id):
                 model = self.summary_model
-                written = self._s.summarizer.summarize(format_transcript(transcript), model)
+                written = self._s.summarizer.summarize(
+                    format_transcript(transcript),
+                    model,
+                    language=LANGUAGES.get(transcript.language, transcript.language),
+                )
                 # Read now: the title may have changed meanwhile.
                 notes = self._load_notes(run_id)
                 summary = Summary(markdown=written.markdown, model=model, created=self._s.now())
