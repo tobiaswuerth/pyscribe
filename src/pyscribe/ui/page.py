@@ -8,13 +8,15 @@ import asyncio
 import logging
 import re
 import sys
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
+from pathlib import Path
 from typing import Literal
 
 from nicegui import run, ui
-from nicegui.events import ValueChangeEventArguments
+from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 from pydantic import ValidationError
 
 from pyscribe.audio.recorder import RecorderStatus
@@ -31,7 +33,15 @@ from pyscribe.jobs.remote import RemoteError
 from pyscribe.storage.runs import RunStoreError
 from pyscribe.storage.settings import Backend, SettingsError
 from pyscribe.summary.claude_cli import SummaryError
-from pyscribe.ui.controller import MISSING_TRANSCRIPT, AppController, RunDetails, RunView, Saved
+from pyscribe.ui.controller import (
+    MISSING_TRANSCRIPT,
+    AppController,
+    NoteExistsError,
+    Outcome,
+    RunDetails,
+    RunView,
+    Saved,
+)
 from pyscribe.ui.formatting import (
     count_label,
     format_bytes,
@@ -50,8 +60,6 @@ LTR_MARK = "\u200e"
 LEFT_DRAWER_FROM_PX = 1100
 RIGHT_DRAWER_FROM_PX = 700
 """Window widths from which a drawer sits beside the middle; below, its header icon opens it."""
-PAGE_SIZE = 12
-"""Recordings listed before 'Show older'."""
 USER_ERRORS = (
     ValueError,
     OSError,
@@ -77,6 +85,8 @@ NO_DEVICES = (
     "Privacy & Security, Microphone and System Audio Recording."
 )
 LISTING_FAILED = "The recordings could not be listed. Check the folder, then press Reload."
+CLICK_KEYS = ("ctrlKey", "metaKey", "shiftKey")
+"""Modifier keys of a click in the list: Ctrl (Cmd on a Mac) adds or removes, Shift a range."""
 UNSAVED_WORKER = "The worker URL and token are not saved yet. Open Settings and press Save."
 Kind = Literal["positive", "negative", "warning", "info"]
 
@@ -111,7 +121,12 @@ class Page:
         self.replacing_token = False
         """The user asked to replace the stored Hugging Face token."""
         self.title: TitleEdit | None = None
-        self.shown_count = PAGE_SIZE
+        self.marked: list[str] = []
+        """The recordings selected in the list; with more than one, the middle offers actions on
+        all of them instead of showing one."""
+        self.anchor: str | None = None
+        """Where a Shift-click range starts: the recording clicked last without Shift."""
+        self.show_archived = False
         self.query = ""
         self.summarizing: set[str] = set()
         self.remote_pending = False
@@ -130,7 +145,7 @@ class Page:
         self._notice_reported: str | None = None
         self._missing_hidden: tuple[str, ...] = ()
         """The missing devices whose hint the user closed; it shows again once that changes."""
-        self._confirmed: Callable[[], None] | None = None
+        self._confirmed: Callable[[], Awaitable[None]] | None = None
         self._busy = asyncio.Lock()
         """Held while a slow recorder call runs off the event loop; the buttons wait for it."""
 
@@ -140,7 +155,10 @@ class Page:
         ui.add_css(CSS)
         self.client = ui.context.client
         self.show_list(await self.read_runs())
-        self.selected = self.views[0].id if self.views else None
+        listed = self.listed()
+        if listed:
+            self.selected = self.anchor = listed[0].id
+            self.marked = [listed[0].id]
         self.shown = self.read_selected()
         with (
             ui.left_drawer(bordered=True)
@@ -250,29 +268,51 @@ class Page:
                 "text-sm ps-muted p-2"
             )
             return
-        needle = self.query.casefold()
-        matches = [v for v in self.views if needle in self.searchable(v)]
-        if not matches:
-            ui.label("No recording matches.").classes("text-sm ps-muted p-2")
-        for view in matches[: self.shown_count]:
-            self.run_item(view)
-        hidden = len(matches) - self.shown_count
-        if hidden > 0:
-            ui.button(f"Show {min(hidden, PAGE_SIZE)} older", on_click=self.show_more).props(
-                "flat dense no-caps"
-            ).classes("w-full").mark("show-more")
+        matches = self.matches()
+        active = [v for v in matches if not v.archived]
+        archived = [v for v in matches if v.archived]
+        if not active and not (archived and self.show_archived):
+            empty = "No recording matches." if self.query else "Every recording is archived."
+            ui.label(empty).classes("text-sm ps-muted p-2")
+        if active:
+            with self.listbox("Recordings"):
+                for view in active:
+                    self.run_item(view)
+        if not archived:
+            return
+        ui.button(
+            "Hide archived"
+            if self.show_archived
+            else f"Show {count_label(len(archived), 'archived recording')}",
+            icon="inventory_2",
+            on_click=self.toggle_archived,
+        ).props("flat dense no-caps").classes("w-full ps-muted").mark("show-archived")
+        if self.show_archived:
+            with self.listbox("Archived recordings"):
+                for view in archived:
+                    self.run_item(view)
+
+    @staticmethod
+    def listbox(name: str) -> ui.column:
+        return (
+            ui.column()
+            .classes("w-full gap-1 no-wrap")
+            .props(f'role=listbox aria-multiselectable=true aria-label="{name}"')
+        )
 
     def run_item(self, view: RunView) -> None:
         text = status_text(view.info, view.status, recording=view.recording)
         item = ui.element("div").classes("run-item").mark(f"run:{view.id}")
-        self.operable(item, partial(self.select, view.id), role="button")
-        self.mark_selected(item, selected=view.id == self.selected)
+        self.operable(item, partial(self.pick, view.id), role="option", keys=CLICK_KEYS)
+        self.mark_selected(item, selected=view.id in self.marked)
         self.items[view.id] = item
         with item, ui.row().classes("items-center no-wrap gap-2 w-full"):
             with ui.column().classes("gap-0 min-w-0 flex-1"):
                 label = ui.label(view.title).classes("run-title ellipsis w-full")
                 label.props["title"] = view.title  # the browser's own tip, for a cut-off title
                 ui.label(self.when(view)).classes("text-xs ps-muted")
+                if (counts := self.counts(view)) is not None:
+                    ui.label(counts).classes("text-xs ps-muted").mark(f"counts:{view.id}")
             self.badges[view.id] = (
                 ui.badge(text, color=None)
                 .props("rounded")
@@ -383,12 +423,21 @@ class Page:
                 )
 
     @staticmethod
-    def operable(element: ui.element, action: Callable[[], object], *, role: str) -> None:
-        """Make a plain element a control: focusable, with a role, operable by Enter or Space."""
+    def operable(
+        element: ui.element,
+        action: Callable[..., object],
+        *,
+        role: str,
+        keys: Sequence[str] | None = None,
+    ) -> None:
+        """Make a plain element a control: focusable, with a role, operable by Enter or Space.
+
+        With `keys`, the action is told which of those modifier keys were held.
+        """
         element.props(f"role={role} tabindex=0")
-        element.on("click", action)
-        element.on("keydown.enter", action)
-        element.on("keydown.space.prevent", action)
+        element.on("click", action, args=keys)
+        element.on("keydown.enter", action, args=keys)
+        element.on("keydown.space.prevent", action, args=keys)
 
     # Selected recording (middle) ---------------------------------------------------------------
 
@@ -396,7 +445,7 @@ class Page:
     def title_field(self) -> None:
         view = self.shown
         self.title = None
-        if view is None:
+        if view is None or self.several():
             return
         saved = view.notes.title or ""
         field = (
@@ -414,6 +463,9 @@ class Page:
     @ui.refreshable_method
     def detail(self) -> None:
         self.progress = None
+        if self.several():
+            self.bulk()
+            return
         view = self.shown
         if view is None:
             self.welcome()
@@ -489,6 +541,7 @@ class Page:
                 if view.info is not None:
                     self.run_actions(view, transcribed=transcribed, state=state)
                 ui.space()
+                self.archive_button(view)
                 self.delete_buttons(view, transcribed=transcribed)
 
     def run_actions(self, view: RunView, *, transcribed: bool, state: JobState | None) -> None:
@@ -511,13 +564,43 @@ class Page:
                 on_click=lambda r=view.id: self.copy_transcript(r),
             ).props("flat no-caps").mark(f"copy:{view.id}")
         if transcribed or view.notes.summary is not None:
-            ui.button(
+            self.markdown_button(view.id)
+
+    def markdown_button(self, run_id: str) -> None:
+        """Copy the note, or from the arrow save it as a file in the notes folder."""
+        folder = self.c.notes_dir
+        with (
+            ui.dropdown_button(
                 "Copy Markdown",
                 icon="description",
-                on_click=lambda r=view.id: self.copy_markdown(r),
-            ).props("flat no-caps").mark(f"copy-md:{view.id}").tooltip(
-                "Title, summary and transcript as a Markdown note, e.g. for Obsidian"
+                split=True,
+                on_click=lambda: self.copy_markdown(run_id),
             )
+            .props("flat no-caps")
+            .mark(f"copy-md:{run_id}")
+            .tooltip("Title, summary and transcript as a Markdown note, e.g. for Obsidian")
+        ):
+            where = f" in {folder.name or folder}" if folder is not None else "..."
+            ui.item(f"Save as a file{where}", on_click=lambda: self.save_note(run_id)).mark(
+                f"save-md:{run_id}"
+            )
+            if folder is not None:
+                ui.item("Choose another notes folder...", on_click=self.choose_notes_dir).mark(
+                    f"notes-dir:{run_id}"
+                )
+
+    def archive_button(self, view: RunView) -> None:
+        archived = view.archived
+        ui.button(
+            "Unarchive" if archived else "Archive",
+            icon="unarchive" if archived else "archive",
+            color=None,
+            on_click=lambda: self.archive([view.id], archived=not archived),
+        ).props("flat no-caps").classes("ps-muted").mark(f"archive:{view.id}").tooltip(
+            "Back into the list"
+            if archived
+            else "Out of the list; 'Show archived' at the end of the list shows it again"
+        )
 
     def delete_buttons(self, view: RunView, *, transcribed: bool) -> None:
         run_id, title = view.id, view.title
@@ -590,6 +673,131 @@ class Page:
             ui.html(transcript_html(details.transcript)).classes("transcript w-full").mark(
                 f"text:{run_id}"
             )
+
+    # Several recordings selected (middle) ------------------------------------------------------
+
+    def bulk(self) -> None:
+        views = self.marked_views()
+        with ui.column().classes("w-full gap-3 pt-2").mark("bulk"):
+            with ui.row().classes("items-center w-full no-wrap"):
+                ui.label(f"{count_label(len(views), 'recording')} selected").classes(
+                    "text-xl font-semibold"
+                ).mark("bulk-count")
+                ui.space()
+                ui.button("Clear selection", icon="close", on_click=self.clear_marks).props(
+                    "flat no-caps"
+                ).mark("bulk-clear")
+            ui.label(
+                "Ctrl-click (Cmd-click on a Mac) adds or removes a recording, Shift-click selects "
+                "a range. Each action is done to the recordings it suits; its number says how many."
+            ).classes("text-sm ps-muted")
+            with ui.row().classes("w-full items-center gap-2"):
+                self.bulk_button("Transcribe", "subtitles", _transcribable, self.transcribe_marked)
+                self.bulk_button("Summarize", "auto_awesome", _summarizable, self.summarize_marked)
+                self.bulk_button("Save notes", "description", _notable, self.save_marked_notes)
+                self.bulk_button("Archive", "archive", _archivable, self.archive_marked)
+                if any(v.archived for v in views):
+                    self.bulk_button("Unarchive", "unarchive", _archived, self.unarchive_marked)
+                ui.space()
+                self.bulk_button(
+                    "Delete audio", "music_off", _audio_deletable, self.delete_marked_audio
+                )
+                self.bulk_button("Delete", "delete", _deletable, self.delete_marked)
+
+    def bulk_button(
+        self,
+        label: str,
+        icon: str,
+        suits: Callable[[RunView], bool],
+        action: Callable[[list[str]], object],
+    ) -> None:
+        count = sum(suits(view) for view in self.marked_views())
+        key = label.lower().replace(" ", "-")
+        ui.button(
+            f"{label} ({count})",
+            icon=icon,
+            on_click=lambda: action([v.id for v in self.marked_views() if suits(v)]),
+        ).props("outline no-caps").mark(f"bulk-{key}").set_enabled(count > 0)
+
+    async def transcribe_marked(self, run_ids: list[str]) -> None:
+        await self.apply(lambda: self.c.transcribe_all(run_ids), "Queued {} for transcription.")
+
+    async def archive_marked(self, run_ids: list[str]) -> None:
+        await self.archive(run_ids, archived=True)
+
+    async def unarchive_marked(self, run_ids: list[str]) -> None:
+        await self.archive(run_ids, archived=False)
+
+    async def archive(self, run_ids: list[str], *, archived: bool) -> None:
+        await self.apply(
+            lambda: self.c.set_archived(run_ids, archived=archived),
+            "Archived {}." if archived else "Took {} out of the archive.",
+        )
+
+    async def save_marked_notes(self, run_ids: list[str]) -> None:
+        if self.c.notes_dir is None and not await self.choose_notes_dir():
+            return
+        await self.apply(
+            lambda: self.c.save_notes(run_ids), f"Saved the notes of {{}} in {self.c.notes_dir}."
+        )
+
+    def delete_marked_audio(self, run_ids: list[str]) -> None:
+        self.ask(
+            f"Delete the audio files of {count_label(len(run_ids), 'recording')}? Their "
+            "transcripts stay, but they cannot be transcribed again. This cannot be undone.",
+            lambda: self.c.delete_audio_of(run_ids),
+            then=lambda outcome: self.report(outcome, "Deleted the audio of {}."),
+        )
+
+    def delete_marked(self, run_ids: list[str]) -> None:
+        self.ask(
+            f"Delete {count_label(len(run_ids), 'recording')} with their audio and transcripts? "
+            "This cannot be undone.",
+            lambda: self.c.delete_runs(run_ids),
+            then=lambda outcome: self.report(outcome, "Deleted {}."),
+        )
+
+    async def summarize_marked(self, run_ids: list[str]) -> None:
+        """Summarize one recording after another; the first failure stops the rest.
+
+        A failure such as a Claude that is not logged in would fail every one of them alike.
+        """
+        waiting = [run_id for run_id in run_ids if run_id not in self.summarizing]
+        self.summarizing.update(waiting)
+        self.detail.refresh()
+        done = 0
+        try:
+            for run_id in waiting:
+                await run.io_bound(self.c.summarize, run_id)
+                done += 1
+                self.summarizing.discard(run_id)
+                await self.refresh_runs()
+        except USER_ERRORS as error:
+            self.fail(error, persistent=True, before=f"Summarized {done} of {len(waiting)}: ")
+        else:
+            self.notify(f"Summarized {count_label(done, 'recording')}.", kind="positive")
+        finally:
+            self.summarizing.difference_update(waiting)
+            self.detail.refresh()
+        await self.refresh_runs()
+
+    async def apply(self, action: Callable[[], Outcome], done: str) -> None:
+        """Run an action on several recordings off the event loop, and say what it did."""
+        outcome = await self.offload(action)
+        if outcome is not None:
+            self.report(outcome, done)
+        await self.refresh_runs()
+
+    def report(self, outcome: Outcome, done: str) -> None:
+        """Say what an action on several did (`done` holds a {} for the count) and skipped."""
+        parts = [done.format(count_label(len(outcome.done), "recording"))] if outcome.done else []
+        reasons = Counter(reason for _, reason in outcome.skipped)
+        parts += [f"{count_label(n, 'recording')} skipped: {why}" for why, n in reasons.items()]
+        text = " ".join(parts) or "Nothing to do: the selected recordings changed meanwhile."
+        if outcome.skipped:
+            self.notify(text, kind="warning", timeout=0, close_button="OK")
+        else:
+            self.notify(text, kind="positive")
 
     # Settings ----------------------------------------------------------------------------------
 
@@ -680,6 +888,19 @@ class Page:
         ui.label(
             "Summaries run through your Claude Code login (the 'claude' command); the transcript "
             "is sent to Claude."
+        ).classes("text-xs ps-muted")
+        ui.label("Notes").classes("ps-section pt-2")
+        folder = self.c.notes_dir
+        with ui.row().classes("w-full items-center no-wrap gap-2"):
+            ui.label(str(folder) if folder else "No folder chosen yet").classes(
+                "text-sm ellipsis min-w-0 flex-1"
+            ).mark("notes-dir-shown")
+            ui.button("Change" if folder else "Choose", on_click=self.choose_notes_dir).props(
+                "flat dense no-caps"
+            ).mark("notes-dir")
+        ui.label(
+            "'Save as a file' (the arrow beside Copy Markdown) saves a recording's note here as "
+            "'YYYYMMDD - title.md', for example into an Obsidian vault."
         ).classes("text-xs ps-muted")
 
     def speaker_setup(self) -> None:
@@ -795,17 +1016,31 @@ class Page:
                     .mark("confirm")
                 )
 
-    def ask(self, question: str, action: Callable[[], None], *, label: str = "Delete") -> None:
-        self._confirmed = action
+    def ask[T](
+        self,
+        question: str,
+        action: Callable[[], T],
+        *,
+        label: str = "Delete",
+        then: Callable[[T], None] | None = None,
+    ) -> None:
+        """Do the action once the user confirms it; `then` gets what the action returned."""
+
+        async def confirmed() -> None:
+            result = await self.offload(action)
+            if result is not None and then is not None:
+                then(result)
+
+        self._confirmed = confirmed
         self.confirm_text.set_text(question)
         self.confirm_button.set_text(label)
         self.confirm_dialog.open()
 
     async def confirm(self) -> None:
         self.confirm_dialog.close()
-        action, self._confirmed = self._confirmed, None
-        if action is not None:
-            await self.offload(action)
+        confirmed, self._confirmed = self._confirmed, None
+        if confirmed is not None:
+            await confirmed()
         await self.refresh_recorder()
 
     # Text --------------------------------------------------------------------------------------
@@ -825,6 +1060,14 @@ class Page:
         if view.recording is None:  # a running recording's length is the header clock
             parts.append(format_duration(view.info.duration_s))
         return " · ".join(parts) or "In progress"
+
+    @staticmethod
+    def counts(view: RunView) -> str | None:
+        """Words and speakers of the saved transcript, as its status keeps them; None without."""
+        counts = view.status.counts if view.status else None
+        if counts is None:
+            return None
+        return f"{count_label(counts.words, 'word')} · {count_label(counts.speakers, 'speaker')}"
 
     @staticmethod
     def meta(view: RunView) -> str:
@@ -868,13 +1111,13 @@ class Page:
             self.fail(error)
             return None
 
-    def fail(self, error: Exception, *, persistent: bool = False) -> None:
+    def fail(self, error: Exception, *, persistent: bool = False, before: str = "") -> None:
         """Tell the user what went wrong, and keep the traceback in the log for a bug report."""
         logger.warning("Action failed: %s", error, exc_info=error)
         if persistent:
-            self.notify(str(error), kind="negative", timeout=0, close_button="OK")
+            self.notify(f"{before}{error}", kind="negative", timeout=0, close_button="OK")
         else:
-            self.notify(str(error), kind="negative", timeout=8000)
+            self.notify(f"{before}{error}", kind="negative", timeout=8000)
 
     def ok(self, action: Callable[[], object]) -> bool:
         """Run a user action that returns nothing; say whether it worked."""
@@ -896,15 +1139,67 @@ class Page:
         self.choose(run_id)
         self.show_run(force=True)
 
-    def choose(self, run_id: str) -> None:
-        """Mark a recording as selected; the list is not rebuilt, so it keeps its scroll."""
+    def pick(self, run_id: str, event: GenericEventArguments) -> None:
+        """Select as a click in the list does.
+
+        A plain click selects that recording alone; with Ctrl (Cmd on a Mac) it adds or removes
+        it; with Shift it selects the range from the recording clicked before.
+        """
+        keys = event.args if isinstance(event.args, dict) else {}
+        if keys.get("shiftKey"):
+            self.mark_range(run_id)
+        elif keys.get("ctrlKey") or keys.get("metaKey"):
+            self.toggle_mark(run_id)
+        else:
+            self.select(run_id)
+
+    def toggle_mark(self, run_id: str) -> None:
+        before = list(self.marked)
+        if run_id not in self.marked:
+            self.marked.append(run_id)
+        elif self.several():  # the last one stays selected
+            self.marked.remove(run_id)
+        self.anchor = run_id
+        self.show_marks(before)
+
+    def mark_range(self, run_id: str) -> None:
+        listed = [view.id for view in self.listed()]
+        if self.anchor not in listed:  # archived and hidden, or out of the search, since
+            self.select(run_id)
+            return
+        first, last = sorted((listed.index(self.anchor), listed.index(run_id)))
+        before, self.marked = self.marked, listed[first : last + 1]
+        self.show_marks(before)
+
+    def show_marks(self, before: list[str]) -> None:
+        """Mark the entries that changed; show the one recording selected, or actions on several."""
+        self.paint_marks(before)
+        if not self.several():
+            self.select(self.marked[0])
+            return
         if self.title is not None:
             self.rename(self.title)  # what is typed belongs to the recording being left
-        for key, selected in ((self.selected, False), (run_id, True)):
-            item = self.items.get(key or "")
+        self.show_run(force=True)
+
+    def clear_marks(self) -> None:
+        """Keep the recording clicked last selected, or else the first one."""
+        self.select(self.anchor if self.anchor in self.marked else self.marked[0])
+
+    def choose(self, run_id: str) -> None:
+        """Select one recording; the list is not rebuilt, so it keeps its scroll."""
+        if self.title is not None:
+            self.rename(self.title)  # what is typed belongs to the recording being left
+        before = self.marked
+        self.selected = self.anchor = run_id
+        self.marked = [run_id]
+        self.paint_marks(before)
+
+    def paint_marks(self, before: list[str]) -> None:
+        """Mark the entries whose selection changed; the others keep how they look."""
+        for run_id in set(before) ^ set(self.marked):
+            item = self.items.get(run_id)
             if item is not None:
-                self.mark_selected(item, selected=selected)
-        self.selected = run_id
+                self.mark_selected(item, selected=run_id in self.marked)
 
     @staticmethod
     def mark_selected(item: ui.element, *, selected: bool) -> None:
@@ -912,16 +1207,40 @@ class Page:
             item.classes(add="selected")
         else:
             item.classes(remove="selected")
-        item.props(f"aria-current={str(selected).lower()}")
+        item.props(f"aria-selected={str(selected).lower()}")
+
+    def several(self) -> bool:
+        return len(self.marked) > 1
+
+    def matches(self) -> list[RunView]:
+        needle = self.query.casefold()
+        return [view for view in self.views if needle in self.searchable(view)]
+
+    def listed(self) -> list[RunView]:
+        """Return the recordings the list shows, in its order: archived ones last, when shown."""
+        matches = self.matches()
+        archived = [view for view in matches if view.archived] if self.show_archived else []
+        return [view for view in matches if not view.archived] + archived
+
+    def marked_views(self) -> list[RunView]:
+        """Return the selected recordings the list shows: what an action on several acts on."""
+        return [view for view in self.listed() if view.id in self.marked]
 
     def search(self, query: str) -> None:
         self.query = query.strip()
-        self.shown_count = PAGE_SIZE
-        self.run_list.refresh()
+        self.relist()
 
-    def show_more(self) -> None:
-        self.shown_count += PAGE_SIZE
+    def toggle_archived(self) -> None:
+        self.show_archived = not self.show_archived
+        self.relist()
+
+    def relist(self) -> None:
+        """Redraw the list, keeping selected what it still shows (see `keep_selection`)."""
+        several = self.several()
+        self.keep_selection(self.listed())
         self.run_list.refresh()
+        if several:
+            self.show_run(force=True)
 
     async def read_runs(self) -> list[RunView] | None:
         """List the recordings off the event loop, which a big folder would block; None on error."""
@@ -949,25 +1268,45 @@ class Page:
         views = await self.read_runs()
         if ticket != self._reloads:  # a newer read is on its way; this one may be out of date
             return
-        self.keep_selection(views)
+        before = self.listed()
         self.show_list(views)
+        self.keep_selection(before)
         self.run_list.refresh()
         self.show_run()
 
-    def keep_selection(self, views: list[RunView] | None) -> None:
-        """If the selected recording is gone, select the next older one, else the newer one."""
-        if views is None or self.selected is None or any(v.id == self.selected for v in views):
+    def keep_selection(self, before: list[RunView]) -> None:
+        """Keep what is selected as far as the new list allows.
+
+        Several recordings stay selected as long as the list shows them. One recording stays
+        shown until it is deleted, even where the list leaves it out (archived, or not found by
+        the search); then the next older listed one is shown, else the newer one.
+        """
+        if self.listing_failed:
             return
-        old = next((n for n, v in enumerate(self.views) if v.id == self.selected), 0)
-        if views:
-            self.choose(views[min(old, len(views) - 1)].id)
+        listed = self.listed()
+        if self.several():
+            shown = {view.id for view in listed}
+            self.marked = [run_id for run_id in self.marked if run_id in shown]
+            if self.several():
+                return
+        current = self.marked[0] if self.marked else self.selected
+        if current is not None and any(view.id == current for view in self.views):
+            self.selected, self.marked = current, [current]
+            return
+        old = next((n for n, view in enumerate(before) if view.id == current), 0)
+        if listed:
+            self.choose(listed[min(old, len(listed) - 1)].id)
         else:
-            self.selected = None
+            self.selected, self.marked = None, []
 
     def show_run(self, *, force: bool = False) -> None:
-        """Redraw the selected recording; a title field in use keeps its text and focus."""
+        """Redraw the selected recording; a title field in use keeps its text and focus.
+
+        With several selected, their actions are redrawn, for the states the list now shows.
+        """
         view = self.read_selected()
-        if view is not None and view == self.shown and not force:  # nothing shown: the welcome
+        unchanged = view is not None and view == self.shown  # nothing shown: the welcome
+        if unchanged and not force and not self.several():
             return
         self.shown = view
         edit = self.title
@@ -1114,8 +1453,40 @@ class Page:
                 timeout=8000,
             )
 
+    async def save_note(self, run_id: str) -> None:
+        """Save the note as a file in the notes folder, which is asked for the first time."""
+        if self.c.notes_dir is None and not await self.choose_notes_dir():
+            return
+        try:
+            path = self.c.save_note(run_id)
+        except NoteExistsError as error:
+            self.ask(
+                f"{error} Replace it with this recording's note? What was added to it is lost.",
+                lambda: self.c.save_note(run_id, replace=True),
+                label="Replace",
+                then=self.saved_note,
+            )
+            return
+        except USER_ERRORS as error:
+            self.fail(error)
+            return
+        self.saved_note(path)
+
+    def saved_note(self, path: Path) -> None:
+        self.notify(f"Saved {path.name} in {path.parent}.", kind="positive")
+
+    async def choose_notes_dir(self) -> bool:
+        """Ask for the folder notes are saved in (an Obsidian vault, say); say if one was chosen."""
+        start = self.c.notes_dir or self.c.save_dir
+        folder = await self.dialogs.pick_folder(start, "Folder for notes")
+        if folder is None or not self.ok(lambda: self.c.set_notes_dir(folder)):
+            return False
+        self.settings.refresh()
+        self.detail.refresh()  # the menus name the folder
+        return True
+
     async def browse(self) -> None:
-        folder = await self.dialogs.pick_folder(self.c.save_dir)
+        folder = await self.dialogs.pick_folder(self.c.save_dir, "Folder for recordings")
         if folder is not None:
             self.guard(lambda: self.c.set_save_dir(folder))
             self.folder.refresh()
@@ -1260,3 +1631,34 @@ def device_choices(current: ComputeDevice) -> dict[ComputeDevice, str]:
 def device_marker(device_id: str) -> str:
     """Test marker for a device row; markers are space-separated, so device names are folded."""
     return "device-" + re.sub(r"\W+", "_", device_id)
+
+
+# Which selected recordings an action on several suits; the controller decides in the end.
+
+
+def _transcribable(view: RunView) -> bool:
+    return view.has_audio and not view.transcribed and not view.busy
+
+
+def _summarizable(view: RunView) -> bool:
+    return view.transcribed and view.notes.summary is None
+
+
+def _notable(view: RunView) -> bool:
+    return view.transcribed or view.notes.summary is not None
+
+
+def _archivable(view: RunView) -> bool:
+    return not view.archived and view.recording is None
+
+
+def _archived(view: RunView) -> bool:
+    return view.archived
+
+
+def _audio_deletable(view: RunView) -> bool:
+    return view.transcribed and view.has_audio and not view.busy
+
+
+def _deletable(view: RunView) -> bool:
+    return not view.busy

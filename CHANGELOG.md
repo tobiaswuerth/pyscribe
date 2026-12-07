@@ -1,5 +1,52 @@
 # Changelog
 
+## 2.2.0 - 2026-12-07
+
+### Recordings list
+
+- Each transcribed recording shows its words and speakers in the list. The counts are kept with
+  the transcription status, so listing still reads no transcript; recordings transcribed before
+  2.2 are counted once, when PyScribe starts.
+- Recordings can be archived: **Archive** takes one out of the list, **Show N archived
+  recordings** at the end of the list shows them again, and **Unarchive** brings one back. The
+  list no longer stops at twelve with "Show N older": it shows every recording not archived.
+- Several recordings can be selected: Ctrl-click (Cmd-click on a Mac) adds or removes one,
+  Shift-click selects a range. The middle pane then offers Transcribe, Summarize, Save notes,
+  Archive, Unarchive, Delete audio and Delete for all of them. Each button says how many it
+  suits and leaves the others alone (a recording without audio is not transcribed, one with a
+  transcript is not transcribed again), and what was skipped is said with the reason. Summaries
+  are written one after another and stop at the first that fails.
+
+### Notes
+
+- A recording's Markdown note can be saved as a file: the arrow next to **Copy Markdown** saves
+  it as `YYYYMMDD - title.md` in a notes folder chosen the first time (an Obsidian vault, say;
+  the settings show and change it). Saved again, the recording's note is replaced only after
+  asking, since it may hold what was added to it; a file of that name that is another
+  recording's note or one of your own is left alone, and the note is saved as
+  `YYYYMMDD - title (2).md`. A notes folder that is gone is not made again. Obsidian cannot paste
+  a file into one of its folders, so the note is saved there directly.
+- The front matter of a note names its recording (`recording: "2026-11-26_09-30-00"`).
+
+### Fixes
+
+- A recording still being recorded is refused by the app itself, not only by the window, when
+  asked to be transcribed; deleting audio that is deleted already says so, and so does deleting
+  a recording that another window deleted (it spoke of a player holding its files).
+
+### Project
+
+- `notes.json` gains `archived` and `transcription.json` gains `counts`; both only add fields,
+  so PyScribe 2.1 reads what 2.2 writes. A test reads every saved format with a field from a
+  later version in each of its objects, and fails for a stored model it does not try.
+- httpx2 2.17.0 and uvicorn 0.55.0 in the lock file.
+- The UI tests share their setup in `tests/ui_harness.py`; the list and the actions on several
+  have test files of their own.
+- The smoke script also checks the counts, saves a note as a file, archives, and acts on two
+  recordings at once (`several`).
+- A repository check finds invisible direction marks and overrides in text files, which can make
+  code read other than it runs; such characters are written as escapes.
+
 ## 2.1.4 - 2026-12-07
 
 ### Recording

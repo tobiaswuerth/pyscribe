@@ -45,6 +45,10 @@ def _text_files() -> list[Path]:
     return found
 
 
+DIRECTION_CONTROLS = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+"""Marks and overrides that change how text reads without being seen (Trojan Source)."""
+
+
 @pytest.mark.parametrize("path", _text_files(), ids=lambda p: str(p.relative_to(ROOT)))
 def test_text_files_are_clean_utf8(path: Path) -> None:
     data = path.read_bytes()
@@ -52,6 +56,8 @@ def test_text_files_are_clean_utf8(path: Path) -> None:
     text = data.decode("utf-8")  # raises if the file is not UTF-8
     found = [m for m in MOJIBAKE if m in text]
     assert not found, f"mis-encoded characters {found}: the file was saved in the wrong encoding"
+    hidden = sorted({f"U+{ord(c):04X}" for c in DIRECTION_CONTROLS.findall(text)})
+    assert not hidden, f"invisible direction controls {hidden}: write them as \\u escapes"
 
 
 def test_no_comment_hangs_on_a_closing_bracket() -> None:

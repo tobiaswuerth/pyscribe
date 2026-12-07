@@ -21,7 +21,8 @@ def _window() -> WindowProxy:
 
 
 class NativeDialogs:
-    async def pick_folder(self, start: Path) -> Path | None:
+    async def pick_folder(self, start: Path, title: str) -> Path | None:
+        del title  # the system's folder dialog has a title of its own
         chosen = await _window().create_file_dialog(webview.FileDialog.FOLDER, directory=str(start))
         return Path(chosen[0]) if chosen else None
 

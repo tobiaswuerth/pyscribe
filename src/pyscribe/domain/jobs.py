@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.formats import STORED
+from pyscribe.domain.transcript import Transcript, speaker_count, word_count
 
 
 class JobState(StrEnum):
@@ -16,6 +17,15 @@ class JobState(StrEnum):
     DONE = "done"
     FAILED = "failed"
     CANCELLED = "cancelled"
+
+
+class TranscriptCounts(BaseModel):
+    """Words and speakers of a run's saved transcript, so a list of runs need not read it."""
+
+    model_config = STORED
+
+    words: int
+    speakers: int
 
 
 FINISHED = frozenset({JobState.DONE, JobState.FAILED, JobState.CANCELLED})
@@ -43,9 +53,16 @@ class JobStatus(BaseModel):
     remote_job: str | None = None
     """Where the job runs on a remote worker while it has not been deleted there; written by the
     app so that the next start can clean up after a crash."""
+    counts: TranscriptCounts | None = None
+    """Of the run's saved transcript, which decides: a status without them is counted from it."""
 
     def with_progress(self, stage: str, fraction: float) -> "JobStatus":
         return self.model_copy(update={"stage": stage, "progress": min(max(fraction, 0.0), 1.0)})
+
+    def counting(self, transcript: Transcript) -> "JobStatus":
+        """Take the counts of a newly saved transcript."""
+        counts = TranscriptCounts(words=word_count(transcript), speakers=speaker_count(transcript))
+        return self.model_copy(update={"counts": counts})
 
 
 def transition(

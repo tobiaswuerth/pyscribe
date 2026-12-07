@@ -2,7 +2,7 @@
 
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -25,11 +25,12 @@ from pyscribe.domain.notes import (
     SummaryModel,
     clean_title,
     markdown_note,
-    speaker_count,
-    word_count,
+    note_file_name,
+    note_recording,
+    numbered_note,
 )
 from pyscribe.domain.runs import RunInfo
-from pyscribe.domain.transcript import Transcript, format_transcript
+from pyscribe.domain.transcript import Transcript, format_transcript, speaker_count, word_count
 from pyscribe.domain.transcription import (
     LANGUAGES,
     PRESETS,
@@ -43,6 +44,7 @@ from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL, Access, Huggi
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner, check_worker_url
 from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.storage.atomic import write_text_atomic
 from pyscribe.storage.instance import AlreadyRunningError, FolderLock
 from pyscribe.storage.runs import (
     NOTES_FILE,
@@ -63,10 +65,17 @@ LOOK_LONGEST_S = 30.0
 after each look that does not find them, up to this: a look reopens every meter."""
 MISSING_TRANSCRIPT = "The transcript file is missing or unreadable."
 NEEDS_WORKER_URL = "Enter the worker's URL under Settings, or transcribe on this PC."
+NEEDS_NOTES_DIR = "Choose a folder for notes first."
 MOVING = "The save folder is being changed; try again in a moment."
+STOP_FIRST = "Stop the recording first."
+NOTE_NUMBERS = 99
+"""How many notes may share a name, numbered, before saving one more is refused."""
+NOTE_HEAD = 8192
+"""What is read of a note to find its front matter, which is far shorter."""
 _UNREADABLE = (OSError, UnicodeDecodeError, ValidationError)
 _REFUSALS = (InvalidTransitionError, ValueError, OSError, RunStoreError)
-"""What a transcription can be refused with; the audio of the recording is saved regardless."""
+"""What refuses work on one recording: the transcription of a stored recording, whose audio is
+kept regardless, or one recording of several, which is skipped while the others go on."""
 
 
 def _fit(title: str) -> str:
@@ -75,6 +84,60 @@ def _fit(title: str) -> str:
         return title
     head, space, partial = title[: TITLE_MAX + 1].rpartition(" ")
     return (head if space and len(partial) <= WORD_SLACK else title[:TITLE_MAX]).strip()
+
+
+class NoteExistsError(InvalidTransitionError):
+    """A note of that name is in the notes folder; it is replaced only when asked to."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"{path.name} is in {path.parent} already.")
+        self.path = path
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """What an action on several recordings did."""
+
+    done: tuple[str, ...]
+    skipped: tuple[tuple[str, str], ...]
+    """Each recording the action refused, with the reason."""
+
+
+def _each(run_ids: Iterable[str], action: Callable[[str], object]) -> Outcome:
+    """Apply the action to each recording; one it refuses is skipped, not the rest with it."""
+    done: list[str] = []
+    skipped: list[tuple[str, str]] = []
+    for run_id in run_ids:
+        try:
+            action(run_id)
+        except _REFUSALS as error:
+            skipped.append((run_id, str(error)))
+        else:
+            done.append(run_id)
+    return Outcome(tuple(done), tuple(skipped))
+
+
+def _note_path(folder: Path, name: str, run_id: str) -> Path:
+    """Return where a recording's note goes: its note of that name, else the first free name.
+
+    A file of that name holding another recording's note, or one of the user's own, is left alone:
+    the note gets a number instead, 'YYYYMMDD - title (2).md'.
+    """
+    for number in range(1, NOTE_NUMBERS + 1):
+        path = folder / (name if number == 1 else numbered_note(name, number))
+        if not path.exists() or _recording_of(path) == run_id:
+            return path
+    msg = f"{folder} holds {NOTE_NUMBERS} notes named like {name} already; rename some of them."
+    raise InvalidTransitionError(msg)
+
+
+def _recording_of(path: Path) -> str | None:
+    """Read which recording a note in the notes folder was made of; None if it is not one."""
+    try:
+        with path.open(encoding="utf-8", errors="replace") as note:
+            return note_recording(note.read(NOTE_HEAD))
+    except OSError:
+        return None
 
 
 class Summarizer(Protocol):
@@ -119,6 +182,22 @@ class RunView:
     recording: RecorderState | None
     """The recorder's state while it records this entry, else None."""
     notes: RunNotes = field(default_factory=RunNotes)
+    transcribed: bool = False
+
+    @property
+    def archived(self) -> bool:
+        return self.notes.archived
+
+    @property
+    def busy(self) -> bool:
+        """Being recorded, or its transcription is queued or running."""
+        return self.recording is not None or (
+            self.status is not None and self.status.state not in FINISHED
+        )
+
+    @property
+    def has_audio(self) -> bool:
+        return self.info is not None and not self.info.audio_deleted
 
     @property
     def title_is_date(self) -> bool:
@@ -164,7 +243,7 @@ class AppController:
         self._summarizing: set[str] = set()
         self._working = 0
         """Work on the recordings under way: a recording starting or stopping, a transcription
-        being queued, a summary, an import, a title or a deletion."""
+        being queued, a summary, an import, a title, archiving or a deletion."""
         self._moving = False
         """The save folder is being changed: no work on the recordings may start meanwhile."""
         self.revision = 0
@@ -460,6 +539,7 @@ class AppController:
                 statuses.get(e.id),
                 recorder.state if e.id == recorder.run_id else None,
                 e.notes,
+                e.transcribed,
             )
             for e in entries
         ]
@@ -501,6 +581,8 @@ class AppController:
     def transcribe(self, run_id: str, model: str | None = None) -> None:
         """Queue a run with the saved options, or with another model for just this run."""
         with self._work():  # the queue counts the job only once its first status is written
+            if self._s.recorder.status().run_id == run_id:
+                raise InvalidTransitionError(STOP_FIRST)
             if self._s.store.load_info(run_id).audio_deleted:
                 msg = "The audio of this recording was deleted, so it cannot be transcribed again."
                 raise InvalidTransitionError(msg)
@@ -596,14 +678,52 @@ class AppController:
 
     def markdown(self, run_id: str) -> str:
         """Render the entry as a Markdown note (front matter, summary, transcript)."""
+        return self._note(run_id)[1]
+
+    def _note(self, run_id: str) -> tuple[str, str]:
+        """Return the entry's note: its file name and its Markdown."""
         info = self._s.store.load_info(run_id)
         notes = self._load_notes(run_id)
-        return markdown_note(
-            title=notes.title or format_created(info.created),
-            info=info,
-            transcript=self._load_transcript(run_id),
-            summary=notes.summary,
-        )
+        title = notes.title or format_created(info.created)
+        transcript = self._load_transcript(run_id)
+        if transcript is None and notes.summary is None:
+            msg = "There is nothing to note yet: transcribe it first."
+            raise InvalidTransitionError(msg)
+        text = markdown_note(title=title, info=info, transcript=transcript, summary=notes.summary)
+        return note_file_name(title, info.created), text
+
+    @property
+    def notes_dir(self) -> Path | None:
+        return self.settings.notes_dir
+
+    def set_notes_dir(self, path: Path) -> None:
+        folder = path.expanduser().resolve()
+        if not folder.is_dir():
+            msg = f"{folder} is not an existing folder. Create it first or choose another one."
+            raise ValueError(msg)
+        self._save(self.settings.model_copy(update={"notes_dir": folder}))
+
+    def save_note(self, run_id: str, *, replace: bool = False) -> Path:
+        """Save the entry's Markdown note in the notes folder as 'YYYYMMDD - title.md'.
+
+        A note of that name is replaced only when asked to: it may hold what the user added.
+        """
+        folder = self.notes_dir
+        if folder is None:
+            raise InvalidTransitionError(NEEDS_NOTES_DIR)
+        if not folder.is_dir():  # a vault that was moved must not be made again, empty
+            msg = f"The notes folder {folder} is gone. Choose it again, or another one."
+            raise InvalidTransitionError(msg)
+        name, text = self._note(run_id)
+        path = _note_path(folder, name, run_id)
+        if path.exists() and not replace:
+            raise NoteExistsError(path)
+        write_text_atomic(path, text)
+        return path
+
+    def save_notes(self, run_ids: Iterable[str]) -> Outcome:
+        """Save the notes of several entries; one whose file exists is skipped, not replaced."""
+        return _each(run_ids, self.save_note)
 
     def _load_notes(self, run_id: str) -> RunNotes:
         try:
@@ -629,8 +749,11 @@ class AppController:
         """Free the space of a transcribed recording; its transcript stays."""
         with self._work():
             self._ensure_idle(run_id)
-            if self._s.store.load_transcript(run_id) is None:
+            if self._load_transcript(run_id) is None:  # read: a damaged one must keep its audio
                 msg = "Delete the audio only after the recording was transcribed."
+                raise InvalidTransitionError(msg)
+            if self._s.store.load_info(run_id).audio_deleted:
+                msg = "Its audio is deleted already."
                 raise InvalidTransitionError(msg)
             self._s.store.delete_audio(run_id)
         self._changed()
@@ -643,10 +766,45 @@ class AppController:
             self._s.jobs.forget(run_id)
         self._changed()
 
+    # Several recordings: each refusal skips that one ---------------------------------------
+
+    def set_archived(self, run_ids: Iterable[str], *, archived: bool) -> Outcome:
+        """Archive entries (the list leaves them out unless it shows the archived), or not."""
+
+        def change(run_id: str) -> None:
+            if self._s.recorder.status().run_id == run_id:
+                raise InvalidTransitionError(STOP_FIRST)
+            notes = self._load_notes(run_id)
+            if notes.archived == archived:
+                msg = "It is archived already." if archived else "It is not archived."
+                raise InvalidTransitionError(msg)
+            self._s.store.save_notes(run_id, notes.model_copy(update={"archived": archived}))
+
+        with self._work():
+            outcome = _each(run_ids, change)
+        self._changed()
+        return outcome
+
+    def transcribe_all(self, run_ids: Iterable[str]) -> Outcome:
+        """Queue the entries that have no transcript yet, with the saved options."""
+
+        def queue(run_id: str) -> None:
+            if self._s.store.has_transcript(run_id):
+                msg = "It has a transcript already; transcribe it again on its own."
+                raise InvalidTransitionError(msg)
+            self.transcribe(run_id)
+
+        return _each(run_ids, queue)
+
+    def delete_audio_of(self, run_ids: Iterable[str]) -> Outcome:
+        return _each(run_ids, self.delete_audio)
+
+    def delete_runs(self, run_ids: Iterable[str]) -> Outcome:
+        return _each(run_ids, self.delete_run)
+
     def _ensure_idle(self, run_id: str) -> None:
         if self._s.recorder.status().run_id == run_id:
-            msg = "Stop the recording first."
-            raise InvalidTransitionError(msg)
+            raise InvalidTransitionError(STOP_FIRST)
         status = self._s.jobs.status(run_id)
         if status is not None and status.state not in FINISHED:
             msg = "Abort the transcription of this recording first."

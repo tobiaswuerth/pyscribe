@@ -37,8 +37,8 @@ async def _ask_path(title: str, initial: str) -> Path | None:
 
 
 class TypedPathDialogs:
-    async def pick_folder(self, start: Path) -> Path | None:
-        return await _ask_path("Folder for recordings", str(start))
+    async def pick_folder(self, start: Path, title: str) -> Path | None:
+        return await _ask_path(title, str(start))
 
     async def pick_audio_file(self) -> Path | None:
         return await _ask_path("Audio or video file to import", "")

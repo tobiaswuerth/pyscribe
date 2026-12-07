@@ -27,7 +27,7 @@ STATUS_FILE = "transcription.json"
 TRANSCRIPT_JSON = "transcript.json"
 TRANSCRIPT_TXT = "transcript.txt"
 NOTES_FILE = "notes.json"
-"""Title and summary; written by the app only, never by the recorder."""
+"""Title, summary and whether it is archived; written by the app only, never by the recorder."""
 
 _TOMBSTONE = ".deleting-"
 """Prefix of a deleted run's folder while its files are removed (see `RunStore.delete_run`)."""
@@ -63,6 +63,8 @@ class RunEntry:
     info: RunInfo | None
     problem: str | None = None
     notes: RunNotes = field(default_factory=RunNotes)
+    transcribed: bool = False
+    """Its transcript is saved (whether it can be read is found out when it is opened)."""
 
 
 class RunStore:
@@ -127,14 +129,15 @@ class RunStore:
         except (OSError, UnicodeDecodeError, ValidationError) as error:
             problem = f"{INFO_FILE} in {self.run_dir(run_id)} cannot be read: {error}"
             return RunEntry(run_id, None, problem)
+        transcribed = self.has_transcript(run_id)
         try:
-            return RunEntry(run_id, info, notes=self.load_notes(run_id))
+            return RunEntry(run_id, info, notes=self.load_notes(run_id), transcribed=transcribed)
         except (OSError, UnicodeDecodeError, ValidationError) as error:
             problem = (
                 f"{NOTES_FILE} in {self.run_dir(run_id)} cannot be read ({error}); "
-                "fix or delete it to keep the title and summary."
+                "fix it to keep the title, summary and archiving, or delete it."
             )
-            return RunEntry(run_id, info, problem)
+            return RunEntry(run_id, info, problem, transcribed=transcribed)
 
     def save_info(self, info: RunInfo) -> None:
         self._write(info.id, INFO_FILE, info.model_dump_json(indent=2))
@@ -156,8 +159,11 @@ class RunStore:
             self._write(run_id, TRANSCRIPT_JSON, transcript.model_dump_json(indent=2))
             self._write(run_id, TRANSCRIPT_TXT, format_transcript(transcript))
 
+    def has_transcript(self, run_id: str) -> bool:
+        return (self.run_dir(run_id) / TRANSCRIPT_JSON).exists()
+
     def load_transcript(self, run_id: str) -> Transcript | None:
-        if not (self.run_dir(run_id) / TRANSCRIPT_JSON).exists():
+        if not self.has_transcript(run_id):
             return None
         return Transcript.model_validate_json(self._read(run_id, TRANSCRIPT_JSON))
 
@@ -210,6 +216,9 @@ class RunStore:
             tombstone = self.root / f"{_TOMBSTONE}{run_id}-{uuid4().hex[:8]}"
             try:
                 folder.rename(tombstone)
+            except FileNotFoundError as error:  # another window deleted it meanwhile
+                msg = "It was deleted already."
+                raise RunStoreError(msg) from error
             except OSError as error:
                 msg = (
                     f"Could not delete {folder}: {error}. Close whatever uses its files (a "

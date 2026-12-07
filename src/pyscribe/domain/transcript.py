@@ -41,6 +41,14 @@ class Transcript(_Frozen):
     """When the job that made this began; tells a restart whose transcript this is."""
 
 
+def word_count(transcript: Transcript) -> int:
+    return sum(len(u.text.split()) for u in transcript.utterances)
+
+
+def speaker_count(transcript: Transcript) -> int:
+    return len({u.speaker for u in transcript.utterances})
+
+
 def assign_speakers(words: Sequence[Word], turns: Sequence[SpeakerTurn]) -> list[str | None]:
     """Give each word the speaker whose turn overlaps it most, else the nearest turn.
 

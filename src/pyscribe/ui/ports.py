@@ -13,7 +13,9 @@ AUDIO_FILE_TYPES = (
 
 
 class Dialogs(Protocol):
-    async def pick_folder(self, start: Path) -> Path | None: ...
+    async def pick_folder(self, start: Path, title: str) -> Path | None:
+        """Ask for a folder, starting in `start`; `title` says what it is for."""
+        ...
 
     async def pick_audio_file(self) -> Path | None: ...
 
