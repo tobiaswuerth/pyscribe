@@ -67,7 +67,8 @@ PyScribe runs in the terminal that starts it; closing that terminal ends it. Its
 
 1. **Devices** (right pane): every microphone and speaker shows a live level meter, so the active
    one is easy to find. Click the ones to record, also during a recording. The refresh button
-   finds newly plugged devices; two devices with the same name are numbered (2), (3).
+   finds newly plugged devices; a selected device that comes back is found on its own while
+   nothing records. Two devices with the same name are numbered (2), (3).
 2. **Record**, **Pause**/**Resume**, **Stop**. Each device is written to its own FLAC track, all
    on one clock; a device added later starts with silence so its track lines up. A recording
    pauses by itself while the computer sleeps (**Resume** continues it), and a speaker that has

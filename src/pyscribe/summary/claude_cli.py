@@ -30,14 +30,24 @@ _SCHEMA = {
     "additionalProperties": False,
 }
 SYSTEM_PROMPT = (
-    "You turn meeting and lecture transcripts into notes. Reply in the language of the "
-    "transcript. Give a title of at most eight words, and a Markdown summary with the sections "
-    "'Summary' (a few sentences), 'Decisions', 'Action items' (owner and due date when said) and "
-    "'Open questions'; leave out sections with nothing to say. Use '##' headings. Speaker labels "
-    "like 'Speaker 1' are placeholders: use names only when the transcript states them. Never "
-    "invent facts."
+    "You turn meeting and lecture transcripts into notes. Write the title, the headings and the "
+    "text in the language spoken in the transcript, even though these instructions are in "
+    "English. Give a title of at most eight words, and a Markdown summary with sections for a "
+    "summary (a few sentences), decisions, action items (owner and due date when said) and open "
+    "questions; leave out sections with nothing to say. Use '##' headings. Speaker labels like "
+    "'Speaker 1' are placeholders: use names only when the transcript states them. Never invent "
+    "facts."
 )
-INSTRUCTION = "Write notes for the transcript given on standard input."
+INSTRUCTION = (
+    "Write notes in {language} for the transcript given on standard input, which was transcribed "
+    "as {language}: the title, the headings and the text. Only if the transcript is clearly in "
+    "another language, write them in that language instead."
+)
+INSTRUCTION_ANY_LANGUAGE = (
+    "Write notes for the transcript given on standard input, in the language spoken in it: the "
+    "title, the headings and the text."
+)
+"""For a transcript whose language is not recorded."""
 CLOSING = "PyScribe is closing; the summary was stopped. Summarize again after the next start."
 API_KEY_VARIABLE = "ANTHROPIC_API_KEY"
 API_KEY_IGNORED = (
@@ -79,10 +89,11 @@ class ClaudeCli:
         for pid in pids:
             _kill_tree(pid)
 
-    def summarize(self, transcript: str, model: SummaryModel) -> Notes:
+    def summarize(self, transcript: str, model: SummaryModel, *, language: str) -> Notes:
+        """Have Claude write notes in `language` (a name, such as German), its title included."""
         arguments = [
             "-p",
-            INSTRUCTION,
+            _instruction(language),
             "--model",
             model,
             "--output-format",
@@ -179,6 +190,11 @@ _kill_tree = _kill_windows if os.name == "nt" else _kill_posix
 def _unexpected(reply: object) -> SummaryError:
     msg = f"Claude returned an unexpected answer ({type(reply).__name__}); try again."
     return SummaryError(msg)
+
+
+def _instruction(language: str) -> str:
+    language = language.strip()
+    return INSTRUCTION.format(language=language) if language else INSTRUCTION_ANY_LANGUAGE
 
 
 def _notes(done: subprocess.CompletedProcess[bytes], *, api_key_ignored: bool) -> Notes:

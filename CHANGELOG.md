@@ -13,10 +13,21 @@
   in place: they pause for about a tenth of a second, and their tracks keep their timing. While a
   device stays away, the restart is tried less and less often, at least every 30 seconds. A
   device that comes back at another rate is never opened at its old one; a recording reports it.
+- A selected device that is not plugged in is looked for on its own while nothing records (after
+  4 seconds, then less and less often, at least every 30 seconds), so when it comes back it shows
+  up and the "Selected but not connected" hint goes away without Refresh. The hint can be closed;
+  it shows again when another device goes missing.
+
+### Summaries
+
+- Claude writes the summary in the language the meeting was transcribed in, title and headings
+  included. It used to be asked only for "the language of the transcript", in English, with
+  English section names, and could answer a German meeting in English.
 
 ### Project
 
 - huggingface-hub 2.6.0 in the lock file.
+- Issues can be filed as feature requests (labelled enhancement), not only as bug reports.
 
 ## 2.1.3 - 2026-12-06
 
