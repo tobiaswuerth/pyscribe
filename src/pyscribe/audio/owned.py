@@ -1,23 +1,18 @@
-"""A device stream that is shut and released exactly once, whatever the audio API reports."""
+"""A native device stream that is shut exactly once, whatever the audio API reports."""
 
 import logging
 from collections.abc import Callable, Sequence
+
+from pyscribe.audio.backend import device_errors
 
 logger = logging.getLogger(__name__)
 
 
 class OwnedStream:
-    def __init__(
-        self,
-        *,
-        active: Callable[[], bool],
-        shut: Sequence[Callable[[], None]],
-        release: Callable[[], None],
-    ) -> None:
-        """`shut` stops and closes the native stream; `release` returns its slot to the backend."""
+    def __init__(self, *, active: Callable[[], bool], shut: Sequence[Callable[[], None]]) -> None:
+        """`shut` stops and closes the native stream."""
         self._active = active
         self._shut = shut
-        self._release = release
         self._closed = False
 
     @property
@@ -25,7 +20,7 @@ class OwnedStream:
         return not self._closed and self._active()
 
     def close(self) -> None:
-        """Release the stream. Never raises, so stopping a recording always finishes.
+        """Shut the stream. Never raises, so stopping a recording always finishes.
 
         An audio API can fail to stop the stream of an unplugged device; what it delivered is
         already queued, and the remaining steps still run.
@@ -33,11 +28,9 @@ class OwnedStream:
         if self._closed:
             return
         self._closed = True
-        try:
-            for step in self._shut:
-                try:
+        for step in self._shut:
+            try:
+                with device_errors("Cannot shut the audio stream"):
                     step()
-                except OSError:
-                    logger.warning("Audio stream did not shut cleanly", exc_info=True)
-        finally:
-            self._release()
+            except OSError:
+                logger.warning("Audio stream did not shut cleanly", exc_info=True)

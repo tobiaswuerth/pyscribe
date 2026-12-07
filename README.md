@@ -41,8 +41,11 @@ and a [remote worker](https://github.com/tobiaswuerth/pyscribe#remote-worker) le
 | Linux | PulseAudio / PipeWire | monitor sources | PulseAudio or PipeWire (`pipewire-pulse`); Qt for the window (Debian and Ubuntu: `libxcb-cursor0`, `libxkbcommon-x11-0`) |
 
 PyScribe never takes a device exclusively: Teams, Zoom and other apps keep using the same
-microphone. A device that drops out (unplugged, or reset when a call starts) is reopened every
-2 seconds and its track continues.
+microphone. A device that drops out (unplugged, switched away by a KVM switch, or reset when a
+call starts) is reopened every 2 seconds and its track continues. On Windows and macOS, reaching
+a device that was reset or came back takes a restart of the audio system, which interrupts the
+other devices for about a tenth of a second (their tracks keep their timing); while a device
+stays away, that restart is tried less and less often, at least every 30 seconds.
 
 ## Start
 
