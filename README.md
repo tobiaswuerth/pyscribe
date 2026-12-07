@@ -83,9 +83,10 @@ PyScribe runs in the terminal that starts it; closing that terminal ends it. Its
    and speakers. **Archive** takes a recording out of the list; **Show N archived recordings** at
    its end shows them again, and **Unarchive** brings one back. Ctrl-click (Cmd-click on a Mac)
    adds a recording to the selection, Shift-click selects a range: the middle pane then offers
-   **Transcribe**, **Summarize**, **Save notes**, **Archive**, **Delete audio** and **Delete**
-   for all of them. Each button says how many recordings it suits and leaves the others alone (a
-   recording without audio is not transcribed); what it skipped is said, with the reason.
+   **Transcribe**, **Summarize**, **Save notes**, **Archive**, **Unarchive**, **Delete audio**
+   and **Delete** for all of them. Each button says how many recordings it suits and leaves the
+   others alone (a recording without audio is not transcribed, one with a transcript is not
+   transcribed again); what it skipped is said, with the reason.
 
 All tracks are mixed before transcription; voices are numbered by first appearance:
 

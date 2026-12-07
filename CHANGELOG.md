@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0 - unreleased
+## 2.2.0 - 2026-12-07
 
 ### Recordings list
 
@@ -37,10 +37,15 @@
 ### Project
 
 - `notes.json` gains `archived` and `transcription.json` gains `counts`; both only add fields,
-  so PyScribe 2.1 reads what 2.2 writes.
+  so PyScribe 2.1 reads what 2.2 writes. A test reads every saved format with a field from a
+  later version in each of its objects, and fails for a stored model it does not try.
 - httpx2 2.17.0 and uvicorn 0.55.0 in the lock file.
 - The UI tests share their setup in `tests/ui_harness.py`; the list and the actions on several
   have test files of their own.
+- The smoke script also checks the counts, saves a note as a file, archives, and acts on two
+  recordings at once (`several`).
+- A repository check finds invisible direction marks and overrides in text files, which can make
+  code read other than it runs; such characters are written as escapes.
 
 ## 2.1.4 - 2026-12-07
 

@@ -1,5 +1,6 @@
 """Actions on several selected recordings, and notes saved as files (for an Obsidian vault)."""
 
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -28,6 +29,7 @@ from pyscribe.domain.notes import RunNotes, Summary
 from pyscribe.ui.controller import MOVING, Outcome
 
 CTRL = {"ctrlKey": True}
+README = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
 SUMMARY = Summary(markdown="## Summary\n\nKurz.", model="haiku", created=NOW)
 
 
@@ -149,6 +151,23 @@ async def test_archive_and_unarchive_several(env: Env) -> None:
     assert env.user.notify.contains("Took 2 recordings out of the archive.")
 
 
+async def test_the_readme_names_every_action_on_several(env: Env) -> None:
+    active, archived = add_run(env, 1).id, add_run(env, 2, notes=RunNotes(archived=True)).id
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    await _press(env, "show-archived")
+    await _select_all(env, [active, archived])
+
+    bulk = element_of(env.user, "bulk", ui.column)
+    counted = [b.text for b in bulk.descendants() if isinstance(b, ui.button) and "(" in b.text]
+    actions = [text.rsplit(" (", 1)[0] for text in counted]
+    offered = re.search(r"pane then offers\s(.*?)\sfor all of them", README, re.DOTALL)
+
+    assert len(actions) == 7
+    assert offered, "the README says what 'the middle pane then offers ... for all of them'"
+    assert [action for action in actions if f"**{action}**" not in offered[1]] == []
+
+
 # Delete -----------------------------------------------------------------------------------------
 
 
@@ -206,7 +225,7 @@ async def test_a_recordings_note_saved_before_is_replaced_only_when_confirmed(
 ) -> None:
     env.controller.set_notes_dir(tmp_path)
     run_id = _transcribed(env, 2, title="Plan")
-    note = _saved_note(env, run_id)
+    note = env.controller.save_note(run_id)
     added = note.read_text(encoding="utf-8") + "\nWhat I added in Obsidian\n"
     note.write_text(added, encoding="utf-8")
     await _select_all(env, [run_id])
@@ -218,10 +237,6 @@ async def test_a_recordings_note_saved_before_is_replaced_only_when_confirmed(
 
     assert "What I added" not in note.read_text(encoding="utf-8")
     assert env.user.notify.contains(f"Saved {note.name}")
-
-
-def _saved_note(env: Env, run_id: str) -> Path:
-    return env.controller.save_note(run_id)
 
 
 async def test_a_note_of_ones_own_with_that_name_is_kept_and_the_new_one_numbered(
@@ -304,7 +319,7 @@ async def test_the_notes_of_several_are_saved_and_one_there_already_is_kept(
     recorded = add_run(env, 3).id
     summary_only = add_run(env, 4, notes=RunNotes(title="Notes only", summary=SUMMARY)).id
     (tmp_path / "20261101 - Kick-off.md").write_text("Mine", encoding="utf-8")
-    saved_before = _saved_note(env, second).read_text(encoding="utf-8") + "\nAdded\n"
+    saved_before = env.controller.save_note(second).read_text(encoding="utf-8") + "\nAdded\n"
     (tmp_path / "20261102 - Review.md").write_text(saved_before, encoding="utf-8")
     await _select_all(env, [first, second, recorded, summary_only])
     assert _button(env, "bulk-save-notes").text == "Save notes (3)"

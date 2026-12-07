@@ -27,7 +27,7 @@ STATUS_FILE = "transcription.json"
 TRANSCRIPT_JSON = "transcript.json"
 TRANSCRIPT_TXT = "transcript.txt"
 NOTES_FILE = "notes.json"
-"""Title and summary; written by the app only, never by the recorder."""
+"""Title, summary and whether it is archived; written by the app only, never by the recorder."""
 
 _TOMBSTONE = ".deleting-"
 """Prefix of a deleted run's folder while its files are removed (see `RunStore.delete_run`)."""
@@ -135,7 +135,7 @@ class RunStore:
         except (OSError, UnicodeDecodeError, ValidationError) as error:
             problem = (
                 f"{NOTES_FILE} in {self.run_dir(run_id)} cannot be read ({error}); "
-                "fix or delete it to keep the title and summary."
+                "fix it to keep the title, summary and archiving, or delete it."
             )
             return RunEntry(run_id, info, problem, transcribed=transcribed)
 

@@ -1,4 +1,4 @@
-"""What a user adds to a run (title, summary) and the run as a Markdown note.
+"""What a user adds to a run (title, summary, archived) and the run as a Markdown note.
 
 Stored as notes.json in the run folder, apart from recording.json, which the recorder rewrites
 while it records.

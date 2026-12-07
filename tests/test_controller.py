@@ -1178,6 +1178,7 @@ def _folder_change_held(
         "title",
         "delete audio",
         "delete",
+        "archive",
         "change folder",
     ],
 )
@@ -1199,6 +1200,7 @@ def test_no_work_on_the_recordings_starts_while_the_folder_changes(
         "title": lambda: controller.set_title(run_id, "Planung"),
         "delete audio": lambda: controller.delete_audio(run_id),
         "delete": lambda: controller.delete_run(run_id),
+        "archive": lambda: controller.set_archived([run_id], archived=True),
         "change folder": lambda: controller.set_save_dir(tmp_path / "other"),
     }
     changer, release = _folder_change_held(controller, tmp_path / "new", monkeypatch)

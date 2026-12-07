@@ -74,7 +74,8 @@ NOTE_HEAD = 8192
 """What is read of a note to find its front matter, which is far shorter."""
 _UNREADABLE = (OSError, UnicodeDecodeError, ValidationError)
 _REFUSALS = (InvalidTransitionError, ValueError, OSError, RunStoreError)
-"""What a transcription can be refused with; the audio of the recording is saved regardless."""
+"""What refuses work on one recording: the transcription of a stored recording, whose audio is
+kept regardless, or one recording of several, which is skipped while the others go on."""
 
 
 def _fit(title: str) -> str:
@@ -242,7 +243,7 @@ class AppController:
         self._summarizing: set[str] = set()
         self._working = 0
         """Work on the recordings under way: a recording starting or stopping, a transcription
-        being queued, a summary, an import, a title or a deletion."""
+        being queued, a summary, an import, a title, archiving or a deletion."""
         self._moving = False
         """The save folder is being changed: no work on the recordings may start meanwhile."""
         self.revision = 0

@@ -46,18 +46,28 @@ async def test_the_typed_path_is_returned(ask: str) -> None:
     assert answers == [Path("typed path")]
 
 
-async def test_the_dialog_names_what_is_asked_for_and_is_ready_for_typing() -> None:
+@pytest.mark.parametrize(
+    ("ask", "title"),
+    [("audio", "Audio or video file to import"), ("folder", "Folder for notes")],
+)
+async def test_the_dialog_names_what_is_asked_for_and_is_ready_for_typing(
+    ask: str, title: str
+) -> None:
     def page() -> None:
-        async def pick() -> None:
+        async def pick_audio() -> None:
             await TypedPathDialogs().pick_audio_file()
 
-        ui.button("Audio", on_click=pick).mark("audio")
+        async def pick_folder() -> None:
+            await TypedPathDialogs().pick_folder(START, "Folder for notes")
+
+        ui.button("Audio", on_click=pick_audio).mark("audio")
+        ui.button("Folder", on_click=pick_folder).mark("folder")
 
     async with user_simulation(page) as user:
         await user.open("/")
-        user.find(marker="audio").click()
+        user.find(marker=ask).click()
 
-        await user.should_see("Audio or video file to import")
+        await user.should_see(title)
         [field] = user.find(marker="path-input").elements
         assert "autofocus" in field.props  # typing starts at once
         [ok] = user.find(marker="path-ok").elements
