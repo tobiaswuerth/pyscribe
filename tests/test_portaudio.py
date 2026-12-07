@@ -140,7 +140,8 @@ def test_a_stream_that_cannot_start_is_closed_so_retries_do_not_leak_native_stre
     with pytest.raises(OSError, match="cannot start"):
         backend.open_stream(device, lambda *_: None)
 
-    assert [s.closed_with for s in world.streams] == [[True]]
+    # Tried once more after restarting PortAudio; each stream that did not start is closed.
+    assert [s.closed_with for s in world.streams] == [[True], [True]]
 
 
 def test_a_stream_that_fails_to_close_is_still_released(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -185,3 +186,37 @@ def test_any_failure_of_the_audio_library_is_an_os_error_naming_what_failed(
 
     assert listing.value.__cause__ is error
     assert opening.value.__cause__ is error
+
+
+def test_a_microphone_that_macos_set_up_again_opens_while_another_keeps_recording(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = FakeSoundDeviceWorld([sd_device("Example Mic", inputs=1), sd_device("Example Headset")])
+    backend = _backend(monkeypatch, world, FakeClock())
+    mic, headset = backend.list_devices()
+    heard: list[list[float]] = []
+    held = backend.open_stream(mic, lambda block, _t: heard.append(block.tolist()))
+
+    world.set_up_again("Example Headset")
+    again = backend.open_stream(headset, lambda *_: None)
+
+    assert is_active(again)
+    assert is_active(held)
+    world.current("Example Mic").callback(np.array([[0.5]], dtype=np.float32), 1, None, None)
+    assert heard == [[0.5]]
+
+
+def test_portaudio_that_failed_to_start_starts_on_the_next_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world()
+    clock = FakeClock()
+    backend = _backend(monkeypatch, world, clock)
+    mic = backend.list_devices()[0]
+    world.init_error = PortAudioError("Error initializing PortAudio")
+    with pytest.raises(OSError, match="initializing"):
+        backend.list_devices()
+    world.init_error = None
+
+    assert backend.list_devices()[0] == mic  # PortAudio is not stopped again before it starts
+    assert is_active(backend.open_stream(mic, lambda *_: None))

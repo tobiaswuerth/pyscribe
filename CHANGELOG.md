@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.4 - unreleased
+
+### Recording
+
+- A headset that a call app resets (Teams switching it to calls) and a microphone that comes back
+  (through a KVM switch, or plugged in again) are found again without pressing Refresh. On
+  Windows and macOS the audio system sees such a device only after a restart, and only Refresh
+  restarted it, with every meter closed first: until then the meters logged "Cannot meter ...
+  Unanticipated host error", and a recording lost the device until it was stopped. Now a device
+  that fails to open restarts the audio system, and the other devices' streams are opened again
+  in place: they pause for about a tenth of a second, and their tracks keep their timing. While a
+  device stays away, the restart is tried less and less often, at least every 30 seconds. A
+  device that comes back at another rate is never opened at its old one; a recording reports it.
+
+### Project
+
+- huggingface-hub 2.6.0 in the lock file.
+
 ## 2.1.3 - 2026-12-06
 
 ### Recording

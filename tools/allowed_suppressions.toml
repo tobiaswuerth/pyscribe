@@ -10,7 +10,7 @@ reason = "Starts PyScribe itself with a fixed argument list, no shell."
 path = "src/pyscribe/audio/portaudio.py"
 code = "noqa: SLF001"
 count = 2
-reason = "sounddevice documents _terminate/_initialize as the way to see newly plugged devices."
+reason = "sounddevice documents _terminate/_initialize as the way to read the devices afresh."
 
 [[allowed]]
 path = "src/pyscribe/summary/claude_cli.py"
