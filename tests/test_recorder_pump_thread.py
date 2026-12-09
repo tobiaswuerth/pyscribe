@@ -1,12 +1,12 @@
 import logging
 import sys
 import threading
-import time
 from pathlib import Path
 
 import pytest
 from fake_core import CrashingBackend
-from fakes import WAIT_S, FakeBackend, FakeClock, make_device, wait_until
+from fakes import FakeBackend, FakeClock, make_device
+from hang_guards import WAIT_S, guarded, wait_until
 from recorder_harness import NOW, RATE
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
@@ -124,17 +124,15 @@ def test_a_pump_still_reopening_a_device_does_not_outlive_its_recording(
     mic = make_device("Mic A", DeviceKind.INPUT, RATE)
     backend = FakeBackend(devices=[mic])
     clock = FakeClock()
-    pump = PumpTiming(join_s=0.05)
+    pump = PumpTiming(join_s=0)
     recorder = Recorder(backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW, pump=pump)
     recorder.start([mic])
     backend.streams[mic.id].active = False
     backend.slow_open = release = threading.Event()
     clock.advance(RECONNECT_EVERY_S)
     try:
-        assert backend.opening.wait(5)
-        started = time.monotonic()
-        recorder.stop()
-        assert time.monotonic() - started < 2
+        assert backend.opening.wait(WAIT_S)
+        guarded(recorder.stop)
     finally:
         release.set()
 

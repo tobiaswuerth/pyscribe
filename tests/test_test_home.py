@@ -8,7 +8,7 @@ from pathlib import Path
 import platformdirs
 import pytest
 from conftest import HYPOTHESIS_PROFILE_VARIABLE, MODELS_CACHE_VARIABLE
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 from hypothesis import settings
 
 from pyscribe.engine.models import models_dir

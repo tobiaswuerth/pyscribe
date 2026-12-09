@@ -6,11 +6,13 @@ from collections.abc import Sequence
 
 from pyscribe.summary.process_tree import (
     Done,
+    ExitWait,
     Jobs,
     OutputTooLongError,
     ProcessGroups,
     Tree,
     load_win32_jobs,
+    wait_for_exit,
 )
 from pyscribe.summary.prompt import SummaryError
 
@@ -30,9 +32,16 @@ def find_program(name: str, install: str) -> str:
 
 
 class Runner:
-    def __init__(self, timeout_s: float = TIMEOUT_S, *, jobs: Jobs = SYSTEM_JOBS) -> None:
+    def __init__(
+        self,
+        timeout_s: float = TIMEOUT_S,
+        *,
+        jobs: Jobs = SYSTEM_JOBS,
+        wait: ExitWait = wait_for_exit,
+    ) -> None:
         self.timeout_s = timeout_s
         self._jobs = jobs
+        self._wait = wait
         self._lock = threading.Lock()
         self._running: set[Tree] = set()
         self._closing = False
@@ -57,7 +66,7 @@ class Runner:
                 raise SummaryError(msg) from None
             self._running.add(tree)
         try:
-            done = tree.finish(data, timeout_s=self.timeout_s, limit=OUTPUT_LIMIT)
+            done = tree.finish(data, timeout_s=self.timeout_s, limit=OUTPUT_LIMIT, wait=self._wait)
         except subprocess.TimeoutExpired as error:
             msg = f"{label} did not answer within {self.timeout_s / 60:g} min; try again."
             raise SummaryError(msg) from error

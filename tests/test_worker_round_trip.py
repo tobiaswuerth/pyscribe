@@ -4,8 +4,8 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from fakes import WAIT_S, wait_until
 from fastapi.testclient import TestClient
+from hang_guards import wait_until
 from jobs_harness import wait_idle
 from remote_harness import FAST
 from worker_harness import AUTH, NOW, Worker, a_hugging_face_token, echo_worker
@@ -57,7 +57,7 @@ def local_run(tmp_path: Path) -> tuple[Path, RunInfo]:
 
 
 def _poll_into(job: RunningJob, into: list[EngineEvent]) -> bool:
-    event = job.poll(0.05)
+    event = job.poll(0)
     if event is not None:
         into.append(event)
     if isinstance(event, Done):
@@ -71,7 +71,7 @@ def test_remote_round_trip(worker: Worker, local_run: tuple[Path, RunInfo]) -> N
 
     job = runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
     seen: list[EngineEvent] = []
-    wait_until(lambda: _poll_into(job, seen), WAIT_S)
+    wait_until(lambda: _poll_into(job, seen))
 
     assert isinstance(seen[-1], Done)
     texts = [u.text for u in seen[-1].transcript.utterances]
@@ -96,7 +96,7 @@ def test_remote_failure_is_reported(tmp_path: Path, local_run: tuple[Path, RunIn
             run_dir, info, TranscriptionOptions(), CancelSignal()
         )
         seen: list[EngineEvent] = []
-        wait_until(lambda: _poll_into(job, seen), WAIT_S)
+        wait_until(lambda: _poll_into(job, seen))
     finally:
         w.manager.shutdown()
 
@@ -114,7 +114,7 @@ def test_the_worker_transcribes_on_the_device_the_client_chose(
             run_dir, info, TranscriptionOptions(device=device), CancelSignal()
         )
         seen: list[EngineEvent] = []
-        wait_until(lambda: _poll_into(job, seen), WAIT_S)
+        wait_until(lambda: _poll_into(job, seen))
     finally:
         w.manager.shutdown()
 
@@ -133,7 +133,6 @@ def test_remote_cancel_stops_and_removes_the_job(
         )
         wait_until(
             lambda: any(s.state is JobState.RUNNING for s in w.manager.watch.statuses().values()),
-            WAIT_S,
         )
         job.cancel()
     finally:
@@ -173,7 +172,7 @@ def test_network_blips_while_polling_are_retried(
         run_dir, info, TranscriptionOptions(), CancelSignal()
     )
     seen: list[EngineEvent] = []
-    wait_until(lambda: _poll_into(job, seen), WAIT_S)
+    wait_until(lambda: _poll_into(job, seen))
 
     assert blips == {"status": 0, "transcript": 0}
     assert isinstance(seen[-1], Done)
@@ -232,7 +231,7 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
     runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app), timing=FAST)
     try:
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
         [old] = manager.watch.statuses()
         clock[0] = NOW + timedelta(days=2)
         real_rename = Path.rename
@@ -245,7 +244,7 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
 
         monkeypatch.setattr(Path, "rename", rename_with_old_folder_in_use)
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
         assert old in manager.watch.statuses()
     finally:
         manager.shutdown()

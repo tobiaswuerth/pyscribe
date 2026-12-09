@@ -107,8 +107,8 @@ async def test_a_title_being_typed_survives_the_refresh_a_job_change_causes(env:
     env.controller.summaries.summarize(info.id)
     other = add_run(env, 2, status=done_status())
 
-    await until(lambda: is_listed(user, other.id), deadline_s=10)
-    await until(lambda: has_marker(user, f"summary:{info.id}"), deadline_s=10)
+    await until(lambda: is_listed(user, other.id))
+    await until(lambda: has_marker(user, f"summary:{info.id}"))
 
     assert element_of(user, f"title:{info.id}", ui.input) is field
     assert field.value == "Weekly sy"

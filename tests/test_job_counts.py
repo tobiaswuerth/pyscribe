@@ -6,7 +6,7 @@ from typing import override
 
 import pytest
 from fake_core import PlayingRunner, started_manager, stored_run
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 
 from pyscribe.domain.jobs import JobState, JobStatus, TranscriptCounts
 from pyscribe.domain.transcript import Transcript, Utterance

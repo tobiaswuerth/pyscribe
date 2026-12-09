@@ -2,12 +2,12 @@ import json
 import os
 import sys
 import threading
-import time
 from pathlib import Path
 from typing import cast
 
 import pytest
-from fakes import WAIT_S, wait_until
+from fakes import times_out_once_running
+from hang_guards import WAIT_S, guarded, process_ends, wait_until
 
 from pyscribe.summary.prompt import SCHEMA, SYSTEM_PROMPT, Notes, SummaryError
 from pyscribe.summary.runner import Runner
@@ -211,14 +211,15 @@ def test_a_missing_program_says_how_to_install_it(
 def test_a_tool_that_takes_too_long_is_stopped(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    started = tmp_path / "started"
     monkeypatch.setenv("FAKE_CLI_MODE", "hang")
-    monkeypatch.setenv("FAKE_CLI_STARTED", str(tmp_path / "started"))
-    started = time.monotonic()
+    monkeypatch.setenv("FAKE_CLI_STARTED", str(started))
+    tool = CommandTool(Runner(timeout_s=60, wait=times_out_once_running(started)), OPENCLAW, FAKE)
 
     with pytest.raises(SummaryError, match=r"OpenClaw did not answer within"):
-        CommandTool(Runner(timeout_s=1.0), OPENCLAW, FAKE).summarize(TRANSCRIPT, "", language="")
+        guarded(lambda: tool.summarize(TRANSCRIPT, "", language=""), raising=SummaryError)
 
-    assert time.monotonic() - started < 5
+    assert process_ends(int(started.read_text(encoding="utf-8")))
 
 
 def test_closing_the_app_ends_a_running_tool(
@@ -227,7 +228,7 @@ def test_closing_the_app_ends_a_running_tool(
     started = tmp_path / "started"
     monkeypatch.setenv("FAKE_CLI_MODE", "hang")
     monkeypatch.setenv("FAKE_CLI_STARTED", str(started))
-    runner = Runner(timeout_s=WAIT_S)
+    runner = Runner(timeout_s=2 * WAIT_S)
     errors: list[SummaryError] = []
 
     def summarize() -> None:
@@ -240,9 +241,10 @@ def test_closing_the_app_ends_a_running_tool(
     worker.start()
     wait_until(started.exists)
     runner.shutdown()
-    worker.join(timeout=5)
+    worker.join(timeout=WAIT_S)
 
     assert not worker.is_alive()
+    assert process_ends(int(started.read_text(encoding="utf-8")))
     [error] = errors
     assert "PyScribe is closing" in str(error)
 

@@ -7,6 +7,7 @@ import pytest
 import soundfile as sf
 from fake_services import Hold
 from fakes import FakeHub
+from hang_guards import poll
 from nicegui import ui
 from ui_harness import (
     MIC,
@@ -17,7 +18,6 @@ from ui_harness import (
     has_marker,
     is_listed,
     page_env,
-    poll,
     select_run,
     settle,
     start_recording,
@@ -62,7 +62,7 @@ async def test_a_file_that_cannot_be_read_is_explained(env: Env, tmp_path: Path)
 
     env.user.find(marker="add-file").click()
 
-    await until(lambda: env.user.notify.contains("kaputt.flac"), deadline_s=10)
+    await until(lambda: env.user.notify.contains("kaputt.flac"))
     assert env.store.listing.runs() == []
 
 
@@ -166,7 +166,7 @@ async def test_adding_a_large_file_shows_progress_and_then_says_it_was_added(
     env.dialogs.audio = _flac(tmp_path, "Besprechung.flac")
 
     adding = asyncio.create_task(env.page.run_list.add_file())
-    await poll(slow.started.is_set, deadline_s=10)
+    await poll(slow.started.is_set)
 
     [progress] = env.user.find(kind=ui.notification).elements
     assert isinstance(progress, ui.notification)

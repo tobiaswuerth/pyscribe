@@ -51,7 +51,7 @@ async def test_level_meters_move_without_recording(env: Env) -> None:
 
     env.backend.emit(MIC.id, 0.02, at=env.clock.now(), value=0.3)
 
-    await until(lambda: level() > 0.5, deadline_s=5)
+    await until(lambda: level() > 0.5)
     assert env.controller.recording.status().run_id is None
 
 
@@ -108,7 +108,7 @@ async def test_disconnected_device_is_flagged(env: Env) -> None:
     env.backend.streams[MIC.id].active = False  # the recorder's stream died: headset unplugged
 
     # Only the page's periodic tick notices this, so wait for it rather than for a click's refresh.
-    await until(lambda: user.notify.contains("Mic A disconnected"), deadline_s=10)
+    await until(lambda: user.notify.contains("Mic A disconnected"))
     await settle()
     await user.should_see("DISCONNECTED")
 
@@ -116,7 +116,7 @@ async def test_disconnected_device_is_flagged(env: Env) -> None:
     env.recorder.pump()
     env.backend.emit(MIC.id, 0.1, at=env.clock.now())
     env.recorder.pump()
-    await until(lambda: user.notify.contains("Mic A is back"), deadline_s=10)
+    await until(lambda: user.notify.contains("Mic A is back"))
     await settle()
     await user.should_not_see("DISCONNECTED")
     user.find(marker="stop").click()
@@ -147,7 +147,7 @@ async def test_new_devices_wait_for_the_end_of_a_recording(env: Env) -> None:
 
     env.user.find(marker="refresh-devices").click()
 
-    await until(lambda: env.user.notify.contains("Newly plugged devices"), deadline_s=10)
+    await until(lambda: env.user.notify.contains("Newly plugged devices"))
     assert env.controller.recording.status().run_id is not None
     env.user.find(marker="stop").click()
     await settle()
@@ -158,7 +158,7 @@ async def test_a_failing_device_search_is_reported(env: Env) -> None:
 
     env.user.find(marker="refresh-devices").click()
 
-    await until(lambda: env.user.notify.contains("audio service down"), deadline_s=10)
+    await until(lambda: env.user.notify.contains("audio service down"))
 
 
 def _icon_names(user: User, marker: str) -> list[str]:
@@ -196,12 +196,12 @@ async def test_devices_that_cannot_be_listed_at_start_are_shown_in_the_window(en
 async def test_a_device_problem_goes_when_the_devices_can_be_listed_again(env: Env) -> None:
     env.backend.list_error = OSError("sound server is down")
     env.user.find(marker="refresh-devices").click()
-    await until(lambda: has_marker(env.user, "device-error"), deadline_s=10)
+    await until(lambda: has_marker(env.user, "device-error"))
     env.backend.list_error = None
 
     env.user.find(marker="refresh-devices").click()
 
-    await until(lambda: not has_marker(env.user, "device-error"), deadline_s=10)
+    await until(lambda: not has_marker(env.user, "device-error"))
     await env.user.should_see("Mic A")
 
 

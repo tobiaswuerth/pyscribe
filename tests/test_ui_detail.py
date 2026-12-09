@@ -176,7 +176,7 @@ async def test_the_audio_size_is_not_shown_while_it_is_still_growing(env: Env) -
     user.find(marker="stop").click()
     await settle()
 
-    await until(lambda: any(SIZE_LABEL.fullmatch(label) for label in label_texts(user)), 10)
+    await until(lambda: any(SIZE_LABEL.fullmatch(label) for label in label_texts(user)))
 
 
 async def test_a_refused_copy_is_not_reported_as_done(env: Env) -> None:

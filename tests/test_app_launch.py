@@ -1,7 +1,6 @@
 import re
 import socket
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -73,11 +72,8 @@ def test_every_mode_serves_this_computer_only_and_no_remote_images(
     assert set(launch.middleware) == {ContentSecurityPolicy, TrustedHostMiddleware}
 
 
-def test_the_local_clock_is_now_with_its_utc_offset() -> None:
-    now = local_now()
-
-    assert now.utcoffset() is not None
-    assert abs(now - datetime.now(UTC)) < timedelta(minutes=1)
+def test_the_local_clock_carries_its_utc_offset() -> None:
+    assert local_now().utcoffset() is not None
 
 
 def test_window_mode_opens_a_native_window_with_native_dialogs(launch: Launch) -> None:

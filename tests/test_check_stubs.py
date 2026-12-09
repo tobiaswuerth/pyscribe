@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 from sample_repo import write_repo
 
 from tools.stubs import stubbed_modules, stubs, stubtest_output
@@ -134,8 +134,8 @@ def test_a_stubtest_that_does_not_answer_in_time_is_stopped(
 ) -> None:
     typings = _demo_library(tmp_path, monkeypatch)
 
-    with pytest.raises(TimeoutError, match=r"stubtest gave no report within 0\.01 s"):
-        stubtest_output(["stubbed_demo"], typings, timeout_s=0.01)
+    with pytest.raises(TimeoutError, match=r"stubtest gave no report within 0 s"):
+        stubtest_output(["stubbed_demo"], typings, timeout_s=0)
 
     assert mp.active_children() == []
 

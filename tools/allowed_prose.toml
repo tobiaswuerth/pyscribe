@@ -6,8 +6,6 @@
 #   outside  how something outside this code behaves: a system, library, format or person
 #   shown    text the program shows, such as the session descriptions of `nox --list`
 
-
-
 ["hardware/bench.py"]
 shown = [
     "Compare speech models on FLEURS clips: word error rate and speed. uv run nox -s bench # German presets on the GPU uv run nox -s bench -- --language en # English presets uv run nox -s bench -- --presets parakeet-cpu --device cpu --clips 50 Results are printed and written to .bench/results/<language>-<preset>-<device>.json (git-ignored).",
@@ -1039,15 +1037,15 @@ outside = [
 
 ["tests/fake_claude.py"]
 why = [
-    "Stands in for the `claude` command: answers like `claude -p --output-format json` would. FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, overloaded, empty, crash, hang (no answer, for the timeout; it touches the file FAKE_CLAUDE_STARTED once it runs), raw (replies with the JSON text in FAKE_CLAUDE_JSON), string_title, list_summary or garbled (fails with bytes that are no UTF-8). crash writes FAKE_CLAUDE_STDERR to stderr if set. What it saw goes as JSON to the file FAKE_CLAUDE_SEEN, if set.",
+    "Stands in for the `claude` command: answers like `claude -p --output-format json` would. FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, overloaded, empty, crash, hang (no answer, for the timeout; it writes its process id to the file FAKE_CLAUDE_STARTED once it runs), raw (replies with the JSON text in FAKE_CLAUDE_JSON), string_title, list_summary or garbled (fails with bytes that are no UTF-8). crash writes FAKE_CLAUDE_STDERR to stderr if set. What it saw goes as JSON to the file FAKE_CLAUDE_SEEN, if set.",
 ]
 
 ["tests/fake_cli.py"]
-why = [
-    "Stands in for a summarizer's command: Codex, Pi, OpenClaw or the user's own. It writes what it saw (its arguments, the files of its folder with their text, its standard input) as JSON to the file FAKE_CLI_SEEN, if set, then answers as FAKE_CLI_MODE says: markdown (default), json, claude (as `claude -p --output-format json` answers), preamble, fenced, untitled, empty, crash (exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3 with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (sleeps 8 s, after touching FAKE_CLI_STARTED) or flood (17 MB of output, then it sleeps 30 s). With FAKE_CLI_LEAVE set to detached or holding, it first starts a process that sleeps 30 s and writes its pid to the file FAKE_CLI_LEAVE_PID: detached from its output, or holding it open. With FAKE_CLI_DEAF set it ends at once, without reading its standard input. An answer goes to the file after --output-last-message when that is given, else to standard output.",
-]
 outside = [
     "Latin-1, no UTF-8",
+]
+why = [
+    "Stands in for a summarizer's command: Codex, Pi, OpenClaw or the user's own. It writes what it saw (its arguments, the files of its folder with their text, its standard input) as JSON to the file FAKE_CLI_SEEN, if set, then answers as FAKE_CLI_MODE says: markdown (default), json, claude (as `claude -p --output-format json` answers), preamble, fenced, untitled, empty, crash (exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3 with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (never answers, after writing its process id to FAKE_CLI_STARTED) or flood (17 MB of output, then it never ends). With FAKE_CLI_LEAVE set to detached or holding, it first starts a process that never ends and writes its pid to the file FAKE_CLI_LEAVE_PID: detached from its output, or holding it open. With FAKE_CLI_DEAF set it ends at once, without reading its standard input. An answer goes to the file after --output-last-message when that is given, else to standard output.",
 ]
 
 ["tests/fake_portaudio.py"]
@@ -1060,14 +1058,27 @@ outside = [
 ]
 
 ["tests/fakes.py"]
+outside = [
+    "A driver can take seconds to open.",
+]
 why = [
     "Set by close() only; `active` also drops when a test unplugs the device.",
     "Switch threads as often as possible, so stress tests hit narrow race windows.",
-    "The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the whole xdist worker, and CI shows only \"worker crashed\" (test_repo_hygiene.py checks this).",
-    "Work a test leaves running goes on into later tests, and what it covers depends on timing.",
 ]
+
+["tests/hang_guards.py"]
 outside = [
-    "A driver can take seconds to open.",
+    "Whether the process ended and waits to be reaped; Linux says, macOS has no /proc.",
+    "signal 0 only checks that the process exists",
+]
+why = [
+    "Call function on a thread of its own, so a call that hangs fails the test, naming itself. An error of the type the test expects is raised again here; any other fails the test as an error on a thread.",
+    "How long a fake program that never answers runs: past every hang guard, and then it ends, so a test that failed to stop it leaves nothing for long.",
+    "The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the whole xdist worker, and CI shows only \"worker crashed\" (test_repo_hygiene.py checks this).",
+    "The one module of the tests that reads the real clock (test_repo_time.py checks this). Tests wait for events, never for time. A hang guard gives up on a wait that should have ended long before, so that a hang fails as an assertion that names what was awaited.",
+    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
+    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
+    "Work a test leaves running goes on into later tests, and what it covers depends on timing.",
 ]
 
 ["tests/models/download.py"]
@@ -1166,7 +1177,9 @@ why = [
 why = [
     "Every recording starts at the same fake time, so two folders can hold the same id.",
     "It would land in the old folder, or look for its recording in the new one.",
-    "also when a recording failed: the switcher would run on forever",
+    "as the next one starts",
+    "as the recording stops",
+    "the recorder would wait for this thread",
 ]
 
 ["tests/test_controller_recording.py"]
@@ -1272,16 +1285,12 @@ outside = [
 ]
 
 ["tests/test_engine_process.py"]
-why = [
-    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
-    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
-    "it would keep the GPU memory and block the next job",
-    "otherwise it would hold the GPU until it finished",
-    "the default timeout would take 5 s, twice",
-]
 outside = [
     "like Task Manager or a crash: the app gets no chance to clean up",
-    "signal 0 only checks that the process exists",
+]
+why = [
+    "it would keep the GPU memory and block the next job",
+    "otherwise it would hold the GPU until it finished",
 ]
 
 ["tests/test_engine_runtime.py"]
@@ -1519,9 +1528,6 @@ outside = [
 ["tests/test_summary_runner.py"]
 why = [
     "As a tool's background update check would, started in the folder the tool runs in.",
-]
-outside = [
-    "Whether the process ended and waits to be reaped; Linux says, macOS has no /proc.",
 ]
 
 ["tests/test_test_home.py"]

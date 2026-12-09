@@ -1,13 +1,13 @@
 import importlib
 import multiprocessing as mp
 import os
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from engine_targets import say_telemetry
-from fakes import WAIT_S
+from hang_guards import WAIT_S
+from jobs_harness import events_until_finished
 
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
@@ -22,13 +22,9 @@ REQUEST = EngineRequest(tracks=("a.flac",), options=TranscriptionOptions())
 
 def _switches_in_engine() -> str:
     job = EngineJob(REQUEST, f"engine_targets:{say_telemetry.__name__}")
-    end = time.monotonic() + WAIT_S
-    while not job.finished and time.monotonic() < end:
-        event = job.poll(0.5)
-        if isinstance(event, Done):
-            return event.transcript.utterances[0].text
-    msg = "the engine did not report in time"
-    raise AssertionError(msg)
+    done = events_until_finished(job)[-1]
+    assert isinstance(done, Done), done
+    return done.transcript.utterances[0].text
 
 
 @pytest.fixture(autouse=True)

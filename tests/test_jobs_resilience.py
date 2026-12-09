@@ -7,7 +7,7 @@ from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 from jobs_harness import LOCKED, state_of, wait_idle
 
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -59,7 +59,7 @@ def test_progress_that_cannot_be_saved_does_not_fail_the_job(tmp_path: Path) -> 
     manager = started_manager(store, NOW)
     try:
         manager.enqueue(run_id, OPTIONS, ECHO)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -81,7 +81,7 @@ def test_enqueue_that_cannot_be_saved_changes_nothing(tmp_path: Path) -> None:
         assert not manager.watch.busy
         full[0] = False
         manager.enqueue(run_id, OPTIONS, ECHO)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -101,7 +101,7 @@ def test_job_whose_start_cannot_be_saved_fails_and_the_queue_goes_on(tmp_path: P
         assert manager.watch.wait_finished(first, timeout=WAIT_S)
         broken.clear()
         manager.enqueue(second, OPTIONS, ECHO)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -138,7 +138,7 @@ def test_a_run_that_vanished_fails_in_memory_and_the_queue_goes_on(
             manager.enqueue(vanished, OPTIONS, ScriptedRunner(ScriptedJob()))
             assert manager.watch.wait_finished(vanished, timeout=WAIT_S)
             manager.enqueue(fine, OPTIONS, ScriptedRunner(ScriptedJob([Done(TRANSCRIPT)])))
-            assert wait_idle(manager, timeout=WAIT_S)
+            assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -157,7 +157,7 @@ def test_a_finished_job_whose_status_cannot_be_written_is_done_now_and_after_a_r
     try:
         with caplog.at_level(logging.WARNING):
             manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
-            assert wait_idle(manager, timeout=WAIT_S)
+            assert wait_idle(manager)
     finally:
         manager.shutdown()
 

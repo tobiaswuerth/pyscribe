@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 
 from pyscribe.domain.summaries import SummaryChoice, SummaryTool
 from pyscribe.summary.prompt import Notes, SummaryError

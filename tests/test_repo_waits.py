@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence
 from typing import cast
 
 import pytest
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 from repo_files import ROOT, read_pyproject
 
 
@@ -62,7 +62,7 @@ def test_every_join_with_a_timeout_in_the_tests_looks_whether_it_ended() -> None
 
     assert found == [], (
         "assert not <it>.is_alive() right after these joins, or wrap the threads in "
-        f"fakes.threads_end(): {found}"
+        f"hang_guards.threads_end(): {found}"
     )
 
 
@@ -72,7 +72,6 @@ only "worker crashed", without the test's own message."""
 _WAITS = {"wait", "join", "wait_idle", "wait_finished", "get", "result", "settimeout"}
 _FIRST_IS_TIME = {"wait", "join", "settimeout"}
 """Waits whose first positional is the time (Queue.get and dict.get take other positionals)."""
-_WAIT_FUNCTIONS = {"wait_until", "returns_within"}
 _WAITS_FOREVER_UNLESS_TIMED = {"wait", "join", "result"}
 """Event.wait, Thread.join and Future.result without a time wait for good (a getter called get
 does not, so get is not among them)."""
@@ -84,15 +83,13 @@ test process never waits for it."""
 def _wait_seconds(call: ast.Call) -> float | None:
     func = call.func
     name = func.attr if isinstance(func, ast.Attribute) else ast.unparse(func)
-    if name not in _WAITS | _WAIT_FUNCTIONS:
+    if name not in _WAITS:
         return None
     given = [k.value for k in call.keywords if k.arg in {"timeout", "seconds"}]
     if name in _WAITS_FOREVER_UNLESS_TIMED and not given and not call.args:
         return math.inf
     if name in _FIRST_IS_TIME and call.args:
         given.append(call.args[0])
-    if name in _WAIT_FUNCTIONS and len(call.args) > 1:
-        given.append(call.args[1])
     numbers = [v.value for v in given if isinstance(v, ast.Constant)]
     return next((float(n) for n in numbers if isinstance(n, int | float)), None)
 
@@ -158,9 +155,6 @@ def _waited(node: ast.expr) -> float | None:
         ("def test():\n    server.settimeout(30)\n", [2]),
         ("def test():\n    manager.wait_idle(timeout=60)\n", [2]),
         ("def test():\n    queue.get(timeout=30)\n", [2]),
-        ("def test():\n    wait_until(ready, timeout=45)\n", [2]),
-        ("def test():\n    wait_until(ready, 60)\n", [2]),
-        ("def test():\n    assert returns_within(stop, 45)\n", [2]),
         ("def poll():\n    end = time.monotonic() + 120\n", [2]),
         ("def poll():\n    end = monotonic() + 29\n", []),
         ("def events(job, deadline_s: float = 60.0):\n    pass\n", [1]),
@@ -194,7 +188,7 @@ def test_every_wait_in_the_tests_ends_before_the_test_timeout() -> None:
         for line in _long_waits(path.read_text(encoding="utf-8"), TEST_TIMEOUT_S)
     ]
 
-    assert found == [], f"wait at most fakes.WAIT_S (or mark the test's timeout): {found}"
+    assert found == [], f"wait at most hang_guards.WAIT_S (or mark the test's timeout): {found}"
 
 
 def test_the_longest_wait_leaves_the_test_time_to_report() -> None:
@@ -320,4 +314,4 @@ def test_no_test_waits_as_long_as_a_default_made_for_real_use() -> None:
     ]
 
     assert {"Runner", "stubtest_output"} <= set(long_defaults)
-    assert found == [], f"pass a shorter wait, such as fakes.WAIT_S: {found}"
+    assert found == [], f"pass a shorter wait, such as hang_guards.WAIT_S: {found}"

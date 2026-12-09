@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fakes import WAIT_S, threads_end
+from hang_guards import threads_end
 
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes, Summary
@@ -128,7 +128,7 @@ def test_concurrent_status_writes_do_not_corrupt(tmp_path: Path) -> None:
 
     threads = [threading.Thread(target=writer, args=(f"s{n}",)) for n in range(4)]
     # 200 fsynced writes in a row: a disk busy with other writes, as in a push check, slows them
-    with threads_end(WAIT_S):
+    with threads_end():
         for t in threads:
             t.start()
 

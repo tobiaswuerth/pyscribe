@@ -5,11 +5,12 @@ import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from hang_guards import WAIT_S
 from release import (
     ROOT,
     TIMEOUT_SECONDS,
@@ -132,7 +133,7 @@ def test_the_repository_changelog_has_a_section_for_the_current_version() -> Non
     result = plan(
         (ROOT / "pyproject.toml").read_text(encoding="utf-8"),
         (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"),
-        datetime.now(UTC).date(),
+        date.max,
         _no,
         _no,
     )
@@ -218,7 +219,7 @@ def _serving(statuses: list[int]) -> Iterator[_Server]:
     thread.start()
     try:
         yield server
-        thread.join(timeout=10)
+        thread.join(timeout=WAIT_S)
         assert not thread.is_alive(), "the test server still waits for a request"
     finally:
         server.listener.close()

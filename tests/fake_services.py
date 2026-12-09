@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import override
 
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 
 from pyscribe.audio.backend import AudioBackend, Clock
 from pyscribe.audio.recorder import PumpTiming, Recorder, RecorderStatus

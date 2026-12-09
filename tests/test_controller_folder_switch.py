@@ -10,12 +10,8 @@ import pytest
 import soundfile as sf
 from controller_harness import fakes_of, rebuilt, running_controller, transcribed_run
 from fake_services import Hold
-from fakes import (
-    FakeBackend,
-    FakeClock,
-    frequent_thread_switches,
-    threads_end,
-)
+from fakes import FakeBackend, FakeClock, frequent_thread_switches
+from hang_guards import WAIT_S, threads_end
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.runs import RecordingState
@@ -101,7 +97,7 @@ def _folder_change_held(
     fakes_of(controller).folder_lock.before_moving = hold.block
     changer = threading.Thread(target=controller.folder.change, args=(target,))
     changer.start()
-    assert hold.started.wait(10)
+    assert hold.started.wait(WAIT_S)
     return changer, hold.release
 
 
@@ -146,7 +142,7 @@ def test_no_work_on_the_recordings_starts_while_the_folder_changes(
             starts[work]()
     finally:
         release.set()
-        changer.join(10)
+        changer.join(WAIT_S)
         assert not changer.is_alive()
 
     assert controller.folder.path == (tmp_path / "new").resolve()
@@ -160,28 +156,41 @@ def test_recordings_started_while_the_folder_keeps_changing_each_end_whole_in_on
         folder.mkdir()
     controller.transcription.set_auto_transcribe(enabled=False)
     recorded: list[str] = []
-    stop = threading.Event()
+    rounds = threading.Barrier(2)
 
     def switch() -> None:
-        turn = 0
-        while not stop.wait(0.002):
-            with suppress(InvalidTransitionError):
-                controller.folder.change(folders[turn % 2])
-            turn += 1
+        try:
+            for turn in range(50):
+                rounds.wait(WAIT_S)
+                with suppress(InvalidTransitionError):
+                    controller.folder.change(folders[turn % 2])  # as the recording stops
+                rounds.wait(WAIT_S)
+                with suppress(InvalidTransitionError):
+                    controller.folder.change(folders[(turn + 1) % 2])  # as the next one starts
+                rounds.wait(WAIT_S)
+        except BaseException:
+            rounds.abort()  # the recorder would wait for this thread
+            raise
 
     def record() -> None:
-        for _ in range(100):
-            with suppress(InvalidTransitionError):
+        try:
+            for _ in range(50):
                 recorded.append(controller.recording.start())
+                rounds.wait(WAIT_S)
                 controller.recording.stop()
+                rounds.wait(WAIT_S)
+                with suppress(InvalidTransitionError):
+                    recorded.append(controller.recording.start())
+                    controller.recording.stop()
+                rounds.wait(WAIT_S)
+        except BaseException:
+            rounds.abort()
+            raise
 
     with frequent_thread_switches(), threads_end():
         switcher = threading.Thread(target=switch)
         switcher.start()
-        try:
-            record()
-        finally:
-            stop.set()  # also when a recording failed: the switcher would run on forever
+        record()
 
     # Every recording starts at the same fake time, so two folders can hold the same id.
     found = [e for root in [tmp_path / "runs", *folders] for e in RunStore(root).listing.runs()]
@@ -212,12 +221,12 @@ def test_the_folder_cannot_change_while_a_recording_opens_its_devices(
     starter = threading.Thread(target=controller.recording.start)
     starter.start()
     try:
-        assert backend.opening.wait(10)
+        assert backend.opening.wait(WAIT_S)
         with pytest.raises(InvalidTransitionError, match="Wait for"):
             controller.folder.change(tmp_path / "new")
     finally:
         release.set()
-        starter.join(10)
+        starter.join(WAIT_S)
         assert not starter.is_alive()
 
     assert controller.folder.path == tmp_path / "runs"
@@ -237,12 +246,12 @@ def test_the_folder_cannot_change_between_stopping_a_recording_and_queueing_it(
     stopper = threading.Thread(target=lambda: saved.append(controller.recording.stop()))
     stopper.start()
     try:
-        assert stopped.wait(10)
+        assert stopped.wait(WAIT_S)
         with pytest.raises(InvalidTransitionError, match="Wait for"):
             controller.folder.change(tmp_path / "new")
     finally:
         release.set()
-        stopper.join(10)
+        stopper.join(WAIT_S)
         assert not stopper.is_alive()
 
     assert [s.problem for s in saved] == [None]
@@ -261,12 +270,12 @@ def test_the_folder_cannot_change_while_a_transcription_is_being_queued(
     queuer = threading.Thread(target=controller.actions.transcribe, args=(run_id,))
     queuer.start()
     try:
-        assert saving.wait(10)
+        assert saving.wait(WAIT_S)
         with pytest.raises(InvalidTransitionError, match="Wait for"):
             controller.folder.change(tmp_path / "new")
     finally:
         release.set()
-        queuer.join(10)
+        queuer.join(WAIT_S)
         assert not queuer.is_alive()
 
     assert controller.folder.path == tmp_path / "runs"

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 from nicegui import ui
 from ui_bulk_checks import SUMMARY
 from ui_harness import (
@@ -59,7 +59,7 @@ async def test_a_word_of_a_transcript_finds_its_recording_and_shows_where(env: E
     await _reload(env)
 
     await _search(env, "muller")
-    await until(lambda: not is_listed(env.user, other.id), deadline_s=5)
+    await until(lambda: not is_listed(env.user, other.id))
 
     assert is_listed(env.user, spoken.id)
     await env.user.should_see(marker=f"snippet:{spoken.id}")
@@ -77,7 +77,7 @@ async def test_a_typo_still_finds_the_recording(env: Env) -> None:
     await _reload(env)
 
     await _search(env, "quartalsplanunk")
-    await until(lambda: not is_listed(env.user, other.id), deadline_s=5)
+    await until(lambda: not is_listed(env.user, other.id))
 
     assert is_listed(env.user, spoken.id)
 
@@ -88,7 +88,7 @@ async def test_a_summary_word_finds_the_recording(env: Env) -> None:
     await _reload(env)
 
     await _search(env, SUMMARY.markdown.split()[-1])
-    await until(lambda: not is_listed(env.user, other.id), deadline_s=5)
+    await until(lambda: not is_listed(env.user, other.id))
 
     assert is_listed(env.user, summarized.id)
 
@@ -100,7 +100,7 @@ async def test_a_title_hit_is_listed_before_a_transcript_hit(env: Env) -> None:
     await _reload(env)
 
     await _search(env, "budget")
-    await until(lambda: len(_listed_order(env)) == 2, deadline_s=5)
+    await until(lambda: len(_listed_order(env)) == 2)
 
     assert _listed_order(env) == [in_title.id, in_transcript.id]
     assert not has_marker(env.user, f"snippet:{in_title.id}")
@@ -115,7 +115,7 @@ async def test_clearing_the_search_lists_every_recording_newest_first(env: Env) 
     env.user.find(marker="search").clear()
     await settle()
 
-    await until(lambda: _listed_order(env) == [second.id, first.id], deadline_s=5)
+    await until(lambda: _listed_order(env) == [second.id, first.id])
 
 
 class _HeldSearch(RunSearch):

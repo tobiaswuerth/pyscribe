@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import override
 
 from fake_core import PlainRunner, ScriptedJob, ScriptedRunner, started_manager, stored_run
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 from jobs_harness import state_of, wait_idle
 
 from pyscribe.domain.jobs import JobState
@@ -43,7 +43,7 @@ def test_abort_interrupts_a_job_that_is_still_starting(tmp_path: Path) -> None:
         manager.enqueue(run_id, OPTIONS, runner)
         assert runner.starting.wait(WAIT_S)
         manager.cancel(run_id)
-        assert manager.watch.wait_finished(run_id, timeout=10)
+        assert manager.watch.wait_finished(run_id, timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -61,7 +61,7 @@ def test_shutting_down_interrupts_a_job_that_is_still_starting(tmp_path: Path) -
     manager.enqueue(run_id, OPTIONS, runner)
     assert runner.starting.wait(WAIT_S)
 
-    manager.shutdown(timeout=10)
+    manager.shutdown(timeout=WAIT_S)
 
     assert runner.interrupted.is_set()
     assert state_of(manager, run_id) is JobState.CANCELLED
@@ -84,7 +84,7 @@ def test_abort_that_arrives_before_the_job_is_handed_over_stops_it_afterwards(
 
     try:
         manager.enqueue(run_id, OPTIONS, _AbortedWhileStarting(job))
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -99,7 +99,7 @@ def test_a_start_that_fails_without_abort_is_still_a_failure(tmp_path: Path) -> 
     runner.interrupted.set()
     try:
         manager.enqueue(run_id, OPTIONS, runner)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 

@@ -4,7 +4,8 @@ from typing import override
 
 import pytest
 from fake_core import PlainJob, PlainRunner
-from fakes import WAIT_S, frequent_thread_switches, wait_until
+from fakes import frequent_thread_switches
+from hang_guards import wait_until
 from jobs_harness import wait_idle
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -53,7 +54,7 @@ def test_job_runs_and_saves_transcript(tmp_path: Path) -> None:
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, ECHO)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -72,7 +73,7 @@ def test_failure_is_recorded_with_its_message(tmp_path: Path) -> None:
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, BOOM)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -88,11 +89,9 @@ def test_running_job_can_be_aborted(tmp_path: Path) -> None:
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, HANG)
-        wait_until(
-            lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging", WAIT_S
-        )
+        wait_until(lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging")
         manager.cancel(run_id)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -113,7 +112,7 @@ def test_queued_job_is_cancelled_without_running(tmp_path: Path) -> None:
         assert second_status is not None
         assert second_status.state is JobState.CANCELLED
         manager.cancel(first)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -126,7 +125,7 @@ def test_cannot_enqueue_twice(tmp_path: Path) -> None:
         with pytest.raises(InvalidTransitionError):
             manager.enqueue(run_id, OPTIONS, HANG)
         manager.cancel(run_id)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -136,9 +135,9 @@ def test_finished_job_can_be_restarted(tmp_path: Path) -> None:
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, ECHO)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
         manager.enqueue(run_id, TranscriptionOptions(model="parakeet-cpu"), ECHO)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -166,7 +165,7 @@ def test_start_failure_fails_the_job(tmp_path: Path) -> None:
     manager.start()
     try:
         manager.enqueue(run_id, OPTIONS, Broken())
-        assert wait_idle(manager, timeout=10)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -207,7 +206,7 @@ def test_error_while_following_a_job_fails_it_and_the_queue_keeps_working(tmp_pa
     try:
         manager.enqueue(first, OPTIONS, _RunnerOfBrokenJobs())
         manager.enqueue(second, OPTIONS, ECHO)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -273,7 +272,7 @@ def test_cancel_racing_the_worker_never_errors(tmp_path: Path) -> None:
             for run_id in run_ids:
                 manager.enqueue(run_id, OPTIONS, _InstantRunner())
                 manager.cancel(run_id)  # the worker may be picking this very job up right now
-        assert wait_idle(manager, timeout=10)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -303,7 +302,7 @@ def test_job_that_breaks_and_cannot_be_stopped_still_fails(tmp_path: Path) -> No
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, _RunnerOfUnstoppableJobs())
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 

@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from hang_guards import poll
 from nicegui import ui
 from ui_checks import hint, old_runs, open_settings
 from ui_harness import (
@@ -16,7 +17,6 @@ from ui_harness import (
     label_texts,
     long_transcript,
     page_env,
-    poll,
     select_run,
     settle,
     transcribed_recording,
@@ -38,7 +38,7 @@ async def test_a_summary_names_the_entry_and_can_be_copied(env: Env) -> None:
 
     user.find(marker=f"summarize:{run_id}").click()
 
-    await until(lambda: user.notify.contains("Summary of 'Plan für Q1' ready"), deadline_s=10)
+    await until(lambda: user.notify.contains("Summary of 'Plan für Q1' ready"))
     await settle()
     await user.should_see("Plan für Q1")
     await user.should_see("Summarize again")
@@ -54,7 +54,7 @@ async def test_a_failed_summary_explains_why(env: Env) -> None:
 
     env.user.find(marker=f"summarize:{run_id}").click()
 
-    await until(lambda: env.user.notify.contains("Not logged in"), deadline_s=10)
+    await until(lambda: env.user.notify.contains("Not logged in"))
     assert env.store.load_notes(run_id).summary is None
 
 
@@ -75,7 +75,7 @@ async def test_a_second_summary_request_is_refused_while_one_runs(env: Env) -> N
     slow = env.summarizer
     slow.hold = threading.Event()
     first = asyncio.create_task(env.page.commands.summarize(run_id))
-    await poll(slow.started.is_set, deadline_s=10)
+    await poll(slow.started.is_set)
 
     await env.page.commands.summarize(run_id)  # another window (or tab) pressing Summarize
 
@@ -118,7 +118,7 @@ async def test_a_summary_shows_loading_and_a_refused_second_press_keeps_it(env: 
 
     assert not loading()
     first = asyncio.create_task(env.page.commands.summarize(run_id))
-    await poll(slow.started.is_set, deadline_s=10)
+    await poll(slow.started.is_set)
     assert loading()
 
     await env.page.commands.summarize(run_id)
@@ -163,7 +163,7 @@ async def test_a_summary_is_not_paid_for_when_the_notes_file_cannot_be_read(env:
 
     env.user.find(marker=f"summarize:{run_id}").click()
 
-    await until(lambda: env.user.notify.contains("notes.json"), deadline_s=10)
+    await until(lambda: env.user.notify.contains("notes.json"))
     assert env.summarizer.calls == []
     assert not env.user.notify.contains("validation")
 

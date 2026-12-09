@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
-from fakes import WAIT_S, wait_until
+from hang_guards import wait_until
 from jobs_harness import LOCKED, state_of, wait_idle
 
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -51,7 +51,7 @@ def test_the_job_is_acknowledged_only_after_the_transcript_is_saved(tmp_path: Pa
     manager = started_manager(store, NOW)
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -80,7 +80,7 @@ def test_a_transcript_that_cannot_be_saved_is_not_acknowledged_and_fails_the_job
     manager = started_manager(store, NOW)
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -109,7 +109,7 @@ def test_a_failed_acknowledgement_does_not_fail_a_saved_transcript(
     try:
         with caplog.at_level(logging.WARNING):
             manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
-            assert wait_idle(manager, timeout=WAIT_S)
+            assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -134,7 +134,7 @@ def test_a_running_remote_job_is_recorded_with_the_run(tmp_path: Path) -> None:
             )
         )
         manager.cancel(run_id)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -177,10 +177,10 @@ def test_a_worker_job_left_by_a_crashed_app_is_released_before_the_next_job_star
     manager.start()
     try:
         manager.enqueue(next_run, OPTIONS, runner)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
         runner.job = ScriptedJob([Done(TRANSCRIPT)])
         manager.enqueue(crashed, OPTIONS, runner)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -207,7 +207,7 @@ def test_an_orphan_that_could_not_be_released_is_kept_for_the_next_time(
     try:
         with caplog.at_level(logging.WARNING):
             manager.enqueue(third, OPTIONS, runner)
-            assert wait_idle(manager, timeout=WAIT_S)
+            assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -247,7 +247,7 @@ def test_abort_is_not_held_up_by_releasing_orphans(tmp_path: Path) -> None:
     runner.abort = lambda: manager.cancel(next_run)
     try:
         manager.enqueue(next_run, OPTIONS, runner)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -266,7 +266,7 @@ def test_an_orphan_of_a_run_that_is_gone_is_still_released(tmp_path: Path) -> No
     manager.start()
     try:
         manager.enqueue(next_run, OPTIONS, runner)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 
