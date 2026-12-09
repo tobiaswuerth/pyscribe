@@ -7,6 +7,13 @@ from typing import Literal, TypedDict, Unpack
 
 from engine_targets import echo
 from fake_core import PlayingRunner
+from fake_services import (
+    SwitchFolderLock,
+    SwitchJobs,
+    SwitchRecorder,
+    SwitchSettingsStore,
+    SwitchStore,
+)
 from fakes import (
     WAIT_S,
     FakeBackend,
@@ -20,18 +27,14 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from pyscribe.audio.monitor import LevelMonitor
-from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress
-from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import Runner
-from pyscribe.storage.instance import FolderLock
-from pyscribe.storage.runs import RunStore
-from pyscribe.storage.settings import Settings, SettingsStore
+from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.view.describe import device_marker
@@ -73,14 +76,14 @@ class FakeClipboard:
 class Env:
     user: User
     controller: AppController
-    jobs: JobManager
-    store: RunStore
+    jobs: SwitchJobs
+    store: SwitchStore
     clock: FakeClock
     backend: FakeBackend
     dialogs: FakeDialogs
     clipboard: FakeClipboard
-    settings_store: SettingsStore
-    recorder: Recorder
+    settings_store: SwitchSettingsStore
+    recorder: SwitchRecorder
     summarizer: FakeSummarizer
 
     @property
@@ -103,15 +106,15 @@ def echo_play(request: EngineRequest) -> list[EngineEvent]:
 
 
 async def page_env(tmp_path: Path, play: Play, hub: FakeHub | None = None) -> AsyncIterator[Env]:
-    settings_store = SettingsStore(tmp_path / "settings.json")
+    settings_store = SwitchSettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs"))
-    store = RunStore(tmp_path / "runs")
+    store = SwitchStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC, SPEAKERS])
     clock = FakeClock()
-    recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW, pump=None)
-    jobs = JobManager(store, now=lambda: NOW)
+    recorder = SwitchRecorder(backend, store, clock=clock, wall_clock=lambda: NOW, pump=None)
+    jobs = SwitchJobs(store, now=lambda: NOW)
     summarizer = FakeSummarizer()
-    folder_lock = FolderLock(tmp_path / "runs")
+    folder_lock = SwitchFolderLock(tmp_path / "runs")
 
     def runner() -> Runner:
         return PlayingRunner(play)

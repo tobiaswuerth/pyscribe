@@ -16,7 +16,7 @@ from remote_harness import (
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcript import Transcript
 from pyscribe.engine.api import Done, Failed, Progress
-from pyscribe.jobs import remote, transport
+from pyscribe.jobs import transport
 from pyscribe.jobs.remote import RemoteError, RemoteJob
 
 
@@ -124,12 +124,10 @@ def test_a_job_that_cannot_be_deleted_on_the_worker_is_logged_and_still_closed(
     assert wire.client.is_closed
 
 
-def test_the_worker_is_asked_at_once_and_then_at_most_once_per_status_interval(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(remote, "monotonic", lambda: 5.0)  # a computer that has just started
+def test_the_worker_is_asked_at_once_and_then_at_most_once_per_status_interval() -> None:
     wire = Wire(lambda _request: status_answer(JobState.QUEUED))
-    job = RemoteJob(wire.client, JOB_URL, timing=replace(FAST, status_every_s=3600.0))
+    just_started = replace(FAST, status_every_s=3600.0, clock=lambda: 5.0)
+    job = RemoteJob(wire.client, JOB_URL, timing=just_started)
 
     first = job.poll(0.0)
     second = job.poll(0.0)

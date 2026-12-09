@@ -1,6 +1,5 @@
 import importlib
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,22 +15,28 @@ from fake_engine_libs import (
     FakeWhisperPipeline,
 )
 from huggingface_hub.errors import HfHubHTTPError
+from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
+from pyannote.core import Annotation, Segment
 
 from pyscribe.domain.transcript import SpeakerTurn, Word
 from pyscribe.domain.transcription import DIARIZATION_REPO, ComputeDevice, ModelPreset, preset
 from pyscribe.engine import diarize, parakeet, whisper
 from pyscribe.engine.audio_io import SAMPLE_RATE
+from pyscribe.engine.models import Converter
+from pyscribe.engine.whisper import ModelFactory, WhisperLibs, pipeline_loader
 
 SECOND = np.zeros(SAMPLE_RATE, dtype=np.float32)
 
 
-def test_parakeet_loads_int8_on_the_cpu_with_silero_vad(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_parakeet_loads_int8_on_the_cpu_with_silero_vad() -> None:
     fake = FakeOnnxAsr(FakeAsr([]))
-    monkeypatch.setattr(parakeet, "onnx_asr", fake)
     stages: list[tuple[str, float]] = []
 
     parakeet.ParakeetRecognizer(
-        preset("parakeet-cpu"), ComputeDevice.CUDA, lambda s, f: stages.append((s, f))
+        preset("parakeet-cpu"),
+        ComputeDevice.CUDA,
+        lambda s, f: stages.append((s, f)),
+        load=parakeet.asr_loader(fake.load_model, fake.load_vad),
     )
 
     source = preset("parakeet-cpu").source
@@ -42,19 +47,22 @@ def test_parakeet_loads_int8_on_the_cpu_with_silero_vad(monkeypatch: pytest.Monk
     assert stages == [("Loading speech model", 0.0)]
 
 
-def test_parakeet_turns_token_segments_into_words_and_reports_progress(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def _parakeet(asr: FakeAsr) -> parakeet.ParakeetRecognizer:
+    fake = FakeOnnxAsr(asr)
+    load = parakeet.asr_loader(fake.load_model, fake.load_vad)
+    return parakeet.ParakeetRecognizer(
+        preset("parakeet-cpu"), ComputeDevice.CPU, lambda _s, _f: None, load=load
+    )
+
+
+def test_parakeet_turns_token_segments_into_words_and_reports_progress() -> None:
     segments = [
         FakeSegment(0.0, 1.0, [" Hallo", " Welt"], [0.0, 0.5]),
         FakeSegment(1.0, 2.0, None, None),
         FakeSegment(2.0, 8.0, [" Schluss"], [0.25]),
     ]
     asr = FakeAsr(segments)
-    monkeypatch.setattr(parakeet, "onnx_asr", FakeOnnxAsr(asr))
-    recognizer = parakeet.ParakeetRecognizer(
-        preset("parakeet-cpu"), ComputeDevice.CPU, lambda _s, _f: None
-    )
+    recognizer = _parakeet(asr)
     audio = np.zeros(4 * SAMPLE_RATE, dtype=np.float32)
     progress: list[float] = []
 
@@ -69,34 +77,35 @@ def test_parakeet_turns_token_segments_into_words_and_reports_progress(
     assert asr.calls == [(audio, SAMPLE_RATE)]
 
 
-def test_parakeet_does_not_run_on_empty_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_parakeet_does_not_run_on_empty_audio() -> None:
     asr = FakeAsr([FakeSegment(0.0, 1.0, [" x"], [0.0])])
-    monkeypatch.setattr(parakeet, "onnx_asr", FakeOnnxAsr(asr))
-    recognizer = parakeet.ParakeetRecognizer(
-        preset("parakeet-cpu"), ComputeDevice.CPU, lambda _s, _f: None
-    )
+    recognizer = _parakeet(asr)
 
     assert recognizer.transcribe(np.zeros(0, dtype=np.float32), "de", lambda _f: None) == []
     assert asr.calls == []
 
 
 def _fake_whisper(
-    monkeypatch: pytest.MonkeyPatch, converted: list[tuple[ModelPreset, object]]
-) -> list[FakeWhisperPipeline]:
-    created: list[FakeWhisperPipeline] = []
-
-    def pipeline(model: FakeWhisperModel) -> FakeWhisperPipeline:
-        created.append(FakeWhisperPipeline(model))
+    converted: list[tuple[ModelPreset, object]],
+    created: list[FakeWhisperPipeline],
+    *,
+    load_cublas: Callable[[], None] = lambda: None,
+    model: ModelFactory[FakeWhisperModel] = FakeWhisperModel,
+) -> WhisperLibs:
+    def pipeline(wrapped: object) -> FakeWhisperPipeline:
+        assert isinstance(wrapped, FakeWhisperModel)
+        created.append(FakeWhisperPipeline(wrapped))
         return created[-1]
 
-    def ensure_converted(wanted: ModelPreset, convert: object) -> str:
+    def ensure_converted(wanted: ModelPreset, convert: Converter) -> str:
         converted.append((wanted, convert))
         return f"/models/{wanted.id}"
 
-    monkeypatch.setattr(whisper, "WhisperModel", FakeWhisperModel)
-    monkeypatch.setattr(whisper, "BatchedInferencePipeline", pipeline)
-    monkeypatch.setattr(whisper, "ensure_converted", ensure_converted)
-    return created
+    return WhisperLibs(
+        load=pipeline_loader(model, pipeline),
+        ensure_converted=ensure_converted,
+        load_cublas=load_cublas,
+    )
 
 
 @pytest.mark.parametrize(
@@ -104,14 +113,19 @@ def _fake_whisper(
     [(ComputeDevice.CUDA, "float16", 16), (ComputeDevice.CPU, "int8", 4)],
 )
 def test_whisper_loads_the_model_for_the_device_and_returns_timed_words(
-    monkeypatch: pytest.MonkeyPatch, device: ComputeDevice, compute_type: str, batch: int
+    device: ComputeDevice, compute_type: str, batch: int
 ) -> None:
     converted: list[tuple[ModelPreset, object]] = []
-    created = _fake_whisper(monkeypatch, converted)
+    created: list[FakeWhisperPipeline] = []
     stages: list[tuple[str, float]] = []
     german = preset("german-turbo")
 
-    recognizer = whisper.WhisperRecognizer(german, device, lambda s, f: stages.append((s, f)))
+    recognizer = whisper.WhisperRecognizer(
+        german,
+        device,
+        lambda s, f: stages.append((s, f)),
+        libs=_fake_whisper(converted, created),
+    )
     (pipeline,) = created
     pipeline.segments = [
         FakeSegment(0.0, 1.0, words=[SimpleNamespace(start=0.0, end=0.5, word=" Hallo")]),
@@ -135,50 +149,47 @@ def test_whisper_loads_the_model_for_the_device_and_returns_timed_words(
     assert progress == [0.25, 0.5, 1.0]
 
 
-def test_whisper_stays_quiet_when_the_model_needs_no_conversion(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _fake_whisper(monkeypatch, [])
+def test_whisper_stays_quiet_when_the_model_needs_no_conversion() -> None:
     stages: list[tuple[str, float]] = []
 
     whisper.WhisperRecognizer(
-        preset("multilingual-large-v3"), ComputeDevice.CPU, lambda s, f: stages.append((s, f))
+        preset("multilingual-large-v3"),
+        ComputeDevice.CPU,
+        lambda s, f: stages.append((s, f)),
+        libs=_fake_whisper([], []),
     )
 
     assert stages == []
 
 
-def test_whisper_does_not_run_on_empty_audio(monkeypatch: pytest.MonkeyPatch) -> None:
-    created = _fake_whisper(monkeypatch, [])
+def test_whisper_does_not_run_on_empty_audio() -> None:
+    created: list[FakeWhisperPipeline] = []
     recognizer = whisper.WhisperRecognizer(
-        preset("german-turbo"), ComputeDevice.CPU, lambda _s, _f: None
+        preset("german-turbo"),
+        ComputeDevice.CPU,
+        lambda _s, _f: None,
+        libs=_fake_whisper([], created),
     )
 
     assert recognizer.transcribe(np.zeros(0, dtype=np.float32), "de", lambda _f: None) == []
     assert created[0].calls == []
 
 
-def test_whisper_loads_cublas_12_before_the_model_on_the_gpu_only(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _fake_whisper(monkeypatch, [])
+def test_whisper_loads_cublas_12_before_the_model_on_the_gpu_only() -> None:
     events: list[str] = []
 
-    def model(path: str, device: str, compute_type: str) -> FakeWhisperModel:
+    def model(path: str, /, *, device: str, compute_type: str) -> FakeWhisperModel:
         events.append(f"model on {device}")
         return FakeWhisperModel(path, device, compute_type)
 
-    monkeypatch.setattr(whisper, "load_cublas", lambda: events.append("cuBLAS 12"))
-    monkeypatch.setattr(whisper, "WhisperModel", model)
+    libs = _fake_whisper([], [], load_cublas=lambda: events.append("cuBLAS 12"), model=model)
     for device in (ComputeDevice.CUDA, ComputeDevice.CPU):
-        whisper.WhisperRecognizer(preset("german-turbo"), device, lambda _s, _f: None)
+        whisper.WhisperRecognizer(preset("german-turbo"), device, lambda _s, _f: None, libs=libs)
 
     assert events == ["cuBLAS 12", "model on cuda", "model on cpu"]
 
 
-def test_conversion_writes_ctranslate2_model_tokenizer_and_preprocessor(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_conversion_writes_ctranslate2_model_tokenizer_and_preprocessor(tmp_path: Path) -> None:
     log: list[tuple[str, object]] = []
 
     class Converter:
@@ -207,15 +218,13 @@ def test_conversion_writes_ctranslate2_model_tokenizer_and_preprocessor(
         def to_json_file(self, out: str) -> None:
             log.append(("extractor saved", out))
 
-    monkeypatch.setattr(
-        whisper,
-        "ctranslate2",
-        SimpleNamespace(converters=SimpleNamespace(TransformersConverter=Converter)),
+    whisper.convert_whisper(
+        "example/whisper-fine-tune",
+        tmp_path,
+        converter=Converter,
+        tokenizer=Tokenizer.from_pretrained,
+        extractor=Extractor.from_pretrained,
     )
-    monkeypatch.setattr(whisper, "WhisperTokenizer", Tokenizer)
-    monkeypatch.setattr(whisper, "WhisperFeatureExtractor", Extractor)
-
-    whisper.convert_whisper("example/whisper-fine-tune", tmp_path)
 
     assert log == [
         ("converter", ("example/whisper-fine-tune", True)),
@@ -251,48 +260,38 @@ def test_pyannote_reads_the_engines_telemetry_setting_as_off(
     assert importlib.import_module("pyannote.audio.telemetry.metrics").is_metrics_enabled() is False
 
 
-def _pipeline_loading(monkeypatch: pytest.MonkeyPatch, outcome: object | Exception) -> list[str]:
+def _loading(
+    outcome: FakePipeline | Exception | None,
+) -> tuple[list[str], Callable[[str], FakePipeline | None]]:
     repos: list[str] = []
 
-    def from_pretrained(repo: str) -> object:
+    def from_pretrained(repo: str) -> FakePipeline | None:
         repos.append(repo)
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
 
-    monkeypatch.setattr(diarize, "Pipeline", SimpleNamespace(from_pretrained=from_pretrained))
-    return repos
+    return repos, from_pretrained
 
 
-class _Annotation:
-    def __init__(self, tracks: list[tuple[float, float, str]]) -> None:
-        self._tracks = tracks
-
-    def itertracks(self, *, yield_label: bool) -> Iterator[tuple[SimpleNamespace, str, str]]:
-        assert yield_label
-        for start, end, label in self._tracks:
-            yield SimpleNamespace(start=start, end=end), "track", label
-
-
-@dataclass
-class _DiarizeOutput:
-    exclusive_speaker_diarization: _Annotation
+def _diarization(tracks: list[tuple[float, float, str]]) -> DiarizeOutput:
+    annotation = Annotation()
+    for start, end, label in tracks:
+        annotation[Segment(start, end)] = label
+    return DiarizeOutput(speaker_diarization=annotation, exclusive_speaker_diarization=annotation)
 
 
 class _Stranger:
     pass
 
 
-def test_diarizer_returns_the_exclusive_turns_of_the_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_diarizer_returns_the_exclusive_turns_of_the_model() -> None:
     tracks = [(0.0, 1.5, "SPEAKER_01"), (1.5, 4.0, "SPEAKER_00")]
-    pipeline = FakePipeline(_DiarizeOutput(_Annotation(tracks)))
-    repos = _pipeline_loading(monkeypatch, pipeline)
-    monkeypatch.setattr(diarize, "DiarizeOutput", _DiarizeOutput)
+    pipeline = FakePipeline(_diarization(tracks))
+    repos, load = _loading(pipeline)
     audio = np.full(SAMPLE_RATE, 0.5, dtype=np.float32)
 
-    turns = diarize.PyannoteDiarizer(ComputeDevice.CPU).diarize(audio)
+    turns = diarize.PyannoteDiarizer(ComputeDevice.CPU, load_pipeline=load).diarize(audio)
 
     assert repos == [DIARIZATION_REPO]
     assert pipeline.devices == [torch.device("cpu")]
@@ -308,10 +307,9 @@ def test_diarizer_returns_the_exclusive_turns_of_the_model(
     ]
 
 
-def test_diarizer_rejects_unexpected_model_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    _pipeline_loading(monkeypatch, FakePipeline(_Stranger()))
-    monkeypatch.setattr(diarize, "DiarizeOutput", _DiarizeOutput)
-    diarizer = diarize.PyannoteDiarizer(ComputeDevice.CPU)
+def test_diarizer_rejects_unexpected_model_output() -> None:
+    _, load = _loading(FakePipeline(_Stranger()))
+    diarizer = diarize.PyannoteDiarizer(ComputeDevice.CPU, load_pipeline=load)
 
     with pytest.raises(TypeError, match=r"returned _Stranger, expected DiarizeOutput"):
         diarizer.diarize(SECOND)
@@ -339,12 +337,12 @@ _RAW_DUMP = OSError(
     ids=["os", "value", "hub", "raw dump"],
 )
 def test_diarizer_explains_how_to_get_access_when_loading_fails(
-    monkeypatch: pytest.MonkeyPatch, error: Exception, cause: str
+    error: Exception, cause: str
 ) -> None:
-    _pipeline_loading(monkeypatch, error)
+    _, load = _loading(error)
 
     with pytest.raises(diarize.DiarizationUnavailableError) as raised:
-        diarize.PyannoteDiarizer(ComputeDevice.CPU)
+        diarize.PyannoteDiarizer(ComputeDevice.CPU, load_pipeline=load)
 
     message = str(raised.value)
     assert message.startswith("Accept the model's terms")
@@ -358,10 +356,8 @@ def test_diarizer_explains_how_to_get_access_when_loading_fails(
     assert raised.value.__cause__ is error
 
 
-def test_diarizer_explains_how_to_get_access_when_the_model_is_withheld(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _pipeline_loading(monkeypatch, None)
+def test_diarizer_explains_how_to_get_access_when_the_model_is_withheld() -> None:
+    _, load = _loading(None)
 
     with pytest.raises(diarize.DiarizationUnavailableError, match="Accept the model's terms"):
-        diarize.PyannoteDiarizer(ComputeDevice.CPU)
+        diarize.PyannoteDiarizer(ComputeDevice.CPU, load_pipeline=load)

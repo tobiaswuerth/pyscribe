@@ -258,6 +258,7 @@ ban-relative-imports = "all"
 "os.system".msg = "Use subprocess.run with an argument list."
 "tempfile.mktemp".msg = "Use tempfile.NamedTemporaryFile or mkstemp."
 "threading.Timer".msg = "Use the clock-driven loops in pyscribe so tests stay deterministic."
+"unittest.mock.patch".msg = "Pass a fake through the code's interface (a constructor or function parameter, the test harness); patch a library with monkeypatch."
 
 [tool.mypy]
 strict = true

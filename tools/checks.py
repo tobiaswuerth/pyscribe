@@ -5,6 +5,7 @@ from pathlib import Path
 from tools.files import ROOT, Check
 from tools.imports import dependencies, domain
 from tools.limits import limits
+from tools.patches import patches
 from tools.prose import prose
 from tools.settings import settings
 from tools.suppressions import suppressions
@@ -20,6 +21,7 @@ CHECKS: dict[str, Check] = {
     "limits": limits,
     "waits": waits,
     "prose": prose,
+    "patches": patches,
 }
 
 

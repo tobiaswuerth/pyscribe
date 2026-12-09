@@ -8,10 +8,14 @@ from fastapi.testclient import TestClient
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker.server import create_app
+from pyscribe.worker.server import Outside, create_app
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
+
+
+def a_hugging_face_token() -> str:
+    return "hf_fictional"
 
 
 class Worker:
@@ -23,7 +27,12 @@ class Worker:
 
         self.manager = JobManager(self.store, now=lambda: NOW)
         self.manager.start()
-        self.app = create_app(self.store, self.manager, AUTH, now=lambda: NOW, runner=runner)
+        self.app = create_app(
+            self.store,
+            self.manager,
+            AUTH,
+            outside=Outside(now=lambda: NOW, runner=runner, stored_token=a_hugging_face_token),
+        )
 
     def client(self) -> TestClient:
         return TestClient(self.app)

@@ -63,9 +63,11 @@ def clock_text(status: RecorderStatus) -> str:
     return f"{prefix} {format_duration(status.elapsed_s)}"
 
 
-def device_choices(current: ComputeDevice) -> dict[ComputeDevice, str]:
+def device_choices(
+    current: ComputeDevice, *, platform: str = sys.platform
+) -> dict[ComputeDevice, str]:
     """Offer the graphics card unless this computer can never have one (a Mac)."""
-    if sys.platform == "darwin" and current is not ComputeDevice.CUDA:
+    if platform == "darwin" and current is not ComputeDevice.CUDA:
         return {ComputeDevice.CPU: DEVICE_LABELS[ComputeDevice.CPU]}
     return dict(DEVICE_LABELS)
 

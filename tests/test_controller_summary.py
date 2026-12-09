@@ -8,6 +8,7 @@ import pytest
 from controller_harness import (
     NOW,
     corrupt,
+    fakes_of,
     rebuilt,
     running_controller,
     summarizer,
@@ -20,7 +21,6 @@ from fakes import (
 )
 
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.storage.runs import RunStoreError
 from pyscribe.summary.prompt import Notes, SummaryError
@@ -112,19 +112,13 @@ def test_summarizing_needs_a_transcript(controller: AppController) -> None:
         controller.summaries.summarize(run_id)
 
 
-def test_shutdown_ends_a_running_summary_first(
-    controller: AppController, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_shutdown_ends_a_running_summary_first(controller: AppController) -> None:
     order: list[str] = []
     controller = rebuilt(replace(controller._s, stop_summaries=lambda: order.append("summaries")))
     controller.recording.start()
-
-    def disk_full() -> RunInfo:
-        order.append("recording")
-        msg = "No space left on device"
-        raise OSError(msg)
-
-    monkeypatch.setattr(controller._s.recorder, "stop", disk_full)
+    recorder = fakes_of(controller).recorder
+    recorder.before_stop = lambda: order.append("recording")
+    recorder.stop_error = OSError("No space left on device")
 
     with pytest.raises(OSError, match="No space"):
         controller.shutdown()

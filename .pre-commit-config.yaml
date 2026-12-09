@@ -116,6 +116,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: patches
+        name: tests pass fakes instead of patching PyScribe's own code
+        entry: uv run --no-sync python -m tools patches
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: complexipy
         name: no function is hard to follow (cognitive complexity, see pyproject.toml)
         entry: uv run --no-sync complexipy

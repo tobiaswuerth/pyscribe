@@ -3,6 +3,8 @@ import os
 import signal
 import sys
 import time
+from multiprocessing.context import SpawnContext, SpawnProcess
+from typing import ClassVar, override
 
 import pytest
 from engine_targets import app_running_a_hanging_job, explain, linger
@@ -154,37 +156,44 @@ def test_a_finished_job_can_be_cancelled_without_effect() -> None:
     assert job.poll(timeout=0.1) is None
 
 
-class _StubbornProcess:
-    def __init__(self) -> None:
+class _StubbornProcess(SpawnProcess):
+    def __init__(self, *_args: object, **_kwargs: object) -> None:
         self.calls: list[tuple[str, float | None]] = []
         self._alive = True
 
+    @override
+    def start(self) -> None:
+        return None
+
+    @override
     def is_alive(self) -> bool:
         return self._alive
 
+    @override
     def terminate(self) -> None:
         self.calls.append(("terminate", None))
 
+    @override
     def kill(self) -> None:
         self.calls.append(("kill", None))
         self._alive = False
 
-    def join(self, timeout: float) -> None:
+    @override
+    def join(self, timeout: float | None = None) -> None:
         self.calls.append(("join", timeout))
 
 
-def test_cancel_kills_a_process_that_survives_terminate(monkeypatch: pytest.MonkeyPatch) -> None:
-    stubborn = _StubbornProcess()
-    job = EngineJob(REQUEST, "engine_targets:hang")
-    real = job._process
-    monkeypatch.setattr(job, "_process", stubborn)
-    try:
-        job.cancel()
-    finally:
-        real.kill()
-        real.join(10)
-        assert not real.is_alive()
+class _StubbornContext(SpawnContext):
+    Process: ClassVar[type[SpawnProcess]] = _StubbornProcess
 
+
+def test_cancel_kills_a_process_that_survives_terminate() -> None:
+    job = EngineJob(REQUEST, "engine_targets:hang", context=_StubbornContext())
+
+    job.cancel()
+
+    stubborn = job._process
+    assert isinstance(stubborn, _StubbornProcess)
     assert stubborn.calls == [
         ("terminate", None),
         ("join", KILL_TIMEOUT_S),

@@ -3,7 +3,14 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from controller_harness import MIC, SPEAKERS, backend_of, running_controller, transcribed_run
+from controller_harness import (
+    MIC,
+    SPEAKERS,
+    backend_of,
+    fakes_of,
+    running_controller,
+    transcribed_run,
+)
 from fakes import (
     WAIT_S,
     FakeBackend,
@@ -15,7 +22,6 @@ from fakes import (
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState
-from pyscribe.domain.runs import RunInfo
 from pyscribe.ui.control.actions import STOP_FIRST
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.outcome import Outcome
@@ -96,22 +102,16 @@ def test_a_look_claimed_before_a_recording_started_lists_nothing(
 
 
 def test_shutdown_stops_the_jobs_even_if_the_recording_cannot_be_saved(
-    controller: AppController, monkeypatch: pytest.MonkeyPatch
+    controller: AppController,
 ) -> None:
     controller.recording.start()
-    jobs_stopped: list[bool] = []
-
-    def disk_full() -> RunInfo:
-        msg = "No space left on device"
-        raise OSError(msg)
-
-    monkeypatch.setattr(controller._s.recorder, "stop", disk_full)
-    monkeypatch.setattr(controller._s.jobs, "shutdown", lambda: jobs_stopped.append(True))
+    fakes = fakes_of(controller)
+    fakes.recorder.stop_error = OSError("No space left on device")
 
     with pytest.raises(OSError, match="No space"):
         controller.shutdown()
 
-    assert jobs_stopped == [True]  # otherwise the engine process keeps the GPU
+    assert fakes.jobs.switches.shutdowns == 1  # otherwise the engine process keeps the GPU
 
 
 def test_only_present_devices_can_be_recorded(controller: AppController) -> None:
@@ -162,26 +162,22 @@ def test_recording_needs_a_selected_device(controller: AppController) -> None:
 
 
 def test_shutdown_of_an_idle_app_stops_the_jobs_without_a_recording(
-    controller: AppController, monkeypatch: pytest.MonkeyPatch
+    controller: AppController,
 ) -> None:
-    jobs_stopped: list[bool] = []
-    monkeypatch.setattr(controller._s.jobs, "shutdown", lambda: jobs_stopped.append(True))
-
     controller.shutdown()
 
-    assert jobs_stopped == [True]
+    assert fakes_of(controller).jobs.switches.shutdowns == 1
     assert controller.recording.status().run_id is None
 
 
-def test_shutdown_closes_the_level_meters(
-    controller: AppController, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    closed: list[bool] = []
-    monkeypatch.setattr(controller._s.monitor, "close", lambda: closed.append(True))
+def test_shutdown_closes_the_level_meters(controller: AppController) -> None:
+    metering = backend_of(controller).opened
+    assert metering
+    assert not any(stream.closed for stream in metering)
 
     controller.shutdown()
 
-    assert closed == [True]
+    assert all(stream.closed for stream in metering)
 
 
 def test_closing_during_a_recording_queues_its_transcription(controller: AppController) -> None:

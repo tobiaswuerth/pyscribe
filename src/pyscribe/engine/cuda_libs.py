@@ -4,8 +4,9 @@
 # by its full path, CTranslate2's lookup by file name finds it in the process.
 
 import sys
+from collections.abc import Callable
 from ctypes import CDLL, RTLD_GLOBAL
-from importlib.metadata import PackageNotFoundError, distribution
+from importlib.metadata import Distribution, PackageNotFoundError, distribution
 
 CUBLAS_PACKAGE = "nvidia-cublas-cu12"
 CUBLAS_LIBRARIES = {
@@ -20,14 +21,19 @@ MISSING = (
 )
 
 
-def load_cublas(platform: str = sys.platform) -> None:
+def load_cublas(
+    platform: str = sys.platform,
+    *,
+    find: Callable[[str], Distribution] = distribution,
+    load: Callable[[str, int], object] = CDLL,
+) -> None:
     # macOS has no CUDA and loads nothing.
     libraries = CUBLAS_LIBRARIES.get(platform, ())
     if not libraries:
         return
     try:
-        package = distribution(CUBLAS_PACKAGE)
+        package = find(CUBLAS_PACKAGE)
     except PackageNotFoundError as error:
         raise RuntimeError(MISSING) from error
     for library in libraries:
-        CDLL(str(package.locate_file(library)), mode=RTLD_GLOBAL)
+        load(str(package.locate_file(library)), RTLD_GLOBAL)

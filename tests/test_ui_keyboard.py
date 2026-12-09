@@ -23,7 +23,6 @@ from ui_harness import (
 )
 
 from pyscribe.domain.notes import RunNotes, Summary
-from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.describe import device_marker
 
 
@@ -78,13 +77,7 @@ async def test_a_device_is_ticked_with_the_keyboard_and_keeps_the_focus(
             focused.append(self)
 
     monkeypatch.setattr(ui.element, "run_method", record)
-    runs = env.controller.runs.views
-
-    def slow_disk() -> list[RunView]:
-        time.sleep(0.3)
-        return runs()
-
-    monkeypatch.setattr(env.controller.runs, "views", slow_disk)
+    env.store.switches.after_listing = lambda: time.sleep(0.3)
 
     env.user.find(marker=device_marker(MIC.id)).trigger(key)
     await settle()

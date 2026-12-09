@@ -6,7 +6,7 @@ import pytest
 from huggingface_hub.errors import GatedRepoError, HfHubHTTPError, RepositoryNotFoundError
 
 from pyscribe.domain.transcription import DIARIZATION_REPO, preset
-from pyscribe.engine.hub import Access, HubError, HuggingFace
+from pyscribe.engine.hub import Access, HubError, HuggingFace, stored_token
 from pyscribe.engine.models import whisper_model_path
 
 HUB_LOGIN = "hf_fixture"
@@ -66,6 +66,14 @@ def test_the_token_is_stored_for_hugging_face_tools(monkeypatch: pytest.MonkeyPa
     assert calls == [
         {"token": HUB_LOGIN, "add_to_git_credential": False, "skip_if_logged_in": False}
     ]
+
+
+def test_the_stored_token_is_the_one_hugging_face_tools_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HF_TOKEN", "hf_fictional")
+
+    assert stored_token() == "hf_fictional"
 
 
 def test_a_downloaded_model_is_found_in_the_cache(monkeypatch: pytest.MonkeyPatch) -> None:

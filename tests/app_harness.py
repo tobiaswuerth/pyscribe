@@ -1,39 +1,46 @@
 import asyncio
 import logging
-from collections.abc import Callable, Coroutine, Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import SimpleNamespace
+from typing import Unpack
 
+import platformdirs
 import pytest
 from fakes import FakeBackend, make_device
+from starlette.applications import Starlette
 
-from pyscribe import app as app_module
-from pyscribe.app import main
+from pyscribe.app import Outside, Rendering, Root, UiOptions, main
 from pyscribe.domain.devices import DeviceKind
+from pyscribe.domain.transcription import ComputeDevice
+from pyscribe.engine.hardware import default_device
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.ports import Clipboard, Dialogs
+from pyscribe.ui.security import protect
 
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
-Root = Callable[[], Coroutine[object, None, None]]
 
 
 @dataclass
 class Launch:
     settings: Path
-    runs: list[tuple[Root, dict[str, object]]] = field(default_factory=list)
+    runs: list[tuple[Root, UiOptions]] = field(default_factory=list)
     shutdown_handlers: list[Callable[[], None]] = field(default_factory=list)
-    middleware: list[type] = field(default_factory=list)
+    web: Starlette = field(default_factory=Starlette)
     pages: list[tuple[AppController, Dialogs, Clipboard]] = field(default_factory=list)
     rendered: int = 0
     backend: FakeBackend = field(default_factory=lambda: FakeBackend(devices=[MIC]))
+    device: ComputeDevice | None = None
     busy_ports: set[int] = field(default_factory=set)
     asked_ports: list[int] = field(default_factory=list)
 
-    def start(self, *args: str) -> dict[str, object]:
-        main(["--settings", str(self.settings), *args])
+    def main(self, *args: str) -> None:
+        main(["--settings", str(self.settings), *args], outside=self._outside())
+
+    def start(self, *args: str) -> UiOptions:
+        self.main(*args)
         root, options = self.runs[-1]
         asyncio.run(root())
         return options
@@ -42,45 +49,47 @@ class Launch:
     def controller(self) -> AppController:
         return self.pages[-1][0]
 
+    @property
+    def middleware(self) -> list[object]:
+        return [m.cls for m in self.web.user_middleware]
+
+    def _outside(self) -> Outside:
+        def run(root: Root, **options: Unpack[UiOptions]) -> None:
+            self.runs.append((root, options))
+
+        def port_is_free(port: int) -> bool:
+            self.asked_ports.append(port)
+            return port not in self.busy_ports
+
+        def page(controller: AppController, dialogs: Dialogs, clipboard: Clipboard) -> Rendering:
+            self.pages.append((controller, dialogs, clipboard))
+            return _RecordingPage(self)
+
+        return Outside(
+            backend=lambda: self.backend,
+            device=lambda: self.device or default_device(),
+            port_is_free=port_is_free,
+            page=page,
+            run=run,
+            on_shutdown=self.shutdown_handlers.append,
+            protect=lambda: protect(self.web),
+        )
+
+
+class _RecordingPage:
+    def __init__(self, started: Launch) -> None:
+        self._started = started
+
+    async def render(self) -> None:
+        self._started.rendered += 1
+
 
 @contextmanager
-def launched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Launch]:
+def launched(tmp_path: Path) -> Iterator[Launch]:
     settings = tmp_path / "settings.json"
     (tmp_path / "runs").mkdir()
     SettingsStore(settings).save(Settings(save_dir=tmp_path / "runs"))
     started = Launch(settings)
-
-    def run(root: Root, **options: object) -> None:
-        started.runs.append((root, options))
-
-    class RecordingPage:
-        def __init__(
-            self, controller: AppController, dialogs: Dialogs, clipboard: Clipboard
-        ) -> None:
-            started.pages.append((controller, dialogs, clipboard))
-
-        async def render(self) -> None:
-            started.rendered += 1
-
-    def port_is_free(port: int) -> bool:
-        started.asked_ports.append(port)
-        return port not in started.busy_ports
-
-    monkeypatch.setattr(app_module, "default_backend", lambda: started.backend)
-    monkeypatch.setattr(app_module, "port_is_free", port_is_free)
-    monkeypatch.setattr(app_module, "ui", SimpleNamespace(run=run))
-
-    def add_middleware(middleware: type, **_options: object) -> None:
-        started.middleware.append(middleware)
-
-    monkeypatch.setattr(
-        app_module,
-        "app",
-        SimpleNamespace(
-            on_shutdown=started.shutdown_handlers.append, add_middleware=add_middleware
-        ),
-    )
-    monkeypatch.setattr(app_module, "Page", RecordingPage)
     yield started
     for handler in started.shutdown_handlers:
         handler()
@@ -88,7 +97,10 @@ def launched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Launch
 
 @contextmanager
 def log_into(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setattr(app_module, "default_log_path", lambda: tmp_path / "pyscribe.log")
+    def log_folder(*_args: object, **_options: object) -> Path:
+        return tmp_path
+
+    monkeypatch.setattr(platformdirs, "user_log_path", log_folder)
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
     yield

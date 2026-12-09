@@ -6,6 +6,8 @@
 #   outside  how something outside this code behaves: a system, library, format or person
 #   shown    text the program shows, such as the session descriptions of `nox --list`
 
+
+
 ["hardware/bench.py"]
 shown = [
     "Compare speech models on FLEURS clips: word error rate and speed. uv run nox -s bench # German presets on the GPU uv run nox -s bench -- --language en # English presets uv run nox -s bench -- --presets parakeet-cpu --device cpu --clips 50 Results are printed and written to .bench/results/<language>-<preset>-<device>.json (git-ignored).",
@@ -1147,6 +1149,7 @@ why = [
     "would bill an API account instead",
 ]
 outside = [
+    "Windows looks in the current folder too",
     "A transcript's language comes from its file; a `.cmd` shim hands the line to cmd.exe.",
     "An npm install gives a script that starts the program, via a shell.",
 ]
@@ -1200,9 +1203,6 @@ why = [
 ["tests/test_core_worker.py"]
 why = [
     "not \"PyScribe was closed\"",
-]
-outside = [
-    "Skip the probe of the port: these tests never listen, whatever runs on this computer.",
 ]
 
 ["tests/test_coretap.py"]
@@ -1347,11 +1347,6 @@ why = [
     "raised PermissionError before",
 ]
 
-["tests/test_jobs_worker.py"]
-outside = [
-    "Skip the probe of the port: these tests never listen, whatever runs on this computer.",
-]
-
 ["tests/test_monitor.py"]
 why = [
     "not every two seconds for ever",
@@ -1408,7 +1403,6 @@ outside = [
 ["tests/test_release.py"]
 why = [
     "A daemon, so a test that fails before its last request leaves no process waiting on exit.",
-    "Nothing is injected here, so the services are replaced where main looks them up.",
 ]
 outside = [
     "GitHub's API answers 403 to a request without a User-Agent.",
@@ -1417,11 +1411,6 @@ outside = [
 ["tests/test_remote_abort.py"]
 outside = [
     "The file is looked at only once the upload has ended: on Linux and macOS it could be renamed even while open.",
-]
-
-["tests/test_remote_job.py"]
-why = [
-    "a computer that has just started",
 ]
 
 ["tests/test_repo_dependencies.py"]
@@ -1558,9 +1547,6 @@ why = [
 ]
 
 ["tests/test_transcript.py"]
-why = [
-    "The cost driver: exact times per candidate turn, so a word must not scan every turn.",
-]
 outside = [
     "Float subtraction rounds both distances to 3.0, though turn B ends nearer to the word.",
 ]
@@ -1590,11 +1576,6 @@ why = [
 ["tests/test_ui_dialogs.py"]
 why = [
     "e.g. a device came and went, and the page redrew the button's area",
-]
-
-["tests/test_ui_import.py"]
-why = [
-    "Holds an import until released, like a file that takes a while to convert.",
 ]
 
 ["tests/test_ui_listing.py"]
@@ -1647,16 +1628,11 @@ outside = [
 
 ["tests/test_worker_app.py"]
 why = [
-    "Skip the probe of the port: these tests never listen, whatever runs on this computer.",
-    "Jobs separate speakers by default, which a worker without a token refuses.",
     "Not 8765 (the websockets default, which many local projects share).",
     "What a delete running at the same moment leaves: the status still known, the folder gone. The concurrent test above reaches this only when its threads happen to overlap.",
 ]
 
 ["tests/test_worker_round_trip.py"]
-why = [
-    "Jobs separate speakers by default, which a worker without a token refuses.",
-]
 outside = [
     "what a reverse proxy answers while the worker restarts",
     "on Windows, e.g. while a virus scanner reads a track",
@@ -1688,6 +1664,8 @@ outside = [
     "Audio adapters loaded per OS by dotted path in pyscribe.audio.platform.ADAPTERS.",
     "nox reads its options from the noxfile.",
     "uvicorn's server stops when the smoke script sets this.",
+    "Keyword parameters of the libraries the engine is handed, named as the libraries name them.",
+    "Options of NiceGUI's ui.run, passed by keyword.",
 ]
 
 ["tests/wasapi_harness.py"]

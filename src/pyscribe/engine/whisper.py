@@ -1,5 +1,7 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import ctranslate2
 from faster_whisper import BatchedInferencePipeline, WhisperModel
@@ -10,23 +12,86 @@ from pyscribe.domain.transcription import ComputeDevice, ModelPreset
 from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.cuda_libs import load_cublas
-from pyscribe.engine.models import ensure_converted
+from pyscribe.engine.models import Converter, ensure_converted
 
 _BATCH = {ComputeDevice.CUDA: 16, ComputeDevice.CPU: 4}
 _COMPUTE_TYPE = {ComputeDevice.CUDA: "float16", ComputeDevice.CPU: "int8"}
 
 
+class _Word(Protocol):
+    @property
+    def start(self) -> float: ...
+
+    @property
+    def end(self) -> float: ...
+
+    @property
+    def word(self) -> str: ...
+
+
+class _Segment(Protocol):
+    @property
+    def end(self) -> float: ...
+
+    @property
+    def words(self) -> Iterable[_Word] | None: ...
+
+
+class _Pipeline(Protocol):
+    def transcribe(
+        self, audio: Audio, *, language: str, batch_size: int, word_timestamps: bool
+    ) -> tuple[Iterable[_Segment], object]: ...
+
+
+class ModelFactory[M](Protocol):
+    def __call__(self, path: str, /, *, device: str, compute_type: str) -> M: ...
+
+
+class PipelineFactory[M](Protocol):
+    def __call__(self, model: M, /) -> _Pipeline: ...
+
+
+class _PipelineLoader(Protocol):
+    def __call__(self, path: str, /, *, device: str, compute_type: str) -> _Pipeline: ...
+
+
+def pipeline_loader[M](model: ModelFactory[M], pipeline: PipelineFactory[M]) -> _PipelineLoader:
+    def load(path: str, /, *, device: str, compute_type: str) -> _Pipeline:
+        return pipeline(model(path, device=device, compute_type=compute_type))
+
+    return load
+
+
+@dataclass(frozen=True, slots=True)
+class WhisperLibs:
+    load: _PipelineLoader
+    ensure_converted: Callable[[ModelPreset, Converter], str]
+    load_cublas: Callable[[], None]
+
+
+_REAL_LIBS = WhisperLibs(
+    load=pipeline_loader(WhisperModel, BatchedInferencePipeline),
+    ensure_converted=ensure_converted,
+    load_cublas=load_cublas,
+)
+
+
 class WhisperRecognizer:
-    def __init__(self, preset: ModelPreset, device: ComputeDevice, report: Report) -> None:
+    def __init__(
+        self,
+        preset: ModelPreset,
+        device: ComputeDevice,
+        report: Report,
+        *,
+        libs: WhisperLibs = _REAL_LIBS,
+    ) -> None:
         if preset.needs_conversion:
             report("Preparing model (first use downloads and converts it)", 0.0)
-        path = ensure_converted(preset, convert_whisper)
+        path = libs.ensure_converted(preset, convert_whisper)
         if device is ComputeDevice.CUDA:
-            load_cublas()
+            libs.load_cublas()
         self._device = device
-        self._pipeline = BatchedInferencePipeline(
-            WhisperModel(path, device=device.value, compute_type=_COMPUTE_TYPE[device])
-        )
+        self._pipeline = libs.load(path, device=device.value, compute_type=_COMPUTE_TYPE[device])
 
     def transcribe(
         self, audio: Audio, language: str, on_progress: Callable[[float], None]
@@ -47,13 +112,32 @@ class WhisperRecognizer:
         return words
 
 
-def convert_whisper(repo: str, out: Path) -> None:
+class _Converter(Protocol):
+    def convert(self, output_dir: str, /, *, quantization: str, force: bool) -> object: ...
+
+
+class _ConverterFactory(Protocol):
+    def __call__(self, repo: str, /, *, load_as_float16: bool) -> _Converter: ...
+
+
+class _SavesTo(Protocol):
+    def save_pretrained(self, save_directory: str, /) -> object: ...
+
+
+class _WritesJson(Protocol):
+    def to_json_file(self, json_file_path: str, /) -> object: ...
+
+
+def convert_whisper(
+    repo: str,
+    out: Path,
+    *,
+    converter: _ConverterFactory = ctranslate2.converters.TransformersConverter,
+    tokenizer: Callable[[str], _SavesTo] = WhisperTokenizer.from_pretrained,
+    extractor: Callable[[str], _WritesJson] = WhisperFeatureExtractor.from_pretrained,
+) -> None:
     # Also writes the tokenizer.json and preprocessor_config.json faster-whisper reads; large-v3
     # models need the 128 mel bins recorded there.
-    ctranslate2.converters.TransformersConverter(repo, load_as_float16=True).convert(
-        str(out), quantization="float16", force=True
-    )
-    WhisperTokenizer.from_pretrained(repo).save_pretrained(str(out))
-    WhisperFeatureExtractor.from_pretrained(repo).to_json_file(
-        str(out / "preprocessor_config.json")
-    )
+    converter(repo, load_as_float16=True).convert(str(out), quantization="float16", force=True)
+    tokenizer(repo).save_pretrained(str(out))
+    extractor(repo).to_json_file(str(out / "preprocessor_config.json"))

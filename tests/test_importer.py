@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 from av.stream import Disposition
+from fake_services import SwitchStore
 
 from pyscribe.audio.importer import import_audio, recover_interrupted
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
@@ -232,16 +233,11 @@ def test_a_failed_copy_removes_the_half_made_run(
     "crash", [OSError("disk full"), KeyboardInterrupt()], ids=["error", "interrupt"]
 )
 def test_an_import_that_fails_after_the_copy_leaves_no_run_folder_behind(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crash: BaseException
+    tmp_path: Path, crash: BaseException
 ) -> None:
-    store = RunStore(tmp_path / "runs")
+    store = SwitchStore(tmp_path / "runs")
     source = _audio_file(tmp_path / "talk.wav", 1.0)
-
-    def refuse(info: RunInfo) -> None:
-        del info
-        raise crash
-
-    monkeypatch.setattr(store, "save_info", refuse)
+    store.switches.save_info_error = crash
     with pytest.raises(type(crash)):
         import_audio(store, source, NOW)
 

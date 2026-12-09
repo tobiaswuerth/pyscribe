@@ -1,6 +1,9 @@
 # Passing a waveform instead of a path avoids torchcodec, which fails to load its FFmpeg DLLs on
 # many Windows machines.
 
+from collections.abc import Callable
+from typing import Protocol
+
 from pyannote.audio import Pipeline
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
 
@@ -34,10 +37,21 @@ def _cause(error: Exception) -> str:
     return lines[0][:200] if lines else type(error).__name__
 
 
+class _Pipeline(Protocol):
+    def to(self, device: tensors.Device) -> "_Pipeline": ...
+
+    def __call__(self, inputs: dict[str, object]) -> object: ...
+
+
 class PyannoteDiarizer:
-    def __init__(self, device: ComputeDevice) -> None:
+    def __init__(
+        self,
+        device: ComputeDevice,
+        *,
+        load_pipeline: Callable[[str], _Pipeline | None] = Pipeline.from_pretrained,
+    ) -> None:
         try:
-            pipeline = Pipeline.from_pretrained(DIARIZATION_REPO)
+            pipeline = load_pipeline(DIARIZATION_REPO)
         except _LOAD_ERRORS as error:
             msg = f"{_ACCESS_HELP}\n(Cannot load {DIARIZATION_REPO}: {_cause(error)})"
             raise DiarizationUnavailableError(msg) from error

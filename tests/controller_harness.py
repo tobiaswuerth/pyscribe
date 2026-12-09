@@ -1,9 +1,16 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from fake_services import (
+    SwitchFolderLock,
+    SwitchJobs,
+    SwitchRecorder,
+    SwitchSettingsStore,
+    SwitchStore,
+)
 from fakes import (
     FakeBackend,
     FakeClock,
@@ -13,13 +20,9 @@ from fakes import (
 )
 
 from pyscribe.audio.monitor import LevelMonitor
-from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.transcript import Transcript, Utterance
-from pyscribe.jobs.manager import JobManager
-from pyscribe.storage.instance import FolderLock
-from pyscribe.storage.runs import RunStore
-from pyscribe.storage.settings import Settings, SettingsStore
+from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.services import Services
 
@@ -37,16 +40,18 @@ WORKER = "http://gpu-box:41738"
 
 @contextmanager
 def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
-    settings_store = SettingsStore(tmp_path / "settings.json")
+    settings_store = SwitchSettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs", selected_devices=(MIC.id, "gone")))
-    store = RunStore(tmp_path / "runs")
+    store = SwitchStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC])
-    jobs = JobManager(store, now=lambda: NOW)
-    folder_lock = FolderLock(tmp_path / "runs")
+    jobs = SwitchJobs(store, now=lambda: NOW)
+    folder_lock = SwitchFolderLock(tmp_path / "runs")
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend, clock=clock),
-        recorder=Recorder(backend, store, clock=FakeClock(), wall_clock=lambda: NOW, pump=None),
+        recorder=SwitchRecorder(
+            backend, store, clock=FakeClock(), wall_clock=lambda: NOW, pump=None
+        ),
         store=store,
         jobs=jobs,
         settings_store=settings_store,
@@ -68,6 +73,31 @@ def backend_of(controller: AppController) -> FakeBackend:
     backend = controller._s.backend
     assert isinstance(backend, FakeBackend)
     return backend
+
+
+@dataclass(frozen=True)
+class ServiceFakes:
+    recorder: SwitchRecorder
+    store: SwitchStore
+    jobs: SwitchJobs
+    settings_store: SwitchSettingsStore
+    folder_lock: SwitchFolderLock
+
+
+def fakes_of(controller: AppController) -> ServiceFakes:
+    services = controller._s
+    assert isinstance(services.recorder, SwitchRecorder)
+    assert isinstance(services.store, SwitchStore)
+    assert isinstance(services.jobs, SwitchJobs)
+    assert isinstance(services.settings_store, SwitchSettingsStore)
+    assert isinstance(services.folder_lock, SwitchFolderLock)
+    return ServiceFakes(
+        services.recorder,
+        services.store,
+        services.jobs,
+        services.settings_store,
+        services.folder_lock,
+    )
 
 
 def transcribed_run(controller: AppController) -> str:

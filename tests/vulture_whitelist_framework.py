@@ -18,4 +18,20 @@ _ = (
     mock.stop_on_first_error,
     # uvicorn's server stops when the smoke script sets this.
     mock.should_exit,
+    # Keyword parameters of the libraries the engine is handed, named as the libraries name them.
+    mock.batch_size,
+    mock.compute_type,
+    mock.load_as_float16,
+    mock.providers,
+    mock.quantization,
+    mock.word_timestamps,
+    mock.output_dir,
+    mock.save_directory,
+    mock.json_file_path,
+    mock.__call__,
+    # Options of NiceGUI's ui.run, passed by keyword.
+    mock.window_size,
+    mock.dark,
+    mock.show_welcome_message,
+    mock.favicon,
 )

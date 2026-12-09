@@ -1,3 +1,4 @@
+import http.client
 import runpy
 import socket
 import sys
@@ -255,7 +256,7 @@ def test_http_status_never_waits_forever(monkeypatch: pytest.MonkeyPatch) -> Non
         def close(self) -> None:
             pass
 
-    monkeypatch.setattr("release.http.client.HTTPSConnection", Connection)
+    monkeypatch.setattr(http.client, "HTTPSConnection", Connection)
 
     assert http_status("https://example.org/x", {}) == 200
     assert timeouts == [TIMEOUT_SECONDS]
@@ -331,26 +332,24 @@ def test_run_needs_to_know_the_repository_for_a_dated_section(tmp_path: Path) ->
 def test_main_uses_the_environment_the_real_services_and_the_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Nothing is injected here, so the services are replaced where main looks them up."""
     monkeypatch.setenv("GITHUB_REPOSITORY", REPOSITORY)
     monkeypatch.setenv("GITHUB_TOKEN", "secret")
-    monkeypatch.setattr("release.http_status", _by_service(pypi=404, github=404))
-    monkeypatch.setattr("release.ROOT", tmp_path)
     _repository(tmp_path, "## 2.1.0 - 2000-01-01")
 
-    main(["plan", "--notes", str(tmp_path / "n.md")])
+    main(
+        ["plan", "--notes", str(tmp_path / "n.md")],
+        fetch=_by_service(pypi=404, github=404),
+        root=tmp_path,
+    )
 
     assert capsys.readouterr().out == "version=2.1.0\npublish=true\ngithub_release=true\n"
 
 
-def test_main_stops_with_the_message_when_the_changelog_is_wrong(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("release.ROOT", tmp_path)
+def test_main_stops_with_the_message_when_the_changelog_is_wrong(tmp_path: Path) -> None:
     _repository(tmp_path, "## 2.1.0 - 2999-01-01")
 
     with pytest.raises(SystemExit, match="in the future"):
-        main(["plan", "--notes", str(tmp_path / "n.md")])
+        main(["plan", "--notes", str(tmp_path / "n.md")], root=tmp_path)
     assert not (tmp_path / "n.md").exists()
 
 

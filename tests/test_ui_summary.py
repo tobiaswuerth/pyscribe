@@ -86,16 +86,9 @@ async def test_a_second_summary_request_is_refused_while_one_runs(env: Env) -> N
     assert env.store.load_notes(run_id).summary is not None
 
 
-async def test_a_note_that_cannot_be_built_is_explained_instead_of_copied(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_note_that_cannot_be_built_is_explained_instead_of_copied(env: Env) -> None:
     run_id = await transcribed_recording(env)
-
-    def unreadable(run_id: str) -> str:
-        msg = f"cannot read {run_id}"
-        raise OSError(msg)
-
-    monkeypatch.setattr(env.controller.notes, "markdown", unreadable)
+    env.store.switches.info_error = OSError(f"cannot read {run_id}")
     env.user.find(marker=f"copy-md:{run_id}").click()
     await settle()
 

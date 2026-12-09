@@ -4,6 +4,7 @@ import re
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 REPLACE_ATTEMPTS = 10
@@ -16,7 +17,9 @@ _TEMP_NAME = re.compile(r"\..+\.[a-z0-9_]{8}\.tmp")
 logger = logging.getLogger(__name__)
 
 
-def write_text_atomic(path: Path, text: str) -> None:
+def write_text_atomic(
+    path: Path, text: str, *, sleep: Callable[[float], None] = time.sleep
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
@@ -25,7 +28,7 @@ def write_text_atomic(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        _replace(tmp, path)
+        _replace(tmp, path, sleep)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -51,12 +54,12 @@ def _sync_folder(folder: Path) -> None:
     sync(folder)
 
 
-def _replace(tmp: Path, path: Path) -> None:
+def _replace(tmp: Path, path: Path, sleep: Callable[[float], None]) -> None:
     for _ in range(REPLACE_ATTEMPTS - 1):
         try:
             tmp.replace(path)
         except PermissionError:
-            time.sleep(REPLACE_DELAY_S)
+            sleep(REPLACE_DELAY_S)
         else:
             return
     tmp.replace(path)

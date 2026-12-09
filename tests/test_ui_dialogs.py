@@ -1,14 +1,13 @@
 import asyncio
+from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import webview
 from nicegui import app, ui
 from nicegui.testing.user_simulation import user_simulation
 
-from pyscribe.ui import native
 from pyscribe.ui.dialogs import TypedPathDialogs, typed_path
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
 from pyscribe.ui.ports import AUDIO_FILE_TYPES
@@ -173,19 +172,18 @@ async def test_native_dialogs_explain_when_there_is_no_window(
 
 
 @pytest.mark.parametrize("answer", [True, False, None])
-async def test_the_clipboard_reports_what_the_browser_answered(
-    monkeypatch: pytest.MonkeyPatch, *, answer: bool | None
-) -> None:
+async def test_the_clipboard_reports_what_the_browser_answered(*, answer: bool | None) -> None:
     scripts: list[str] = []
 
-    async def run_javascript(script: str, **options: float) -> bool | None:
-        assert options["timeout"] >= 1
-        scripts.append(script)
+    async def answered() -> bool | None:
         return answer
 
-    monkeypatch.setattr(native, "ui", SimpleNamespace(run_javascript=run_javascript))
+    def run_javascript(code: str, *, timeout: float) -> Awaitable[bool | None]:
+        assert timeout >= 1
+        scripts.append(code)
+        return answered()
 
-    copied = await BrowserClipboard().copy('Hallo "Welt"\n')
+    copied = await BrowserClipboard(run_javascript=run_javascript).copy('Hallo "Welt"\n')
 
     assert copied is (answer is True)
     assert 'writeText("Hallo \\"Welt\\"\\n")' in scripts[0]

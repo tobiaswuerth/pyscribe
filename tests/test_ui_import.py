@@ -1,11 +1,11 @@
 import asyncio
-import threading
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import numpy as np
 import pytest
 import soundfile as sf
+from fake_services import Hold
 from fakes import FakeHub
 from nicegui import ui
 from ui_harness import (
@@ -25,8 +25,6 @@ from ui_harness import (
 )
 
 from pyscribe.domain.jobs import JobState
-from pyscribe.ui.control.controller import AppController
-from pyscribe.ui.control.views import Saved
 
 
 @pytest.fixture
@@ -152,20 +150,6 @@ def _record_dismissal(dismissed: list[ui.element]) -> Callable[[ui.element], Non
     return dismiss
 
 
-class _SlowImport:
-    """Holds an import until released, like a file that takes a while to convert."""
-
-    def __init__(self, controller: AppController) -> None:
-        self.started = threading.Event()
-        self.release = threading.Event()
-        self._import = controller.actions.import_file
-
-    def __call__(self, source: Path) -> Saved:
-        self.started.set()
-        assert self.release.wait(timeout=10)
-        return self._import(source)
-
-
 def _flac(folder: Path, name: str) -> Path:
     source = folder / name
     sf.write(source, np.zeros(16_000, dtype=np.float32), 16_000, format="FLAC")
@@ -175,8 +159,8 @@ def _flac(folder: Path, name: str) -> Path:
 async def test_adding_a_large_file_shows_progress_and_then_says_it_was_added(
     env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    slow = _SlowImport(env.controller)
-    monkeypatch.setattr(env.controller.actions, "import_file", slow)
+    slow = Hold()
+    env.store.switches.before_create = slow.block
     dismissed: list[ui.element] = []
     monkeypatch.setattr(ui.notification, "dismiss", _record_dismissal(dismissed))
     env.dialogs.audio = _flac(tmp_path, "Besprechung.flac")

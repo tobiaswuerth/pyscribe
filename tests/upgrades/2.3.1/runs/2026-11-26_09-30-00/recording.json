@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "2026-11-26_09-30-00",
+  "created": "2026-11-26T09:30:00Z",
+  "duration_s": 62.5,
+  "state": "complete",
+  "tracks": [
+    {
+      "file": "01-mic-example-headset.flac",
+      "label": "Mic",
+      "kind": "input",
+      "device_name": "Example Headset",
+      "sample_rate": 48000
+    }
+  ],
+  "source": "recording",
+  "audio_deleted": false
+}

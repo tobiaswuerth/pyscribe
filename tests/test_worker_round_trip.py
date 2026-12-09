@@ -3,13 +3,12 @@ from datetime import timedelta
 from pathlib import Path
 
 import httpx2
-import huggingface_hub
 import pytest
 from fakes import WAIT_S, wait_until
 from fastapi.testclient import TestClient
 from jobs_harness import wait_idle
 from remote_harness import FAST
-from worker_harness import AUTH, NOW, Worker, echo_worker
+from worker_harness import AUTH, NOW, Worker, a_hugging_face_token, echo_worker
 
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
@@ -20,13 +19,7 @@ from pyscribe.jobs.remote import RemoteError, RemoteRunner
 from pyscribe.jobs.runners import CancelSignal, LocalRunner, Runner, RunningJob
 from pyscribe.jobs.transport import UPLOAD_TIMEOUT
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker.server import create_app
-
-
-@pytest.fixture(autouse=True)
-def _worker_has_a_hugging_face_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Jobs separate speakers by default, which a worker without a token refuses."""
-    monkeypatch.setattr(huggingface_hub, "get_token", lambda: "hf_fictional")
+from pyscribe.worker.server import Outside, create_app
 
 
 @pytest.fixture
@@ -202,7 +195,12 @@ def test_job_that_cannot_be_queued_leaves_no_folder(
         msg = "no engine available"
         raise RuntimeError(msg)
 
-    app = create_app(store, manager, AUTH, now=lambda: NOW, runner=broken_runner)
+    app = create_app(
+        store,
+        manager,
+        AUTH,
+        outside=Outside(now=lambda: NOW, runner=broken_runner, stored_token=a_hugging_face_token),
+    )
     run_dir, info = local_run
 
     with pytest.raises(RemoteError, match="500"):
@@ -224,8 +222,11 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
         store,
         manager,
         AUTH,
-        now=lambda: clock[0],
-        runner=lambda: LocalRunner("engine_targets:echo"),
+        outside=Outside(
+            now=lambda: clock[0],
+            runner=lambda: LocalRunner("engine_targets:echo"),
+            stored_token=a_hugging_face_token,
+        ),
     )
     run_dir, info = local_run
     runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app), timing=FAST)

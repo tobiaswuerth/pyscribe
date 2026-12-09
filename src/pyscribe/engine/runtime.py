@@ -1,6 +1,8 @@
 """Imported only inside the engine process by its dotted path, so the UI never loads torch."""
 
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript
@@ -15,27 +17,47 @@ from pyscribe.engine import tensors  # before whisper: CTranslate2 uses the cuDN
 from pyscribe.engine.api import EngineRequest, Report
 from pyscribe.engine.diarize import PyannoteDiarizer
 from pyscribe.engine.parakeet import ParakeetRecognizer
-from pyscribe.engine.pipeline import Recognizer, transcribe_tracks
+from pyscribe.engine.pipeline import (
+    DiarizerFactory,
+    Recognizer,
+    RecognizerFactory,
+    transcribe_tracks,
+)
 from pyscribe.engine.whisper import WhisperRecognizer
 
+Transcribe = Callable[[EngineRequest, Report, RecognizerFactory, DiarizerFactory], Transcript]
 _CHOOSE_CPU = "choose Processor (CPU) as the device in the transcription settings."
 
 
-def load_recognizer(preset: ModelPreset, device: ComputeDevice, report: Report) -> Recognizer:
+def load_recognizer(
+    preset: ModelPreset,
+    device: ComputeDevice,
+    report: Report,
+    *,
+    whisper: RecognizerFactory = WhisperRecognizer,
+    parakeet: RecognizerFactory = ParakeetRecognizer,
+) -> Recognizer:
     if preset.engine is AsrEngine.WHISPER:
-        return WhisperRecognizer(preset, device, report)
-    return ParakeetRecognizer(preset, device, report)
+        return whisper(preset, device, report)
+    return parakeet(preset, device, report)
 
 
 def _uses_the_device(options: TranscriptionOptions) -> bool:
     return options.diarize or preset(options.model).engine is AsrEngine.WHISPER
 
 
-def _no_cuda() -> UserError:
-    on_a_mac = sys.platform == "darwin"  # a variable, so that no platform check hides the rest
+@dataclass(frozen=True)
+class Gpu:
+    available: Callable[[], bool] = tensors.cuda_available
+    built_with_cuda: Callable[[], bool] = tensors.built_with_cuda
+    platform: str = sys.platform
+
+
+def _no_cuda(gpu: Gpu) -> UserError:
+    on_a_mac = gpu.platform == "darwin"  # a variable, so that no platform check hides the rest
     if on_a_mac:
         return UserError(f"A Mac has no CUDA GPU; {_CHOOSE_CPU}")
-    if not tensors.built_with_cuda():
+    if not gpu.built_with_cuda():
         return UserError(
             "PyTorch was installed without CUDA support. With an NVIDIA GPU, reinstall PyScribe "
             f"as the README shows (--torch-backend auto); without one, {_CHOOSE_CPU}"
@@ -43,13 +65,15 @@ def _no_cuda() -> UserError:
     return UserError(f"No CUDA GPU on this computer; {_CHOOSE_CPU}")
 
 
-def run(request: EngineRequest, report: Report) -> Transcript:
+def run(
+    request: EngineRequest,
+    report: Report,
+    *,
+    transcribe: Transcribe = transcribe_tracks,
+    gpu: Gpu = Gpu(),
+) -> Transcript:
     options = request.options
-    if (
-        options.device is ComputeDevice.CUDA
-        and _uses_the_device(options)
-        and not tensors.cuda_available()
-    ):
+    if options.device is ComputeDevice.CUDA and _uses_the_device(options) and not gpu.available():
         # Checked before any model loads; on a worker the message reaches the client.
-        raise _no_cuda()
-    return transcribe_tracks(request, report, load_recognizer, PyannoteDiarizer)
+        raise _no_cuda(gpu)
+    return transcribe(request, report, load_recognizer, PyannoteDiarizer)

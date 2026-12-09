@@ -94,17 +94,11 @@ async def test_the_transcript_is_shown_when_it_exists_or_the_job_is_done(env: En
     assert not has_marker(user, f"text:{lost.id}")
 
 
-async def test_details_that_cannot_be_read_leave_the_transcript_unreadable(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_details_that_cannot_be_read_leave_the_transcript_unreadable(env: Env) -> None:
     user = env.user
     info = add_run(env, 1, transcript=long_transcript(), status=done_status())
 
-    def unreadable(run_id: str) -> None:
-        msg = f"cannot read {run_id}"
-        raise OSError(msg)
-
-    monkeypatch.setattr(env.controller.runs, "details", unreadable)
+    env.store.switches.size_error = OSError(f"cannot read {info.id}")
     await select_run(env, info.id)
 
     assert user.notify.contains(f"cannot read {info.id}")

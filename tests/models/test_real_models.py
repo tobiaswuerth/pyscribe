@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 from faster_whisper import WhisperModel
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
 from pyannote.core import Annotation, Segment
@@ -88,15 +89,27 @@ def test_parakeet_adapter_transcribes_with_the_real_onnx_asr() -> None:
     _assert_words(_transcribe(recognizer))
 
 
-def test_diarization_output_has_the_fields_the_adapter_reads(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+class _FixedPipeline:
+    def __init__(self, output: DiarizeOutput) -> None:
+        self._output = output
+
+    def to(self, device: torch.device) -> "_FixedPipeline":
+        del device
+        return self
+
+    def __call__(self, inputs: dict[str, object]) -> object:
+        del inputs
+        return self._output
+
+
+def test_diarization_output_has_the_fields_the_adapter_reads() -> None:
     annotation = Annotation()
     annotation[Segment(0.5, 2.0)] = "SPEAKER_00"
     output = DiarizeOutput(speaker_diarization=annotation, exclusive_speaker_diarization=annotation)
 
-    diarizer = PyannoteDiarizer.__new__(PyannoteDiarizer)
-    monkeypatch.setattr(diarizer, "_pipeline", lambda _inputs: output, raising=False)
+    diarizer = PyannoteDiarizer(
+        ComputeDevice.CPU, load_pipeline=lambda _repo: _FixedPipeline(output)
+    )
 
     [turn] = diarizer.diarize(_clip())
     assert (turn.start, turn.end, turn.speaker) == (0.5, 2.0, "SPEAKER_00")

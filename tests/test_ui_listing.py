@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from fake_services import Hold
 from nicegui import ui
 from nicegui.testing.user import User
 from ui_checks import old_runs
@@ -24,9 +25,7 @@ from ui_harness import (
 
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import RecorderState
-from pyscribe.domain.runs import RunInfo
 from pyscribe.storage.runs import INFO_FILE
-from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.run_list import LTR_MARK
 
 
@@ -61,14 +60,8 @@ async def test_an_unreadable_entry_is_listed_with_its_problem(env: Env) -> None:
     assert len(labels) == 3
 
 
-async def test_a_folder_that_cannot_be_listed_is_explained(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def unreadable() -> None:
-        msg = "folder unreadable"
-        raise OSError(msg)
-
-    monkeypatch.setattr(env.controller.runs, "views", unreadable)
+async def test_a_folder_that_cannot_be_listed_is_explained(env: Env) -> None:
+    env.store.switches.runs_error = OSError("folder unreadable")
 
     env.user.find(marker="refresh-runs").click()
     await settle()
@@ -77,52 +70,34 @@ async def test_a_folder_that_cannot_be_listed_is_explained(
     await env.user.should_not_see("Nothing recorded yet")
 
 
-async def test_selecting_a_recording_reads_the_folder_once(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_selecting_a_recording_reads_the_folder_once(env: Env) -> None:
     """The cost driver: recordings read from disk; the detail pane needs only the selected one."""
     ids = old_runs(env, 20)
-    reads: list[str] = []
-    load_info = env.store.load_info
-
-    def counted(run_id: str) -> RunInfo:
-        reads.append(run_id)
-        return load_info(run_id)
-
     env.user.find(marker="refresh-runs").click()
     await settle()
-    monkeypatch.setattr(env.store, "load_info", counted)
+    env.store.switches.info_loads.clear()
     env.user.find(marker=f"run:{ids[-2]}").click()
     await settle()
 
-    assert len(reads) <= len(ids) + 2
+    assert len(env.store.switches.info_loads) <= len(ids) + 2
 
 
 def _shown_runs(user: User, ids: list[str]) -> list[str]:
     return [run_id for run_id in ids if is_listed(user, run_id)]
 
 
-async def test_selecting_a_recording_does_not_rebuild_or_reread_the_list(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_selecting_a_recording_does_not_rebuild_or_reread_the_list(env: Env) -> None:
     user = env.user
     ids = old_runs(env, 5)
     await user.open("/")
     rows = {run_id: element_of(user, f"run:{run_id}", ui.element) for run_id in ids}
-    listed: list[None] = []
-    runs = env.controller.runs.views
-
-    def counted() -> list[RunView]:
-        listed.append(None)
-        return runs()
-
-    monkeypatch.setattr(env.controller.runs, "views", counted)
+    env.store.switches.listing_threads.clear()
 
     user.find(marker=f"run:{ids[0]}").click()
     await settle()
 
     assert all(element_of(user, f"run:{run_id}", ui.element) is rows[run_id] for run_id in ids)
-    assert listed == []
+    assert env.store.switches.listing_threads == []
     selected = [run_id for run_id, row in rows.items() if "selected" in row.classes]
     assert selected == [ids[0]]
     assert {run_id: row.props["aria-selected"] for run_id, row in rows.items()} == {
@@ -131,18 +106,10 @@ async def test_selecting_a_recording_does_not_rebuild_or_reread_the_list(
     assert has_marker(user, f"title:{ids[0]}")
 
 
-async def test_the_folder_is_read_once_at_start_and_off_the_event_loop(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_the_folder_is_read_once_at_start_and_off_the_event_loop(env: Env) -> None:
     loop_thread = threading.get_ident()
-    readers: list[int] = []
-    runs = env.controller.runs.views
-
-    def counted() -> list[RunView]:
-        readers.append(threading.get_ident())
-        return runs()
-
-    monkeypatch.setattr(env.controller.runs, "views", counted)
+    readers = env.store.switches.listing_threads
+    readers.clear()
 
     await env.user.open("/")
     for _ in range(3):
@@ -156,38 +123,22 @@ async def test_the_folder_is_read_once_at_start_and_off_the_event_loop(
     assert loop_thread not in readers
 
 
-async def test_an_older_folder_read_does_not_replace_a_newer_one(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    started, release = threading.Event(), threading.Event()
-    reads: list[None] = []
-    runs = env.controller.runs.views
-
-    def gated() -> list[RunView]:
-        first = not reads
-        reads.append(None)
-        listed = runs()
-        if first:
-            started.set()
-            assert release.wait(timeout=10)
-        return listed
-
-    monkeypatch.setattr(env.controller.runs, "views", gated)
+async def test_an_older_folder_read_does_not_replace_a_newer_one(env: Env) -> None:
+    hold = Hold()
+    env.store.switches.after_listing = hold.block
     older = asyncio.create_task(env.page.listing.refresh())
-    await poll(started.is_set, deadline_s=10)
+    await poll(hold.started.is_set, deadline_s=10)
     [run_id] = old_runs(env, 1)
 
     await env.page.listing.refresh()
-    release.set()
+    hold.release.set()
     await older
     await settle()
 
     assert is_listed(env.user, run_id)
 
 
-async def test_the_first_look_at_the_recorder_reports_why_a_device_is_lost(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_the_first_look_at_the_recorder_reports_why_a_device_is_lost(env: Env) -> None:
     reason = "Example Mic now runs at 44100 Hz, not the 48000 Hz of its track."
     status = RecorderStatus(
         state=RecorderState.RECORDING,
@@ -196,7 +147,7 @@ async def test_the_first_look_at_the_recorder_reports_why_a_device_is_lost(
         lost=frozenset({MIC.id}),
         lost_reasons={MIC.id: reason},
     )
-    monkeypatch.setattr(env.controller.recording, "status", lambda: status)
+    env.recorder.reported = status
     await env.user.open("/")
     assert env.user.client
     page = env.page
@@ -222,14 +173,8 @@ async def test_a_job_that_already_ran_does_not_rebuild_the_list_on_the_first_loo
     assert element_of(env.user, f"run:{info.id}", ui.element) is row
 
 
-async def test_a_folder_that_cannot_be_listed_says_so_in_the_list(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def unreadable() -> None:
-        msg = "folder unreadable"
-        raise OSError(msg)
-
-    monkeypatch.setattr(env.controller.runs, "views", unreadable)
+async def test_a_folder_that_cannot_be_listed_says_so_in_the_list(env: Env) -> None:
+    env.store.switches.runs_error = OSError("folder unreadable")
 
     env.user.find(marker="refresh-runs").click()
     await settle()
@@ -244,28 +189,20 @@ async def test_the_folder_is_shown_with_its_slashes_in_place(env: Env) -> None:
     assert label.text == LTR_MARK + str(env.controller.folder.path) + LTR_MARK
 
 
-async def test_the_reload_button_spins_while_the_folder_is_read(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    started, release = threading.Event(), threading.Event()
-    runs = env.controller.runs.views
-
-    def slow_disk() -> list[RunView]:
-        started.set()
-        assert release.wait(timeout=10)
-        return runs()
+async def test_the_reload_button_spins_while_the_folder_is_read(env: Env) -> None:
+    hold = Hold()
 
     def spinning() -> bool:
         return bool(element_of(env.user, "refresh-runs", ui.button).props.get("loading"))
 
     assert not spinning()
-    monkeypatch.setattr(env.controller.runs, "views", slow_disk)
+    env.store.switches.after_listing = hold.block
     reading = asyncio.create_task(env.page.listing.refresh())
-    await poll(started.is_set, deadline_s=10)
+    await poll(hold.started.is_set, deadline_s=10)
     await env.page.tick()
 
     assert spinning()
-    release.set()
+    hold.release.set()
     await reading
     await env.page.tick()
     assert not spinning()

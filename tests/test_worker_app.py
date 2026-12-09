@@ -7,13 +7,12 @@ from datetime import timedelta
 from pathlib import Path
 
 import httpx2
-import huggingface_hub
 import pytest
-import uvicorn
 from fake_core import stored_run
 from fakes import WAIT_S, wait_until
 from starlette.types import Message
 from worker_harness import AUTH, NOW, Worker, echo_worker
+from worker_main import main_without_port_check
 
 from pyscribe import __version__
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
@@ -21,22 +20,9 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker import server
-from pyscribe.worker.server import create_app, main
+from pyscribe.worker.server import Outside, create_app
 
 HEADERS = {"Authorization": f"Bearer {AUTH}"}
-
-
-@pytest.fixture(autouse=True)
-def _port_is_not_probed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Skip the probe of the port: these tests never listen, whatever runs on this computer."""
-    monkeypatch.setattr(server, "ensure_port_is_free", lambda _host, _port: None)
-
-
-@pytest.fixture(autouse=True)
-def _worker_has_a_hugging_face_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Jobs separate speakers by default, which a worker without a token refuses."""
-    monkeypatch.setattr(huggingface_hub, "get_token", lambda: "hf_fictional")
 
 
 @pytest.fixture
@@ -104,9 +90,8 @@ def test_the_worker_serves_on_its_own_port_by_default(
         served.update(options)
 
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
-    monkeypatch.setattr(uvicorn, "run", serve)
 
-    main(["--data-dir", str(tmp_path)])
+    main_without_port_check(["--data-dir", str(tmp_path)], serve)
 
     assert served == {"host": "127.0.0.1", "port": 41738}
 
@@ -233,7 +218,10 @@ def test_the_worker_deletes_jobs_that_finished_long_ago_when_it_starts(tmp_path:
     manager.load_existing()
 
     create_app(
-        store, manager, AUTH, now=lambda: NOW + timedelta(days=2), runner=lambda: LocalRunner("x")
+        store,
+        manager,
+        AUTH,
+        outside=Outside(now=lambda: NOW + timedelta(days=2), runner=lambda: LocalRunner("x")),
     )
 
     assert not store.folders.run_dir(old).exists()
@@ -247,6 +235,8 @@ def test_the_worker_keeps_recently_finished_jobs_when_it_starts(tmp_path: Path) 
     manager = JobManager(store, now=lambda: NOW)
     manager.load_existing()
 
-    create_app(store, manager, AUTH, now=lambda: NOW, runner=lambda: LocalRunner("x"))
+    create_app(
+        store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=lambda: LocalRunner("x"))
+    )
 
     assert store.folders.run_dir(recent).exists()

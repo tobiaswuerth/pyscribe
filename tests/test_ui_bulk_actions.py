@@ -20,10 +20,8 @@ from ui_harness import (
     until,
 )
 
-from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.notes import RunNotes
-from pyscribe.ui.control.outcome import Outcome
 from pyscribe.ui.control.state import MOVING
 
 README = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
@@ -152,18 +150,12 @@ async def test_deleting_several_asks_first(env: Env) -> None:
     assert has_marker(env.user, f"title:{kept}")
 
 
-async def test_an_action_refused_for_all_of_them_says_why(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_an_action_refused_for_all_of_them_says_why(env: Env) -> None:
     first, second = add_run(env, 1).id, add_run(env, 2).id
     await select_all(env, [first, second])
 
-    def moving(run_ids: object, *, archived: bool) -> Outcome:
-        del run_ids, archived
-        raise InvalidTransitionError(MOVING)
-
-    monkeypatch.setattr(env.controller.several, "set_archived", moving)
-    await press(env, "bulk-archive")
+    with env.controller.guard.moving():
+        await press(env, "bulk-archive")
 
     assert env.user.notify.contains(MOVING)
     assert not env.store.load_notes(first).archived

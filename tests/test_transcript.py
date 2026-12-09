@@ -1,10 +1,10 @@
 from fractions import Fraction
+from typing import override
 
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from pyscribe.domain import transcript
 from pyscribe.domain.transcript import (
     SpeakerTurn,
     Transcript,
@@ -173,19 +173,20 @@ def test_without_overlap_the_nearest_turn_wins_even_if_it_starts_later() -> None
     assert assign_speakers([w(5.0, 5.0, "x")], turns) == ["B"]
 
 
-def test_each_word_compares_only_the_turns_near_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The cost driver: exact times per candidate turn, so a word must not scan every turn."""
-    made: list[object] = []
+def test_each_word_compares_only_the_turns_near_it() -> None:
+    reads: list[str] = []
 
-    def counted(value: float) -> Fraction:
-        made.append(value)
-        return Fraction(value)
+    class CountedTurn(SpeakerTurn):
+        @override
+        def __getattribute__(self, name: str) -> object:
+            if name in {"start", "end"}:
+                reads.append(name)
+            return super().__getattribute__(name)
 
-    monkeypatch.setattr(transcript, "Fraction", counted)
-    turns = [turn(i, i + 0.5, "AB"[i % 2]) for i in range(2_000)]
+    turns = [CountedTurn(start=i, end=i + 0.5, speaker="AB"[i % 2]) for i in range(2_000)]
     words = [w(i + 0.1, i + 0.2, "x") for i in range(2_000)]
 
     speakers = assign_speakers(words, turns)
 
     assert speakers == ["AB"[i % 2] for i in range(2_000)]
-    assert len(made) <= 20 * len(words) + 2 * len(turns)
+    assert len(reads) <= 40 * len(words) + 10 * len(turns)

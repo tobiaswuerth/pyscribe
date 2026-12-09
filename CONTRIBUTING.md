@@ -33,6 +33,8 @@ What it enforces:
   (a cause, a constraint, an alternative ruled out), `outside` (how a system, library, format or
   person outside this code behaves) or `shown` (text the program shows, such as the session list
   of `nox --list`). Everything else is said in the code: a name, a type, a test or a check.
+- Tests pass fakes through the code's own interfaces (a constructor or function parameter, the
+  test harness): `monkeypatch.setattr` reaches only third-party and standard-library modules.
 - No function body written twice (renamed variables do not hide a copy).
 - Every third-party import in `src/pyscribe` is a declared dependency; the domain layer imports
   only the standard library and pydantic.

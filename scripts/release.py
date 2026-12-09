@@ -194,9 +194,11 @@ def run(
     print(f"{result.reason}", file=sys.stderr)
 
 
-def main(argv: Sequence[str] | None = None) -> None:
+def main(
+    argv: Sequence[str] | None = None, *, fetch: Fetch = http_status, root: Path = ROOT
+) -> None:
     try:
-        run(argv, http_status, os.environ, datetime.now(UTC).date(), ROOT)
+        run(argv, fetch, os.environ, datetime.now(UTC).date(), root)
     except ReleaseError as error:
         sys.exit(str(error))
 

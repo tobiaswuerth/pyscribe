@@ -1,36 +1,31 @@
 import json
 import socket
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import override
 
-import huggingface_hub
 import pytest
-import uvicorn
 from fake_core import ScriptedJob, ScriptedRunner
 from fakes import WAIT_S, wait_until
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from jobs_harness import wait_idle
+from worker_main import main_without_port_check
 
 from pyscribe import __version__
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR, DEFAULT_PORT
+from pyscribe.jobs.watch import JobWatch
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker import server
-from pyscribe.worker.server import create_app, ensure_port_is_free, main
+from pyscribe.worker.server import Outside, create_app, main
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
 HEADERS = {"Authorization": f"Bearer {AUTH}"}
-
-
-@pytest.fixture(autouse=True)
-def _port_is_not_probed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Skip the probe of the port: these tests never listen, whatever runs on this computer."""
-    monkeypatch.setattr(server, "ensure_port_is_free", lambda _host, _port: None)
 
 
 MANIFEST = json.dumps({"options": {}, "tracks": ["01-mic.flac"]})
@@ -44,14 +39,33 @@ def _upload(client: TestClient, name: str = "01-mic.flac") -> str:
     return str(response.json()["id"])
 
 
+class _ImpatientManager(JobManager):
+    def __init__(self, store: RunStore, *, now: Callable[[], datetime]) -> None:
+        super().__init__(store, now=now)
+        self.watch = _ImpatientWatch(self._table)
+
+
+class _ImpatientWatch(JobWatch):
+    @override
+    def wait_finished(self, run_id: str, timeout: float) -> bool:
+        del timeout
+        return super().wait_finished(run_id, 0.0)
+
+
 def _app(
-    tmp_path: Path, job: ScriptedJob, *, started: bool = False
+    tmp_path: Path,
+    job: ScriptedJob,
+    *,
+    started: bool = False,
+    impatient: bool = False,
 ) -> tuple[TestClient, JobManager, RunStore]:
     store = RunStore(tmp_path / "worker")
-    manager = JobManager(store, now=lambda: NOW)
+    manager = (_ImpatientManager if impatient else JobManager)(store, now=lambda: NOW)
     if started:
         manager.start()
-    app = create_app(store, manager, AUTH, now=lambda: NOW, runner=lambda: ScriptedRunner(job))
+    app = create_app(
+        store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=lambda: ScriptedRunner(job))
+    )
     return TestClient(app), manager, store
 
 
@@ -130,7 +144,7 @@ def test_a_done_job_whose_transcript_file_is_gone_is_a_server_error(tmp_path: Pa
     store.save_status(run_id, JobStatus(state=JobState.DONE, finished_at=NOW))
     manager = JobManager(store, now=lambda: NOW)
     manager.load_existing()
-    client = TestClient(create_app(store, manager, AUTH, now=lambda: NOW))
+    client = TestClient(create_app(store, manager, AUTH, outside=Outside(now=lambda: NOW)))
 
     response = client.get(f"/v1/jobs/{run_id}/transcript", headers=HEADERS)
 
@@ -138,12 +152,11 @@ def test_a_done_job_whose_transcript_file_is_gone_is_a_server_error(tmp_path: Pa
     assert response.json()["detail"] == "Transcript file missing."
 
 
-def test_deleting_a_job_that_is_slow_to_stop_asks_the_client_to_retry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(server, "CANCEL_WAIT_S", 0.0)
+def test_deleting_a_job_that_is_slow_to_stop_asks_the_client_to_retry(tmp_path: Path) -> None:
     stopped = threading.Event()
-    client, manager, store = _app(tmp_path, ScriptedJob(hold_cancel=stopped), started=True)
+    client, manager, store = _app(
+        tmp_path, ScriptedJob(hold_cancel=stopped), started=True, impatient=True
+    )
     try:
         run_id = _upload(client)
         wait_until(lambda: _running(manager, run_id))
@@ -187,7 +200,7 @@ def test_a_worker_without_a_token_is_refused(tmp_path: Path) -> None:
     manager = JobManager(store, now=lambda: NOW)
 
     with pytest.raises(ValueError, match=rf"The worker needs a token; set {AUTH_ENV_VAR}\."):
-        create_app(store, manager, "", now=lambda: NOW)
+        create_app(store, manager, "", outside=Outside(now=lambda: NOW))
 
 
 def test_starting_the_worker_without_a_token_says_which_variable_to_set(
@@ -196,7 +209,7 @@ def test_starting_the_worker_without_a_token_says_which_variable_to_set(
     monkeypatch.delenv(AUTH_ENV_VAR, raising=False)
 
     with pytest.raises(SystemExit) as stopped:
-        main(["--data-dir", str(tmp_path)])
+        main_without_port_check(["--data-dir", str(tmp_path)])
 
     assert stopped.value.code == 2
     assert f"set {AUTH_ENV_VAR}" in capsys.readouterr().err
@@ -214,10 +227,9 @@ def test_a_restarted_worker_fails_the_jobs_a_crash_left_running_as_of_now(
         answers.append(TestClient(app).get(f"/v1/jobs/{run_id}", headers=HEADERS).json())
 
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
-    monkeypatch.setattr(uvicorn, "run", serve)
     before = datetime.now(UTC)
 
-    main(["--data-dir", str(tmp_path)])
+    main_without_port_check(["--data-dir", str(tmp_path)], serve)
 
     [answer] = answers
     assert answer["state"] == "failed"
@@ -233,9 +245,9 @@ def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one
     manager = JobManager(store, now=lambda: NOW)
 
     with pytest.raises(ValueError, match=r"at least 16 characters.*secrets\.token_urlsafe"):
-        create_app(store, manager, "short", now=lambda: NOW)
+        create_app(store, manager, "short", outside=Outside(now=lambda: NOW))
 
-    create_app(store, manager, "a" * 16, now=lambda: NOW)
+    create_app(store, manager, "a" * 16, outside=Outside(now=lambda: NOW))
 
 
 def test_starting_the_worker_with_a_short_token_exits_and_says_what_to_do(
@@ -244,7 +256,7 @@ def test_starting_the_worker_with_a_short_token_exits_and_says_what_to_do(
     monkeypatch.setenv(AUTH_ENV_VAR, "1234")
 
     with pytest.raises(SystemExit) as stopped:
-        main(["--data-dir", str(tmp_path)])
+        main_without_port_check(["--data-dir", str(tmp_path)])
 
     assert stopped.value.code == 2
     assert "secrets.token_urlsafe" in capsys.readouterr().err
@@ -268,7 +280,6 @@ def test_a_port_in_use_is_reported_with_the_option_to_change_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
-    monkeypatch.setattr(server, "ensure_port_is_free", ensure_port_is_free)
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
@@ -301,12 +312,16 @@ def test_the_worker_version_and_help_name_the_worker_and_its_defaults(
 
 @pytest.mark.parametrize("stored", [None, "hf_fictional"])
 def test_health_tells_the_version_and_whether_the_worker_has_a_hugging_face_token(
-    tmp_path: Path, stored: str | None, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, stored: str | None
 ) -> None:
-    monkeypatch.setattr(huggingface_hub, "get_token", lambda: stored)
     store = RunStore(tmp_path)
     manager = JobManager(store, now=lambda: NOW)
-    app = create_app(store, manager, AUTH, now=lambda: NOW)
+    app = create_app(
+        store,
+        manager,
+        AUTH,
+        outside=Outside(now=lambda: NOW, stored_token=lambda: stored),
+    )
 
     answer = TestClient(app).get("/v1/health").json()
 

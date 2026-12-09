@@ -19,7 +19,6 @@ from ui_harness import (
 )
 
 from pyscribe.storage.runs import INFO_FILE
-from pyscribe.ui.control.views import Saved
 
 
 @pytest.fixture
@@ -98,24 +97,20 @@ async def test_an_unreadable_recording_can_be_deleted(env: Env) -> None:
 
 
 async def test_a_recording_that_cannot_be_stopped_is_reported_and_keeps_running(
-    env: Env, monkeypatch: pytest.MonkeyPatch
+    env: Env,
 ) -> None:
     run_id = await start_recording(env)
     other = add_run(env, 1)
     env.page.selection.select(other.id)
 
-    def disk_gone() -> Saved:
-        msg = "The disk is gone"
-        raise OSError(msg)
-
-    monkeypatch.setattr(env.controller.recording, "stop", disk_gone)
+    env.recorder.stop_error = OSError("The disk is gone")
     env.user.find(marker="stop").click()
     await settle()
 
     assert env.user.notify.contains("The disk is gone")
     assert env.controller.recording.status().run_id == run_id
     assert has_marker(env.user, f"title:{other.id}")
-    monkeypatch.undo()
+    env.recorder.stop_error = None
     env.user.find(marker="stop").click()
     await settle()
 
