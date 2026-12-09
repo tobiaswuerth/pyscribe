@@ -231,18 +231,28 @@ def test_a_store_opened_by_code_that_hides_the_error_fails_the_run(
 
 
 def test_a_font_is_read_wherever_it_was_installed(pytester: pytest.Pytester) -> None:
-    """A program may install its fonts in its own folder; libraries that draw text read them."""
+    """A program may install its fonts in its own folder; libraries that draw text read them.
+
+    macOS keeps fonts in folders such as /Network/Library/Fonts, which they list.
+    """
     pytester.makeconftest(CONFTEST)
-    probe = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "fonts" / "Fixture-Bold.ttf"
+    fonts = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "Fonts"
     pytester.makepyfile(
         test_fonts=f"""
+        import os
         import pytest
         from pathlib import Path
 
 
         def test_reads_a_font():
             with pytest.raises(FileNotFoundError):
-                Path({str(probe)!r}).read_bytes()
+                Path({str(fonts / "Fixture-Bold.ttf")!r}).read_bytes()
+
+
+        def test_lists_fonts():
+            for folder in ({str(fonts)!r}, {str(fonts / "Supplemental")!r}):
+                with pytest.raises(FileNotFoundError):
+                    os.listdir(folder)
         """
     )
 

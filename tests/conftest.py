@@ -41,6 +41,8 @@ _REAL_DATA = ("recordings", ".bench")
 """Folders of the repository with real data, ignored by git: no test opens them."""
 _FONTS = frozenset({".ttf", ".ttc", ".otf", ".fon", ".afm", ".pfb"})
 """Font files, read wherever a program installed them by libraries that draw text: no store."""
+_FONT_FOLDER = "fonts"
+"""A folder of fonts (macOS has /Network/Library/Fonts) and what is in it may be listed."""
 _REFUSED = "store_guard_refused"
 """What a pytest-xdist worker hands its controller: the files its tests were refused."""
 _LONGEST_PARAMETER = 1000
@@ -81,6 +83,8 @@ class _StoreGuard:
             return  # a file descriptor: opened before, and checked then
         path = os.fsdecode(target)
         if Path(path).suffix.lower() in _FONTS:
+            return
+        if listing and _FONT_FOLDER in (part.casefold() for part in Path(path).parts):
             return
         if listing and os.path.normcase(_absolute(path)) in self._above:
             return
