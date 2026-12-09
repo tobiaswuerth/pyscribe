@@ -110,11 +110,13 @@ def guarded[T](
 def threads_end() -> Iterator[None]:
     """Work a test leaves running goes on into later tests, and what it covers depends on timing."""
     before = set(threading.enumerate())
-    yield
-    deadline = time.monotonic() + WAIT_S
-    for thread in set(threading.enumerate()) - before:
-        thread.join(max(0.0, deadline - time.monotonic()))
-        assert not thread.is_alive(), f"{thread.name} still runs after the test"
+    try:
+        yield
+    finally:
+        deadline = time.monotonic() + WAIT_S
+        for thread in set(threading.enumerate()) - before:
+            thread.join(max(0.0, deadline - time.monotonic()))
+            assert not thread.is_alive(), f"{thread.name} still runs after the test"
 
 
 if sys.platform == "win32":

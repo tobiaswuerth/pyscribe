@@ -64,9 +64,11 @@ def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppControll
     )
     controller = AppController(services, settings_store.load())
     controller.devices.refresh()
-    yield controller
-    jobs.shutdown()
-    folder_lock.close()
+    try:
+        yield controller
+    finally:
+        jobs.shutdown()
+        folder_lock.close()
 
 
 def backend_of(controller: AppController) -> FakeBackend:
