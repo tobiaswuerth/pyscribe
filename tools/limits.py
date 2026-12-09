@@ -1,8 +1,3 @@
-"""Size limits: modules of at most MODULE_LINES lines, classes of at most CLASS_METHODS methods.
-
-The owner sets the limits; a different one needs the owner's approval and its reason here.
-"""
-
 import ast
 from collections.abc import Mapping
 from pathlib import Path
@@ -11,8 +6,6 @@ from tools.files import python_files
 
 MODULE_LINES = 400
 CLASS_METHODS = 10
-"""Every function defined directly in a class body counts: dunder methods, properties and static
-methods too. A class nested in another counts its own methods."""
 
 
 def _oversized_classes(name: str, source: str) -> list[str]:
@@ -29,7 +22,6 @@ def _oversized_classes(name: str, source: str) -> list[str]:
 
 
 def oversized(sources: Mapping[str, str]) -> list[str]:
-    """Name the modules and classes of the sources (path: text) that exceed a limit."""
     problems: list[str] = []
     for name, source in sorted(sources.items()):
         if (lines := len(source.splitlines())) > MODULE_LINES:

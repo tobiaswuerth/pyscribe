@@ -1,5 +1,3 @@
-"""A command line for the user's own summarizer, split into arguments as its system splits it."""
-
 import sys
 from pathlib import Path
 

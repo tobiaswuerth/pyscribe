@@ -1,5 +1,3 @@
-"""The devices pane: every microphone and speaker with its meter, ticked to be recorded."""
-
 from collections.abc import Awaitable, Callable
 from functools import partial
 
@@ -24,7 +22,6 @@ NO_DEVICES = (
 
 
 def _row_classes(device_id: str, status: RecorderStatus, *, chosen: bool) -> str:
-    """Style a device row as selected, and as recorded, paused or lost while it is recorded."""
     classes = ["device-row"] + (["selected"] if chosen else [])
     if device_id in status.devices:
         lost = device_id in status.lost
@@ -34,7 +31,6 @@ def _row_classes(device_id: str, status: RecorderStatus, *, chosen: bool) -> str
 
 
 def _recording_mark(device_id: str, status: RecorderStatus) -> None:
-    """Say on a device's row that it is recorded, paused, or disconnected."""
     if device_id in status.lost and device_id in status.devices:
         ui.label("DISCONNECTED").classes("text-xs font-bold ps-error").tooltip(LOST_HELP)
     elif device_id in status.devices:
@@ -48,22 +44,18 @@ def device_problem(error: str | None) -> str:
 
 
 class DevicesPane:
-    """The right pane; ticking a device selects it, also during a recording."""
-
     def __init__(
         self,
         w: Window,
         after: Callable[[], Awaitable[None]],
         controls_changed: Callable[[], None],
     ) -> None:
-        """`after` brings the window up to date; `controls_changed` updates Record and Stop."""
         self._w = w
         self._after = after
         self._controls_changed = controls_changed
         self.levels: dict[str, ui.linear_progress] = {}
         self.rows: dict[str, ui.element] = {}
         self._missing_hidden: tuple[str, ...] = ()
-        """The missing devices whose hint the user closed; it shows again once that changes."""
 
     @ui.refreshable_method
     def render(self) -> None:
@@ -140,7 +132,6 @@ class DevicesPane:
                 )
 
     def update_levels(self) -> None:
-        """Move every meter to its device's level now."""
         levels = self._w.c.devices.levels()
         for device_id, bar in self.levels.items():
             bar.set_value(levels.get(device_id, 0.0))
@@ -178,8 +169,6 @@ class DevicesPane:
 
 
 class DeviceNotices:
-    """Tells once about each device that is lost, back, silent, or why it stays lost."""
-
     def __init__(self, w: Window) -> None:
         self._w = w
         self._lost: frozenset[str] = frozenset()

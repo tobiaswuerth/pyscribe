@@ -1,5 +1,3 @@
-"""The controller recording: starting, stopping, and ending the app mid-recording."""
-
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -25,7 +23,6 @@ from pyscribe.ui.control.outcome import Outcome
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -50,7 +47,7 @@ def test_a_recording_started_while_devices_are_listed_records_what_was_found(
     backend = backend_of(controller)
     headset = make_device("Example Headset")
     controller.devices.selected.add(headset.id)
-    backend.devices.append(headset)  # it came back; a look is about to find it
+    backend.devices.append(headset)
     backend.slow_list = release = threading.Event()
 
     with threads_end():
@@ -60,7 +57,7 @@ def test_a_recording_started_while_devices_are_listed_records_what_was_found(
         start = threading.Thread(target=controller.recording.start)
         start.start()
         try:
-            assert not returns_within(start.join, 0.2)  # it waits for the list being read
+            assert not returns_within(start.join, 0.2)
         finally:
             release.set()
 
@@ -78,7 +75,7 @@ def test_devices_are_not_looked_for_while_a_recording_starts(controller: AppCont
         try:
             assert backend.opening.wait(WAIT_S)
             lists = backend.lists
-            assert returns_within(controller.devices.look_for)  # skipped, not waited for
+            assert returns_within(controller.devices.look_for)
             assert backend.lists == lists
         finally:
             release.set()
@@ -94,7 +91,7 @@ def test_a_look_claimed_before_a_recording_started_lists_nothing(
 
     controller.devices.look_for()
 
-    assert backend_of(controller).lists == lists  # the list keeps the devices being recorded
+    assert backend_of(controller).lists == lists
     controller.recording.stop()
 
 
@@ -151,7 +148,7 @@ def test_the_last_recording_device_cannot_be_unticked_while_recording(
     assert controller.recording.status().devices == {MIC.id}
     assert MIC.id in controller.devices.selected
     assert controller.recording.stop().info.id == run_id
-    controller.devices.toggle(MIC.id)  # between recordings nothing is refused
+    controller.devices.toggle(MIC.id)
     assert MIC.id not in controller.devices.selected
 
 

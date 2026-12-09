@@ -1,5 +1,3 @@
-"""Reading the recordings: the list with each one's state, and what one of them holds."""
-
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -21,8 +19,6 @@ def _unreadable(name: str, folder: Path) -> RunStoreError:
 
 
 class RunReader:
-    """The recordings as the window shows them, read from the save folder and the job queue."""
-
     def __init__(self, services: Services) -> None:
         self._s = services
 
@@ -30,7 +26,6 @@ class RunReader:
         return self._views(self._s.store.listing.runs())
 
     def view(self, run_id: str) -> RunView | None:
-        """One recording, without reading the others; None once it is gone."""
         entry = self._s.store.listing.entry(run_id)
         return None if entry is None else self._views([entry])[0]
 

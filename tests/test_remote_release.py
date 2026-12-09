@@ -1,5 +1,3 @@
-"""Jobs a crashed app left on the worker are deleted there, and nowhere else."""
-
 import httpx2
 import pytest
 from remote_harness import (

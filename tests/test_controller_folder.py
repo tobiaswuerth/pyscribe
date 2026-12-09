@@ -1,5 +1,3 @@
-"""The save folder: choosing it, locking it, and refusing a change while it is in use."""
-
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -17,7 +15,6 @@ from pyscribe.ui.control.controller import AppController
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -88,7 +85,7 @@ def test_the_lock_follows_the_folder(controller: AppController, tmp_path: Path) 
 
     controller.folder.change(tmp_path / "new")
 
-    hold_folder_lock(tmp_path / "runs").close()  # the old folder is free for another PyScribe
+    hold_folder_lock(tmp_path / "runs").close()
     with pytest.raises(AlreadyRunningError):
         hold_folder_lock((tmp_path / "new").resolve())
 
@@ -97,7 +94,7 @@ def test_folder_cannot_change_while_a_transcription_is_queued(
     controller: AppController, tmp_path: Path
 ) -> None:
     controller.recording.start()
-    controller.recording.stop()  # queues the transcription (the queue is not running here)
+    controller.recording.stop()
     (tmp_path / "new").mkdir()
 
     with pytest.raises(InvalidTransitionError, match="Wait for transcriptions"):

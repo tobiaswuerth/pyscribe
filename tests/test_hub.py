@@ -10,7 +10,6 @@ from pyscribe.engine.hub import Access, HubError, HuggingFace
 from pyscribe.engine.models import whisper_model_path
 
 HUB_LOGIN = "hf_fixture"
-"""A made-up Hugging Face token."""
 
 
 def _response(status: int) -> httpx2.Response:

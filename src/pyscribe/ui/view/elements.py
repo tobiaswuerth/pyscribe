@@ -1,12 +1,9 @@
-"""Small building blocks of the window: plain elements made operable, and marks of selection."""
-
 from collections.abc import Callable, Sequence
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments
 
 Action = Callable[[GenericEventArguments], object] | Callable[[], object]
-"""What a control does when used: told of the event, or not."""
 
 
 def operable(
@@ -16,10 +13,6 @@ def operable(
     role: str,
     keys: Sequence[str] | None = None,
 ) -> None:
-    """Make a plain element a control: focusable, with a role, operable by Enter or Space.
-
-    With `keys`, the action is told which of those modifier keys were held.
-    """
     element.props(f"role={role} tabindex=0")
     element.on("click", action, args=keys)
     element.on("keydown.enter", action, args=keys)

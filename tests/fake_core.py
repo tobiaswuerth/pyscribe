@@ -1,5 +1,3 @@
-"""Test doubles for the recording core, jobs and worker tests."""
-
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -21,8 +19,6 @@ from pyscribe.storage.runs import RunStore
 
 @dataclass
 class CrashingBackend(FakeBackend):
-    """Opens devices fine until armed; then opening one runs `before_crash` and raises."""
-
     armed: bool = False
     before_crash: Callable[[], None] = lambda: None
 
@@ -36,8 +32,6 @@ class CrashingBackend(FakeBackend):
 
 
 class PlainJob:
-    """The parts of a job that a local one does not need: nothing to remember, nothing to delete."""
-
     reference: str | None = None
 
     def acknowledge(self) -> None:
@@ -45,16 +39,12 @@ class PlainJob:
 
 
 class PlainRunner:
-    """The part of a runner that a local one does not need: no jobs left behind on a backend."""
-
     def release(self, reference: str) -> bool:
         del reference
         return False
 
 
 class ScriptedJob(PlainJob):
-    """Plays `events` one per poll, then idles until released."""
-
     def __init__(
         self,
         events: Sequence[EngineEvent] = (),
@@ -79,7 +69,6 @@ class ScriptedJob(PlainJob):
         self.acknowledged = True
 
     def cancel(self) -> None:
-        """Stop the job, but only once `hold_cancel` (when given) is set: a job slow to stop."""
         if self._hold_cancel is not None:
             self._hold_cancel.wait(WAIT_S)
         self.finished = True
@@ -87,8 +76,6 @@ class ScriptedJob(PlainJob):
 
 
 class ScriptedRunner(PlainRunner):
-    """Starts the given job for every run."""
-
     def __init__(self, job: RunningJob) -> None:
         self.job = job
 
@@ -104,11 +91,6 @@ class ScriptedRunner(PlainRunner):
 
 
 class PlayingRunner(PlainRunner):
-    """A local runner that starts no engine process.
-
-    Each job plays the events `play` makes of its request, then idles until it is aborted.
-    """
-
     def __init__(self, play: Callable[[EngineRequest], Sequence[EngineEvent]]) -> None:
         self._play = play
 
@@ -125,7 +107,6 @@ class PlayingRunner(PlainRunner):
 
 
 def stored_run(root: Path, created: datetime) -> tuple[RunStore, str]:
-    """Make a run folder with one (empty) track, ready to be transcribed."""
     store = RunStore(root)
     run_id, path = store.folders.create(created)
     (path / "01-mic.flac").write_bytes(b"")
@@ -140,7 +121,6 @@ def stored_run(root: Path, created: datetime) -> tuple[RunStore, str]:
 
 
 def started_manager(store: RunStore, now: datetime) -> JobManager:
-    """Make a job manager whose clock stands still at `now` and start it."""
     manager = JobManager(store, now=lambda: now)
     manager.start()
     return manager

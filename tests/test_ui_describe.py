@@ -1,5 +1,3 @@
-"""How the window words what the search found, folders and what wrote a summary."""
-
 from pathlib import Path
 
 from pyscribe.domain.search import Snippet, Where

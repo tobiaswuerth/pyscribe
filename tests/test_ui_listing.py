@@ -1,5 +1,3 @@
-"""Reading the recordings folder: what is read, when, and what is said when it fails."""
-
 import asyncio
 import threading
 from collections.abc import AsyncIterator
@@ -60,7 +58,7 @@ async def test_an_unreadable_entry_is_listed_with_its_problem(env: Env) -> None:
     await user.should_see(f"{INFO_FILE} in")
     await user.should_see("cannot be read")
     labels = [e for e in user.find(run_id).elements if type(e) is ui.label and e.text == run_id]
-    assert len(labels) == 3  # title and date in the list, the heading line
+    assert len(labels) == 3
 
 
 async def test_a_folder_that_cannot_be_listed_is_explained(
@@ -97,7 +95,7 @@ async def test_selecting_a_recording_reads_the_folder_once(
     env.user.find(marker=f"run:{ids[-2]}").click()
     await settle()
 
-    assert len(reads) <= len(ids) + 2  # the list once, then only the selected recording
+    assert len(reads) <= len(ids) + 2
 
 
 def _shown_runs(user: User, ids: list[str]) -> list[str]:
@@ -147,7 +145,7 @@ async def test_the_folder_is_read_once_at_start_and_off_the_event_loop(
     monkeypatch.setattr(env.controller.runs, "views", counted)
 
     await env.user.open("/")
-    for _ in range(3):  # the page's own ticks have nothing new to show
+    for _ in range(3):
         await env.page.tick()
     await settle()
     assert len(readers) == 1
@@ -168,7 +166,7 @@ async def test_an_older_folder_read_does_not_replace_a_newer_one(
     def gated() -> list[RunView]:
         first = not reads
         reads.append(None)
-        listed = runs()  # what the folder holds at the time of the read
+        listed = runs()
         if first:
             started.set()
             assert release.wait(timeout=10)
@@ -177,7 +175,7 @@ async def test_an_older_folder_read_does_not_replace_a_newer_one(
     monkeypatch.setattr(env.controller.runs, "views", gated)
     older = asyncio.create_task(env.page.listing.refresh())
     await poll(started.is_set, deadline_s=10)
-    [run_id] = old_runs(env, 1)  # arrives after the first read began
+    [run_id] = old_runs(env, 1)
 
     await env.page.listing.refresh()
     release.set()

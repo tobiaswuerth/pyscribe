@@ -1,5 +1,3 @@
-"""Finding recordings by their words: case, accents and small typos aside, best hits first."""
-
 import unicodedata
 from collections.abc import Mapping
 
@@ -20,8 +18,6 @@ def _similar(words: Mapping[str, int]) -> "_Lookup":
 
 
 class _Lookup:
-    """Similar words as a vocabulary lookup would give them: each with its number of edits."""
-
     def __init__(self, words: Mapping[str, int]) -> None:
         self.words = dict(words)
         self.asked: list[tuple[str, int]] = []
@@ -238,15 +234,15 @@ def test_decomposed_accents_are_found_as_composed_ones() -> None:
 
 
 def test_a_snippet_shows_twenty_characters_before_and_eighty_after_its_word() -> None:
-    words = [f"w{n:02d}" for n in range(100)]  # every word and its space take four characters
+    words = [f"w{n:02d}" for n in range(100)]
     words[50] = words[90] = "hit"
     docs = [_doc("a", transcript=" ".join(words))]
 
     (hit,) = search("hit", docs, _no_typos)
 
     assert hit.snippet is not None
-    assert hit.snippet.text == "…" + " ".join(words[45:71]) + "…"  # the first hit, not the last
-    assert hit.snippet.marks == ((21, 24),)  # near the start, so a narrow list shows it
+    assert hit.snippet.text == "…" + " ".join(words[45:71]) + "…"
+    assert hit.snippet.marks == ((21, 24),)
 
 
 def test_a_short_text_is_shown_whole_on_one_line() -> None:

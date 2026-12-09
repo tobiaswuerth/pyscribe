@@ -1,5 +1,3 @@
-"""Which files the repository checks read."""
-
 from pathlib import Path
 
 from sample_repo import write_repo
@@ -10,7 +8,6 @@ PYPROJECT = {
     "project": {"name": "x", "dependencies": ["a>=1"]},
     "tool": {"mypy": {"strict": True, "overrides": [{"module": "m"}, "not a table"]}},
 }
-"""A parsed pyproject.toml, with one entry of the wrong kind."""
 
 
 def test_hidden_and_generated_folders_are_not_checked(tmp_path: Path) -> None:

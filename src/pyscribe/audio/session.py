@@ -1,7 +1,4 @@
-"""The state of one recording: its tracks, where each stands, and whether it can still capture.
-
-The recorder's lock guards all of it; audio callbacks touch nothing but a track's `Inbox`.
-"""
+"""The recorder's lock guards all of it; audio callbacks touch nothing but a track's `Inbox`."""
 
 import queue
 from collections.abc import Sequence
@@ -32,16 +29,12 @@ SOUND_LEVEL = 1e-4
 
 
 class _Writer(Protocol):
-    """What a track's audio goes into: its FLAC file."""
-
     def write(self, data: Block) -> None: ...
 
     def close(self) -> None: ...
 
 
 class Inbox:
-    """Where the callbacks of a track's streams leave their blocks for the pump."""
-
     def __init__(self) -> None:
         self.blocks: queue.SimpleQueue[tuple[Block, float]] = queue.SimpleQueue()
         self.heard_at = 0.0
@@ -54,8 +47,6 @@ class Inbox:
 
 @dataclass(frozen=True, slots=True)
 class Pending:
-    """A block taken from the inbox that waits for its place in the track's file."""
-
     block: Block
     stamp: float
     end: int
@@ -64,8 +55,6 @@ class Pending:
 
 @dataclass(slots=True)
 class Track:
-    """One device's track: the stream that feeds it, its file and how far that file is written."""
-
     device: AudioDevice
     info: TrackInfo
     writer: _Writer
@@ -83,7 +72,6 @@ class Track:
     closing: bool = False
     """Set once the track is being closed (its stream outside the lock), so it is not reopened."""
     peaks: Peaks = field(init=False)
-    """The loudness of what was written, for the lanes shown while recording."""
 
     def __post_init__(self) -> None:
         self.peaks = Peaks(self.device.sample_rate)
@@ -95,7 +83,6 @@ class Track:
         return self.device.kind is DeviceKind.INPUT and silent_too_long
 
     def take(self, timeline: Timeline) -> None:
-        """Move the blocks the callbacks left into the track, but not those captured in a pause."""
         rate = self.device.sample_rate
         while True:
             try:
@@ -113,8 +100,6 @@ class Track:
 
 @dataclass(slots=True)
 class Session:
-    """One recording, from its start until Stop has saved it."""
-
     run_id: str
     path: Path
     created: datetime
@@ -143,7 +128,6 @@ class Session:
         self.failed_at = at
 
     def ends_at(self, *, now: float) -> float:
-        """Where the recording ends: Stop's moment, the moment it could no longer write, or now."""
         if self.ended_at is not None:
             return self.ended_at
         return now if self.failed_at is None else self.failed_at
@@ -152,12 +136,8 @@ class Session:
         return any(t.open and t.device.id == device.id for t in self.tracks)
 
     def pause_if_asleep(self, now: float) -> None:
-        """Pause at the last pump if the computer seems to have slept.
-
-        That is: the pump did not run for SUSPEND_GAP_S and no device delivered anything meanwhile.
-        The clock keeps counting through sleep on Windows, so otherwise every track would be
-        padded with the whole sleep (hours of silence to write and later transcribe).
-        """
+        # The clock keeps counting through sleep on Windows, so otherwise every track would be
+        # padded with the whole sleep (hours of silence to write and later transcribe).
         if self.timeline.paused or now - self.last_tick <= SUSPEND_GAP_S:
             return
         open_tracks = [t for t in self.tracks if t.open]
@@ -181,7 +161,6 @@ def failed(session: Session) -> bool:
 
 
 def require_capturing(current: Session | None, session: Session) -> Session:
-    """Refuse a change to a recording that is no longer `current`, is stopping or has failed."""
     if current is not session or session.stopping:
         msg = "No recording is running."
         raise InvalidTransitionError(msg)
@@ -191,11 +170,8 @@ def require_capturing(current: Session | None, session: Session) -> Session:
 
 
 def begin_closing(tracks: Sequence[Track]) -> list[InputStream]:
-    """Mark the open tracks as closing, so no reconnect adds a stream; return their streams.
-
-    Closing a stream can take seconds, so the caller does it without holding the lock. A track
-    that is already closing is left to whoever began that.
-    """
+    # Closing a stream can take seconds, so the caller does it without holding the lock. A track
+    # that is already closing is left to whoever began that.
     open_tracks = [t for t in tracks if t.open and not t.closing]
     for track in open_tracks:
         track.closing = True

@@ -1,5 +1,3 @@
-"""Each device's audio lands in a track of its own, aligned on the recording's clock."""
-
 from pathlib import Path
 from typing import override
 
@@ -33,7 +31,6 @@ def test_records_each_device_to_its_own_aligned_track(
         clock.advance(0.1)
         backend.streams[mic.id].emit(0.1, at=clock.now())
         recorder.pump()
-    # The loopback device delivered nothing (nothing was playing).
     info = recorder.stop()
 
     assert info.state is RecordingState.COMPLETE
@@ -58,7 +55,7 @@ def test_silent_gap_in_the_middle_is_padded(
     clock.advance(0.5)
     backend.streams[out.id].emit(0.5, at=clock.now())
     recorder.pump()
-    clock.advance(1.0)  # nothing played for a second
+    clock.advance(1.0)
     recorder.pump()
     clock.advance(0.5)
     backend.streams[out.id].emit(0.5, at=clock.now())
@@ -84,7 +81,7 @@ def test_pause_excludes_audio_and_time(
     recorder.pause()
     assert recorder.status().state is RecorderState.PAUSED
     clock.advance(5.0)
-    backend.streams[mic.id].emit(1.0, at=clock.now(), value=0.9)  # captured while paused
+    backend.streams[mic.id].emit(1.0, at=clock.now(), value=0.9)
     recorder.pump()
     recorder.resume()
     clock.advance(1.0)
@@ -109,7 +106,7 @@ def test_audio_captured_during_a_pause_shorter_than_the_tolerance_is_dropped_too
     recorder.pump()
     recorder.pause()
     clock.advance(0.03)
-    backend.emit(mic.id, 0.03, at=clock.now(), value=0.9)  # captured while paused
+    backend.emit(mic.id, 0.03, at=clock.now(), value=0.9)
     recorder.pump()
     recorder.resume()
     clock.advance(1.0)
@@ -153,7 +150,6 @@ def test_a_gap_of_a_single_frame_is_padded(
 
 
 def _count_frames_written(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Make the recorder's audio files report the size of every write, and return that list."""
     writes: list[int] = []
 
     class CountingFile(sf.SoundFile):
@@ -174,14 +170,14 @@ def test_a_speaker_that_stays_silent_for_hours_is_padded_a_little_at_a_time(
     writes = _count_frames_written(monkeypatch)
     run_id = recorder.start([out])
 
-    for _ in range(3600):  # one hour of nothing playing, pumped once a second
+    for _ in range(3600):
         clock.advance(1.0)
         recorder.pump()
 
     pumped = list(writes)
     info = recorder.stop()
 
-    assert max(pumped) <= RATE * 1.5  # no pump writes more than the time since the last
+    assert max(pumped) <= RATE * 1.5
     assert sum(pumped) >= (3600 - QUIET_PAD_LAG_S - 1) * RATE
-    assert max(writes) <= (QUIET_PAD_LAG_S + 1) * RATE  # Stop pads only the lag
+    assert max(writes) <= (QUIET_PAD_LAG_S + 1) * RATE
     assert len(track_audio(store, run_id, info.tracks[0].file)) == 3600 * RATE

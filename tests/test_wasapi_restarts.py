@@ -1,5 +1,3 @@
-"""Restarts of PortAudio that reach a device set up again: how often, and the other streams."""
-
 import itertools
 import threading
 from collections.abc import Callable
@@ -17,14 +15,14 @@ def test_a_device_that_never_opens_restarts_portaudio_ever_more_rarely(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = headset()
-    world.refused.add(MIC)  # held by another app, say
+    world.refused.add(MIC)
     clock = FakeClock()
     backend = wasapi_backend(monkeypatch, world, clock)
     mic, speaker = backend.list_devices()
-    backend.open_stream(speaker, lambda *_: None)  # a restart interrupts it every time
+    backend.open_stream(speaker, lambda *_: None)
 
     restarted_at: list[float] = []
-    for _ in range(60):  # two minutes of retries
+    for _ in range(60):
         starts = len(world.instances)
         with pytest.raises(OSError, match="Unanticipated host error"):
             backend.open_stream(mic, lambda *_: None)
@@ -53,13 +51,13 @@ def test_once_a_restart_opens_the_device_the_waits_start_short_again(
     backend = wasapi_backend(monkeypatch, world, clock)
     mic, speaker = backend.list_devices()
     backend.open_stream(speaker, lambda *_: None)
-    for _ in range(4):  # each restart in vain makes the next wait longer, up to the longest
+    for _ in range(4):
         with pytest.raises(OSError, match="Unanticipated host error"):
             backend.open_stream(mic, lambda *_: None)
         clock.advance(RESTART_WAIT_MAX_S)
     world.refused.clear()
     world.set_up_again(MIC)
-    backend.open_stream(mic, lambda *_: None)  # opens after a restart
+    backend.open_stream(mic, lambda *_: None)
 
     world.refused.add(MIC)
     world.set_up_again(MIC)
@@ -70,7 +68,7 @@ def test_once_a_restart_opens_the_device_the_waits_start_short_again(
     with pytest.raises(OSError, match="Unanticipated host error"):
         backend.open_stream(mic, lambda *_: None)
 
-    assert len(world.instances) == starts + 1  # after the first wait again, not the longest
+    assert len(world.instances) == starts + 1
 
 
 def test_a_restart_opens_again_only_the_streams_still_held(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -87,7 +85,7 @@ def test_a_restart_opens_again_only_the_streams_still_held(monkeypatch: pytest.M
     assert [s.device for s in world.streams if not s.closed] == [MIC, MIC]
     assert is_active(held)
     assert not is_active(closed)
-    closed.close()  # still harmless
+    closed.close()
 
 
 def test_a_stream_whose_device_is_gone_after_a_restart_is_left_to_its_holder(
@@ -102,7 +100,7 @@ def test_a_stream_whose_device_is_gone_after_a_restart_is_left_to_its_holder(
     world.set_up_again(MIC)
     backend.open_stream(mic, lambda *_: None)
 
-    assert not is_active(playing)  # its holder sees it gone and opens it again later
+    assert not is_active(playing)
     world.plug(away)
     assert is_active(backend.open_stream(speaker, lambda *_: None))
     playing.close()
@@ -168,7 +166,7 @@ def test_restarts_while_holders_poll_open_and_close_streams_leave_nothing_open(
         while not stop.is_set():
             try:
                 action()
-            except (OSError, KeyError, AssertionError) as error:  # what misuse of the fake raises
+            except (OSError, KeyError, AssertionError) as error:
                 errors.append(error)
                 return
 
@@ -185,7 +183,7 @@ def test_restarts_while_holders_poll_open_and_close_streams_leave_nothing_open(
         try:
             for _ in range(200):
                 world.set_up_again(MIC)
-                backend.open_stream(mic, lambda *_: None).close()  # each one restarts PortAudio
+                backend.open_stream(mic, lambda *_: None).close()
         finally:
             stop.set()
 

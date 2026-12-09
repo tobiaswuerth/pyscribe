@@ -34,7 +34,6 @@ THREE_LINES = _transcript(
     ("Speaker 2", "Hallo."),
     ("Speaker 1", "Los geht's mit dem neuen Plan."),
 )
-"""Ten words from two speakers."""
 
 
 def _transcribe(manager: JobManager, run_id: str, *events: EngineEvent) -> JobStatus:
@@ -113,7 +112,7 @@ def test_a_status_written_before_the_counts_gets_them_from_its_transcript_once(
     assert status is not None
     assert (status.state, status.counts) == (JobState.DONE, TranscriptCounts(words=10, speakers=2))
     assert read_first == 1
-    assert store.transcripts_read == read_first  # counted once, then read from the status
+    assert store.transcripts_read == read_first
 
 
 def test_a_run_that_was_never_transcribed_has_no_counts(tmp_path: Path) -> None:

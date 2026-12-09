@@ -1,11 +1,5 @@
-"""Where model files live.
-
-Downloads go to the Hugging Face cache; Whisper fine-tunes published only in Transformers format
-are converted once to CTranslate2 under <user cache>/PyScribe/models.
-
-Owner of that folder: this module (written only by `ensure_converted`). Deleting it forces a fresh
-conversion on next use.
-"""
+# Downloads go to the Hugging Face cache; Whisper fine-tunes published only in Transformers format
+# are converted once to CTranslate2 under <user cache>/PyScribe/models.
 
 import os
 import shutil
@@ -28,18 +22,14 @@ def models_dir() -> Path:
 
 
 def whisper_model_path(preset: ModelPreset, *, root: Path | None = None) -> str:
-    """Local CTranslate2 folder for presets that need conversion, else the repo id itself."""
     if not preset.needs_conversion:
         return preset.source
     return str((root or models_dir()) / "ct2" / preset.source.replace("/", "--"))
 
 
 def ensure_converted(preset: ModelPreset, convert: Converter, *, root: Path | None = None) -> str:
-    """Return a path faster-whisper can load, converting first if needed.
-
-    Conversion writes to a staging folder that is renamed into place only when complete, so an
-    interrupted conversion never leaves a half-written model behind.
-    """
+    # Conversion writes to a staging folder that is renamed into place only when complete, so an
+    # interrupted conversion never leaves a half-written model behind.
     path = whisper_model_path(preset, root=root)
     if not preset.needs_conversion:
         return path

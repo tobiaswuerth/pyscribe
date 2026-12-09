@@ -1,9 +1,3 @@
-"""Run folders: <save dir>/<YYYY-MM-DD_HH-MM-SS>/ with tracks and JSON metadata.
-
-RunStore is the only writer of the metadata files. The lock of its folders serialises reads and
-writes, because on Windows replacing a file fails while another thread has it open.
-"""
-
 import json
 import logging
 import re
@@ -30,7 +24,6 @@ NOTES_FILE = "notes.json"
 """Title, summary and whether it is archived; written by the app only, never by the recorder."""
 
 _TOMBSTONE = ".deleting-"
-"""Prefix of a deleted run's folder while its files are removed (see `RunFolders.delete`)."""
 _STAMP_FORMAT = "%Y-%m-%d_%H-%M-%S"
 _STAMP_LENGTH = len("2026-11-26_09-30-00")
 _RUN_ID = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(-\d+)?$")
@@ -38,12 +31,9 @@ logger = logging.getLogger(__name__)
 
 
 def _sort_key(entry: "RunEntry") -> tuple[datetime, str, int]:
-    """Return when the run began, then the folder name and the number of the run in its second.
-
-    The start is not read from the folder name, whose clock is turned back at a daylight saving
-    change and carried across time zones. The number tells runs of the same second apart (-2
-    after the first).
-    """
+    # The start is not read from the folder name, whose clock is turned back at a daylight saving
+    # change and carried across time zones. The number tells runs of the same second apart (-2 after
+    # the first).
     stamp = entry.id[:_STAMP_LENGTH]
     if entry.info:
         began = entry.info.created
@@ -64,21 +54,17 @@ class RunEntry:
     problem: str | None = None
     notes: RunNotes = field(default_factory=RunNotes)
     transcribed: bool = False
-    """Its transcript is saved (whether it can be read is found out when it is opened)."""
+    """Whether it can be read is found out when it is opened."""
 
 
 class RunFolders:
-    """The run folders in the save folder, and reading and writing the files in them.
-
-    Its lock serialises reads and writes, because on Windows replacing a file fails while another
-    thread has it open.
-    """
+    # Its lock serialises reads and writes, because on Windows replacing a file fails while another
+    # thread has it open.
 
     def __init__(self, root: Path) -> None:
         self.root = root
         self.lock = threading.RLock()
         self._swept: set[Path] = set()
-        """Folders cleaned of leftovers of killed processes by this process."""
 
     def run_dir(self, run_id: str) -> Path:
         if not _RUN_ID.fullmatch(run_id):
@@ -102,22 +88,18 @@ class RunFolders:
         raise RunStoreError(msg)
 
     def ids(self) -> list[str]:
-        """Ids of all run folders, also those without metadata (an upload that was killed)."""
+        """Also those without metadata (an upload that was killed)."""
         if not self.root.is_dir():
             return []
         return [p.name for p in self.root.iterdir() if p.is_dir() and _RUN_ID.fullmatch(p.name)]
 
     def modified_at(self, run_id: str) -> datetime:
-        """When the run's folder last changed."""
         return datetime.fromtimestamp(self.run_dir(run_id).stat().st_mtime, UTC)
 
     def delete(self, run_id: str) -> None:
-        """Delete a run's folder, all or nothing.
-
-        The folder is renamed first, which fails cleanly while another program (a player) holds a
-        file in it; the renamed folder is then emptied. What cannot be removed from it is left for
-        the next start to sweep; the run is gone either way.
-        """
+        # The folder is renamed first, which fails cleanly while another program (a player) holds a
+        # file in it; the renamed folder is then emptied. What cannot be removed from it is left for
+        # the next start to sweep; the run is gone either way.
         with self.lock:
             folder = self.run_dir(run_id)
             tombstone = self.root / f"{_TOMBSTONE}{run_id}-{uuid4().hex[:8]}"
@@ -135,7 +117,7 @@ class RunFolders:
             _remove_tree(tombstone)
 
     def sweep_deleted(self) -> None:
-        """Finish the deletions that a crash or a locked file interrupted (once per folder)."""
+        """Finish the deletions that a crash or a locked file interrupted."""
         with self.lock:
             if self.root in self._swept:
                 return
@@ -145,7 +127,7 @@ class RunFolders:
                     _remove_tree(path)
 
     def sweep(self, run_dir: Path) -> None:
-        """Remove what killed processes left of atomic writes in the run's folder (once)."""
+        """Remove what killed processes left of atomic writes."""
         with self.lock:
             if run_dir not in self._swept:
                 self._swept.add(run_dir)
@@ -166,11 +148,7 @@ class RunFolders:
 
 
 class RunStore:
-    """The documents of each run: its recording, transcription status, transcript and notes.
-
-    The only writer of the metadata files. `folders` holds the run folders, `listing` lists the
-    runs, and `audio` holds their track files.
-    """
+    """The only writer of the metadata files."""
 
     def __init__(self, root: Path) -> None:
         self.folders = RunFolders(root)
@@ -215,8 +193,6 @@ class RunStore:
 
 
 class RunListing:
-    """The runs as the window lists them, newest first, each with what can be read of it."""
-
     def __init__(self, store: RunStore) -> None:
         self._store = store
 
@@ -233,7 +209,6 @@ class RunListing:
         return sorted(entries, key=_sort_key, reverse=True)
 
     def entry(self, run_id: str) -> RunEntry | None:
-        """One run as `runs` lists it; None once it is gone."""
         folders = self._store.folders
         if not _RUN_ID.fullmatch(run_id) or not (folders.run_dir(run_id) / INFO_FILE).exists():
             return None
@@ -260,13 +235,10 @@ class RunListing:
 
 
 class AudioFiles:
-    """The track files of the runs: how much space they take, and deleting them."""
-
     def __init__(self, store: RunStore) -> None:
         self._store = store
 
     def size(self, run_id: str) -> int:
-        """Disk space taken by the run's track files."""
         store = self._store
         with store.folders.lock:
             info = store.load_info(run_id)
@@ -274,7 +246,6 @@ class AudioFiles:
             return sum(p.stat().st_size for p in paths if p.exists())
 
     def delete(self, run_id: str) -> RunInfo:
-        """Delete a run's track files, keeping its metadata and transcript."""
         store = self._store
         with store.folders.lock:
             info = store.load_info(run_id)
@@ -309,11 +280,8 @@ def _remove_tree(folder: Path) -> None:
 
 
 def _parse_status(text: str) -> JobStatus:
-    """Read a stored status; a state this version does not know is shown as a failure.
-
-    A newer PyScribe may add job states. The run stays visible, with a message that says why it
-    cannot be shown as it is, instead of being reported as damaged.
-    """
+    # A newer PyScribe may add job states. The run stays visible, with a message that says why it
+    # cannot be shown as it is, instead of being reported as damaged.
     try:
         return JobStatus.model_validate_json(text)
     except ValidationError as error:

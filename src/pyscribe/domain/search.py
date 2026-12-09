@@ -1,9 +1,4 @@
-"""Finding recordings by the words they hold, whatever their case and accents, typos forgiven.
-
-Every word of a query must be found in a recording: inside one of its words (so a word being typed
-already finds), or as a whole word misspelled by a few letters. Exact finds rank before misspelled
-ones, then the title before the details before the summary before the transcript.
-"""
+"""A word of a query is also found inside a longer word, so a word being typed already finds."""
 
 import re
 import unicodedata
@@ -15,7 +10,7 @@ from itertools import islice
 
 _LAST_CODE_POINT = 0x10FFFF
 TYPO_FROM = 5
-"""The shortest word in which one typo is forgiven; shorter ones would match too much."""
+"""Shorter words would match too much."""
 TWO_TYPOS_FROM = 9
 BEFORE = 20
 AFTER = 80
@@ -28,8 +23,6 @@ Similar = Callable[[str, int], Mapping[str, int]]
 
 
 class Where(IntEnum):
-    """Where a word was found, best first."""
-
     TITLE = 0
     DETAILS = 1
     SUMMARY = 2
@@ -37,17 +30,15 @@ class Where(IntEnum):
 
 
 _SNIPPETS = (Where.SUMMARY, Where.TRANSCRIPT)
-"""The fields a hit is shown in; the list shows the title and the details already."""
+"""The list shows the title and the details already."""
 
 
 @cache
 def _word() -> re.Pattern[str]:
-    """Return what a word is: letters, digits and the marks on them (accents, vowel signs).
-
-    Word characters alone leave the marks out, so a word would be cut at each one, as a Hindi word
-    at each vowel sign.
-    Built on first use: finding the marks takes a tenth of a second.
-    """
+    # Word characters alone leave the marks out, so a word would be cut at each one, as a Hindi word
+    # at each vowel sign.
+    #
+    # Built on first use: finding the marks takes a tenth of a second.
     marks: list[list[int]] = []
     for code in range(_LAST_CODE_POINT + 1):
         if unicodedata.category(chr(code)).startswith("M"):
@@ -60,7 +51,6 @@ def _word() -> re.Pattern[str]:
 
 
 def fold(text: str) -> str:
-    """Return the text as it is searched: without case and accents ('Straße' is 'strasse')."""
     # Decomposing first lowers what decomposes to capitals ('🄐' is '(A)'); upper-casing before
     # folding joins letters that differ in case one way only (the dotless i and i are both 'I').
     plain = _without_marks(unicodedata.normalize("NFKD", text))
@@ -68,11 +58,8 @@ def fold(text: str) -> str:
 
 
 def _without_marks(text: str) -> str:
-    """Case-fold each character and drop the marks.
-
-    A mark that is a letter in capitals (the Greek iota under a vowel) becomes that letter, as
-    the capitals spell it.
-    """
+    # A mark that is a letter in capitals (the Greek iota under a vowel) becomes that letter, as the
+    # capitals spell it.
     return "".join(
         folded
         for char in text
@@ -86,17 +73,13 @@ def _fold_word(word: str) -> str:
 
 
 def terms(query: str) -> list[str]:
-    """Return the words of a query as they are searched for, each folded as a recording's word.
-
-    Words are found before they are folded, as in a recording: folding may turn a letter into a
-    letter and a sign ('Ŀ' is 'L·'), which must stay one word on both sides.
-    """
+    # Words are found before they are folded, as in a recording: folding may turn a letter into a
+    # letter and a sign ('Ŀ' is 'L·'), which must stay one word on both sides.
     words = map(_fold_word, _word().findall(query))
     return [word for word in words if word]
 
 
 def typos_allowed(term: str) -> int:
-    """Return how many letters a word of the query may be off by; none without letters."""
     if not any(char.isalpha() for char in term):  # a number, a time, part of a recording's id
         return 0
     if len(term) >= TWO_TYPOS_FROM:
@@ -105,15 +88,12 @@ def typos_allowed(term: str) -> int:
 
 
 class Text:
-    """A text as it is searched: its words folded, each between spaces.
-
-    Where a word is in the original is found again only for the few words a snippet shows.
-    """
+    """Where a word is in the original is found again only for the few words a snippet shows."""
 
     __slots__ = ("count", "folded", "original", "vocabulary")
 
     def __init__(self, original: str) -> None:
-        """Take the text with its accents composed: a letter split from its accent is one word."""
+        # A letter split from its accent is one word.
         self.original = unicodedata.normalize("NFC", original)
         words = list(map(_fold_word, _word().findall(self.original)))
         self.count = len(words)
@@ -122,21 +102,17 @@ class Text:
         """A part of a word is found inside this, a whole word with the spaces around it."""
 
     def find(self, part: str) -> int | None:
-        """Return the index of the first word that holds `part`; None if none does."""
         at = self.folded.find(part)
         # Word k follows the (k + 1)th space, whether `part` starts in the word or at its space.
         return None if at < 0 else self.folded.count(" ", 0, at + 1) - 1
 
     def spans(self, first: int, last: int) -> list[tuple[int, int]]:
-        """Return where words `first` to `last` are in the original."""
         words = _word().finditer(self.original)
         return [match.span() for match in islice(words, first, last + 1)]
 
 
 @dataclass(frozen=True, slots=True)
 class Snippet:
-    """The words around a hit, on one line, with the words that were found marked."""
-
     text: str
     marks: tuple[tuple[int, int], ...]
     where: Where
@@ -146,9 +122,7 @@ class Snippet:
 class Hit:
     id: str
     typos: int
-    """How many letters the words found differ by from the query's, in all."""
     places: int
-    """The sum of where each word was found: lower is better."""
     snippet: Snippet | None
 
 
@@ -160,12 +134,11 @@ class _Found:
 
 
 class _Query:
-    """The words of a query, and the words of the recordings each may be a misspelling of."""
-
     def __init__(self, query: str, similar: Similar) -> None:
         words = terms(query)
-        self.terms = [(term, _part(term, last=n == len(words) - 1)) for n, term in enumerate(words)]
-        """Each word, and what it is looked for as in a folded text."""
+        self.term_parts = [
+            (term, _part(term, last=n == len(words) - 1)) for n, term in enumerate(words)
+        ]
         self._similar = similar
         self._candidates: dict[str, Mapping[str, int]] = {}
 
@@ -176,7 +149,6 @@ class _Query:
         return self._candidates[term]
 
     def find(self, term: str, part: str, fields: Mapping[Where, Text]) -> _Found | None:
-        """Where `term` is found best in a recording: as `part`, else as a misspelled word."""
         for where in sorted(fields):
             word = fields[where].find(part)
             if word is not None:
@@ -192,11 +164,12 @@ class _Query:
 
     def matches(self, word: str) -> bool:
         spaced = f" {word} "
-        return any(part in spaced or word in self.candidates(term) for term, part in self.terms)
+        return any(
+            part in spaced or word in self.candidates(term) for term, part in self.term_parts
+        )
 
 
 def _part(term: str, *, last: bool) -> str:
-    """Look for a word inside words; a number as a whole number, but the last as it is typed."""
     if not term.isdigit():
         return term
     return f" {term}" if last else f" {term} "
@@ -205,14 +178,10 @@ def _part(term: str, *, last: bool) -> str:
 def search(
     query: str, documents: Iterable[tuple[str, Mapping[Where, Text]]], similar: Similar
 ) -> list[Hit]:
-    """Return the recordings that hold every word of the query, best first.
-
-    Recordings found equally well keep their order. A query without words finds every recording.
-    """
     parsed = _Query(query, similar)
     hits: list[Hit] = []
     for run_id, fields in documents:
-        found = [parsed.find(term, part, fields) for term, part in parsed.terms]
+        found = [parsed.find(term, part, fields) for term, part in parsed.term_parts]
         if all(f is not None for f in found):
             places = [f for f in found if f is not None]
             hits.append(

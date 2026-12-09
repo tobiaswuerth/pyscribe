@@ -1,5 +1,3 @@
-"""Small repositories for the repository checks to read."""
-
 from pathlib import Path
 
 MARK = "#"

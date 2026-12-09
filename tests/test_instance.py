@@ -39,8 +39,6 @@ def test_the_message_for_a_refused_lock_can_be_given_by_the_caller(tmp_path: Pat
 
 
 class _FakeLockModule(ModuleType):
-    """Stands in for msvcrt or fcntl, which exist on one family of operating systems only."""
-
     def __init__(self, name: str, *, refuse: bool = False) -> None:
         super().__init__(name)
         self.refuse = refuse
@@ -142,7 +140,7 @@ def test_the_folder_lock_moves_to_a_new_folder_and_frees_the_old_one(tmp_path: P
         pass
 
     assert lock.folder == second
-    hold_folder_lock(first).close()  # free again
+    hold_folder_lock(first).close()
     with pytest.raises(AlreadyRunningError, match="Another PyScribe"):
         hold_folder_lock(second)
     lock.close()
@@ -171,7 +169,7 @@ def test_a_failed_change_inside_the_move_keeps_the_old_lock(tmp_path: Path) -> N
         raise OSError(full)
 
     assert lock.folder == first
-    hold_folder_lock(second).close()  # the new folder was let go
+    hold_folder_lock(second).close()
     with pytest.raises(AlreadyRunningError):
         hold_folder_lock(first)
     lock.close()

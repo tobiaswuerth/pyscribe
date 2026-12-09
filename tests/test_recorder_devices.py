@@ -1,5 +1,3 @@
-"""Adding and removing devices while a recording runs."""
-
 from pathlib import Path
 
 import numpy as np
@@ -90,7 +88,7 @@ def test_device_that_fails_to_open_mid_recording_leaves_no_track(
 
     assert recorder.status().devices == {mic.id}
     backend.fail_open.clear()
-    recorder.add_device(out)  # trying again works once the device is free
+    recorder.add_device(out)
     clock.advance(1.0)
     info = recorder.stop()
     assert [(t.label, t.file[:2]) for t in info.tracks] == [("Mic", "01"), ("System", "02")]

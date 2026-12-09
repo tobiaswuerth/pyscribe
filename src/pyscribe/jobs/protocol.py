@@ -30,7 +30,6 @@ RESERVED_TRACK_NAMES = frozenset(
     name.casefold()
     for name in (INFO_FILE, NOTES_FILE, STATUS_FILE, TRANSCRIPT_JSON, TRANSCRIPT_TXT)
 )
-"""Files the worker writes into a job's folder itself (compared case-insensitively)."""
 
 
 class Manifest(BaseModel):
@@ -38,7 +37,6 @@ class Manifest(BaseModel):
 
     options: TranscriptionOptions
     tracks: tuple[str, ...] = Field(min_length=1)
-    """File names of the uploaded tracks (one `files` part each)."""
 
     @field_validator("tracks")
     @classmethod
@@ -58,13 +56,12 @@ class Created(BaseModel):
 
 
 class Health(BaseModel):
-    """What a worker says about itself; fields only get added (an older worker sends fewer)."""
+    """Fields only get added: an older worker sends fewer."""
 
     model_config = STORED
 
     status: str = "ok"
     version: str = ""
-    """The PyScribe version the worker runs; empty from a worker that predates this field."""
+    """Empty from a worker that predates this field."""
     hf_token: bool | None = None
-    """Whether the worker has a Hugging Face token, which speaker separation needs; None if the
-    worker does not say."""
+    """Speaker separation needs the token; None if the worker does not say."""

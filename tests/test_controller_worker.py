@@ -1,5 +1,3 @@
-"""The controller and the remote worker, the Hugging Face token and the model setup."""
-
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -19,7 +17,6 @@ from pyscribe.ui.control.transcription import runner_for
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -90,7 +87,7 @@ def test_a_remote_worker_brings_its_own_hugging_face_token(
     run_id = controller.recording.start()
     controller.recording.stop()
 
-    assert controller.speakers.setup().speakers_ready  # nothing to set up on this PC
+    assert controller.speakers.setup().speakers_ready
     assert run_id
 
 

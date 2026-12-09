@@ -1,5 +1,3 @@
-"""Changes made elsewhere (another window, a vanished file) and how the page follows them."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -61,7 +59,7 @@ async def test_a_title_field_that_was_left_follows_the_one_saved_elsewhere(env: 
 async def test_a_rename_made_in_another_window_shows_up_here(env: Env) -> None:
     run_id = await transcribed_recording(env)
 
-    env.controller.actions.set_title(run_id, "Budget Q1")  # what another window does
+    env.controller.actions.set_title(run_id, "Budget Q1")
     await settle()
 
     await env.user.should_see("Budget Q1")
@@ -85,7 +83,7 @@ async def test_a_change_elsewhere_does_not_redraw_the_shown_recording(env: Env) 
     run_id = await transcribed_recording(env)
     shown = env.user.find(marker=f"text:{run_id}").elements.pop().id
 
-    await env.page.listing.refresh()  # what any job or recorder change of another recording causes
+    await env.page.listing.refresh()
     await settle()
 
     assert env.user.find(marker=f"text:{run_id}").elements.pop().id == shown

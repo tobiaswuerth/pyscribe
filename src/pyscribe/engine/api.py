@@ -1,5 +1,3 @@
-"""Messages between the app (or worker) and the engine process."""
-
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -13,7 +11,7 @@ class EngineRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     tracks: tuple[str, ...] = Field(min_length=1)
-    """Paths of the audio files of one recording; they are mixed into one before transcription."""
+    """They are mixed into one before transcription."""
     options: TranscriptionOptions
 
 
@@ -34,7 +32,7 @@ class Failed:
 
 
 RUNTIME_TARGET = "pyscribe.engine.runtime:run"
-"""The real engine, imported by dotted path inside the engine process only."""
+"""Imported inside the engine process only."""
 
 EngineEvent = Progress | Done | Failed
 Report = Callable[[str, float], None]

@@ -55,11 +55,9 @@ FORMATS: list[tuple[type[BaseModel], dict[str, object]]] = [
     (Manifest, {"options": {}, "tracks": ["01-mic.flac"]}),
     (Health, {}),
 ]
-"""Each format as a file or the worker API holds it, every object in it given a field to ignore."""
 
 
 def _newer(data: object) -> object:
-    """Write the data as a later version would: with a field added to every object in it."""
     if isinstance(data, dict):
         return {key: _newer(value) for key, value in data.items()} | NEWER
     if isinstance(data, list):
@@ -68,7 +66,6 @@ def _newer(data: object) -> object:
 
 
 def _read(model: BaseModel) -> set[str]:
-    """Name the models read from the data, not left at their defaults, and their bases."""
     found = {f"{kind.__module__}.{kind.__qualname__}" for kind in type(model).__mro__}
     for name in model.model_fields_set:
         value = getattr(model, name)
@@ -79,7 +76,6 @@ def _read(model: BaseModel) -> set[str]:
 
 
 def _stored_models() -> set[str]:
-    """Name every model the source declares with the STORED settings."""
     found: set[str] = set()
     package = Path(pyscribe.__file__).parent
     for path in package.rglob("*.py"):

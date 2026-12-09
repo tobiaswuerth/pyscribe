@@ -1,5 +1,3 @@
-"""Deleting audio and recordings from the page."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -91,7 +89,7 @@ async def test_an_unreadable_recording_can_be_deleted(env: Env) -> None:
     user.find(marker=f"delete:{run_id}").click()
     await settle()
     await user.should_see("with its audio and transcript")
-    assert not has_marker(user, f"transcribe:{run_id}")  # nothing else can be done with it
+    assert not has_marker(user, f"transcribe:{run_id}")
     user.find(marker="confirm").click()
     await settle()
 
@@ -116,7 +114,6 @@ async def test_a_recording_that_cannot_be_stopped_is_reported_and_keeps_running(
 
     assert env.user.notify.contains("The disk is gone")
     assert env.controller.recording.status().run_id == run_id
-    # nothing was saved, so nothing is shown as saved
     assert has_marker(env.user, f"title:{other.id}")
     monkeypatch.undo()
     env.user.find(marker="stop").click()

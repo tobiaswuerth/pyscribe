@@ -1,5 +1,3 @@
-"""A run is one recording (or imported file): its tracks and metadata."""
-
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
@@ -43,8 +41,6 @@ class TrackInfo(BaseModel):
 
 
 class RunInfo(BaseModel):
-    """Contents of recording.json in a run folder."""
-
     model_config = STORED
 
     version: Literal[1] = 1
@@ -55,14 +51,13 @@ class RunInfo(BaseModel):
     tracks: tuple[TrackInfo, ...]
     source: Literal["recording", "import"] = "recording"
     audio_deleted: bool = False
-    """The track files were deleted to save space; the transcript was kept."""
+    """To save space; the transcript was kept."""
 
 
 _LABELS = {TrackKind.INPUT: "Mic", TrackKind.OUTPUT: "System", TrackKind.FILE: "Audio"}
 
 
 def track_labels(kinds: Sequence[TrackKind]) -> list[str]:
-    """Short speaker-facing labels: Mic, Mic 2, System, ... in the order given."""
     seen: Counter[TrackKind] = Counter()
     labels = []
     for kind in kinds:

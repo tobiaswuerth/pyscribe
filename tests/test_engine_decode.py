@@ -1,5 +1,3 @@
-"""Decoding tracks, joining sub-word tokens and mixing tracks down."""
-
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +26,7 @@ def test_decode_reads_a_flac_whose_writer_was_killed(tmp_path: Path) -> None:
     path = tmp_path / "killed.flac"
     write_tone(path, 3.0)
     data = path.read_bytes()
-    path.write_bytes(data[: len(data) * 2 // 3])  # writer died: tail missing
+    path.write_bytes(data[: len(data) * 2 // 3])
 
     audio = decode_mono_16k(path)
 
@@ -70,7 +68,6 @@ tracks_st = st.lists(
     arrays(np.float32, st.integers(0, 50), elements=st.floats(-1, 1, allow_nan=False, width=32)),
     max_size=5,
 )
-"""Up to five tracks of up to 50 samples; arrays() draws a track at once, not sample by sample."""
 
 
 @given(tracks_st)

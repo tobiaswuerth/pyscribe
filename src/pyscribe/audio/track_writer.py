@@ -1,9 +1,6 @@
-"""Writes what each device delivered into its track's file, where the recording's clock puts it.
+# Audio and silence enter a track's file in one place, `TrackWriter._write`, which counts them in
+# `Track.written` (only a file left empty gets one more frame when it is finished).
 
-Audio and silence enter a track's file in one place, `TrackWriter._write`, which counts them in
-`Track.written` (only a file left empty gets one more frame when it is finished). A write that
-fails stops the whole recording: see `Session.fail`.
-"""
 
 import logging
 
@@ -14,8 +11,7 @@ from pyscribe.audio.session import Session, Track, failed
 from pyscribe.domain.timeline import Arrival, align, expected_frames
 
 ALIGN_TOLERANCE_S = 0.04
-"""How far a track may be from the clock before it is corrected. It must exceed the jitter of
-audio callbacks; it is the alignment bound of the recording."""
+"""It must exceed the jitter of audio callbacks."""
 GAP_SETTLE_S = 0.25
 """A block that arrives behind the clock waits this long before the gap is filled with silence,
 so that the rest of a burst after a stall has arrived and shows there was no gap."""
@@ -29,16 +25,12 @@ logger = logging.getLogger(__name__)
 
 
 class TrackWriter:
-    """Writes the blocks a track received, silence for its gaps, and finally the end of its file.
-
-    It runs with the recorder's lock held, and reads the clock only to date a failure.
-    """
+    """It runs with the recorder's lock held, and reads the clock only to date a failure."""
 
     def __init__(self, clock: Clock) -> None:
         self._clock = clock
 
     def flush(self, session: Session, track: Track, *, now: float, final: bool) -> None:
-        """Write the blocks that have arrived and are ready, each where the clock puts it."""
         track.take(session.timeline)
         arrivals = [Arrival(p.end, len(p.block), now - p.stamp) for p in track.pending]
         steps = align(
@@ -54,17 +46,15 @@ class TrackWriter:
         del track.pending[: len(steps)]
 
     def pad_quiet(self, session: Session, track: Track, *, now: float) -> None:
-        """Fill the time a quiet track (a speaker nothing plays on) has had, but not the latest.
-
-        Without this a gap of hours would be written at once, holding the lock for seconds, when
-        the next block or Stop arrives. The lag keeps audio that is still on its way (a stalled
-        callback delivering a burst) from being cut: `align` drops what lies before the track's end.
-        """
+        # Without this a gap of hours would be written at once, holding the lock for seconds, when
+        # the next block or Stop arrives. The lag keeps audio that is still on its way (a stalled
+        # callback delivering a burst) from being cut: `align` drops what lies before the track's
+        # end.
         if not track.pending:
             self._pad_to(session, track, at=now - QUIET_PAD_LAG_S)
 
     def close_track(self, session: Session, track: Track, *, at: float) -> None:
-        """Finish the track's file; its stream was closed before, outside the lock."""
+        """Its stream was closed before, outside the lock."""
         self.flush(session, track, now=at, final=True)
         self._pad_to(session, track, at=at)
         track.open = False

@@ -1,5 +1,3 @@
-"""The remote worker settings on the page."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -33,7 +31,6 @@ async def test_settings_switch_to_remote_worker(env: Env) -> None:
     user.find(marker="backend").click()
     user.find("Remote worker").click()
     await settle()
-    # Nothing to use before its URL is saved.
     assert env.controller.settings.transcription.backend == "local"
     await user.should_see(marker="remote-url")
     user.find(marker="remote-url").type("http://gpu-box:41738")
@@ -82,7 +79,7 @@ async def test_invalid_worker_url_is_explained_and_kept_for_fixing(env: Env) -> 
     assert user.notify.contains("must start with http")
     [field] = user.find(marker="remote-url").elements
     assert isinstance(field, ui.input)
-    assert field.value == "gpu-box:41738"  # still there to correct
+    assert field.value == "gpu-box:41738"
 
 
 @pytest.fixture
@@ -146,7 +143,7 @@ async def test_saving_the_worker_says_so_and_switches_to_it(env: Env) -> None:
     assert "Enter the worker's URL and press Save to transcribe on the worker." not in label_texts(
         env.user
     )
-    await env.user.should_not_see(marker="model-download")  # nothing is downloaded on this PC
+    await env.user.should_not_see(marker="model-download")
 
 
 async def test_worker_edits_are_kept_and_closing_the_settings_warns_about_them(env: Env) -> None:

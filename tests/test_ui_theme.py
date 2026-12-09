@@ -1,5 +1,3 @@
-"""The window's colours: every text colour is readable on its background (WCAG AA, 4.5:1)."""
-
 from datetime import UTC, datetime
 
 import pytest
@@ -40,7 +38,6 @@ def _luminance(colour: str) -> float:
 
 
 def contrast(first: str, second: str) -> float:
-    """Return the WCAG contrast ratio of two #rrggbb colours."""
     lighter, darker = sorted((_luminance(first), _luminance(second)), reverse=True)
     return (lighter + 0.05) / (darker + 0.05)
 

@@ -1,5 +1,3 @@
-"""The controller deleting audio and recordings."""
-
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -16,7 +14,6 @@ from pyscribe.ui.control.controller import AppController
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -50,7 +47,7 @@ def test_entry_cannot_be_deleted_while_recording_or_transcribing(controller: App
     run_id = controller.recording.start()
     with pytest.raises(InvalidTransitionError, match="Stop the recording"):
         controller.actions.delete_run(run_id)
-    controller.recording.stop()  # queues the transcription (the queue is not running here)
+    controller.recording.stop()
 
     with pytest.raises(InvalidTransitionError, match="Abort"):
         controller.actions.delete_run(run_id)

@@ -1,5 +1,3 @@
-"""Importing the app loads no machine-learning library."""
-
 import importlib
 import multiprocessing as mp
 import sys

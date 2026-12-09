@@ -1,5 +1,3 @@
-"""The app's start-up and shutdown: the page's controller, devices and recovery."""
-
 import json
 import logging
 from collections.abc import Iterator
@@ -83,7 +81,7 @@ def test_closing_the_app_ends_a_running_summary(launch: Launch) -> None:
         launch.controller._s.summarizer.summarize(
             "[00:00:01] Speaker 1: Hallo", SummaryChoice(), language="German"
         )
-    launch.shutdown_handlers.clear()  # already shut down
+    launch.shutdown_handlers.clear()
 
 
 def test_closing_the_app_saves_the_recording(launch: Launch) -> None:
@@ -99,7 +97,7 @@ def test_closing_the_app_saves_the_recording(launch: Launch) -> None:
     assert saved.id == run_id
     assert saved.info is not None
     assert saved.info.state is RecordingState.COMPLETE
-    launch.shutdown_handlers.clear()  # already shut down
+    launch.shutdown_handlers.clear()
 
 
 def test_a_recording_a_crash_cut_off_is_recovered_on_start(

@@ -1,5 +1,3 @@
-"""Helpers the tests of actions on several recordings share."""
-
 from nicegui import ui
 from ui_harness import (
     NOW,
@@ -20,7 +18,6 @@ SUMMARY = Summary(markdown="## Summary\n\nKurz.", model="haiku", created=NOW)
 
 
 async def select_all(env: Env, run_ids: list[str]) -> None:
-    """List the recordings again and select them all: one with a click, the rest with Ctrl."""
     env.user.find(marker="refresh-runs").click()
     await settle()
     first, *rest = run_ids

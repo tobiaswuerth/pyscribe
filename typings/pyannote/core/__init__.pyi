@@ -1,4 +1,4 @@
-# Minimal stubs for pyannote.core as PyScribe and its real-model tests use it (no types shipped).
+# pyannote.core ships no types.
 from collections.abc import Iterator
 
 class Segment:

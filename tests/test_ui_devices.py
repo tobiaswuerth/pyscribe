@@ -1,5 +1,3 @@
-"""The audio devices on the page: listing, ticking, levels, and what is said when one is lost."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -114,9 +112,9 @@ async def test_disconnected_device_is_flagged(env: Env) -> None:
     await settle()
     await user.should_see("DISCONNECTED")
 
-    env.clock.advance(RECONNECT_EVERY_S)  # the recorder opens the device again ...
+    env.clock.advance(RECONNECT_EVERY_S)
     env.recorder.pump()
-    env.backend.emit(MIC.id, 0.1, at=env.clock.now())  # ... and audio arrives
+    env.backend.emit(MIC.id, 0.1, at=env.clock.now())
     env.recorder.pump()
     await until(lambda: user.notify.contains("Mic A is back"), deadline_s=10)
     await settle()
@@ -221,7 +219,7 @@ async def test_the_last_recording_device_cannot_be_unticked(env: Env) -> None:
         "A recording needs at least one device. Stop the recording instead."
     )
     assert env.controller.recording.status().devices == {MIC.id}
-    assert "check_box" in _icon_names(user, device_marker(MIC.id))  # still ticked
+    assert "check_box" in _icon_names(user, device_marker(MIC.id))
     user.find(marker="stop").click()
     await settle()
 
@@ -260,7 +258,7 @@ async def test_the_devices_stay_beside_the_recording_in_a_half_screen_window(env
     right, left = int(env.page.right.props["breakpoint"]), int(env.page.left.props["breakpoint"])
     assert right < half_screen_px
     assert left > right
-    assert env.page.controls.clock.visible  # the recording state stays in the header at any width
+    assert env.page.controls.clock.visible
 
 
 async def test_the_devices_list_keeps_a_device_the_recording_still_holds(env: Env) -> None:

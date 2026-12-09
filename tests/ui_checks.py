@@ -1,5 +1,3 @@
-"""Helpers the page tests share."""
-
 from nicegui import ui
 from nicegui.testing.user import User
 from ui_harness import (
@@ -58,7 +56,6 @@ def button_of(env: Env, marker: str) -> ui.button:
 
 
 def hint(user: User, marker: str) -> str:
-    """Return the text of the tooltip on the button with this marker."""
     target = f"#{element_of(user, marker, ui.button).html_id}"
     [tooltip] = [
         element

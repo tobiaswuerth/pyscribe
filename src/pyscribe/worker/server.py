@@ -1,11 +1,3 @@
-"""The remote worker: `pyscribe-worker` on a machine with a GPU.
-
-Uploaded jobs are stored as runs under the worker's data folder (owner: the worker; a job's folder
-is deleted when the client deletes the job, and finished jobs, and folders that never got a status
-(an upload that was killed), older than a day are purged when the worker starts and when the next
-job arrives). One worker per data folder: it holds `worker.lock` there while it runs.
-"""
-
 import argparse
 import hmac
 import logging
@@ -47,8 +39,6 @@ logger = logging.getLogger(__name__)
 
 
 class _Cleanup:
-    """Deletes jobs with their folders: the one a client deletes, and the ones past RETENTION."""
-
     def __init__(self, store: RunStore, manager: JobManager, now: Callable[[], datetime]) -> None:
         self.store = store
         self.manager = manager
@@ -56,7 +46,7 @@ class _Cleanup:
         self._removing = threading.Lock()
 
     def remove(self, run_id: str) -> bool:
-        """Delete the job; False if a concurrent call already did."""
+        # False if a concurrent call already did.
         self.manager.cancel(run_id)
         # The engine process holds the track files open until it has been stopped.
         if not self.manager.watch.wait_finished(run_id, timeout=CANCEL_WAIT_S):
@@ -81,7 +71,7 @@ class _Cleanup:
                 self._purge(run_id, partial(self._remove_if_old, run_id, now))
 
     def _remove_if_old(self, run_id: str, now: datetime) -> None:
-        """Remove a folder that no job owns (an upload killed before it was queued)."""
+        # A folder that no job owns is an upload killed before it was queued.
         if now - self.store.folders.modified_at(run_id) > RETENTION:
             self.store.folders.delete(run_id)
 
@@ -93,8 +83,6 @@ class _Cleanup:
 
 
 class _Worker:
-    """The worker's HTTP API: it takes jobs, reports on them and hands out their transcripts."""
-
     def __init__(
         self,
         store: RunStore,
@@ -226,7 +214,6 @@ def create_app(
 
 
 def check_token(token: str) -> None:
-    """Refuse a token that is missing or too short to resist guessing on a network."""
     if not token:
         msg = f"The worker needs a token; set {AUTH_ENV_VAR}. Make one with: {GENERATE_COMMAND}"
         raise ValueError(msg)

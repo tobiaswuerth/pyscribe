@@ -1,5 +1,3 @@
-"""Windows job objects and POSIX process groups, which end a summarizer with all it started."""
-
 import ctypes
 import os
 import sys
@@ -39,10 +37,7 @@ class _Call(Protocol):
 
 
 class FakeLibrary(ctypes.CDLL):
-    """Stands in for kernel32 and ntdll: each call is recorded, and answers as told."""
-
     def __init__(self, answers: dict[str, list[object]]) -> None:
-        """Do not load a library: `answers` gives each function's results, the last repeated."""
         self.calls: list[tuple[object, ...]] = []
         for name, results in answers.items():
             setattr(self, name, self._function(name, results))
@@ -88,15 +83,15 @@ def test_a_program_is_put_into_a_job_that_ends_its_processes_with_pyscribe() -> 
 
     assert job == JOB
     assert kernel32.named("CreateJobObjectW") == [(None, None)]
-    assert kernel32.named("OpenProcess") == [(0x0B01, 0, 4242)]  # end, join, set, resume
+    assert kernel32.named("OpenProcess") == [(0x0B01, 0, 4242)]
     assert kernel32.named("AssignProcessToJobObject") == [(JOB, PROCESS)]
-    assert ntdll.named("NtResumeProcess") == [(PROCESS,)]  # it was started suspended
+    assert ntdll.named("NtResumeProcess") == [(PROCESS,)]
     assert kernel32.named("CloseHandle") == [(PROCESS,)]
     [(job_set, kind, limits, size)] = kernel32.named("SetInformationJobObject")
     assert job_set == JOB
     assert (kind, size) == (9, 144)
     assert isinstance(limits, ctypes._Pointer)
-    assert limits.contents.basic.flags == 0x2000  # its processes end if PyScribe ends
+    assert limits.contents.basic.flags == 0x2000
     assert Win32Jobs.creation_flags == CREATE_SUSPENDED
 
 
@@ -187,7 +182,7 @@ def test_the_libraries_are_loaded_with_handles_as_wide_as_pointers(
         "CloseHandle": (handle,),
     }
     assert loaded["ntdll"].NtResumeProcess.argtypes == (handle,)
-    assert jobs.start(4242) == JOB  # with what it loaded
+    assert jobs.start(4242) == JOB
 
 
 def test_posix_ends_the_whole_process_group(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -229,13 +224,13 @@ def test_output_up_to_the_limit_is_kept_and_a_byte_more_is_refused(tmp_path: Pat
 
     assert len(kept.stdout) == size
     assert [type(pid) for pid in jobs.started] == [int]
-    assert jobs.ended == jobs.started  # once, though both the limit and the end of the run end it
+    assert jobs.ended == jobs.started
 
 
 def test_error_output_past_the_limit_is_refused_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("FAKE_CLI_MODE", "crash")  # 21 bytes on its error output
+    monkeypatch.setenv("FAKE_CLI_MODE", "crash")
 
     with pytest.raises(OutputTooLongError):
         _tree(FakeJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=5)
@@ -261,7 +256,7 @@ def test_a_job_whose_processes_do_not_end_is_closed_after_its_wait() -> None:
 
     [(handle, waited_ms)] = kernel32.named("WaitForSingleObject")
     assert handle == 111
-    assert 900 < int(str(waited_ms)) <= 1000  # its wait, as long as the job may take
+    assert 900 < int(str(waited_ms)) <= 1000
     assert kernel32.named("CloseHandle") == [(111,), (JOB,)]
 
 

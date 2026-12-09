@@ -1,5 +1,3 @@
-"""What the job queue does with remote jobs left behind, failed saves and a crash's evidence."""
-
 import logging
 import os
 import threading
@@ -29,8 +27,6 @@ NEW = "http://worker.example/v1/jobs/new"
 
 
 class _Store(RunStore):
-    """A run store whose status writes fail with `error`, or wait for `gate`, once armed."""
-
     def __init__(self, root: Path) -> None:
         super().__init__(root)
         self.error: Exception | None = None
@@ -49,8 +45,6 @@ class _Store(RunStore):
 
 
 class _Releasing(ScriptedRunner):
-    """Releases every job it is asked about, and remembers which."""
-
     def __init__(self, job: ScriptedJob) -> None:
         super().__init__(job)
         self.asked: list[str] = []
@@ -122,7 +116,7 @@ def test_cancelling_a_queued_job_works_although_its_status_cannot_be_saved(
 ) -> None:
     store = _Store(tmp_path)
     _, run_id = stored_run(tmp_path, NOW)
-    manager = JobManager(store, now=lambda: NOW)  # not started: the job stays queued
+    manager = JobManager(store, now=lambda: NOW)
     manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob()))
     store.error = error
 
@@ -294,8 +288,6 @@ def test_a_damaged_transcript_is_no_proof_that_a_crashed_job_finished(tmp_path: 
 
 
 class _BreaksOnFinish(RunStore):
-    """A store with a bug: it raises something that is no disk problem for a finished status."""
-
     @override
     def save_status(self, run_id: str, status: JobStatus) -> None:
         if status.state in FINISHED:

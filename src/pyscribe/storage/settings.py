@@ -1,8 +1,3 @@
-"""User settings, stored as JSON in the user's config folder.
-
-Owner: the app, which writes the file whenever a setting changes in the UI.
-"""
-
 import json
 import logging
 from collections.abc import MutableMapping
@@ -59,24 +54,19 @@ class Settings(BaseModel):
     summary_model: SummaryModel = "haiku"
     """Claude Code's model for summaries."""
     notes_dir: Path | None = None
-    """Where notes are saved as Markdown files (an Obsidian vault, say): the first of notes_dirs,
-    kept here for PyScribe 2.2, which knows this one folder only."""
+    """The first of notes_dirs, kept here for PyScribe 2.2, which knows this one folder only."""
     notes_dirs: tuple[Path, ...] = ()
-    """The folders notes were saved in, the latest first."""
+    """Latest first."""
     summary_tool: SummaryTool = "claude"
     summary_tool_models: dict[str, str] = Field(default_factory=dict[str, str])
     """The model of each tool other than Claude Code, by tool; none for the tool's own default."""
     summary_command: str = ""
-    """The user's own command line that summarizes, for the custom tool."""
 
 
 class SettingsStore:
     def __init__(self, path: Path, default_device: ComputeDevice | None = None) -> None:
-        """Read and write the settings file.
-
-        `default_device` is the device a computer that stored none gets (the model's default if
-        None): the first start chooses it once, and from then on the stored choice rules.
-        """
+        # `default_device` is the device a computer that stored none gets (the model's default if
+        # None): the first start chooses it once, and from then on the stored choice rules.
         self.path = path
         self._default_device = default_device
 
@@ -104,7 +94,6 @@ class SettingsStore:
 
 
 def _stores_a_device(text: str) -> bool:
-    """Whether the file holds a choice of device (the file is valid JSON for `Settings`)."""
     options = (json.loads(text).get("transcription") or {}).get("options")
     return isinstance(options, dict) and "device" in options
 
@@ -114,12 +103,9 @@ type _JsonObject = MutableMapping[str, _JsonObject]
 
 
 def _load_tolerantly(text: str, path: Path) -> Settings:
-    """Parse settings; a model, language or summary model a newer PyScribe added falls back.
-
-    Within a major version the file only grows, so a value this version does not know comes from a
-    newer one: the setting returns to its default (with a warning) instead of blocking the start.
-    Anything else wrong with the file is an error.
-    """
+    # Within a major version the file only grows, so a value this version does not know comes from a
+    # newer one: the setting returns to its default (with a warning) instead of blocking the start.
+    # Anything else wrong with the file is an error.
     try:
         return Settings.model_validate_json(text)
     except ValidationError as error:

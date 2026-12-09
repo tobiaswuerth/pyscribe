@@ -36,7 +36,6 @@ PARAKEET = preset("english-parakeet")
 
 
 def _clip() -> Audio:
-    """Three seconds of a made-up voice: a 120 Hz tone with harmonics, pulsed like syllables."""
     t = np.arange(CLIP_SECONDS * SAMPLE_RATE) / SAMPLE_RATE
     voice = sum(np.sin(2 * math.pi * 120 * k * t) / k for k in range(1, 12))
     syllables = 0.5 + 0.5 * np.sin(2 * math.pi * 4 * t)

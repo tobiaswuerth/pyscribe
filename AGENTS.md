@@ -32,6 +32,13 @@ layout are in the [README](README.md#development). This file records what they l
 
 1. `uv run nox -s properties`: the property tests with fresh random examples.
 2. `uv run nox -s audit`: known advisories at the locked, the lowest and the newest versions.
-3. Once a release is published, its stored files go into `tests/upgrades`, written by
-   `tests/upgrades/write_fixtures.py` with that release installed (its docstring says how): the
-   next release must read them, and a test fails until they are there.
+3. Once a release is published, its stored files go into `tests/upgrades/<version>`: the next
+   release must read them, and a test fails until they are there. Install the release without
+   its dependencies (the files need none but pydantic and platformdirs) and run the writer:
+
+   ```sh
+   uv venv --python 3.12 .nox/fixtures
+   uv pip install --python .nox/fixtures --no-deps pyscribe-app==<version>
+   uv pip install --python .nox/fixtures pydantic platformdirs
+   .nox/fixtures/Scripts/python tests/upgrades/write_fixtures.py  # bin/python elsewhere
+   ```

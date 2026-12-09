@@ -1,5 +1,3 @@
-"""A device that comes back at another rate than its holder opened it at."""
-
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -31,9 +29,9 @@ def test_a_device_that_came_back_at_another_rate_is_left_to_its_holder_by_a_rest
 
     _back_at(16_000.0, world, MIC)
     world.set_up_again(LOOPBACK)
-    backend.open_stream(speaker, lambda *_: None)  # restarts PortAudio
+    backend.open_stream(speaker, lambda *_: None)
 
-    assert not is_active(held)  # not opened again at 48 kHz: its holder decides what to do
+    assert not is_active(held)
     assert all(s.device != MIC for s in world.streams if not s.closed)
 
 
@@ -48,13 +46,13 @@ def test_a_device_described_otherwise_than_it_is_listed_now_is_refused(
 
     _back_at(16_000.0, world, MIC)
     with pytest.raises(OSError, match=r"now runs at 16000 Hz with 2 channels\. Refresh"):
-        backend.open_stream(mic, lambda *_: None)  # found out by a restart
+        backend.open_stream(mic, lambda *_: None)
     clock.advance(RESTART_WAIT_MAX_S)
     starts = len(world.instances)
     with pytest.raises(OSError, match="now runs at 16000 Hz"):
         backend.open_stream(mic, lambda *_: None)
 
-    assert len(world.instances) == starts  # no restart: it cannot change what the caller asked for
+    assert len(world.instances) == starts
     (now,) = (d for d in backend.list_devices() if d.id == mic.id)
     assert is_active(backend.open_stream(now, lambda *_: None))
 
@@ -78,5 +76,5 @@ def test_a_recording_reports_a_headset_that_came_back_at_another_rate(
     status = recorder.status()
     assert status.lost == {f"input:{MIC}"}
     assert "now runs at 16000 Hz" in status.lost_reasons[f"input:{MIC}"]
-    assert all(s.device != MIC for s in world.streams if not s.closed)  # none at the old rate
+    assert all(s.device != MIC for s in world.streams if not s.closed)
     recorder.stop()

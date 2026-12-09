@@ -1,8 +1,3 @@
-"""Stand-ins for the model libraries and PyAV containers the engine adapters call.
-
-They record what the adapters pass in and return canned results, so no model is downloaded or run.
-"""
-
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -16,8 +11,6 @@ FRAME_SAMPLES = 1024
 
 @dataclass
 class FakeSegment:
-    """A segment of onnx-asr or faster-whisper; only the fields the adapters read."""
-
     start: float
     end: float
     tokens: list[str] | None = None
@@ -49,8 +42,6 @@ class FakeOnnxModel:
 
 
 class FakeOnnxAsr:
-    """The `onnx_asr` module."""
-
     def __init__(self, asr: FakeAsr) -> None:
         self.model = FakeOnnxModel(asr)
         self.model_loads: list[tuple[str, dict[str, object]]] = []
@@ -73,8 +64,6 @@ class FakeWhisperModel:
 
 
 class FakeWhisperPipeline:
-    """`BatchedInferencePipeline`: keeps the calls and answers with the segments set on it."""
-
     def __init__(self, model: FakeWhisperModel) -> None:
         self.model = model
         self.calls: list[tuple[object, dict[str, object]]] = []
@@ -102,8 +91,6 @@ class FakePacket:
 
 
 class FakeContainer:
-    """What `av.open` returns: a context manager with audio streams and packets."""
-
     def __init__(
         self,
         packets: list[FakePacket],
@@ -127,7 +114,6 @@ class FakeContainer:
 
 
 def audio_frame() -> av.AudioFrame:
-    """Build a 16 kHz mono frame of FRAME_SAMPLES samples at level 0.25."""
     frame = av.AudioFrame.from_ndarray(
         np.full((1, FRAME_SAMPLES), 0.25, dtype=np.float32), format="flt", layout="mono"
     )

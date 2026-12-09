@@ -1,5 +1,3 @@
-"""What the recorder notices on its own: a speaker that plays nothing, a computer that slept."""
-
 import threading
 from pathlib import Path
 
@@ -27,7 +25,7 @@ def test_a_speaker_that_plays_nothing_for_a_minute_is_reported_silent(
     def listen(seconds: int) -> None:
         for _ in range(seconds):
             clock.advance(1.0)
-            backend.emit(mic.id, 1.0, at=clock.now())  # a quiet room is not a finding
+            backend.emit(mic.id, 1.0, at=clock.now())
             recorder.pump()
 
     listen(int(SILENT_AFTER_S) - 1)
@@ -39,10 +37,10 @@ def test_a_speaker_that_plays_nothing_for_a_minute_is_reported_silent(
     recorder.pause()
     assert recorder.status().silent == frozenset()
     recorder.resume()
-    backend.emit(out.id, 0.1, at=clock.now())  # something plays
+    backend.emit(out.id, 0.1, at=clock.now())
     recorder.pump()
     assert recorder.status().silent == frozenset()
-    backend.emit(out.id, 0.1, at=clock.now(), value=0.0)  # digital silence is not sound
+    backend.emit(out.id, 0.1, at=clock.now(), value=0.0)
     listen(int(SILENT_AFTER_S) + 1)
     assert recorder.status().silent == {out.id}
     recorder.stop()
@@ -59,7 +57,7 @@ def test_a_computer_that_slept_during_the_recording_pauses_it_instead_of_recordi
         backend.emit(mic.id, 0.1, at=clock.now())
         recorder.pump()
 
-    clock.advance(8 * 3600)  # the lid was closed; this clock kept counting
+    clock.advance(8 * 3600)
     recorder.pump()
 
     status = recorder.status()

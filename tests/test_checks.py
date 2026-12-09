@@ -1,5 +1,3 @@
-"""The checks run by name, from the command line too."""
-
 import importlib
 import runpy
 import sys

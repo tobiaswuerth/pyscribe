@@ -170,7 +170,7 @@ def test_recent_and_unfinished_jobs_survive_the_purge_of_the_next_upload(tmp_pat
         running = _upload(client)
         wait_until(lambda: _running(manager, running))
         queued = _upload(client)
-        manager.cancel(queued)  # finished just now: well inside the retention time
+        manager.cancel(queued)
         third = _upload(client)
 
         statuses = manager.watch.statuses()
@@ -226,9 +226,6 @@ def test_a_restarted_worker_fails_the_jobs_a_crash_left_running_as_of_now(
     assert "remote worker was restarted" in str(answer["error"])  # not "PyScribe was closed"
 
 
-# The command line and what the worker says about itself --------------------------------------
-
-
 def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one(
     tmp_path: Path,
 ) -> None:
@@ -238,7 +235,7 @@ def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one
     with pytest.raises(ValueError, match=r"at least 16 characters.*secrets\.token_urlsafe"):
         create_app(store, manager, "short", now=lambda: NOW)
 
-    create_app(store, manager, "a" * 16, now=lambda: NOW)  # exactly long enough
+    create_app(store, manager, "a" * 16, now=lambda: NOW)
 
 
 def test_starting_the_worker_with_a_short_token_exits_and_says_what_to_do(
@@ -251,7 +248,7 @@ def test_starting_the_worker_with_a_short_token_exits_and_says_what_to_do(
 
     assert stopped.value.code == 2
     assert "secrets.token_urlsafe" in capsys.readouterr().err
-    assert not (tmp_path / "worker.lock").exists()  # nothing was started
+    assert not (tmp_path / "worker.lock").exists()
 
 
 @pytest.mark.parametrize("port", ["0", "65536", "99999", "-1", "http", ""])
@@ -299,7 +296,7 @@ def test_the_worker_version_and_help_name_the_worker_and_its_defaults(
     assert "Default: 127.0.0.1" in help_text
     assert f"Default: {DEFAULT_PORT}" in help_text
     assert "Where uploaded jobs are kept" in help_text
-    assert "worker" in help_text.split("--data-dir", 1)[1]  # its default folder is shown
+    assert "worker" in help_text.split("--data-dir", 1)[1]
 
 
 @pytest.mark.parametrize("stored", [None, "hf_fictional"])
@@ -311,6 +308,6 @@ def test_health_tells_the_version_and_whether_the_worker_has_a_hugging_face_toke
     manager = JobManager(store, now=lambda: NOW)
     app = create_app(store, manager, AUTH, now=lambda: NOW)
 
-    answer = TestClient(app).get("/v1/health").json()  # needs no token
+    answer = TestClient(app).get("/v1/health").json()
 
     assert answer == {"status": "ok", "version": __version__, "hf_token": stored is not None}

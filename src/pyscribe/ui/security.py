@@ -1,11 +1,8 @@
-"""What the UI server accepts and what its pages may load.
-
-- Only requests addressed to this computer: a web page elsewhere could otherwise reach the server
-  through DNS rebinding (its own host name pointing at 127.0.0.1) and read or delete recordings.
-- Images only from the app itself: summaries and transcripts are rendered as Markdown, and an image
-  link in them would make the page request whatever address it names.
-- Never inside another site's frame: a hidden frame could otherwise click Delete for the user.
-"""
+# - Only requests addressed to this computer: a web page elsewhere could otherwise reach the server
+#   through DNS rebinding (its own host name pointing at 127.0.0.1) and read or delete recordings.
+# - Images only from the app itself: summaries and transcripts are rendered as Markdown, and an
+#   image link in them would make the page request whatever address it names.
+# - Never inside another site's frame: a hidden frame could otherwise click Delete for the user.
 
 from starlette.applications import Starlette
 from starlette.datastructures import MutableHeaders
@@ -17,8 +14,6 @@ CONTENT_SECURITY_POLICY = "img-src 'self' data: blob:; frame-ancestors 'none'"
 
 
 class ContentSecurityPolicy:
-    """Adds the policy header to every HTTP response."""
-
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 

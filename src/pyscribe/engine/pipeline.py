@@ -1,11 +1,8 @@
-"""Orchestration: mix all tracks into one, recognise words, find speakers, build the transcript.
-
-The tracks of a recording all start at the same instant (the recorder pads silence), so they are
-simply overlaid: the models then hear the conversation as one room would, and each voice is
-separated once by diarization instead of per device.
-
-Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.
-"""
+# The tracks of a recording all start at the same instant (the recorder pads silence), so they are
+# simply overlaid: the models then hear the conversation as one room would, and each voice is
+# separated once by diarization instead of per device.
+#
+# Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.
 
 import logging
 from collections.abc import Callable, Iterable, Iterator
@@ -30,7 +27,7 @@ from pyscribe.engine.audio_io import (
 )
 
 ASR_SHARE = 0.85
-"""Share of the progress bar given to recognition; diarization gets the rest."""
+"""Diarization gets the rest of the progress bar."""
 logger = logging.getLogger(__name__)
 
 
@@ -49,11 +46,8 @@ DiarizerFactory = Callable[[ComputeDevice], Diarizer]
 
 
 def _read_tracks(paths: Iterable[str], report: Report) -> Audio:
-    """Mix the tracks that can be read.
-
-    One that a crash left with a damaged header is skipped, so the other tracks of the recording
-    are not lost with it; if none can be read, the job fails.
-    """
+    # One that a crash left with a damaged header is skipped, so the other tracks of the recording
+    # are not lost with it; if none can be read, the job fails.
     files = [Path(path) for path in paths]
     unreadable: list[AudioDecodeError] = []
 

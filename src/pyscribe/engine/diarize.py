@@ -1,8 +1,5 @@
-"""pyannote speaker-diarization-community-1, fed in-memory audio.
-
-Passing a waveform instead of a path avoids torchcodec, which fails to load its FFmpeg DLLs on
-many Windows machines.
-"""
+# Passing a waveform instead of a path avoids torchcodec, which fails to load its FFmpeg DLLs on
+# many Windows machines.
 
 from pyannote.audio import Pipeline
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
@@ -23,7 +20,6 @@ _ACCESS_HELP = (
 
 
 _LOAD_ERRORS: tuple[type[Exception], ...] = (OSError, ValueError, *HUB_ERRORS)
-"""What a model that cannot be fetched raises: no network, no access, or a broken download."""
 
 
 class DiarizationUnavailableError(UserError):
@@ -31,10 +27,7 @@ class DiarizationUnavailableError(UserError):
 
 
 def _cause(error: Exception) -> str:
-    """Return the short reason of a failed load: the HTTP status, else the error's first line.
-
-    The rest of a Hugging Face error is request ids and advice that the text above repeats.
-    """
+    # The rest of a Hugging Face error is request ids and advice that the text above repeats.
     if (status := http_status(error)) is not None:
         return f"HTTP {status}"
     lines = str(error).strip().splitlines()
@@ -54,7 +47,6 @@ class PyannoteDiarizer:
         self._pipeline = pipeline.to(tensors.device(device))
 
     def diarize(self, audio: Audio) -> list[SpeakerTurn]:
-        """Find who speaks when; the number of voices is estimated by the model itself."""
         output = self._pipeline({"waveform": tensors.waveform(audio), "sample_rate": SAMPLE_RATE})
         if not isinstance(output, DiarizeOutput):
             msg = f"{DIARIZATION_REPO} returned {type(output).__name__}, expected DiarizeOutput."

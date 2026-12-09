@@ -1,5 +1,3 @@
-"""Actions on several recordings at once: transcribe, summarize, archive, delete, skipped ones."""
-
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -48,7 +46,7 @@ async def test_transcribe_queues_the_selected_recordings_that_have_no_transcript
 
     await until(lambda: (s := env.jobs.watch.status(new)) is not None and s.state is JobState.DONE)
     assert env.user.notify.contains("Queued 1 recording for transcription.")
-    assert not env.user.notify.contains("skipped")  # those it does not suit are not even tried
+    assert not env.user.notify.contains("skipped")
     assert env.jobs.watch.status(no_audio) is None
 
 

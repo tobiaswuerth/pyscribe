@@ -1,5 +1,3 @@
-"""Imports are declared dependencies; the domain layer imports almost nothing."""
-
 import tomllib
 from pathlib import Path
 

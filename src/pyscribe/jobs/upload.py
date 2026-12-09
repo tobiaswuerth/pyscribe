@@ -1,5 +1,3 @@
-"""The upload of a job to the remote worker, on a thread of its own so that Abort need not wait."""
-
 import logging
 import threading
 from collections.abc import Callable
@@ -14,7 +12,6 @@ from pyscribe.jobs.runners import CancelSignal
 
 UPLOAD_ATTEMPTS = 3
 DONE_WAKE_S = 5.0
-"""How often waiting for the upload looks up; its end or Abort ends the wait at once."""
 NOT_PROCESSED = (
     httpx2.ConnectError,
     httpx2.ConnectTimeout,
@@ -29,8 +26,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class Transfer:
-    """One upload: what is sent where, and what the worker said about its version meanwhile."""
-
     client: httpx2.Client
     run_dir: Path
     info: RunInfo
@@ -49,7 +44,6 @@ class Upload:
         abandon: Callable[[Created | Exception], None],
         wake_s: float = DONE_WAKE_S,
     ) -> None:
-        """`wake_s` is how often waiting for the upload looks up; it ends when the upload does."""
         self._send = send
         self._abandon = abandon
         self._wake_s = wake_s
@@ -61,7 +55,7 @@ class Upload:
         threading.Thread(target=self._run, name="remote-upload", daemon=True).start()
 
     def created(self) -> Created | None:
-        """Wait for the created job; None if Abort came first (the upload cleans up on its own).
+        """None if Abort came first: the upload cleans up on its own.
 
         No deadline: the upload ends by the network timeouts of each of its steps, or by Abort.
         """

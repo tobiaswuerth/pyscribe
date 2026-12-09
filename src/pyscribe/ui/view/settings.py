@@ -1,5 +1,3 @@
-"""The settings dialog: transcription, speaker separation, the worker, summaries and notes."""
-
 from collections.abc import Callable
 
 from nicegui import run, ui
@@ -20,8 +18,6 @@ UNSAVED_WORKER = "The worker URL and token are not saved yet. Open Settings and 
 
 
 class WorkerFields:
-    """The remote worker's URL and token, kept as typed until they are saved."""
-
     def __init__(
         self,
         w: Window,
@@ -29,18 +25,12 @@ class WorkerFields:
         saved: Callable[[], None],
         change: Change,
     ) -> None:
-        """Draw the settings again with `redraw`; `change` applies a change as the dialog does.
-
-        `saved` redraws what a saved worker changes elsewhere.
-        """
         self._w = w
         self._redraw = redraw
         self._saved = saved
         self._change = change
         self.pending = False
-        """The user chose the remote worker but has not saved its URL yet."""
         self.draft: tuple[str, str] | None = None
-        """URL and token as typed, until they are saved."""
 
     def unsaved(self) -> bool:
         saved = self._w.c.settings.transcription
@@ -79,7 +69,7 @@ class WorkerFields:
             )
 
     def choose_backend(self, backend: Backend) -> None:
-        """Switch where to transcribe; the worker needs its URL first, so it waits for Save."""
+        # The worker needs its URL first, so it waits for Save.
         if backend == "remote" and not self._w.c.settings.transcription.remote_url:
             self.pending = True
             self._redraw()
@@ -98,17 +88,13 @@ class WorkerFields:
 
 
 class SpeakerSetupView:
-    """The steps to a Hugging Face token for speaker separation, or the token that is stored."""
-
     def __init__(
         self, w: Window, redraw: Callable[[], object], ready: Callable[[], object]
     ) -> None:
-        """`redraw` draws the settings again; `ready` what a stored token changes elsewhere."""
         self._w = w
         self._redraw = redraw
         self._ready = ready
         self.replacing = False
-        """The user asked to replace the stored Hugging Face token."""
 
     def render(self) -> None:
         speakers = self._w.c.speakers
@@ -152,7 +138,7 @@ class SpeakerSetupView:
 
     async def connect(self, token: str) -> None:
         try:
-            await run.io_bound(self._w.c.speakers.connect, token)  # asks Hugging Face
+            await run.io_bound(self._w.c.speakers.connect, token)
         except USER_ERRORS as error:
             self._w.feedback.fail(error, persistent=True)
             return
@@ -163,12 +149,9 @@ class SpeakerSetupView:
 
 
 class SettingsDialog:
-    """The dialog behind the header's settings button; every change is saved at once."""
-
     def __init__(
         self, w: Window, detail: Callable[[], None], choose_notes_dir: Callable[[], object]
     ) -> None:
-        """`detail` redraws the middle after a change; `choose_notes_dir` adds a notes folder."""
         self._w = w
         self._detail = detail
         self.worker = WorkerFields(w, self.content.refresh, self._after_worker, self.change)
@@ -182,7 +165,6 @@ class SettingsDialog:
 
     @ui.refreshable_method
     def chip(self) -> None:
-        """Show 'Setup needed' in the header while speaker separation lacks its token."""
         if not self._w.c.speakers.setup().speakers_ready:
             ui.button("Setup needed", icon="warning", color=None, on_click=self.open).props(
                 "outline no-caps"
@@ -212,10 +194,7 @@ class SettingsDialog:
     def change(
         self, action: Callable[[], None], *, rerender: bool = False, typed: bool = False
     ) -> None:
-        """Apply a settings change; if it fails, re-render so the controls show what is saved.
-
-        Text typed into a field (`typed`) that is refused stays there for correcting.
-        """
+        # Text typed into a field (`typed`) that is refused stays there for correcting.
         worked = self._w.feedback.ok(action)
         if (rerender and worked) or not (worked or typed):
             _ = self.content.refresh()

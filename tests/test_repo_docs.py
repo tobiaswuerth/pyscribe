@@ -1,5 +1,3 @@
-"""What the README states matches the code."""
-
 import re
 
 from repo_files import ROOT, read_text

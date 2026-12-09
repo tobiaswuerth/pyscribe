@@ -1,5 +1,3 @@
-"""Plays test tones on Linux (SoundCard); imported only there by test_audio_devices."""
-
 import numpy as np
 import soundcard as sc
 

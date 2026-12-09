@@ -81,7 +81,7 @@ def test_status_text(
         (12_345_678, "12.3 MB"),
         (2 * 10**9, "2.0 GB"),
         (3 * 10**12, "3.0 TB"),
-        (4 * 10**15, "4000.0 TB"),  # terabytes are the largest unit
+        (4 * 10**15, "4000.0 TB"),
     ],
 )
 def test_format_bytes(size: int, text: str) -> None:

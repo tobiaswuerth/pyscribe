@@ -1,5 +1,3 @@
-"""Parakeet TDT (v2 English, v3 European languages) through onnx-asr: int8 on CPU, Silero VAD."""
-
 from collections.abc import Callable
 
 import onnx_asr

@@ -1,5 +1,3 @@
-"""Adding audio files, and recordings saved although they cannot be transcribed yet."""
-
 import asyncio
 import threading
 from collections.abc import AsyncIterator, Callable
@@ -99,7 +97,7 @@ async def test_a_recording_is_shown_as_saved_when_it_cannot_be_transcribed(
     run_id = await start_recording(env)
     env.clock.advance(1.0)
     env.backend.emit(MIC.id, 1.0, at=env.clock.now())
-    env.page.selection.select(other.id)  # looking at an older recording meanwhile
+    env.page.selection.select(other.id)
 
     user.find(marker="stop").click()
     await settle()
@@ -107,7 +105,7 @@ async def test_a_recording_is_shown_as_saved_when_it_cannot_be_transcribed(
     assert user.notify.contains("The audio is saved but was not transcribed.")
     assert user.notify.contains("Hugging Face token")
     assert user.notify.contains("Then press Transcribe.")
-    assert has_marker(user, f"title:{run_id}")  # shown, not the older recording
+    assert has_marker(user, f"title:{run_id}")
     assert "selected" in element_of(user, f"run:{run_id}", ui.element).classes
     assert element_of(user, f"status:{run_id}", ui.badge).text == "Recorded"
     assert env.jobs.watch.status(run_id) is None
@@ -190,7 +188,7 @@ async def test_adding_a_large_file_shows_progress_and_then_says_it_was_added(
     assert isinstance(progress, ui.notification)
     assert progress.message == "Adding Besprechung.flac ..."
     assert progress.spinner
-    assert progress.timeout == 0  # it stays until the file is added
+    assert progress.timeout == 0
     assert dismissed == []
     slow.release.set()
     await adding

@@ -1,5 +1,3 @@
-"""How the window words a recording, the recorder's clock, folders and a device's marker."""
-
 import re
 import sys
 from collections import Counter
@@ -31,7 +29,6 @@ def when(view: RunView) -> str:
 
 
 def counts(view: RunView) -> str | None:
-    """Words and speakers of the saved transcript, as its status keeps them; None without."""
     counted = view.status.counts if view.status else None
     if counted is None:
         return None
@@ -74,12 +71,11 @@ def device_choices(current: ComputeDevice) -> dict[ComputeDevice, str]:
 
 
 def device_marker(device_id: str) -> str:
-    """Test marker for a device row; markers are space-separated, so device names are folded."""
+    # Markers are space-separated, so device names are folded.
     return "device-" + re.sub(r"\W+", "_", device_id)
 
 
 def folder_labels(folders: Sequence[Path]) -> list[str]:
-    """Name folders by their names, with their parent's where two share one."""
     names = Counter(folder.name for folder in folders)
     return [
         f"{folder.parent.name}/{folder.name}"
@@ -90,7 +86,6 @@ def folder_labels(folders: Sequence[Path]) -> list[str]:
 
 
 def credited(credit: str) -> str:
-    """Name what wrote a summary, as it keeps it: Claude's model by its name, a tool as it is."""
     return _MODEL_NAMES.get(credit, credit)
 
 
@@ -99,7 +94,6 @@ def summarizer_name(choice: SummaryChoice) -> str:
 
 
 def snippet_parts(snippet: Snippet) -> list[tuple[str, bool]]:
-    """Split a snippet into its text and the words found in it, in order: (text, found)."""
     parts: list[tuple[str, bool]] = []
     at = 0
     for start, end in snippet.marks:

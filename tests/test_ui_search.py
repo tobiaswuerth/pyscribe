@@ -1,5 +1,3 @@
-"""Searching the recordings from the page: every word they hold, best hits first, with context."""
-
 import asyncio
 import threading
 from collections.abc import AsyncIterator, Sequence
@@ -121,8 +119,6 @@ async def test_clearing_the_search_lists_every_recording_newest_first(env: Env) 
 
 
 class _HeldSearch(RunSearch):
-    """Answers the query "older" only once `release` is set, and every query at once else."""
-
     def __init__(self, store: RunStore) -> None:
         super().__init__(store)
         self.release = threading.Event()

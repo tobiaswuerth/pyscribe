@@ -1,5 +1,3 @@
-"""The model adapters against fake libraries: what they pass in and what they return."""
-
 import importlib
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -25,9 +23,6 @@ from pyscribe.engine import diarize, parakeet, whisper
 from pyscribe.engine.audio_io import SAMPLE_RATE
 
 SECOND = np.zeros(SAMPLE_RATE, dtype=np.float32)
-
-
-# --- Parakeet -------------------------------------------------------------------------------
 
 
 def test_parakeet_loads_int8_on_the_cpu_with_silero_vad(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -70,7 +65,7 @@ def test_parakeet_turns_token_segments_into_words_and_reports_progress(
         Word(start=0.5, end=1.0, text="Welt"),
         Word(start=2.25, end=8.0, text="Schluss"),
     ]
-    assert progress == [0.25, 0.5, 1.0]  # the last segment ends after the audio: capped
+    assert progress == [0.25, 0.5, 1.0]
     assert asr.calls == [(audio, SAMPLE_RATE)]
 
 
@@ -85,13 +80,9 @@ def test_parakeet_does_not_run_on_empty_audio(monkeypatch: pytest.MonkeyPatch) -
     assert asr.calls == []
 
 
-# --- Whisper --------------------------------------------------------------------------------
-
-
 def _fake_whisper(
     monkeypatch: pytest.MonkeyPatch, converted: list[tuple[ModelPreset, object]]
 ) -> list[FakeWhisperPipeline]:
-    """Fake faster-whisper; returns the pipelines the adapter creates, in order."""
     created: list[FakeWhisperPipeline] = []
 
     def pipeline(model: FakeWhisperModel) -> FakeWhisperPipeline:
@@ -236,9 +227,6 @@ def test_conversion_writes_ctranslate2_model_tokenizer_and_preprocessor(
     ]
 
 
-# --- Diarization ----------------------------------------------------------------------------
-
-
 class FakePipeline:
     def __init__(self, result: object) -> None:
         self.result = result
@@ -277,8 +265,6 @@ def _pipeline_loading(monkeypatch: pytest.MonkeyPatch, outcome: object | Excepti
 
 
 class _Annotation:
-    """The part of pyannote's Annotation the adapter reads."""
-
     def __init__(self, tracks: list[tuple[float, float, str]]) -> None:
         self._tracks = tracks
 
@@ -361,7 +347,7 @@ def test_diarizer_explains_how_to_get_access_when_loading_fails(
         diarize.PyannoteDiarizer(ComputeDevice.CPU)
 
     message = str(raised.value)
-    assert message.startswith("Accept the model's terms")  # the advice first, then the cause
+    assert message.startswith("Accept the model's terms")
     assert message.endswith(f"(Cannot load {DIARIZATION_REPO}: {cause})")
     assert "Request ID: Root=1-abc)\n" not in message
     assert "Cannot access gated repo" not in message

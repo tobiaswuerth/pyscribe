@@ -50,7 +50,6 @@ def linger(request: EngineRequest, report: Report) -> Transcript:
 
 
 def say_telemetry(request: EngineRequest, report: Report) -> Transcript:
-    """Report the telemetry switches the engine process runs with, after loading ONNX Runtime."""
     del report
     importlib.import_module("pyscribe.engine.parakeet")
     importlib.import_module("onnxruntime").SessionOptions()
@@ -74,7 +73,6 @@ def die(request: EngineRequest, report: Report) -> Transcript:
 
 
 def app_running_a_hanging_job(engine_pids: "Queue[int]") -> None:
-    """Play the app: start an engine, report its pid once it is working, wait to be killed."""
     request = EngineRequest(tracks=("never-read.flac",), options=TranscriptionOptions())
     job = EngineJob(request, "engine_targets:hang")
     while not isinstance(job.poll(1.0), Progress):

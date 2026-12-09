@@ -131,7 +131,7 @@ def test_a_tap_whose_device_changed_rate_keeps_delivering_at_the_rate_of_its_tra
         on_buffer(_long_buffer(48_000.0))
 
     assert is_active(stream)  # not lost, so there is no reopening every two seconds
-    assert sum(blocks[1:3]) == pytest.approx(2 * 960 * 2, abs=2)  # 24 kHz audio at 48 kHz
+    assert sum(blocks[1:3]) == pytest.approx(2 * 960 * 2, abs=2)
     assert blocks[0] == blocks[3] == blocks[4] == 960
     assert [r.getMessage() for r in caplog.records] == [
         "Fixture Speaker now runs at 24000 Hz; its track keeps 48000 Hz, so the audio is converted"
@@ -204,7 +204,7 @@ def test_a_tap_allowed_after_pyscribe_gave_up_is_closed_again(
     tap.start_gate.set()
 
     wait_until(lambda: tap.sessions[0].close_calls == 1)
-    assert tap.sessions[0].is_recording  # it did start, and is not left running
+    assert tap.sessions[0].is_recording
 
 
 def test_a_tap_denied_after_pyscribe_gave_up_is_only_logged(

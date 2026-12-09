@@ -1,5 +1,3 @@
-"""No setting of coverage, mypy, ruff or pytest is loosened to get the gate green."""
-
 import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -12,12 +10,10 @@ ALLOWED_PER_FILE_IGNORES: Mapping[str, frozenset[str]] = {
     "hardware/**": frozenset({"INP001", "T201"}),
     "typings/**": frozenset({"N816", "A002"}),
 }
-"""The ruff rules pyproject.toml may switch off per file, and where; changing it needs the owner."""
 HIDING_COVERAGE = {
     "run": ("omit", "include"),
     "report": ("omit", "include", "exclude_lines", "exclude_also", "partial_branches"),
 }
-"""Coverage settings that take code out of the measurement."""
 ADDOPTS = "-q"
 REQUIRED_SETTINGS: Mapping[tuple[str, ...], object] = {
     ("coverage", "report", "fail_under"): 100,
@@ -38,7 +34,6 @@ REQUIRED_SETTINGS: Mapping[tuple[str, ...], object] = {
     ("pytest", "ini_options", "strict"): True,
     ("pytest", "ini_options", "addopts"): ADDOPTS,
 }
-"""The gate's settings with the one value each may have; changing one needs the owner."""
 _FILTER = (
     "ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning:sounddevice"
 )
@@ -59,7 +54,6 @@ _ERROR_CODES = frozenset(
         "narrowed-type-not-subtype",
     }
 )
-"""The mypy error codes beyond strict that the gate turns on, all of them."""
 ALLOWED_ENTRIES: Mapping[tuple[str, ...], frozenset[str]] = {
     ("ruff", "lint", "ignore"): frozenset({"COM812", "CPY001", "D1", "D203", "D213"}),
     ("mypy", "enable_error_code"): _ERROR_CODES,
@@ -68,17 +62,14 @@ ALLOWED_ENTRIES: Mapping[tuple[str, ...], frozenset[str]] = {
         {"model_config", "cls", "pytest_*", "pytestmark", "numframes", "samplerate", "blocksize"}
     ),
 }
-"""The entries the gate's lists may hold; adding an entry needs the owner, dropping one does not."""
 REQUIRED_ENTRIES: Mapping[tuple[str, ...], frozenset[str]] = {
     ("mypy", "enable_error_code"): _ERROR_CODES,
     ("pytest", "ini_options", "filterwarnings"): frozenset({"error"}),
 }
-"""Entries that must stay in a list."""
 EXCLUDING_KEYS: Mapping[tuple[str, ...], tuple[str, ...]] = {
     ("ruff",): ("exclude", "extend-exclude"),
     ("ruff", "lint"): ("exclude", "extend-ignore"),
 }
-"""Ruff settings that take files or rules out of the linting."""
 
 
 def _entries(tool: Toml, path: Sequence[str]) -> set[str]:
@@ -119,7 +110,6 @@ def _pinned_settings(tool: Toml) -> list[str]:
 
 
 def loosened_settings(config: Toml) -> list[str]:
-    """Name every setting that hides code from coverage or silences type or lint errors."""
     tool = toml_table(config, ("tool",))
     problems = _pinned_settings(tool)
     problems += [

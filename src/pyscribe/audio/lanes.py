@@ -1,5 +1,3 @@
-"""The tracks of the recording under way as lanes of loudness, for the window to draw."""
-
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,18 +15,12 @@ class Lane:
 
 
 class Lanes:
-    """Reads the lanes of the recorder's session, under the recorder's lock."""
-
     def __init__(self, lock: threading.RLock, session: Callable[[], Session | None]) -> None:
         self._lock = lock
         self._session = session
 
     def now(self, *, width: int, span_s: float) -> list[Lane]:
-        """Return a lane per track in `width` columns for `span_s`, or the whole recording.
-
-        The lanes share one scale, so a moment is in the same column in each; none without a
-        recording.
-        """
+        # The lanes share one scale, so a moment is in the same column in each.
         with self._lock:
             session = self._session()
             if session is None:

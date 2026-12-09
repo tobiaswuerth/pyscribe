@@ -1,5 +1,3 @@
-"""The same function body written twice is found, whatever its local names."""
-
 from pathlib import Path
 
 from sample_repo import TWIN, write_repo

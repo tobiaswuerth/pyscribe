@@ -1,8 +1,4 @@
-"""Summarize a transcript with the user's own Claude Code login (`claude -p`).
-
-Runs as plain text generation: no tools, no MCP servers, no settings or memory files, nothing saved
-to Claude Code's history, in an empty folder so no project instructions apply.
-"""
+"""Runs in an empty folder, so that no project instructions apply."""
 
 import json
 import os
@@ -37,22 +33,14 @@ INSTALL_HELP = (
 
 class ClaudeCli:
     def __init__(self, command: Sequence[str] | None = None, *, runner: Runner) -> None:
-        """`command` is the argv prefix that starts Claude Code; found on the PATH by default.
-
-        It runs on `runner`, which ends it with all it started after the runner's timeout.
-        """
         self._command = list(command) if command is not None else None
         self._runner = runner
 
     def shutdown(self) -> None:
-        """End every running Claude with everything it started, and refuse to start another."""
         self._runner.shutdown()
 
     def summarize(self, transcript: str, model: str, *, language: str) -> Notes:
-        """Have Claude write notes in `language` (a name, such as German), its title included.
-
-        `model` is a Claude Code model alias, such as haiku.
-        """
+        """`language` is a name, such as German; `model` an alias, such as haiku."""
         problem = (
             model_problem(model)
             if model

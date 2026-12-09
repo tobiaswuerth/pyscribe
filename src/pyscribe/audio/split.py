@@ -1,5 +1,3 @@
-"""One backend from two: microphones through one audio API, speakers through another."""
-
 from pyscribe.audio.backend import AudioBackend, BlockCallback, InputStream
 from pyscribe.domain.devices import AudioDevice, DeviceKind
 

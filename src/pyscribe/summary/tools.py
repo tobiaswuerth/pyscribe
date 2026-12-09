@@ -1,10 +1,7 @@
-"""Summarize with another AI command-line tool: Codex, Pi or OpenClaw, or the user's own command.
-
-Each preset turns off every tool, extension, skill and project file its program documents, so a
-transcript that tells it to act finds nothing to act with. Codex keeps its read-only sandbox under
-that. Everything goes in on standard input; a command line carries only fixed flags, file names in
-the empty folder the program runs in, and a model name of plain characters.
-"""
+# Each preset turns off every tool, extension, skill and project file its program documents, so a
+# transcript that tells it to act finds nothing to act with. Codex keeps its read-only sandbox under
+# that. Everything goes in on standard input; a command line carries only fixed flags, file names in
+# the empty folder the program runs in, and a model name of plain characters.
 
 import json
 import tempfile
@@ -58,17 +55,12 @@ _OPENCLAW_OFF = {
 
 @dataclass(frozen=True, slots=True)
 class Preset:
-    """How one AI command-line tool is run for a summary."""
-
     label: str
     program: str
     install: str
     arguments: tuple[str, ...]
-    """What follows the program, before the model."""
     trailing: tuple[str, ...] = ()
-    """What follows the model."""
     files: Mapping[str, str] = field(default_factory=dict[str, str])
-    """Files written into the empty folder it runs in."""
     answer_file: str | None = None
     """Where it writes its answer, in that folder; on standard output if None."""
     system_file: str | None = None
@@ -139,8 +131,6 @@ PRESETS = {"codex": CODEX, "pi": PI, "openclaw": OPENCLAW}
 
 
 class CommandTool:
-    """Summarizes with one preset's program, found on the PATH unless `command` starts it."""
-
     def __init__(
         self, runner: Runner, preset: Preset, command: Sequence[str] | None = None
     ) -> None:
@@ -149,7 +139,6 @@ class CommandTool:
         self._command = list(command) if command is not None else None
 
     def summarize(self, transcript: str, model: str, *, language: str) -> Notes:
-        """Have the program write notes in `language`, with `model` if given, else its default."""
         preset = self._preset
         problem = model_problem(model)
         if problem is not None:
@@ -169,14 +158,11 @@ class CommandTool:
 
 
 class CustomCommand:
-    """Summarizes with the user's own command line: the prompt in, Markdown or JSON out."""
-
     def __init__(self, runner: Runner, line: str) -> None:
         self._runner = runner
         self._line = line
 
     def summarize(self, transcript: str, *, language: str) -> Notes:
-        """Run the command with the whole prompt on its standard input; it chooses its model."""
         try:
             argv = split_command(self._line)
         except ValueError as error:
@@ -193,8 +179,6 @@ class CustomCommand:
 
 @dataclass(frozen=True, slots=True)
 class _Job:
-    """One summary to run: the program's arguments, its prompt and the files it needs."""
-
     label: str
     argv: list[str]
     prompt: str

@@ -35,7 +35,6 @@ USER_AGENT = "pyscribe-release"
 _HEADING = re.compile(r"^## (?P<version>\S+) - (?P<when>\S+)\s*$", re.MULTILINE)
 
 Fetch = Callable[[str, Mapping[str, str]], int]
-"""Asks a URL with request headers and returns the HTTP status of the answer."""
 
 
 class ReleaseError(RuntimeError):
@@ -45,10 +44,8 @@ class ReleaseError(RuntimeError):
 @dataclass(frozen=True)
 class Section:
     released: date | None
-    """None while the section is marked unreleased."""
     notes: str
     newest: str
-    """The version of the changelog's first section."""
 
 
 @dataclass(frozen=True)
@@ -86,7 +83,6 @@ def changelog_section(changelog: str, version: str) -> Section:
 
 
 def http_status(url: str, headers: Mapping[str, str]) -> int:
-    """Return the status of a GET request to the URL's path; redirects are not followed."""
     address = urllib.parse.urlsplit(url)
     connect = (
         http.client.HTTPSConnection if address.scheme == "https" else http.client.HTTPConnection

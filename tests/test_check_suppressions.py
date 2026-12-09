@@ -1,5 +1,3 @@
-"""Every kind of suppression comment is found, and each needs a listed reason."""
-
 import re
 from collections import Counter
 from pathlib import Path

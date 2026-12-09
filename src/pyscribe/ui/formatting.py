@@ -1,5 +1,3 @@
-"""Small display helpers."""
-
 import html
 from datetime import datetime
 
@@ -15,12 +13,10 @@ def format_created(created: datetime) -> str:
 
 
 def running_text(progress: float) -> str:
-    """Badge text of a running job; the window updates it as the job advances."""
     return f"Transcribing {round(progress * 100)} %" if progress > 0 else "Transcribing"
 
 
 def stage_text(status: JobStatus) -> str:
-    """Name the stage a job is in, with how far it is once that is known."""
     return (
         f"{status.stage} ({round(status.progress * 100)} %)"
         if status.progress > 0
@@ -31,7 +27,6 @@ def stage_text(status: JobStatus) -> str:
 def status_text(
     info: RunInfo | None, status: JobStatus | None, *, recording: RecorderState | None
 ) -> str:
-    """Badge text of an entry; `recording` is the recorder's state if it is recording this one."""
     if recording is not None:
         return "Paused" if recording is RecorderState.PAUSED else "Recording"
     if info is None:
@@ -64,7 +59,7 @@ def format_bytes(size: int) -> str:
 
 
 def transcript_html(transcript: Transcript) -> str:
-    """Render the transcript as one HTML block; one element keeps hour-long transcripts fast."""
+    # One element keeps hour-long transcripts fast.
     colours: dict[str, int] = {}
     rows = []
     for u in transcript.utterances:

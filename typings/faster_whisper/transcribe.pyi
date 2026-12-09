@@ -1,4 +1,4 @@
-# Minimal stubs for faster_whisper.transcribe as PyScribe uses it (the package ships no types).
+# faster-whisper ships no types.
 from collections.abc import Iterable
 
 import numpy as np

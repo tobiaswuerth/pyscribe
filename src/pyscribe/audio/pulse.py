@@ -1,8 +1,6 @@
-"""Linux microphones and speakers through PulseAudio or PipeWire (via SoundCard).
+# The sound server mixes streams, so other apps keep using a device while PyScribe records it.
+# Speakers are recorded from their monitor source.
 
-The sound server mixes streams, so other apps keep using a device while PyScribe records it.
-Speakers are recorded from their monitor source.
-"""
 
 import logging
 import threading
@@ -27,8 +25,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class PulseTimeouts:
-    """How long a source may take to start reading, and to stop."""
-
     open_s: float = 5.0
     close_s: float = 3.0
 
@@ -52,7 +48,7 @@ class _Source(Protocol):
 
 
 class PulseStream:
-    """Reads one source on its own thread; SoundCard only offers blocking reads."""
+    """SoundCard only offers blocking reads, so each source is read on its own thread."""
 
     def __init__(
         self,
@@ -86,7 +82,7 @@ class PulseStream:
         return self._thread.is_alive() and not self._stop.is_set()
 
     def close(self) -> None:
-        """Stop reading. Never raises; a read blocked in the sound server is left to time out."""
+        """Never raises; a read blocked in the sound server is left to time out."""
         self._stop.set()
         if self._thread.is_alive() and self._thread is not threading.current_thread():
             self._thread.join(self._timeouts.close_s)

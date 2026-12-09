@@ -1,5 +1,3 @@
-"""Modules and classes that outgrow the size limits are found."""
-
 from pathlib import Path
 
 from sample_repo import write_repo

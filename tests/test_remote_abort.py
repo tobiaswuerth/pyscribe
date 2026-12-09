@@ -1,5 +1,3 @@
-"""Abort while a job is uploaded or its status is asked: it never waits for the worker."""
-
 import logging
 import socket
 import threading
@@ -81,10 +79,10 @@ def test_abort_does_not_wait_for_an_upload_and_the_job_it_creates_is_deleted(
     cancel.set()
     starter.join(10)
 
-    assert not starter.is_alive()  # Abort did not wait for the worker's answer
+    assert not starter.is_alive()
     assert [str(e) for e in outcome] == ["The upload was aborted."]
 
-    answered.set()  # the worker accepts the upload after all
+    answered.set()
     wait_until(lambda: "DELETE /v1/jobs/run-1" in seen)
 
 
@@ -130,7 +128,6 @@ def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_
 def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_answers(
     run: tuple[Path, RunInfo],
 ) -> None:
-    # The upload Abort leaves behind ends once the worker drops the connection.
     with threads_end(), socket.create_server(("127.0.0.1", 0)) as server:
         server.settimeout(WAIT_S)
         url = f"http://127.0.0.1:{server.getsockname()[1]}"
@@ -145,7 +142,7 @@ def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_
 
         starter = threading.Thread(target=start)
         starter.start()
-        connection, _ = server.accept()  # the worker takes the upload and never replies
+        connection, _ = server.accept()
         with connection:
             cancel.set()
             starter.join(10)
@@ -163,7 +160,7 @@ def test_an_upload_aborted_on_its_way_stops_reading_the_files_and_lets_go_of_the
     cancel = CancelSignal()
 
     def abort_while_the_worker_answers(_request: httpx2.Request) -> httpx2.Response:
-        cancel.set()  # Abort comes after the question and before the body is read
+        cancel.set()
         return httpx2.Response(200, json={"status": "ok"})
 
     def never_gets_a_body(_request: httpx2.Request) -> httpx2.Response:
@@ -171,8 +168,8 @@ def test_an_upload_aborted_on_its_way_stops_reading_the_files_and_lets_go_of_the
 
     wire = Wire(never_gets_a_body, abort_while_the_worker_answers)
 
-    # Abort does not wait for the upload, which ends on its own. Only then is the file looked at:
-    # on Linux and macOS it could be renamed even while open.
+    # The file is looked at only once the upload has ended: on Linux and macOS it could be renamed
+    # even while open.
     with threads_end(), pytest.raises(RemoteError, match="aborted"):
         start_job(wire, run, cancel)
 
@@ -215,7 +212,6 @@ def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer()
     wire = Wire(handler)
     job = RemoteJob(wire.client, JOB_URL, cancel, timing=FAST)
     polled: list[object] = []
-    # The status request Abort leaves behind ends once the worker answers.
     with threads_end():
         poller = threading.Thread(target=lambda: polled.append(job.poll(0.0)))
         poller.start()
@@ -236,7 +232,7 @@ def test_a_status_request_left_without_an_answer_counts_as_an_outage() -> None:
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         del request
-        release.wait(WAIT_S)  # a worker that took the request and never answers in time
+        release.wait(WAIT_S)
         return httpx2.Response(202)
 
     wire = Wire(handler)

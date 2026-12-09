@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 
 
 def write_text_atomic(path: Path, text: str) -> None:
-    """Write UTF-8 text so readers see either the old or the new file, never a partial one."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
@@ -42,12 +41,12 @@ def _fsync_folder(folder: Path) -> None:
 
 
 def _journal_commits_the_rename(folder: Path) -> None:
-    """Do nothing: Windows cannot open a folder to sync it, and its journal commits the rename."""
+    """Windows cannot open a folder to sync it, and its journal commits the rename."""
     del folder
 
 
 def _sync_folder(folder: Path) -> None:
-    """Make the rename itself durable: without it a power loss can bring the old file back."""
+    """Without it a power loss can bring the old file back."""
     sync = _journal_commits_the_rename if sys.platform == "win32" else _fsync_folder
     sync(folder)
 
@@ -64,10 +63,7 @@ def _replace(tmp: Path, path: Path) -> None:
 
 
 def sweep_stale_temps(folder: Path) -> None:
-    """Delete temp files that a killed process left in `folder`.
-
-    Only old ones go, so a write in progress in another process is never touched.
-    """
+    """Only old ones go, so a write in progress in another process is never touched."""
     oldest_kept = time.time() - STALE_TEMP_S
     for entry in folder.iterdir():
         if not _TEMP_NAME.fullmatch(entry.name):

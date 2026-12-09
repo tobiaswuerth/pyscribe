@@ -1,5 +1,3 @@
-"""The job queue when status files are locked, damaged or gone, or after the app crashed."""
-
 import logging
 import os
 from collections.abc import Callable
@@ -27,8 +25,6 @@ TRANSCRIPT = Transcript(utterances=(), model="tiny", language="de")
 
 
 class _Store(RunStore):
-    """A run store whose status writes fail while `failing(status)` says so."""
-
     def __init__(self, root: Path, failing: Callable[[JobStatus], bool]) -> None:
         super().__init__(root)
         self.failing = failing
@@ -38,9 +34,6 @@ class _Store(RunStore):
         if self.failing(status):
             raise PermissionError(LOCKED)
         super().save_status(run_id, status)
-
-
-# A run whose status file is held by another program does not stop start-up ----------------------
 
 
 def test_a_locked_status_file_does_not_stop_the_app_from_starting(
@@ -58,9 +51,6 @@ def test_a_locked_status_file_does_not_stop_the_app_from_starting(
     assert state_of(manager, stuck) is JobState.FAILED
     assert state_of(manager, fine) is JobState.FAILED
     assert f"Could not save the recovered status of {stuck}" in caplog.text
-
-
-# Status writes that fail while jobs run -----------------------------------------------------------
 
 
 def test_progress_that_cannot_be_saved_does_not_fail_the_job(tmp_path: Path) -> None:
@@ -90,7 +80,7 @@ def test_enqueue_that_cannot_be_saved_changes_nothing(tmp_path: Path) -> None:
         assert manager.watch.status(run_id) is None
         assert not manager.watch.busy
         full[0] = False
-        manager.enqueue(run_id, OPTIONS, ECHO)  # works once the file is free again
+        manager.enqueue(run_id, OPTIONS, ECHO)
         assert wait_idle(manager, timeout=WAIT_S)
     finally:
         manager.shutdown()
@@ -125,8 +115,6 @@ def test_job_whose_start_cannot_be_saved_fails_and_the_queue_goes_on(tmp_path: P
 
 
 class _VanishedRunStore(RunStore):
-    """A store whose run folder is gone: every status write is refused with a RunStoreError."""
-
     def __init__(self, root: Path, vanished: str) -> None:
         super().__init__(root)
         self.vanished = vanished
@@ -159,9 +147,6 @@ def test_a_run_that_vanished_fails_in_memory_and_the_queue_goes_on(
     assert f"Transcription of {vanished} ended early" in caplog.text
 
 
-# A job that finished but whose last status could not be written -----------------------------------
-
-
 def test_a_finished_job_whose_status_cannot_be_written_is_done_now_and_after_a_restart(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -183,7 +168,7 @@ def test_a_finished_job_whose_status_cannot_be_written_is_done_now_and_after_a_r
     assert store.load_transcript(run_id) == TRANSCRIPT.model_copy(update={"job_started_at": NOW})
     stored = store.load_status(run_id)
     assert stored is not None
-    assert stored.state is JobState.RUNNING  # what the disk says: the write was refused
+    assert stored.state is JobState.RUNNING
 
     restarted = JobManager(store, now=lambda: NOW)
     restarted.load_existing()
@@ -192,14 +177,14 @@ def test_a_finished_job_whose_status_cannot_be_written_is_done_now_and_after_a_r
     assert done is not None
     assert done.state is JobState.DONE
     assert done.error is None
-    assert store.load_status(run_id) == done  # and the disk is right again
+    assert store.load_status(run_id) == done
 
 
 def test_a_stale_running_status_next_to_an_older_transcript_is_still_a_failure(
     tmp_path: Path,
 ) -> None:
     store, run_id = stored_run(tmp_path, NOW)
-    store.save_transcript(run_id, TRANSCRIPT)  # from an earlier transcription
+    store.save_transcript(run_id, TRANSCRIPT)
     long_ago = (NOW - timedelta(days=1)).timestamp()
     for name in ("transcript.json", "transcript.txt"):
         os.utime(store.folders.run_dir(run_id) / name, (long_ago, long_ago))
@@ -220,9 +205,6 @@ def test_a_stale_queued_status_is_a_failure_even_with_a_transcript(tmp_path: Pat
     manager.load_existing()
 
     assert state_of(manager, run_id) is JobState.FAILED
-
-
-# Statuses read back after a restart --------------------------------------------------------------
 
 
 def test_unfinished_jobs_are_failed_after_restart(tmp_path: Path) -> None:

@@ -1,5 +1,3 @@
-"""The gate, its hooks and the nox sessions are wired as documented."""
-
 import ast
 import importlib
 import re
@@ -34,7 +32,6 @@ def test_the_ruff_hook_is_the_ruff_in_the_lock_file() -> None:
 
 
 def _local_hooks() -> str:
-    """Return the hooks the repository defines itself (`repo: local`), as text."""
     config = read_text(".pre-commit-config.yaml")
     return config[config.index("- repo: local") :]
 
@@ -83,7 +80,7 @@ def test_sessions_that_load_the_ml_libraries_turn_their_telemetry_off_like_the_e
 
 
 def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() -> None:
-    importlib.import_module("noxfile")  # registers the sessions
+    importlib.import_module("noxfile")
     workflow = read_text(".github", "workflows", "highest.yml")
 
     assert "highest" in nox.registry.get()
@@ -104,8 +101,6 @@ def test_the_gate_runs_before_a_commit_and_from_fresh_clones_with_lowest_before_
 
 
 class _SessionThatWrites:
-    """Stands in for a nox session: `run` writes one line to the output it is given."""
-
     def run(self, *_command: str, stdout: IO[str], **_options: object) -> None:
         stdout.write("ran\n")
 
@@ -121,7 +116,7 @@ def test_a_push_check_writes_its_log_where_nox_has_made_no_folder_yet(tmp_path: 
 
 
 def test_the_real_models_run_weekly_with_their_downloads_cached() -> None:
-    importlib.import_module("noxfile")  # registers the sessions
+    importlib.import_module("noxfile")
     workflow = read_text(".github", "workflows", "highest.yml")
 
     assert "models" in nox.registry.get()

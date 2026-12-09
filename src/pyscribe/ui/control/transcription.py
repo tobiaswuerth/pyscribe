@@ -1,5 +1,3 @@
-"""How recordings are transcribed: where, on which device, in which language, with which model."""
-
 from collections.abc import Callable
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -23,12 +21,10 @@ NEEDS_WORKER_URL = "Enter the worker's URL under Settings, or transcribe on this
 
 
 def presets_for(language: str) -> list[ModelPreset]:
-    """List the models that transcribe the language."""
     return [p for p in PRESETS if language in p.languages]
 
 
 def runner_for(settings: TranscriptionSettings, local: Callable[[], Runner]) -> Runner:
-    """Return what runs a transcription where the settings say: this PC or the remote worker."""
     if settings.backend == "remote":
         if not settings.remote_url:
             raise InvalidTransitionError(NEEDS_WORKER_URL)
@@ -37,8 +33,6 @@ def runner_for(settings: TranscriptionSettings, local: Callable[[], Runner]) -> 
 
 
 class TranscriptionChoices:
-    """Changes to the transcription settings, each saved at once."""
-
     def __init__(self, settings: SettingsKeeper) -> None:
         self._settings = settings
 
@@ -48,14 +42,13 @@ class TranscriptionChoices:
         self._update(settings={"backend": backend})
 
     def set_device(self, device: ComputeDevice) -> None:
-        """Choose GPU or CPU; a remote worker transcribes on the device chosen here too."""
+        # A remote worker transcribes on the device chosen here too.
         self._update(options={"device": device})
 
     def set_model(self, model: str) -> None:
         self._update(options={"model": model})
 
     def set_language(self, language: str) -> None:
-        """Switch language; a model that does not speak it is replaced by the language's default."""
         options: dict[str, object] = {"language": language}
         if (
             language in LANGUAGES
@@ -71,7 +64,6 @@ class TranscriptionChoices:
         self._update(settings={"auto_transcribe": enabled})
 
     def set_remote(self, url: str, token: str) -> None:
-        """Save the worker and transcribe on it from now on."""
         url = url.strip()
         if not url:
             raise ValueError(NEEDS_WORKER_URL)
@@ -94,8 +86,6 @@ class TranscriptionChoices:
 
 
 class SpeakerSetup:
-    """What a local transcription needs: the model's files, and a token to separate speakers."""
-
     def __init__(self, hub: HuggingFace, settings: SettingsKeeper) -> None:
         self._hub = hub
         self._settings = settings
@@ -114,7 +104,6 @@ class SpeakerSetup:
         return self._hub.token() is not None
 
     def connect(self, token: str) -> None:
-        """Check that the token may download the speaker model, then store it."""
         token = token.strip()
         if not token:
             msg = f"Paste a Hugging Face access token (create one at {TOKENS_URL})."

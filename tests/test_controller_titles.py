@@ -1,5 +1,3 @@
-"""The title of a recording: cleaning, limits and cuts."""
-
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,7 +16,6 @@ from pyscribe.ui.control.summaries import WORD_SLACK
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -136,5 +133,5 @@ def test_a_last_word_cut_at_forty_characters_is_dropped_and_one_longer_cut(
 
     titles = {view.id: view.notes.title for view in controller.runs.views()}
 
-    assert titles[first] == head  # its last word would keep 40 characters
-    assert titles[second] == f"{head[1:]} {'b' * WORD_SLACK}"[:TITLE_MAX]  # 41: cut instead
+    assert titles[first] == head
+    assert titles[second] == f"{head[1:]} {'b' * WORD_SLACK}"[:TITLE_MAX]

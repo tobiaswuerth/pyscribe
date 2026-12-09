@@ -1,5 +1,3 @@
-"""What to transcribe with: model presets and per-job options."""
-
 from enum import StrEnum
 from typing import Self
 
@@ -14,9 +12,9 @@ class AsrEngine(StrEnum):
 
 
 LANGUAGES = {"de": "German", "en": "English"}
-"""Languages PyScribe offers, by Whisper language code."""
+"""The keys are Whisper language codes."""
 DIARIZATION_REPO = "pyannote/speaker-diarization-community-1"
-"""Speaker separation model; gated on Hugging Face (free account, accepted terms, token)."""
+"""Gated on Hugging Face (free account, accepted terms, token)."""
 
 
 class ComputeDevice(StrEnum):
@@ -35,7 +33,6 @@ class ModelPreset(BaseModel):
     languages: tuple[str, ...]
     """Languages from LANGUAGES this model transcribes well."""
     download_gb: float
-    """Approximate size of the first download."""
     cache_repo: str = ""
     """Hugging Face repo the files land in, if it differs from `source`."""
     cache_file: str = "model.bin"
@@ -116,7 +113,6 @@ _DEFAULT_PRESETS = {"de": DEFAULT_PRESET, "en": "english-distil"}
 
 
 def default_preset(language: str) -> str:
-    """Return the recommended model for a language (measured on FLEURS)."""
     return _DEFAULT_PRESETS[language]
 
 
@@ -136,7 +132,7 @@ class TranscriptionOptions(BaseModel):
     device: ComputeDevice = ComputeDevice.CUDA
     language: str = "de"
     diarize: bool = True
-    """Separate speakers. The number of voices is always found automatically."""
+    """The number of voices is always found automatically."""
 
     @field_validator("model")
     @classmethod

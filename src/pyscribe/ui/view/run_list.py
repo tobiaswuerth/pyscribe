@@ -1,5 +1,3 @@
-"""The recordings pane: search, the list with archived ones on request, and the save folder."""
-
 from functools import partial
 
 from nicegui import run, ui
@@ -22,8 +20,6 @@ LISTING_FAILED = "The recordings could not be listed. Check the folder, then pre
 
 
 class RunList:
-    """The left pane; its entries keep their elements while the selection changes."""
-
     def __init__(
         self,
         w: Window,
@@ -31,7 +27,6 @@ class RunList:
         selection: Selection,
         listing: Listing,
     ) -> None:
-        """`items` is filled with the entries by recording, for the selection to mark them."""
         self._w = w
         self.items = items
         self._selection = selection
@@ -122,7 +117,6 @@ class RunList:
             )
 
     def snippet(self, run_id: str, snippet: Snippet) -> None:
-        """Show where the search found a recording, its words in bold."""
         line = ui.element("div").classes("text-xs ps-muted ellipsis-2-lines w-full")
         with line.mark(f"snippet:{run_id}"):
             for text, found in snippet_parts(snippet):
@@ -131,14 +125,12 @@ class RunList:
                     part.classes("font-semibold").mark(f"snippet-mark:{run_id}")
 
     def show_reading(self, *, reading: bool) -> None:
-        """Spin the reload button while the folder is read: a big one takes a moment."""
         if reading:
             self._reload.props(add="loading")
         else:
             self._reload.props(remove="loading")
 
     def update_badges(self, statuses: dict[str, JobStatus]) -> None:
-        """Show how far each running transcription is, without redrawing the list."""
         for run_id, current in statuses.items():
             badge = self.badges.get(run_id)
             if badge is not None and current.state is JobState.RUNNING:

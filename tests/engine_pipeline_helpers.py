@@ -1,5 +1,3 @@
-"""Fake recognizer and diarizer and audio writers shared by the engine pipeline tests."""
-
 from collections.abc import Callable
 from pathlib import Path
 

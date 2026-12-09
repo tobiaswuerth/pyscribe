@@ -1,7 +1,4 @@
-"""The real engine: the model adapters wired into the pipeline.
-
-Imported only inside the engine process by its dotted path, so the UI never loads torch.
-"""
+"""Imported only inside the engine process by its dotted path, so the UI never loads torch."""
 
 import sys
 
@@ -31,12 +28,10 @@ def load_recognizer(preset: ModelPreset, device: ComputeDevice, report: Report) 
 
 
 def _uses_the_device(options: TranscriptionOptions) -> bool:
-    """Parakeet always runs on the CPU; only Whisper and the speaker model use the device."""
     return options.diarize or preset(options.model).engine is AsrEngine.WHISPER
 
 
 def _no_cuda() -> UserError:
-    """Say why there is no GPU to use: the cause decides what the user should do."""
     on_a_mac = sys.platform == "darwin"  # a variable, so that no platform check hides the rest
     if on_a_mac:
         return UserError(f"A Mac has no CUDA GPU; {_CHOOSE_CPU}")

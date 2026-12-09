@@ -1,5 +1,3 @@
-"""The hand-written library stubs are compared with the installed libraries."""
-
 import gc
 import multiprocessing as mp
 import os
@@ -84,7 +82,6 @@ def test_a_stub_of_a_library_that_installs_on_one_os_is_checked_on_that_os_only(
 
 
 def _demo_library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Install a one-function library and a stub that misnames a parameter; return the stubs."""
     library = tmp_path / "lib"
     write_repo(library, {"stubbed_demo.py": "def add(first, second):\n    return first + second\n"})
     monkeypatch.syspath_prepend(str(library))

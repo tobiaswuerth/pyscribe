@@ -66,7 +66,6 @@ def test_a_missing_cublas_package_says_how_to_fix_it(monkeypatch: pytest.MonkeyP
 
 
 def test_the_cublas_of_this_computer_loads(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The names match the installed nvidia-cublas-cu12; loading it needs no GPU or driver."""
     loaded: list[str] = []
 
     def recorded(path: str, mode: int) -> CDLL:

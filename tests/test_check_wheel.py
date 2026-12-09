@@ -1,5 +1,3 @@
-"""What a built wheel may hold."""
-
 from tools.wheel import wheel_problems
 
 

@@ -1,5 +1,3 @@
-"""No function body is written twice, however its local names are spelled."""
-
 import ast
 import copy
 from collections import defaultdict
@@ -14,8 +12,6 @@ TWIN_MIN_STATEMENTS = 3
 
 
 class _RenameLocals(ast.NodeTransformer):
-    """Give every name a function binds the number of its first appearance, parameters first."""
-
     def __init__(self, parameters: Sequence[str], local: set[str]) -> None:
         self._local = local
         self._numbers: dict[str, str] = {}
@@ -56,7 +52,6 @@ class _RenameLocals(ast.NodeTransformer):
 
 
 def _bound_names(tree: ast.AST) -> set[str]:
-    """Names assigned, caught, passed in or defined inside the tree: its local variables."""
     bound: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store | ast.Del):
@@ -76,10 +71,9 @@ def _parameters(arguments: ast.arguments) -> list[str]:
 
 
 def _body_shape(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
-    """Dump the body without its docstring and with local names numbered, so copies match."""
     body = function.body
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-        body = body[1:]  # the docstring
+        body = body[1:]
     module = copy.deepcopy(ast.Module(body=body, type_ignores=[]))
     parameters = _parameters(function.args)
     renamed = _RenameLocals(parameters, _bound_names(module) | set(parameters)).visit(module)

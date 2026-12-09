@@ -1,5 +1,3 @@
-"""The controller's summaries: saving one, the title it gives, and one at a time."""
-
 import sys
 import threading
 from collections.abc import Iterator
@@ -33,7 +31,6 @@ from pyscribe.ui.control.controller import AppController
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -51,7 +48,7 @@ def test_a_summary_is_saved_and_names_the_entry(controller: AppController) -> No
     [(text, choice, language)] = summarizer(controller).calls
     assert text == "[00:00:00] Speaker 1: Hallo zusammen\n[00:00:02] Speaker 2: Grüezi\n"
     assert choice == SummaryChoice("claude", "haiku")
-    assert language == "German"  # the language the meeting was transcribed in, by name
+    assert language == "German"
     [view] = controller.runs.views()
     assert view.notes == notes
     assert view.notes.title == "Plan für Q1"
@@ -61,10 +58,7 @@ def test_a_summary_is_saved_and_names_the_entry(controller: AppController) -> No
 
 
 class _Reentrant:
-    """A summarizer that asks for a second summary of the same run while it writes the first."""
-
     controller: AppController
-    """The controller built on this summarizer."""
 
     def __init__(self, run_id: str) -> None:
         self.run_id = run_id
@@ -93,7 +87,7 @@ def test_only_one_summary_of_a_run_is_in_flight(controller: AppController) -> No
         "This recording is already being summarized; wait for it to finish."
     )
     assert summarizer.calls == 1
-    controller.summaries.summarize(run_id)  # the slot was released
+    controller.summaries.summarize(run_id)
     assert summarizer.calls == 2
 
 
@@ -143,7 +137,7 @@ def test_closing_the_app_ends_a_summary_that_is_still_running(
 ) -> None:
     run_id = transcribed_run(controller)
     started = tmp_path / "started"
-    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")
     monkeypatch.setenv("FAKE_CLAUDE_STARTED", str(started))
     claude = [sys.executable, str(Path(__file__).with_name("fake_claude.py"))]
     summarizers = Summarizers(Runner(timeout_s=WAIT_S), {"claude": claude})

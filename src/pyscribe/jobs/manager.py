@@ -1,10 +1,4 @@
-"""The job queue. One background thread runs jobs one at a time (GPU memory is the limit).
-
-Statuses live in memory for the UI and are persisted to each run's transcription.json, so they
-survive restarts; jobs that were unfinished at exit are marked failed on the next start (or done,
-if their transcript had been saved). A job that runs on a remote worker is recorded with the run,
-so the next remote job can delete what a crash left on the worker.
-"""
+"""Jobs run one at a time because GPU memory is the limit."""
 
 import threading
 from collections.abc import Callable
@@ -23,8 +17,6 @@ from pyscribe.storage.runs import RunStore
 
 
 class JobManager:
-    """Queues runs for transcription (`watch` reports on them); its thread runs a `JobLoop`."""
-
     def __init__(
         self,
         store: RunStore,
@@ -39,13 +31,9 @@ class JobManager:
         self._loop = JobLoop(self._table, store, now)
         self._thread: threading.Thread | None = None
         self.watch = JobWatch(self._table)
-        """What the queue reports, and waits for it to change."""
 
     def load_existing(self) -> None:
-        """Read persisted statuses of all runs and fail the ones left unfinished by a crash.
-
-        Also used after the save folder changed; only allowed while no job is queued or running.
-        """
+        """Also used after the save folder changed."""
         table = self._table
         with table.lock:
             if table.queue or table.running is not None:
@@ -78,7 +66,6 @@ class JobManager:
             self._thread.join(timeout)
 
     def enqueue(self, run_id: str, options: TranscriptionOptions, runner: Runner) -> None:
-        """Queue a run to be transcribed with these options on this runner."""
         table = self._table
         with table.lock:
             current = table.statuses.get(run_id, JobStatus(state=JobState.DONE))
@@ -123,7 +110,6 @@ class JobManager:
         finish()  # outside the lock: it writes a file, or interrupts what the runner waits for
 
     def forget(self, run_id: str) -> None:
-        """Drop a finished job from memory (its run folder is about to be deleted)."""
         with self._table.lock:
             current = self._table.statuses.get(run_id)
             if current is not None and current.state not in FINISHED:

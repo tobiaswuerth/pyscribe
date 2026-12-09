@@ -1,5 +1,3 @@
-"""What can be done to recordings: transcribe, abort, retitle, archive, import and delete."""
-
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -21,8 +19,6 @@ STOP_FIRST = "Stop the recording first."
 
 
 class RunActions:
-    """What can be done to one recording; each change counts as work on the recordings."""
-
     def __init__(
         self,
         services: Services,
@@ -38,7 +34,6 @@ class RunActions:
         self._speakers = speakers
 
     def transcribe(self, run_id: str, model: str | None = None) -> None:
-        """Queue a run with the saved options, or with another model for just this run."""
         with self._guard.work():  # the queue counts the job only once its first status is written
             if self._s.recorder.status().run_id == run_id:
                 raise InvalidTransitionError(STOP_FIRST)
@@ -60,7 +55,6 @@ class RunActions:
             self._s.jobs.enqueue(run_id, options, runner_for(transcription, self._s.local_runner))
 
     def queued(self, info: RunInfo) -> Saved:
-        """Queue a stored recording when transcribing automatically; a refusal keeps the audio."""
         if not self._settings.current.transcription.auto_transcribe:
             return Saved(info)
         try:
@@ -74,7 +68,6 @@ class RunActions:
         self._s.jobs.cancel(run_id)
 
     def set_title(self, run_id: str, title: str) -> None:
-        """Name an entry; a blank title shows its date again."""
         title = clean_title(title)
         if len(title) > TITLE_MAX:
             msg = f"Keep the title at most {TITLE_MAX} characters."
@@ -85,7 +78,6 @@ class RunActions:
         self._guard.changed()
 
     def delete_audio(self, run_id: str) -> None:
-        """Free the space of a transcribed recording; its transcript stays."""
         with self._guard.work():
             self._ensure_idle(run_id)
             if self._reader.transcript(run_id) is None:  # read: a damaged one must keep its audio
@@ -98,7 +90,6 @@ class RunActions:
         self._guard.changed()
 
     def delete_run(self, run_id: str) -> None:
-        """Delete a recording with its audio, transcript and status."""
         with self._guard.work():
             self._ensure_idle(run_id)
             self._s.store.folders.delete(run_id)
@@ -129,8 +120,6 @@ class RunActions:
 
 
 class SeveralRuns:
-    """Actions on several recordings at once; each refusal skips that one."""
-
     def __init__(
         self, services: Services, reader: RunReader, guard: WorkGuard, actions: RunActions
     ) -> None:
@@ -140,8 +129,6 @@ class SeveralRuns:
         self._actions = actions
 
     def set_archived(self, run_ids: Iterable[str], *, archived: bool) -> Outcome:
-        """Archive entries (the list leaves them out unless it shows the archived), or not."""
-
         def change(run_id: str) -> None:
             if self._s.recorder.status().run_id == run_id:
                 raise InvalidTransitionError(STOP_FIRST)
@@ -157,8 +144,6 @@ class SeveralRuns:
         return outcome
 
     def transcribe(self, run_ids: Iterable[str]) -> Outcome:
-        """Queue the entries that have no transcript yet, with the saved options."""
-
         def queue(run_id: str) -> None:
             if self._s.store.has_transcript(run_id):
                 msg = "It has a transcript already; transcribe it again on its own."

@@ -1,5 +1,3 @@
-"""Abort while a job is still starting, and the signal that carries Abort to the runner."""
-
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,12 +17,7 @@ NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 OPTIONS = TranscriptionOptions()
 
 
-# Abort while the job is starting ----------------------------------------------------------------
-
-
 class _StartsSlowly(PlainRunner):
-    """A runner whose start blocks (like an upload) until Abort interrupts it."""
-
     name = "slow"
 
     def __init__(self) -> None:
@@ -103,7 +96,7 @@ def test_a_start_that_fails_without_abort_is_still_a_failure(tmp_path: Path) -> 
     _, run_id = stored_run(tmp_path, NOW)
     manager = started_manager(RunStore(tmp_path), NOW)
     runner = _StartsSlowly()
-    runner.interrupted.set()  # the start ends at once and raises, nobody pressed Abort
+    runner.interrupted.set()
     try:
         manager.enqueue(run_id, OPTIONS, runner)
         assert wait_idle(manager, timeout=WAIT_S)
@@ -116,9 +109,6 @@ def test_a_start_that_fails_without_abort_is_still_a_failure(tmp_path: Path) -> 
     assert status.error == "ConnectionError: the upload was interrupted"
 
 
-# The cancel signal ------------------------------------------------------------------------------
-
-
 def test_the_cancel_signal_calls_what_is_registered_once_and_only_while_registered() -> None:
     signal = CancelSignal()
     calls: list[str] = []
@@ -126,7 +116,7 @@ def test_the_cancel_signal_calls_what_is_registered_once_and_only_while_register
     with signal.on_set(lambda: calls.append("interrupt")):
         assert not signal.is_set()
         signal.set()
-    signal.set()  # nothing is registered any more
+    signal.set()
 
     assert signal.is_set()
     assert calls == ["interrupt"]

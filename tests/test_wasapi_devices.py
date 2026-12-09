@@ -1,5 +1,3 @@
-"""Listing WASAPI devices, and capturing from one as mono blocks on the clock."""
-
 import pytest
 from fake_audio_libs import (
     STEREO,
@@ -114,7 +112,7 @@ def test_a_stream_that_fails_to_stop_is_still_released(monkeypatch: pytest.Monke
 
     assert world.streams[0].calls == ["stop", "close"]
     backend.list_devices()
-    assert world.instances[0].terminated  # the slot was returned: the next listing rescans
+    assert world.instances[0].terminated
 
 
 def test_a_microphone_on_one_input_of_an_interface_is_not_recorded_quieter(

@@ -1,5 +1,3 @@
-"""The pipeline that mixes tracks, recognizes and attributes speakers."""
-
 from pathlib import Path
 
 import numpy as np
@@ -42,8 +40,8 @@ def test_tracks_are_mixed_and_transcribed_once(tmp_path: Path) -> None:
     assert len(recognizer.heard) == 1
     assert len(diarizer.heard) == 1
     mixed = recognizer.heard[0]
-    assert abs(len(mixed) - 3 * SAMPLE_RATE) <= 32  # as long as the longest track
-    assert float(np.abs(mixed[:SAMPLE_RATE]).max()) > 0.3  # both tones add up
+    assert abs(len(mixed) - 3 * SAMPLE_RATE) <= 32
+    assert float(np.abs(mixed[:SAMPLE_RATE]).max()) > 0.3
     fractions = [f for _, f in progress]
     assert fractions == sorted(fractions)
     assert progress[-1] == ("Done", 1.0)
@@ -106,7 +104,7 @@ def test_a_track_with_a_damaged_header_is_skipped_when_another_track_can_be_read
     )
 
     assert [u.text for u in transcript.utterances] == ["Hallo"]
-    assert abs(len(recognizer.heard[0]) - 2 * SAMPLE_RATE) <= 32  # the good track alone
+    assert abs(len(recognizer.heard[0]) - 2 * SAMPLE_RATE) <= 32
     assert "Skipping the unreadable track system.flac" in stages
 
 

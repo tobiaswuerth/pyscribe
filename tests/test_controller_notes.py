@@ -1,5 +1,3 @@
-"""Several recordings at once, and notes saved as files."""
-
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -24,7 +22,6 @@ from pyscribe.ui.control.notes import NOTE_NUMBERS, NoteExistsError
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -168,7 +165,7 @@ def test_a_note_holds_the_summary_and_the_transcript(
     note = controller.notes.save(run_id).read_text(encoding="utf-8")
 
     assert "Das Budget steht." in note
-    assert "zusammen" in note  # a word of the transcript
+    assert "zusammen" in note
 
 
 def test_a_recording_with_nothing_to_note_says_to_transcribe_it(

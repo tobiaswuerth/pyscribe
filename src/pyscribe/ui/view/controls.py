@@ -1,5 +1,3 @@
-"""The header's recorder controls and clock, and the chip that says setup is needed."""
-
 from collections.abc import Awaitable, Callable
 
 from nicegui import ui
@@ -12,15 +10,12 @@ from pyscribe.ui.view.window import Window
 
 
 class RecorderControls:
-    """Record, Pause or Resume, Stop and the clock; the buttons stay the same elements."""
-
     def __init__(
         self,
         w: Window,
         chosen: Callable[[str], None],
         after: Callable[[], Awaitable[None]],
     ) -> None:
-        """`chosen` selects a recording; `after` brings the window up to date after a press."""
         self._w = w
         self._chosen = chosen
         self._after = after
@@ -41,7 +36,7 @@ class RecorderControls:
         )
 
     def update(self) -> None:
-        """Show what the recorder allows; the buttons stay the same elements, so focus stays."""
+        # The buttons stay the same elements, so focus stays.
         recording = self._w.c.recording
         state = recording.status().state
         idle = state is RecorderState.IDLE
@@ -82,7 +77,6 @@ class RecorderControls:
         await self._after()
 
     def show_saved(self, saved: Saved) -> None:
-        """Show a stored recording as done, and what to fix if it was not transcribed."""
         self._chosen(saved.info.id)
         if saved.problem:
             self._w.feedback.notify(saved.problem, kind="warning", timeout=0, close_button="OK")

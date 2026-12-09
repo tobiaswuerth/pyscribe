@@ -1,5 +1,3 @@
-"""A headset that Windows set up again (for a call, after a KVM switch) is captured again."""
-
 import logging
 from contextlib import suppress
 from datetime import UTC, datetime
@@ -35,7 +33,7 @@ def test_a_device_that_windows_set_up_again_opens_while_other_streams_keep_runni
     assert is_active(again)
     assert is_active(playing)
     world.current(LOOPBACK).callback(STEREO.tobytes(), 2, None, 0)
-    assert heard == [[0.5, 0.25]]  # the speaker's stream still reaches whoever opened it
+    assert heard == [[0.5, 0.25]]
 
 
 def test_the_meters_of_a_headset_that_a_call_app_set_up_again_come_back_without_a_refresh(
@@ -87,7 +85,6 @@ def test_a_recording_keeps_a_headset_that_a_call_app_set_up_again(
 def _retry_until_open(
     backend: AudioBackend, device: AudioDevice, clock: FakeClock, *, within_s: float
 ) -> InputStream:
-    """Open the device as the recorder and the meters retry it, every RECONNECT_EVERY_S."""
     waited = 0.0
     while True:
         with suppress(OSError):
@@ -107,7 +104,7 @@ def test_a_microphone_that_a_kvm_switch_brings_back_opens_again_without_a_refres
     playing = backend.open_stream(speaker, lambda *_: None)
 
     away = world.unplug(MIC)
-    for _ in range(150):  # five minutes on the other computer
+    for _ in range(150):
         with pytest.raises(OSError, match="no longer available"):
             backend.open_stream(mic, lambda *_: None)
         clock.advance(RECONNECT_EVERY_S)

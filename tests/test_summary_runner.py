@@ -1,5 +1,3 @@
-"""A summarizer's processes end with its run: none is left to lose the answer or hold it up."""
-
 import ctypes
 import os
 import sys
@@ -34,7 +32,7 @@ def _alive(pid: int) -> bool:
         kernel32.CloseHandle(handle)
         return code.value == _STILL_ACTIVE
     try:
-        os.kill(pid, 0)  # no signal: only whether the process is there
+        os.kill(pid, 0)
     except ProcessLookupError:
         return False
     return not _zombie(pid)
@@ -44,7 +42,7 @@ def _zombie(pid: int) -> bool:
     """Whether the process ended and waits to be reaped; Linux says, macOS has no /proc."""
     try:
         return ") Z " in Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
-    except OSError:  # no /proc, or the process went meanwhile
+    except OSError:
         return False
 
 
@@ -77,7 +75,7 @@ def test_a_process_left_holding_the_output_does_not_hold_up_the_summary(
     notes = CommandTool(Runner(timeout_s=WAIT_S), PI, FAKE).summarize(TRANSCRIPT, "", language="")
 
     assert notes == NOTES
-    assert time.monotonic() - started < WAIT_S / 2  # it sleeps for 30 s
+    assert time.monotonic() - started < WAIT_S / 2
     pid = int(pid_file.read_text(encoding="utf-8"))
     wait_until(lambda: not _alive(pid))
 

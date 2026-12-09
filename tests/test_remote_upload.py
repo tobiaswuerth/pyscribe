@@ -1,5 +1,3 @@
-"""Starting a job on the worker: the upload, its attempts, and what the worker says."""
-
 import logging
 import threading
 from dataclasses import replace
@@ -75,7 +73,7 @@ def test_an_upload_that_fails_on_the_network_is_tried_again_with_the_files(
         job = start_job(wire, run)
 
     assert wire.sent == ["POST /v1/jobs"] * 3
-    assert all(b"audio" in body for body in bodies)  # every attempt sent the file again
+    assert all(b"audio" in body for body in bodies)
     assert job.reference == JOB_URL
     assert not wire.client.is_closed
     assert caplog.text.count("Upload to http://worker.example/v1 failed") == 2
@@ -113,7 +111,7 @@ def test_an_upload_the_worker_may_have_received_is_not_repeated(
     with pytest.raises(RemoteError):
         start_job(wire, run)
 
-    assert wire.sent == ["POST /v1/jobs"]  # a second job on the worker would run for nothing
+    assert wire.sent == ["POST /v1/jobs"]
 
 
 def _raise(error: Exception) -> httpx2.Response:
@@ -134,7 +132,7 @@ def test_the_client_is_closed_when_the_upload_fails_for_another_reason(
     run: tuple[Path, RunInfo],
 ) -> None:
     folder, info = run
-    (folder / info.tracks[0].file).unlink()  # the recording's file vanished
+    (folder / info.tracks[0].file).unlink()
     wire = Wire(lambda _request: CREATED)
 
     with pytest.raises(FileNotFoundError):
@@ -152,7 +150,7 @@ def test_a_job_the_runner_starts_asks_the_worker_as_often_as_the_runner_says(
         return CREATED
 
     wire = Wire(handler)
-    job = start_job(wire, run)  # FAST: ask on every poll
+    job = start_job(wire, run)
 
     job.poll(0.0)
     job.poll(0.0)
@@ -212,9 +210,6 @@ def test_the_runner_quiets_the_http_library_which_logs_every_poll() -> None:
     assert logging.getLogger("httpx2").level == logging.WARNING
 
 
-# What the worker says about itself ----------------------------------------------------------------
-
-
 def _health(**fields: object) -> Handler:
     return lambda _request: httpx2.Response(200, json={"status": "ok", **fields})
 
@@ -229,7 +224,7 @@ def test_a_worker_without_a_hugging_face_token_refuses_speaker_separation_before
         runner.start(*run, TranscriptionOptions(diarize=True), CancelSignal())
 
     assert "RemoteError" not in str(refused.value)
-    assert wire.requests == []  # nothing was uploaded
+    assert wire.requests == []
     assert wire.client.is_closed
 
 
@@ -238,7 +233,7 @@ def test_a_worker_without_a_hugging_face_token_refuses_speaker_separation_before
     [
         (_health(hf_token=False), False),
         (_health(hf_token=True), True),
-        (_health(), True),  # an older worker does not say
+        (_health(), True),
         (unreachable, True),
         (lambda _request: httpx2.Response(200, content=b"<html>"), True),
     ],
@@ -291,7 +286,7 @@ def test_a_job_the_worker_cannot_parse_says_which_side_to_update(run: tuple[Path
     message = str(refused.value)
     assert "HTTP 422" in message
     assert "update the worker" in message
-    assert '{"detail"' not in message  # the text of the answer, not its JSON wrapping
+    assert '{"detail"' not in message
 
 
 def test_the_body_of_a_proxy_error_page_is_shortened(run: tuple[Path, RunInfo]) -> None:
@@ -330,7 +325,7 @@ def test_an_upload_that_outlasts_the_wake_interval_is_still_waited_for() -> None
         results: list[Created | None] = []
         waiter = threading.Thread(target=lambda: results.append(pending.created()))
         waiter.start()
-        threading.Event().wait(0.1)  # the wait looks up a few times while the upload runs
+        threading.Event().wait(0.1)
         finish.set()
         waiter.join(WAIT_S)
         assert not waiter.is_alive()

@@ -1,5 +1,3 @@
-"""Starting and stopping a recording, its status, and starts and stops that fail."""
-
 import logging
 import os
 import re
@@ -89,7 +87,7 @@ def test_start_that_cannot_be_saved_reports_why_and_leaves_the_recorder_idle(
 
     monkeypatch.setattr(store, "save_info", disk_full)
 
-    with pytest.raises(OSError, match=r"recording\.json"):  # the cause, not a clean-up error
+    with pytest.raises(OSError, match=r"recording\.json"):
         recorder.start([mic])
 
     assert recorder.status().state is RecorderState.IDLE
@@ -182,7 +180,7 @@ def test_a_stop_that_cannot_save_keeps_the_recording_so_stop_can_be_repeated(
 
     assert recorder.status().state is RecorderState.RECORDING
     assert store.load_info(run_id).state is RecordingState.RECORDING
-    clock.advance(30.0)  # time spent freeing space is not recorded
+    clock.advance(30.0)
     monkeypatch.setattr(store, "save_info", save_info)
     info = recorder.stop()
 

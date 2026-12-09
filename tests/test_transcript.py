@@ -162,7 +162,6 @@ def test_the_turn_overlapping_most_wins_even_if_another_ends_later() -> None:
 
 
 def test_a_long_turn_starting_well_before_the_word_still_counts() -> None:
-    """Equal overlap: the earlier turn wins, though a shorter turn ends later."""
     turns = [turn(0.0, 9.0, "B"), turn(1.5, 10.0, "A"), turn(20.0, 20.05, "C")]
 
     assert assign_speakers([w(2.0, 8.5, "x")], turns) == ["B"]
@@ -189,4 +188,4 @@ def test_each_word_compares_only_the_turns_near_it(monkeypatch: pytest.MonkeyPat
     speakers = assign_speakers(words, turns)
 
     assert speakers == ["AB"[i % 2] for i in range(2_000)]
-    assert len(made) <= 20 * len(words) + 2 * len(turns)  # scanning every turn: ~1000x more
+    assert len(made) <= 20 * len(words) + 2 * len(turns)

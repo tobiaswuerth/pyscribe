@@ -24,7 +24,7 @@ def test_closing_the_stream_of_an_unplugged_device_still_closes_it_once() -> Non
     native = _StreamOfUnpluggedDevice()
     stream = OwnedStream(active=native.is_active, shut=(native.stop_stream, native.close))
 
-    stream.close()  # must not raise: stopping the recording has to finish
+    stream.close()
     stream.close()
 
     assert native.closes == 1  # PyAudio fails on a stream closed twice

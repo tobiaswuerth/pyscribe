@@ -198,7 +198,7 @@ def test_a_slow_open_does_not_hold_up_revive_levels_or_problems(
 
         assert returns_within(monitor.levels)
         assert returns_within(monitor.problems)
-        assert returns_within(monitor.revive)  # the open in flight is not started a second time
+        assert returns_within(monitor.revive)
     finally:
         release.set()
 
@@ -246,7 +246,7 @@ def test_a_stream_opened_for_a_meter_that_was_dropped_meanwhile_is_closed(
     finally:
         release.set()
 
-    wait_until(lambda: len(backend.opened) == 3)  # the microphone's second stream was opened
+    wait_until(lambda: len(backend.opened) == 3)
     wait_until(lambda: not any(s.active for s in backend.opened if s.device.id == MIC.id))
     assert set(monitor.levels()) == {OUT.id}
 

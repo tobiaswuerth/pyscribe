@@ -1,5 +1,3 @@
-"""The port between the recorder and a concrete audio API."""
-
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -14,8 +12,7 @@ Block = npt.NDArray[np.float32]
 BlockCallback = Callable[[Block, float], None]
 """Receives a mono float32 block and the monotonic time its last sample was captured."""
 RECONNECT_EVERY_S = 2.0
-"""How often a device whose stream died is opened again (headset dongles, for instance,
-re-enumerate when a call starts). A recording continues the device's track once it is back."""
+"""Headset dongles, for instance, re-enumerate when a call starts, so a lost device is reopened."""
 
 
 class InputStream(Protocol):
@@ -23,7 +20,7 @@ class InputStream(Protocol):
     def active(self) -> bool: ...
 
     def close(self) -> None:
-        """Stop delivering blocks and release the device. Idempotent; never raises."""
+        """Idempotent; never raises."""
         ...
 
 
@@ -47,12 +44,9 @@ class MonotonicClock:
 
 @contextmanager
 def device_errors(what: str) -> Iterator[None]:
-    """Report any failure of an audio library as an OSError that says what was attempted.
-
-    The libraries do not agree on their exception types (SoundCard raises RuntimeError and
-    AssertionError when the sound server restarts, PortAudio its own error), but callers
-    handle unavailable devices alone, and a stray exception would end a whole recording.
-    """
+    # The libraries do not agree on their exception types (SoundCard raises RuntimeError and
+    # AssertionError when the sound server restarts, PortAudio its own error), but callers handle
+    # unavailable devices alone, and a stray exception would end a whole recording.
     try:
         yield
     except OSError:
@@ -63,7 +57,6 @@ def device_errors(what: str) -> Iterator[None]:
 
 
 def listed_now(backend: AudioBackend, device: AudioDevice) -> AudioDevice | None:
-    """Return the device as the backend lists it now (same id), or None if it is not listed."""
     try:
         listed = backend.list_devices()
     except OSError:
@@ -72,9 +65,6 @@ def listed_now(backend: AudioBackend, device: AudioDevice) -> AudioDevice | None
 
 
 def relisted(backend: AudioBackend, device: AudioDevice) -> AudioDevice:
-    """Return the device as the backend lists it now, for opening it again.
-
-    A device that came back may have changed its rate or channels; one that is not listed (or a
-    listing that fails) leaves the known description, and opening it reports what is wrong.
-    """
+    # A device that came back may have changed its rate or channels; one that is not listed (or a
+    # listing that fails) leaves the known description, and opening it reports what is wrong.
     return listed_now(backend, device) or device

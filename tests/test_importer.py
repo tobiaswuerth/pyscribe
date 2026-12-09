@@ -19,7 +19,6 @@ RATE = 16_000
 
 
 def _crashed_run(store: RunStore, files: dict[str, bytes | None]) -> str:
-    """Make a run that a crash left "recording"; a file given as None gets 1.5 s of FLAC audio."""
     run_id, path = store.folders.create(NOW)
     tracks = []
     for name, content in files.items():
@@ -94,7 +93,6 @@ def test_an_imported_file_becomes_a_complete_run_with_a_copy_of_the_audio(tmp_pa
 
 
 def _configured[T](thing: T, **attributes: object) -> T:
-    """Set attributes of a PyAV object and return it."""
     for name, value in attributes.items():
         setattr(thing, name, value)
     return thing
@@ -106,7 +104,6 @@ def _picture(index: int, per_second: int) -> av.VideoFrame:
 
 
 def _sound(index: int) -> av.AudioFrame:
-    """Make the index-th tenth of a second of sound."""
     frame = av.AudioFrame.from_ndarray(
         np.full((1, RATE // 10), 3000, np.int16), format="s16", layout="mono"
     )
@@ -116,7 +113,6 @@ def _sound(index: int) -> av.AudioFrame:
 
 
 def _video_file(path: Path, *, picture_s: float, sound_s: float) -> Path:
-    """Write a video of `picture_s` seconds whose audio stream holds `sound_s` seconds of sound."""
     with av.open(str(path), "w") as out:
         video = _configured(
             out.add_stream("mpeg4", rate=10), width=64, height=64, pix_fmt="yuv420p"
@@ -143,7 +139,7 @@ def test_a_video_is_imported_as_its_sound_alone_with_the_duration_of_the_sound(
     assert info.duration_s == pytest.approx(2.0, abs=0.05)
     assert (track.file, track.sample_rate) == ("01-audio.flac", RATE)
     stored = store.folders.run_dir(info.id) / track.file
-    assert stored.stat().st_size < source.stat().st_size  # the picture was not copied
+    assert stored.stat().st_size < source.stat().st_size
     data, rate = sf.read(stored)
     assert rate == RATE
     assert len(data) / rate == pytest.approx(2.0, abs=0.05)
@@ -250,7 +246,7 @@ def test_an_import_that_fails_after_the_copy_leaves_no_run_folder_behind(
         import_audio(store, source, NOW)
 
     assert store.listing.runs() == []
-    assert list(store.folders.root.iterdir()) == []  # neither the copy nor a .partial file is left
+    assert list(store.folders.root.iterdir()) == []
 
 
 def test_recovery_leaves_finished_and_unreadable_runs_alone(tmp_path: Path) -> None:

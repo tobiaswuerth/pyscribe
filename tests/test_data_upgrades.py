@@ -1,8 +1,3 @@
-"""What earlier releases stored is read by this one: the files they wrote, kept as fixtures.
-
-Each folder in tests/upgrades is named by the release that wrote it (see write_fixtures.py there).
-"""
-
 import importlib.util
 import re
 import shutil
@@ -31,7 +26,6 @@ def _version(release: str) -> tuple[int, ...]:
 
 
 def test_the_release_before_this_one_left_fixtures_for_it() -> None:
-    """From the second release on, each release's stored files are read by the next one."""
     changelog = read_text("CHANGELOG.md")
     dated = re.findall(r"^## (\d+\.\d+\.\d+) - \d{4}-\d{2}-\d{2}$", changelog, re.MULTILINE)
     current = read_pyproject()["project"]["version"]
@@ -128,7 +122,6 @@ def test_a_worker_reads_what_an_earlier_release_uploads(release: str) -> None:
 
 
 def _fixture_writer() -> Callable[[Path], Path]:
-    """Load tests/upgrades/write_fixtures.py, as it runs with a release installed."""
     spec = importlib.util.spec_from_file_location("write_fixtures", UPGRADES / "write_fixtures.py")
     assert spec is not None
     assert spec.loader is not None

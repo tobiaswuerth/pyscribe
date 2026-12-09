@@ -1,5 +1,3 @@
-"""The folders notes are saved in: the recent ones are offered, and can be taken off the list."""
-
 import json
 import threading
 from collections.abc import Iterator

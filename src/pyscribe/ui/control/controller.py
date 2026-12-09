@@ -1,5 +1,3 @@
-"""The window's controller: every part of what the window can do, composed on the services."""
-
 from contextlib import ExitStack
 
 from pyscribe.domain.devices import RecorderState
@@ -17,10 +15,7 @@ from pyscribe.ui.control.transcription import SpeakerSetup, TranscriptionChoices
 
 
 class AppController:
-    """Serves every window of one PyScribe; each part does one kind of thing."""
-
     def __init__(self, services: Services, settings: Settings) -> None:
-        """Serve the windows with the loaded settings; the store already uses their folder."""
         self._s = services
         self._settings = SettingsKeeper(services.settings_store, settings)
         self.guard = WorkGuard(services)
@@ -41,10 +36,7 @@ class AppController:
         return self._settings.current
 
     def shutdown(self) -> None:
-        """End a running summary, save the recording, release devices, stop jobs, free the folder.
-
-        Whatever fails on the way, the rest still happens.
-        """
+        # Whatever fails on the way, the rest still happens.
         try:
             self._s.stop_summaries()
         finally:

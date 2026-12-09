@@ -30,8 +30,6 @@ TRANSCRIPT = Transcript(utterances=(), model="tiny", language="de")
 
 
 class _RemoteLikeJob(ScriptedJob):
-    """Plays Done, then deletes itself on acknowledge like a remote job."""
-
     def __init__(self, store: RunStore, run_id: str, events: list[EngineEvent]) -> None:
         super().__init__(events, reference="http://worker.example/v1/jobs/run-1")
         self.store = store
@@ -92,7 +90,7 @@ def test_a_transcript_that_cannot_be_saved_is_not_acknowledged_and_fails_the_job
     assert status.state is JobState.FAILED
     assert status.error is not None
     assert "PermissionError" in status.error
-    assert status.remote_job == job.reference  # still on the worker: removed at the next start
+    assert status.remote_job == job.reference
 
 
 class _AcknowledgeFails(ScriptedJob):
@@ -142,8 +140,6 @@ def test_a_running_remote_job_is_recorded_with_the_run(tmp_path: Path) -> None:
 
 
 class _Releasing(ScriptedRunner):
-    """Remembers which orphans it was asked to release; `answers` says how each one goes."""
-
     def __init__(self, job: ScriptedJob, answers: dict[str, bool | Exception]) -> None:
         super().__init__(job)
         self.answers = answers
@@ -183,12 +179,12 @@ def test_a_worker_job_left_by_a_crashed_app_is_released_before_the_next_job_star
         manager.enqueue(next_run, OPTIONS, runner)
         assert wait_idle(manager, timeout=WAIT_S)
         runner.job = ScriptedJob([Done(TRANSCRIPT)])
-        manager.enqueue(crashed, OPTIONS, runner)  # transcribing the crashed run again
+        manager.enqueue(crashed, OPTIONS, runner)
         assert wait_idle(manager, timeout=WAIT_S)
     finally:
         manager.shutdown()
 
-    assert runner.asked == [reference]  # once
+    assert runner.asked == [reference]
     assert RunStore(tmp_path).load_status(crashed) == manager.watch.status(crashed)
 
 
@@ -231,7 +227,7 @@ class _AbortedWhileReleasing(_Releasing):
 
     @override
     def release(self, reference: str) -> bool:
-        self.abort()  # the user presses Abort while the first orphan is released
+        self.abort()
         return super().release(reference)
 
 
@@ -266,7 +262,7 @@ def test_an_orphan_of_a_run_that_is_gone_is_still_released(tmp_path: Path) -> No
     runner = _Releasing(ScriptedJob([Done(TRANSCRIPT)]), {reference: True})
     manager = JobManager(store, now=lambda: NOW)
     manager.load_existing()
-    manager.forget(crashed)  # the user deleted the run before the next job
+    manager.forget(crashed)
     manager.start()
     try:
         manager.enqueue(next_run, OPTIONS, runner)

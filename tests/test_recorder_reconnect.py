@@ -1,5 +1,3 @@
-"""Devices lost while recording: reported lost, opened again, or told why they stay lost."""
-
 import logging
 from pathlib import Path
 
@@ -26,7 +24,7 @@ def test_a_device_that_cannot_be_opened_at_start_is_lost_and_recorded_once_it_op
     backend.fail_open.add(mic.id)
 
     with caplog.at_level(logging.INFO, logger="pyscribe.audio.track_streams"):
-        run_id = recorder.start([mic, out])  # the headset was unplugged since the last refresh
+        run_id = recorder.start([mic, out])
 
         status = recorder.status()
         assert status.devices == {mic.id, out.id}
@@ -58,10 +56,9 @@ def test_microphone_that_stops_delivering_is_reported_lost(
     recorder.pump()
     assert recorder.status().lost == frozenset()
 
-    clock.advance(LOST_AFTER_S + 0.5)  # e.g. the USB headset was unplugged
+    clock.advance(LOST_AFTER_S + 0.5)
     recorder.pump()
 
-    # A silent loopback device delivering nothing is normal; a silent microphone is not.
     assert recorder.status().lost == {mic.id}
     backend.emit(mic.id, 0.1, at=clock.now())
     recorder.pump()
@@ -92,7 +89,7 @@ def test_a_device_that_comes_back_is_recorded_again_on_the_same_track(
     backend.emit(mic.id, 1.0, at=clock.now(), value=0.5)
     recorder.pump()
 
-    backend.streams[mic.id].active = False  # e.g. a headset dongle re-enumerated in a call
+    backend.streams[mic.id].active = False
     backend.fail_open.add(mic.id)
     clock.advance(RECONNECT_EVERY_S)
     recorder.pump()
@@ -102,22 +99,22 @@ def test_a_device_that_comes_back_is_recorded_again_on_the_same_track(
     unplugged, attempts = backend.streams[mic.id], len(backend.opened)
     clock.advance(RECONNECT_EVERY_S / 2)
     recorder.pump()
-    assert len(backend.opened) == attempts  # too soon after the failed attempt
+    assert len(backend.opened) == attempts
     clock.advance(RECONNECT_EVERY_S / 2)
     recorder.pump()
-    assert backend.streams[mic.id].active  # opened again
+    assert backend.streams[mic.id].active
     assert unplugged.closed
     clock.advance(1.0)
     backend.emit(mic.id, 1.0, at=clock.now(), value=0.25)
     recorder.pump()
-    assert recorder.status().lost == frozenset()  # back once audio arrives
+    assert recorder.status().lost == frozenset()
     info = recorder.stop()
 
     [track] = info.tracks
     frames = track_audio(store, run_id, track.file)
     assert len(frames) == round((2.0 + 2 * RECONNECT_EVERY_S) * RATE)
     assert frames[:1000] == pytest.approx(0.5, abs=1e-3)
-    assert frames[1000:-1000] == pytest.approx(0.0)  # the gap stays aligned with silence
+    assert frames[1000:-1000] == pytest.approx(0.0)
     assert frames[-1000:] == pytest.approx(0.25, abs=1e-3)
 
 
@@ -170,7 +167,7 @@ def test_a_reconnect_falls_back_to_the_known_device_when_it_is_not_listed(
     clock.advance(RECONNECT_EVERY_S)
     recorder.pump()
 
-    assert backend.streams[mic.id].device == mic  # the backend decides whether it still opens
+    assert backend.streams[mic.id].device == mic
     assert recorder.status().error is None
     recorder.stop()
 
@@ -201,10 +198,10 @@ def test_a_device_that_returns_at_another_rate_is_lost_and_the_reason_is_reporte
         "so it stays silent until the device is set back; start a new recording to capture it at "
         "the new rate."
     )
-    assert len(backend.opened) == attempts  # a track cannot change its rate, so no stream is opened
-    assert [r.message for r in caplog.records].count(reason) == 1  # said once, not every retry
+    assert len(backend.opened) == attempts
+    assert [r.message for r in caplog.records].count(reason) == 1
 
-    backend.devices[0] = mic  # the device is set back to the rate the track has
+    backend.devices[0] = mic
     clock.advance(RECONNECT_EVERY_S)
     recorder.pump()
     assert backend.streams[mic.id].active

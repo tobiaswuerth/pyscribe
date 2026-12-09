@@ -1,5 +1,3 @@
-"""The save folder changing while other work runs: nothing starts, ends or splits across folders."""
-
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -33,7 +31,6 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -44,10 +41,7 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
 
 
 class _SwitchingFolder:
-    """A summarizer that finds the user changing the folder while Claude writes."""
-
     controller: AppController
-    """The controller built on this summarizer."""
 
     def __init__(self, target: Path) -> None:
         self.target = target
@@ -100,13 +94,12 @@ def test_the_folder_cannot_change_while_a_file_is_imported(
 
     assert len(refusals) == 1
     assert controller.folder.path == tmp_path / "runs"
-    controller.folder.change(tmp_path / "new")  # the import is over
+    controller.folder.change(tmp_path / "new")
 
 
 def _folder_change_held(
     controller: AppController, target: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[threading.Thread, threading.Event]:
-    """Start changing the folder to `target`; it stops after its checks until the event is set."""
     moving, release = threading.Event(), threading.Event()
     real = controller._s.folder_lock.moving
 
@@ -183,14 +176,14 @@ def test_recordings_started_while_the_folder_keeps_changing_each_end_whole_in_on
 
     def switch() -> None:
         turn = 0
-        while not stop.wait(0.002):  # a person changes the folder now and then, not nonstop
-            with suppress(InvalidTransitionError):  # refused while something works: expected
+        while not stop.wait(0.002):
+            with suppress(InvalidTransitionError):
                 controller.folder.change(folders[turn % 2])
             turn += 1
 
     def record() -> None:
         for _ in range(100):
-            with suppress(InvalidTransitionError):  # refused while the folder changes
+            with suppress(InvalidTransitionError):
                 recorded.append(controller.recording.start())
                 controller.recording.stop()
 
@@ -225,7 +218,6 @@ def test_a_recording_goes_into_the_new_folder_once_it_changed(
 def test_the_folder_cannot_change_while_a_recording_opens_its_devices(
     controller: AppController, tmp_path: Path
 ) -> None:
-    """The recording's folder is made before the recorder reports that it records."""
     (tmp_path / "new").mkdir()
     backend = cast("FakeBackend", controller._s.backend)
     backend.slow_open = release = threading.Event()
@@ -247,7 +239,6 @@ def test_the_folder_cannot_change_while_a_recording_opens_its_devices(
 def test_the_folder_cannot_change_between_stopping_a_recording_and_queueing_it(
     controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The recorder is idle once it stopped, but its run is still to be transcribed."""
     controller.transcription.set_diarize(enabled=False)
     (tmp_path / "new").mkdir()
     controller.recording.start()
@@ -280,7 +271,6 @@ def test_the_folder_cannot_change_between_stopping_a_recording_and_queueing_it(
 def test_the_folder_cannot_change_while_a_transcription_is_being_queued(
     controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The queue counts the job only once its first status is written."""
     run_id = transcribed_run(controller)
     controller.transcription.set_diarize(enabled=False)
     (tmp_path / "new").mkdir()

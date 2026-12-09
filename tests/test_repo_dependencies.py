@@ -1,5 +1,3 @@
-"""The dependency groups, the lock file and the torch builds agree."""
-
 import re
 import tomllib
 
@@ -7,7 +5,6 @@ from repo_files import ROOT, read_pyproject, read_text
 
 
 def _locked_version(packages: list[dict[str, object]], dependency: dict[str, str]) -> str:
-    """Return the version a lock entry's dependency resolves to (named only if ambiguous)."""
     if "version" in dependency:
         return dependency["version"]
     [version] = [p["version"] for p in packages if p["name"] == dependency["name"]]

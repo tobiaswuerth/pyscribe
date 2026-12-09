@@ -1,5 +1,3 @@
-"""The recorder as the test_recorder_* files drive it: pumped by the test, on a fake clock."""
-
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,7 +15,6 @@ NOW = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
 
 
 def recorder_env(tmp_path: Path) -> tuple[Recorder, FakeBackend, FakeClock, RunStore]:
-    """Make a recorder the test pumps, a microphone and a speaker at RATE, a clock and a store."""
     mic = make_device("Mic A", DeviceKind.INPUT, RATE)
     out = make_device("Speakers B", DeviceKind.OUTPUT, RATE)
     backend = FakeBackend(devices=[mic, out])
@@ -28,7 +25,6 @@ def recorder_env(tmp_path: Path) -> tuple[Recorder, FakeBackend, FakeClock, RunS
 
 
 def track_audio(store: RunStore, run_id: str, file: str) -> npt.NDArray[np.float32]:
-    """Read the frames of a track file, which must be at RATE."""
     data, rate = sf.read(store.folders.run_dir(run_id) / file, dtype="float32")
     assert rate == RATE
     return np.asarray(data, dtype=np.float32)

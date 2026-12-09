@@ -1,5 +1,3 @@
-"""Searching the recordings: titles, details, summaries and transcripts, read once and kept."""
-
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -110,8 +108,8 @@ def test_a_transcript_is_read_again_only_once_it_changed(tmp_path: Path) -> None
         path.write_bytes(path.read_bytes().replace(b"zusammen", b"beisammx"))  # of the same size
         os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
 
-        assert _found(controller, "zusammen") == [run_id]  # what was read before
-        assert _found(controller, "xxxx") == []  # no text stands in for a field without one
+        assert _found(controller, "zusammen") == [run_id]
+        assert _found(controller, "xxxx") == []
 
 
 def test_misspellings_are_looked_up_among_the_words_of_every_recording(tmp_path: Path) -> None:
@@ -122,7 +120,7 @@ def test_misspellings_are_looked_up_among_the_words_of_every_recording(tmp_path:
             _retranscribe(controller, run_id, f"Projekt{letter}a kommt bald")
             spoken.append(run_id)
 
-        assert set(_found(controller, "projektxa")) == set(spoken)  # one letter off each
+        assert set(_found(controller, "projektxa")) == set(spoken)
 
 
 def test_a_deleted_recording_takes_its_words_out_of_the_lookup(tmp_path: Path) -> None:
@@ -146,7 +144,7 @@ def test_a_recording_without_a_readable_transcript_has_no_text_in_its_place(
         unreadable = transcribed_run(controller)
         path = controller.runs.run_dir(unreadable) / TRANSCRIPT_TXT
         path.unlink()
-        path.mkdir()  # there, but no file to read
+        path.mkdir()
 
         assert _found(controller, "xx") == []
 

@@ -1,7 +1,6 @@
-"""Every wait outside the tests has a timeout, so none can hang for good.
+"""The tests have checks of their own (tests/test_repo_waits.py).
 
-The tests have checks of their own (tests/test_repo_waits.py): their waits end before the test's
-time limit, and each join that may time out is checked.
+Their waits end before the test's time limit, and each join that may time out is checked.
 """
 
 import ast
@@ -12,8 +11,7 @@ from tools.files import read_sources
 
 BESIDE_THE_TESTS = ("src", "tools", "scripts", "hardware", "noxfile.py")
 WITHOUT_ARGUMENTS = frozenset({"join", "wait", "result", "get", "acquire"})
-"""Blocking calls that wait for good when given nothing (a join or get with an argument is the
-string or mapping method of that name)."""
+"""A join or get with an argument is the string or mapping method of that name."""
 SUBPROCESS_WAITS = frozenset({"run", "call", "check_call", "check_output"})
 WAIT_FOR_TIMEOUT_AT = 1
 """Where Condition.wait_for takes its timeout: after the predicate."""
@@ -35,7 +33,6 @@ def _unbounded(call: ast.Call) -> bool:
 
 
 def unbounded_waits(sources: Mapping[str, str]) -> list[str]:
-    """Name every call in the sources (path: text) that may wait without a timeout."""
     return [
         f"{name}:{node.lineno} {ast.unparse(node)} waits without a timeout; give it the shortest "
         "one that suits, and handle the wait running out."

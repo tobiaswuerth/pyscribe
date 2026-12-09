@@ -1,5 +1,3 @@
-"""Keyboard use, screen readers and button text on the page."""
-
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -83,7 +81,7 @@ async def test_a_device_is_ticked_with_the_keyboard_and_keeps_the_focus(
     runs = env.controller.runs.views
 
     def slow_disk() -> list[RunView]:
-        time.sleep(0.3)  # the page reads the folder after the toggle, then moves the focus
+        time.sleep(0.3)
         return runs()
 
     monkeypatch.setattr(env.controller.runs, "views", slow_disk)
@@ -92,7 +90,7 @@ async def test_a_device_is_ticked_with_the_keyboard_and_keeps_the_focus(
     await settle()
 
     assert env.controller.devices.selected == {MIC.id}
-    assert focused == [element_of(env.user, device_marker(MIC.id), ui.element)]  # the rebuilt row
+    assert focused == [element_of(env.user, device_marker(MIC.id), ui.element)]
 
 
 async def test_a_device_that_is_gone_is_explained_without_moving_the_focus(env: Env) -> None:
