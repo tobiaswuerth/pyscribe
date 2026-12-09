@@ -33,8 +33,19 @@ def _alive(pid: int) -> bool:
         kernel32.GetExitCodeProcess(handle, ctypes.pointer(code))
         kernel32.CloseHandle(handle)
         return code.value == _STILL_ACTIVE
-    stat = Path(f"/proc/{pid}/stat")
-    return stat.exists() and ") Z " not in stat.read_text(encoding="utf-8")
+    try:
+        os.kill(pid, 0)  # no signal: only whether the process is there
+    except ProcessLookupError:
+        return False
+    return not _zombie(pid)
+
+
+def _zombie(pid: int) -> bool:
+    """Whether the process ended and waits to be reaped; Linux says, macOS has no /proc."""
+    try:
+        return ") Z " in Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:  # no /proc, or the process went meanwhile
+        return False
 
 
 def _leaving(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, how: str) -> Path:
