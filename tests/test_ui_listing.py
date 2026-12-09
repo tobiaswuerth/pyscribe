@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from fake_services import Hold
+from hang_guards import poll
 from nicegui import ui
 from nicegui.testing.user import User
 from ui_checks import old_runs
@@ -19,7 +20,6 @@ from ui_harness import (
     has_marker,
     is_listed,
     page_env,
-    poll,
     settle,
 )
 
@@ -127,7 +127,7 @@ async def test_an_older_folder_read_does_not_replace_a_newer_one(env: Env) -> No
     hold = Hold()
     env.store.switches.after_listing = hold.block
     older = asyncio.create_task(env.page.listing.refresh())
-    await poll(hold.started.is_set, deadline_s=10)
+    await poll(hold.started.is_set)
     [run_id] = old_runs(env, 1)
 
     await env.page.listing.refresh()
@@ -198,7 +198,7 @@ async def test_the_reload_button_spins_while_the_folder_is_read(env: Env) -> Non
     assert not spinning()
     env.store.switches.after_listing = hold.block
     reading = asyncio.create_task(env.page.listing.refresh())
-    await poll(hold.started.is_set, deadline_s=10)
+    await poll(hold.started.is_set)
     await env.page.tick()
 
     assert spinning()

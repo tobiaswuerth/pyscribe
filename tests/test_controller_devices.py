@@ -5,11 +5,8 @@ from typing import cast
 
 import pytest
 from controller_harness import MIC, SPEAKERS, backend_of, running_controller
-from fakes import (
-    FakeBackend,
-    FakeClock,
-    wait_until,
-)
+from fakes import FakeBackend, FakeClock
+from hang_guards import wait_until
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.ui.control.controller import AppController

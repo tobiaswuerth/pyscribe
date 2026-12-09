@@ -6,7 +6,8 @@ from typing import override
 
 import httpx2
 import pytest
-from fakes import WAIT_S, threads_end
+from fakes import at_line
+from hang_guards import WAIT_S, threads_end, wait_until
 from remote_harness import (
     CREATED,
     FAST,
@@ -321,11 +322,11 @@ def test_an_upload_that_outlasts_the_wake_interval_is_still_waited_for() -> None
 
     with threads_end():
         abandoned: list[object] = []
-        pending = upload.Upload(send, abandoned.append, wake_s=0.01)
+        pending = upload.Upload(send, abandoned.append, wake_s=0)
         results: list[Created | None] = []
         waiter = threading.Thread(target=lambda: results.append(pending.created()))
         waiter.start()
-        threading.Event().wait(0.1)
+        wait_until(lambda: at_line(waiter, "Upload.created", "continue"))
         finish.set()
         waiter.join(WAIT_S)
         assert not waiter.is_alive()

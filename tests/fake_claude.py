@@ -1,17 +1,20 @@
 """Stands in for the `claude` command: answers like `claude -p --output-format json` would.
 
 FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, overloaded, empty, crash, hang (no
-answer, for the timeout; it touches the file FAKE_CLAUDE_STARTED once it runs), raw (replies with
-the JSON text in FAKE_CLAUDE_JSON), string_title, list_summary or garbled (fails with bytes that are
-no UTF-8). crash writes FAKE_CLAUDE_STDERR to stderr if set. What it saw goes as JSON to the file
-FAKE_CLAUDE_SEEN, if set.
+answer, for the timeout; it writes its process id to the file FAKE_CLAUDE_STARTED once it runs),
+raw (replies with the JSON text in FAKE_CLAUDE_JSON), string_title, list_summary or garbled (fails
+with bytes that are no UTF-8). crash writes FAKE_CLAUDE_STDERR to stderr if set. What it saw goes
+as JSON to the file FAKE_CLAUDE_SEEN, if set.
 """
 
 import json
 import os
 import sys
-import time
 from pathlib import Path
+
+from hang_guards import hang
+
+from pyscribe.storage.atomic import write_text_atomic
 
 mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
 transcript = sys.stdin.buffer.read().decode("utf-8")
@@ -29,8 +32,8 @@ if mode == "crash":
     sys.exit(3)
 if mode == "hang":
     if "FAKE_CLAUDE_STARTED" in os.environ:
-        Path(os.environ["FAKE_CLAUDE_STARTED"]).touch()
-    time.sleep(8)
+        write_text_atomic(Path(os.environ["FAKE_CLAUDE_STARTED"]), str(os.getpid()))
+    hang()
     sys.exit(0)
 if mode == "garbled":
     sys.stdout.buffer.write(b"\xff not JSON")

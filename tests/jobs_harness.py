@@ -1,8 +1,9 @@
-import threading
-import time
+from hang_guards import eventually, wait_until
 
 from pyscribe.domain.jobs import JobState
+from pyscribe.engine.api import EngineEvent
 from pyscribe.jobs.manager import JobManager
+from pyscribe.jobs.runners import RunningJob
 
 LOCKED = "The process cannot access the file because it is being used by another process"
 
@@ -13,11 +14,17 @@ def state_of(manager: JobManager, run_id: str) -> JobState:
     return status.state
 
 
-def wait_idle(manager: JobManager, timeout: float) -> bool:
-    deadline = time.monotonic() + timeout
-    while manager.watch.busy:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        threading.Event().wait(min(0.01, remaining))
-    return True
+def wait_idle(manager: JobManager) -> bool:
+    return eventually(lambda: not manager.watch.busy)
+
+
+def events_until_finished(job: RunningJob) -> list[EngineEvent]:
+    events: list[EngineEvent] = []
+
+    def finished() -> bool:
+        if (event := job.poll(0)) is not None:
+            events.append(event)
+        return job.finished
+
+    wait_until(finished)
+    return events

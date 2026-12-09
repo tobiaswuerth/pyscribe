@@ -74,7 +74,7 @@ async def test_a_missing_hugging_face_token_is_flagged_and_fixed_in_settings(
     user.find(marker="hf-token").type("hf_fixture")
     user.find(marker="hf-save").click()
 
-    await until(lambda: user.notify.contains("Speaker separation is ready"), deadline_s=10)
+    await until(lambda: user.notify.contains("Speaker separation is ready"))
     await settle()
     await user.should_not_see(marker="setup-needed")
     await user.should_not_see(marker="speaker-setup")
@@ -125,7 +125,7 @@ async def test_a_rejected_hugging_face_token_is_explained_and_not_stored(
 
     user.find(marker="hf-save").click()
 
-    await until(lambda: user.notify.contains("not valid"), deadline_s=10)
+    await until(lambda: user.notify.contains("not valid"))
     assert rejecting_hub.stored == []
     await user.should_see(marker="setup-needed")
 
@@ -254,7 +254,7 @@ async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
     env.user.find(marker="hf-token").type("hf_replacement")
     env.user.find(marker="hf-save").click()
 
-    await until(lambda: env.user.notify.contains("Speaker separation is ready"), deadline_s=10)
+    await until(lambda: env.user.notify.contains("Speaker separation is ready"))
     assert env.controller._s.hub.token() == "hf_replacement"
     await settle()
     await env.user.should_not_see(marker="hf-token")

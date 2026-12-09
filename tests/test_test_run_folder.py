@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from conftest import RUN_FOLDER_VARIABLE
+from hang_guards import WAIT_S
 
 CONFTEST = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
 
@@ -43,7 +44,7 @@ def test_a_worker_that_ends_abruptly_leaves_no_folder_behind(
     )
     temp = _temp_of_its_own(monkeypatch, tmp_path)
 
-    result = pytester.runpytest_subprocess("-n", "1")
+    result = pytester.runpytest_subprocess("-n", "1", timeout=WAIT_S)
 
     result.stdout.fnmatch_lines(["*crashed while running*test_ends_its_worker*"])
     assert [entry.name for entry in temp.iterdir() if entry.name.startswith("pyscribe-")] == []
@@ -70,7 +71,7 @@ def test_a_run_whose_folder_cannot_be_removed_fails_and_says_so(
     )
     temp = _temp_of_its_own(monkeypatch, tmp_path)
 
-    result = pytester.runpytest_subprocess()
+    result = pytester.runpytest_subprocess(timeout=WAIT_S)
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*could not remove its temporary folder*"])
@@ -97,7 +98,7 @@ def test_a_file_a_worker_keeps_open_until_it_ends_does_not_fail_the_run(
     )
     temp = _temp_of_its_own(monkeypatch, tmp_path)
 
-    result = pytester.runpytest_subprocess("-n", "1")
+    result = pytester.runpytest_subprocess("-n", "1", timeout=WAIT_S)
 
     assert result.ret == pytest.ExitCode.OK
     assert [entry.name for entry in temp.iterdir() if entry.name.startswith("pyscribe-")] == []

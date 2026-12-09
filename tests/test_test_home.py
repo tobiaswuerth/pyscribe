@@ -7,7 +7,7 @@ from pathlib import Path
 import platformdirs
 import pytest
 from conftest import HYPOTHESIS_PROFILE_VARIABLE, MODELS_CACHE_VARIABLE, RUN_FOLDER_VARIABLE
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 from hypothesis import settings
 
 from pyscribe.engine.models import models_dir
@@ -75,7 +75,7 @@ def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pyt
         """
     )
 
-    result = pytester.runpytest_subprocess()
+    result = pytester.runpytest_subprocess(timeout=WAIT_S)
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*wrote into the default home*settings.json*"])
@@ -97,13 +97,14 @@ def test_the_models_tests_keep_their_downloads_in_the_folder_they_are_given(
     )
     monkeypatch.setenv(MODELS_CACHE_VARIABLE, str(tmp_path / "downloads"))
 
-    result = pytester.runpytest_subprocess()
+    result = pytester.runpytest_subprocess(timeout=WAIT_S)
 
     assert result.ret == pytest.ExitCode.OK
 
 
+@pytest.mark.parametrize(("named", "passed"), [((), 1), (("models", "devices"), 2)])
 def test_tests_that_need_downloads_or_audio_devices_run_only_when_named(
-    pytester: pytest.Pytester,
+    pytester: pytest.Pytester, named: tuple[str, ...], passed: int
 ) -> None:
     """`nox -s models` and `nox -s audio` name their folders; other runs need not import them."""
     pytester.makeconftest(CONFTEST)
@@ -112,11 +113,9 @@ def test_tests_that_need_downloads_or_audio_devices_run_only_when_named(
         (pytester.path / folder).mkdir()
         (pytester.path / folder / f"test_{folder}.py").write_text("def test_it():\n    pass\n")
 
-    plain = pytester.runpytest_subprocess()
-    named = pytester.runpytest_subprocess("models", "devices")
+    result = pytester.runpytest_subprocess(*named, timeout=WAIT_S)
 
-    plain.assert_outcomes(passed=1)
-    named.assert_outcomes(passed=2)
+    result.assert_outcomes(passed=passed)
 
 
 def test_a_pytester_run_reads_only_its_own_configuration(pytester: pytest.Pytester) -> None:
@@ -137,7 +136,7 @@ def test_a_pytester_run_reads_only_its_own_configuration(pytester: pytest.Pytest
         """
     )
 
-    result = pytester.runpytest_subprocess()
+    result = pytester.runpytest_subprocess(timeout=WAIT_S)
 
     result.assert_outcomes(passed=1)
 
@@ -169,7 +168,7 @@ def test_a_test_that_opens_a_file_outside_its_folders_fails_the_run(
         """
     )
 
-    result = pytester.runpytest_subprocess()
+    result = pytester.runpytest_subprocess(timeout=WAIT_S)
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*opened*pyscribe-store-guard-probe*outside*"])
@@ -221,7 +220,7 @@ def test_a_store_opened_by_code_that_hides_the_error_fails_the_run(
         """
     )
 
-    result = pytester.runpytest_subprocess(*workers)
+    result = pytester.runpytest_subprocess(*workers, timeout=WAIT_S)
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*opened*outside*pyscribe-store-guard-probe*"])
@@ -253,7 +252,7 @@ def test_a_font_is_read_wherever_it_was_installed(pytester: pytest.Pytester) -> 
         """
     )
 
-    result = pytester.runpytest_subprocess()
+    result = pytester.runpytest_subprocess(timeout=WAIT_S)
 
     assert result.ret == pytest.ExitCode.OK
 
@@ -281,7 +280,7 @@ def test_the_folders_above_the_repository_may_be_listed_but_no_other(
         """
     )
 
-    result = pytester.runpytest_subprocess()
+    result = pytester.runpytest_subprocess(timeout=WAIT_S)
 
     result.assert_outcomes(passed=1, failed=1)
     result.stdout.fnmatch_lines(["*test_lists_a_folder_beside_it*StoreGuard*"])
@@ -301,7 +300,7 @@ def test_a_test_given_a_text_too_long_for_its_id_is_refused(pytester: pytest.Pyt
         """
     )
 
-    result = pytester.runpytest_subprocess()
+    result = pytester.runpytest_subprocess(timeout=WAIT_S)
 
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     result.stderr.fnmatch_lines(["*Build the long texts*test_with_a_long_value*"])

@@ -10,7 +10,8 @@ from controller_harness import (
     summarizer,
     transcribed_run,
 )
-from fakes import FakeClock, threads_end, wait_until
+from fakes import FakeClock
+from hang_guards import threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.summaries import SummaryChoice

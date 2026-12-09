@@ -2,15 +2,8 @@ import logging
 import threading
 
 import pytest
-from fakes import (
-    WAIT_S,
-    FakeBackend,
-    FakeClock,
-    frequent_thread_switches,
-    make_device,
-    returns_within,
-    wait_until,
-)
+from fakes import FakeBackend, FakeClock, frequent_thread_switches, make_device
+from hang_guards import WAIT_S, guarded, wait_until
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.monitor import LevelMonitor
@@ -175,7 +168,7 @@ def test_dropping_a_device_that_never_opened_leaves_the_others_running(
 def _revive(monitor: LevelMonitor) -> None:
     monitor.revive()
     for thread in [t for t in threading.enumerate() if t.name == "meter-revive"]:
-        thread.join(5)
+        thread.join(WAIT_S)
         assert not thread.is_alive()
 
 
@@ -193,12 +186,12 @@ def test_a_slow_open_does_not_hold_up_revive_levels_or_problems(
     unplugged = backend.streams[MIC.id]
     backend.slow_open = release = threading.Event()
     try:
-        assert returns_within(monitor.revive)
-        assert backend.opening.wait(5)
+        guarded(monitor.revive)
+        assert backend.opening.wait(WAIT_S)
 
-        assert returns_within(monitor.levels)
-        assert returns_within(monitor.problems)
-        assert returns_within(monitor.revive)
+        guarded(monitor.levels)
+        guarded(monitor.problems)
+        guarded(monitor.revive)
     finally:
         release.set()
 
@@ -218,12 +211,12 @@ def test_revive_does_not_wait_for_a_watch_that_is_opening(
     watcher = threading.Thread(target=monitor.watch, args=([MIC, OUT],), daemon=True)
     watcher.start()
     try:
-        assert backend.opening.wait(5)
+        assert backend.opening.wait(WAIT_S)
 
-        assert returns_within(monitor.revive)
+        guarded(monitor.revive)
     finally:
         release.set()
-        watcher.join(5)
+        watcher.join(WAIT_S)
         assert not watcher.is_alive()
 
     wait_until(lambda: backend.streams[MIC.id] is not unplugged)
@@ -241,7 +234,7 @@ def test_a_stream_opened_for_a_meter_that_was_dropped_meanwhile_is_closed(
     backend.slow_open = release = threading.Event()
     try:
         monitor.revive()
-        assert backend.opening.wait(5)
+        assert backend.opening.wait(WAIT_S)
         monitor.watch([OUT])
     finally:
         release.set()
@@ -317,7 +310,7 @@ def test_problems_are_always_messages_while_meters_open_and_fail(
         wait_until(lambda: len(snapshots) > 2000)
         stop.set()
         for thread in threads:
-            thread.join(10)
+            thread.join(WAIT_S)
             assert not thread.is_alive()
 
     assert all(isinstance(m, str) for snapshot in snapshots for m in snapshot.values())
@@ -331,8 +324,8 @@ def test_the_thread_that_reopens_a_device_cannot_keep_the_process_alive(
     before = set(threading.enumerate())
     backend.slow_open = release = threading.Event()
     try:
-        assert returns_within(monitor.revive)
-        assert backend.opening.wait(5)
+        guarded(monitor.revive)
+        assert backend.opening.wait(WAIT_S)
 
         started = [t for t in threading.enumerate() if t not in before]
         assert started
@@ -350,7 +343,7 @@ def test_a_reopen_that_takes_longer_than_the_retry_interval_leaks_no_stream(
     backend.slow_open = release = threading.Event()
     try:
         monitor.revive()
-        assert backend.opening.wait(5)
+        assert backend.opening.wait(WAIT_S)
         clock.advance(RECONNECT_EVERY_S)
 
         monitor.revive()  # the first reopen is still in flight: no second one for this meter
@@ -371,7 +364,7 @@ def test_revive_does_not_wait_for_the_device_it_reopens(
     _unplug(monitor, backend, clock)
     backend.slow_open = release = threading.Event()
     try:
-        assert returns_within(monitor.revive, 0.05)
+        guarded(monitor.revive)
     finally:
         release.set()
     wait_until(lambda: backend.streams[MIC.id].active)

@@ -2,15 +2,15 @@ import json
 import socket
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner
-from fakes import WAIT_S, wait_until
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from hang_guards import wait_until
 from jobs_harness import wait_idle
 from worker_main import main_without_port_check
 
@@ -163,7 +163,7 @@ def test_deleting_a_job_that_is_slow_to_stop_asks_the_client_to_retry(tmp_path: 
 
         early = client.delete(f"/v1/jobs/{run_id}", headers=HEADERS)
         stopped.set()
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
         late = client.delete(f"/v1/jobs/{run_id}", headers=HEADERS)
     finally:
         stopped.set()
@@ -227,14 +227,12 @@ def test_a_restarted_worker_fails_the_jobs_a_crash_left_running_as_of_now(
         answers.append(TestClient(app).get(f"/v1/jobs/{run_id}", headers=HEADERS).json())
 
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
-    before = datetime.now(UTC)
 
-    main_without_port_check(["--data-dir", str(tmp_path)], serve)
+    main_without_port_check(["--data-dir", str(tmp_path)], serve, Outside(now=lambda: NOW))
 
     [answer] = answers
     assert answer["state"] == "failed"
-    finished = datetime.fromisoformat(str(answer["finished_at"]))
-    assert before - timedelta(seconds=1) <= finished <= datetime.now(UTC)
+    assert datetime.fromisoformat(str(answer["finished_at"])) == NOW
     assert "remote worker was restarted" in str(answer["error"])  # not "PyScribe was closed"
 
 

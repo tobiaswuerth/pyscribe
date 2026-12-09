@@ -7,7 +7,7 @@ from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 from jobs_harness import wait_idle
 
 from pyscribe.domain.errors import UserError
@@ -57,7 +57,7 @@ class _Releasing(ScriptedRunner):
 
 def _run(manager: JobManager, run_id: str, runner: ScriptedRunner) -> None:
     manager.enqueue(run_id, OPTIONS, runner)
-    assert wait_idle(manager, timeout=WAIT_S)
+    assert wait_idle(manager)
 
 
 def _status(manager: JobManager, run_id: str) -> JobStatus:
@@ -135,7 +135,7 @@ def test_status_readers_do_not_wait_while_a_finished_job_is_written(tmp_path: Pa
         assert store.saving.wait(WAIT_S)
         reader = threading.Thread(target=manager.watch.statuses)
         reader.start()
-        reader.join(5)
+        reader.join(WAIT_S)
         blocked = reader.is_alive()
     finally:
         gate.set()
@@ -152,7 +152,7 @@ def test_nobody_sees_a_job_finish_before_its_status_is_saved(tmp_path: Path) -> 
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob([Failed("no")])))
         assert store.saving.wait(WAIT_S)
-        seen_early = manager.watch.wait_finished(run_id, timeout=0.3)
+        seen_early = manager.watch.wait_finished(run_id, timeout=0)
     finally:
         gate.set()
         manager.shutdown()

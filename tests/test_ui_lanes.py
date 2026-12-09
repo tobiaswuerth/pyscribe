@@ -49,14 +49,14 @@ async def test_a_recording_shows_a_lane_per_device_that_moves_with_its_audio(env
 
     _record(env, 1)
 
-    await until(lambda: _wave(env) != before, deadline_s=5)
+    await until(lambda: _wave(env) != before)
     assert _wave(env).count("M") == 4
 
 
 async def test_a_paused_recording_keeps_its_lanes_still(env: Env) -> None:
     await start_recording(env)
     _record(env, 1)
-    await until(lambda: _wave(env).count("M") == 4, deadline_s=5)
+    await until(lambda: _wave(env).count("M") == 4)
     env.user.find(marker="pause").click()
     await settle()
 
@@ -73,7 +73,7 @@ async def test_the_lanes_go_when_the_recording_stops(env: Env) -> None:
     env.user.find(marker="stop").click()
     await settle()
 
-    await until(lambda: not has_marker(env.user, "lanes"), deadline_s=5)
+    await until(lambda: not has_marker(env.user, "lanes"))
 
 
 def test_loudness_is_drawn_on_a_decibel_scale() -> None:
@@ -128,4 +128,4 @@ async def test_a_lane_keeps_moving_as_the_recording_goes_on(env: Env) -> None:
 
     for seconds in (1, 2, 3):
         _record(env, 1)
-        await until(partial(_columns_drawn, env, 4 * seconds), deadline_s=5)
+        await until(partial(_columns_drawn, env, 4 * seconds))

@@ -1,18 +1,22 @@
+import linecache
+import os
+import subprocess
 import sys
 import threading
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
+from hang_guards import WAIT_S, wait_until
 
 from pyscribe.audio.backend import Block, BlockCallback
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import Access, HuggingFace
+from pyscribe.summary.process_tree import ExitWait
 from pyscribe.summary.prompt import Notes, SummaryError
 
 
@@ -68,7 +72,7 @@ class FakeBackend:
         self.lists += 1
         if self.slow_list is not None:
             self.listing.set()
-            assert self.slow_list.wait(10), "the test never let the listing finish"
+            assert self.slow_list.wait(WAIT_S), "the test never let the listing finish"
         if self.list_error is not None:
             raise self.list_error
         return list(self.devices)
@@ -76,7 +80,7 @@ class FakeBackend:
     def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
         if self.slow_open is not None:
             self.opening.set()
-            assert self.slow_open.wait(10), "the test never let the open finish"
+            assert self.slow_open.wait(WAIT_S), "the test never let the open finish"
         if device.id in self.fail_open:
             msg = f"Device {device.name} is busy"
             raise OSError(msg)
@@ -114,40 +118,6 @@ def frequent_thread_switches() -> Iterator[None]:
         yield
     finally:
         sys.setswitchinterval(previous)
-
-
-WAIT_S = 20.0
-"""The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a
-hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the
-whole xdist worker, and CI shows only "worker crashed" (test_repo_hygiene.py checks this)."""
-
-
-def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        threading.Event().wait(0.01)
-    msg = "condition not met before timeout"
-    raise AssertionError(msg)
-
-
-@contextmanager
-def threads_end(timeout: float = 10.0) -> Iterator[None]:
-    """Work a test leaves running goes on into later tests, and what it covers depends on timing."""
-    before = set(threading.enumerate())
-    yield
-    deadline = time.monotonic() + timeout
-    for thread in set(threading.enumerate()) - before:
-        thread.join(max(0.0, deadline - time.monotonic()))
-        assert not thread.is_alive(), f"{thread.name} still runs after the test"
-
-
-def returns_within(function: Callable[[], object], seconds: float = 2.0) -> bool:
-    thread = threading.Thread(target=function, daemon=True)
-    thread.start()
-    thread.join(seconds)
-    return not thread.is_alive()
 
 
 @dataclass
@@ -211,3 +181,27 @@ class FakeJobs:
 
     def end(self, job: int) -> None:
         self.ended.append(job)
+
+
+def times_out_once_running(started: Path) -> ExitWait:
+    def wait(process: subprocess.Popen[bytes], timeout_s: float) -> int:
+        wait_until(started.exists)
+        raise subprocess.TimeoutExpired(process.args, timeout_s)
+
+    return wait
+
+
+def at_line(thread: threading.Thread, qualname: str, statement: str) -> bool:
+    frame = sys._current_frames().get(thread.ident or 0)
+    while frame is not None and frame.f_code.co_qualname != qualname:
+        frame = frame.f_back
+    return frame is not None and statement in linecache.getline(
+        frame.f_code.co_filename, frame.f_lineno
+    )
+
+
+LONG_AGO = 1_000_000_000.0
+
+
+def make_old(path: Path) -> None:
+    os.utime(path, (LONG_AGO, LONG_AGO))

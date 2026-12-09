@@ -5,7 +5,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import override
 
-from fakes import WAIT_S, FakeBackend, FakeStream
+from fakes import FakeBackend, FakeStream
+from hang_guards import WAIT_S
 
 from pyscribe.audio.backend import BlockCallback
 from pyscribe.domain.devices import AudioDevice

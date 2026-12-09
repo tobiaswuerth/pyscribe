@@ -1,7 +1,5 @@
 import asyncio
-import faulthandler
-import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,14 +14,8 @@ from fake_services import (
     SwitchSettingsStore,
     SwitchStore,
 )
-from fakes import (
-    WAIT_S,
-    FakeBackend,
-    FakeClock,
-    FakeHub,
-    FakeSummarizer,
-    make_device,
-)
+from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, make_device
+from hang_guards import poll
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
@@ -189,31 +181,9 @@ async def catch_up() -> None:
     await poll(lambda: not any(page.listing.reading for page in PAGES))
 
 
-async def until(predicate: Callable[[], bool], deadline_s: float = WAIT_S) -> None:
-    await poll(predicate, deadline_s, between=catch_up)
+async def until(predicate: Callable[[], bool]) -> None:
+    await poll(predicate, catch_up)
     await catch_up()
-
-
-async def poll(
-    predicate: Callable[[], bool],
-    deadline_s: float = WAIT_S,
-    between: Callable[[], Awaitable[None]] | None = None,
-) -> None:
-    for _ in range(int(deadline_s / 0.05)):
-        if predicate():
-            return
-        await asyncio.sleep(0.05)
-        if between is not None:
-            await between()
-    msg = f"condition not met; every thread then:\n{thread_stacks()}"
-    raise AssertionError(msg)
-
-
-def thread_stacks() -> str:
-    with tempfile.TemporaryFile() as dump:
-        faulthandler.dump_traceback(dump, all_threads=True)
-        dump.seek(0)
-        return dump.read().decode("utf-8", "replace")
 
 
 async def start_recording(env: Env) -> str:

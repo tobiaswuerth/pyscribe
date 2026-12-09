@@ -28,8 +28,8 @@ _PROCESS_ID_LIST = 3
 _MOST_PROCESSES = 256
 """Process ids asked of a job at most: a summarizer starts a handful."""
 _SYNCHRONIZE = 0x00100000
-_QUERY_LIMITED_INFORMATION = 0x1000
 """The right to wait for a process to be gone."""
+_QUERY_LIMITED_INFORMATION = 0x1000
 _PROCESS_RIGHTS = 0x0001 | 0x0100 | 0x0200 | 0x0800
 """Terminate, set quota (to join a job), set information and suspend/resume."""
 _NOT_INHERITED = 0
@@ -101,11 +101,17 @@ class Win32Jobs:
     new_session = False
 
     def __init__(
-        self, kernel32: ctypes.CDLL, ntdll: ctypes.CDLL, *, reap_s: float = _REAP_S
+        self,
+        kernel32: ctypes.CDLL,
+        ntdll: ctypes.CDLL,
+        *,
+        reap_s: float = _REAP_S,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._kernel32 = kernel32
         self._ntdll = ntdll
         self._reap_s = reap_s
+        self._clock = clock
 
     def start(self, pid: int) -> int:
         kernel32 = self._kernel32
@@ -130,11 +136,9 @@ class Win32Jobs:
         held = [process for pid in self._processes(job) if (process := self._member(job, pid))]
         kernel32.TerminateJobObject(job, 1)
         kernel32.CloseHandle(job)  # kill-on-close ends what terminating the job did not
-        deadline = time.monotonic() + self._reap_s
+        deadline = self._clock() + self._reap_s
         for process in held:
-            kernel32.WaitForSingleObject(
-                process, round(max(0.0, deadline - time.monotonic()) * 1000)
-            )
+            kernel32.WaitForSingleObject(process, round(max(0.0, deadline - self._clock()) * 1000))
             kernel32.CloseHandle(process)
 
     def _member(self, job: int, pid: int) -> int | None:
@@ -227,6 +231,13 @@ class _Reader:
         self._thread.join(timeout=_REAP_S)
 
 
+type ExitWait = Callable[[subprocess.Popen[bytes], float], int]
+
+
+def wait_for_exit(process: subprocess.Popen[bytes], timeout_s: float) -> int:
+    return process.wait(timeout=timeout_s)
+
+
 class Tree:
     def __init__(
         self, argv: Sequence[str], *, cwd: str, env: dict[str, str] | None, jobs: Jobs
@@ -250,14 +261,16 @@ class Tree:
             self._process.communicate(timeout=_REAP_S)  # closes its pipes too
             raise
 
-    def finish(self, data: bytes, *, timeout_s: float, limit: int) -> Done:
+    def finish(
+        self, data: bytes, *, timeout_s: float, limit: int, wait: ExitWait = wait_for_exit
+    ) -> Done:
         process = self._process
         out = _Reader(process.stdout or io.BytesIO(), limit, self.end)
         err = _Reader(process.stderr or io.BytesIO(), limit, self.end)
         feeding = (process.stdin or io.BytesIO(), data)
         threading.Thread(target=_feed, args=feeding, daemon=True).start()
         try:
-            returncode = process.wait(timeout=timeout_s)
+            returncode = wait(process, timeout_s)
         finally:
             self.end()  # what it left behind would hold the output open
             out.drain()

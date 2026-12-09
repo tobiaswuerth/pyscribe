@@ -4,7 +4,8 @@ from collections.abc import Callable
 
 import pytest
 from fake_audio_libs import is_active
-from fakes import WAIT_S, FakeClock, frequent_thread_switches, returns_within, threads_end
+from fakes import FakeClock, frequent_thread_switches
+from hang_guards import WAIT_S, guarded, threads_end
 from wasapi_harness import LOOPBACK, MIC, headset, wasapi_backend
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
@@ -144,7 +145,7 @@ def test_a_stream_being_opened_again_by_a_restart_counts_as_active_meanwhile(
         try:
             assert world.starting.wait(WAIT_S)
             # Its holder neither waits for the restart nor takes it for gone and reopens it.
-            assert returns_within(lambda: is_active(playing))
+            guarded(lambda: is_active(playing))
             assert is_active(playing)
         finally:
             world.may_start.set()

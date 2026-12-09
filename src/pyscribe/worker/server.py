@@ -261,6 +261,7 @@ def main(
     *,
     check_port: Callable[[str, int], None] = ensure_port_is_free,
     serve: Serve = uvicorn.run,
+    outside: Outside = Outside(),
 ) -> None:
     default_data_dir = platformdirs.user_cache_path("PyScribe", appauthor=False) / "worker"
     parser = argparse.ArgumentParser(
@@ -296,16 +297,16 @@ def main(
     except AlreadyRunningError as error:
         parser.exit(1, f"{error}\n")
     with lock:
-        _serve(args, token, serve)
+        _serve(args, token, serve, outside)
 
 
-def _serve(args: argparse.Namespace, token: str, serve: Serve) -> None:
+def _serve(args: argparse.Namespace, token: str, serve: Serve, outside: Outside) -> None:
     store = RunStore(args.data_dir)
 
-    manager = JobManager(store, now=utc_now, restart_message=RESTARTED)
+    manager = JobManager(store, now=outside.now, restart_message=RESTARTED)
     manager.load_existing()
     manager.start()
     try:
-        serve(create_app(store, manager, token), host=args.host, port=args.port)
+        serve(create_app(store, manager, token, outside=outside), host=args.host, port=args.port)
     finally:
         manager.shutdown()

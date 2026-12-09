@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from fakes import FakeBackend, FakeClock
+from hang_guards import WAIT_S
 from recorder_harness import recorder_env, track_audio
 
 from pyscribe.audio.recorder import SILENT_AFTER_S, Recorder
@@ -103,10 +104,10 @@ def test_a_slow_start_is_not_taken_for_a_sleep(
     backend.slow_open = release = threading.Event()
     starter = threading.Thread(target=lambda: recorder.start([mic]), daemon=True)
     starter.start()
-    assert backend.opening.wait(5)
+    assert backend.opening.wait(WAIT_S)
     clock.advance(60.0)  # a permission prompt that took a minute
     release.set()
-    starter.join(5)
+    starter.join(WAIT_S)
     assert not starter.is_alive()
 
     recorder.pump()

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from fakes import WAIT_S, threads_end, wait_until
+from hang_guards import WAIT_S, threads_end, wait_until
 from remote_harness import (
     CREATED,
     FAST,
@@ -77,7 +77,7 @@ def test_abort_does_not_wait_for_an_upload_and_the_job_it_creates_is_deleted(
     starter.start()
     assert uploading.wait(WAIT_S)
     cancel.set()
-    starter.join(10)
+    starter.join(WAIT_S)
 
     assert not starter.is_alive()
     assert [str(e) for e in outcome] == ["The upload was aborted."]
@@ -115,7 +115,7 @@ def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_
     starter.start()
     assert uploading.wait(WAIT_S)
     cancel.set()
-    starter.join(10)
+    starter.join(WAIT_S)
     assert not starter.is_alive()
 
     with caplog.at_level(logging.WARNING):
@@ -145,7 +145,7 @@ def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_
         connection, _ = server.accept()
         with connection:
             cancel.set()
-            starter.join(10)
+            starter.join(WAIT_S)
 
             assert not starter.is_alive()
             assert [str(e) for e in outcome] == ["The upload was aborted."]
@@ -218,7 +218,7 @@ def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer()
         assert asking.wait(WAIT_S)
 
         cancel.set()
-        poller.join(5)
+        poller.join(WAIT_S)
         returned = not poller.is_alive()
         slow.set()
 
@@ -237,6 +237,6 @@ def test_a_status_request_left_without_an_answer_counts_as_an_outage() -> None:
 
     wire = Wire(handler)
     with threads_end():
-        with pytest.raises(UnreachableError, match=r"no answer within 0\.05 s"):
-            get_unless_aborted(wire.client, JOB_URL, CancelSignal(), timeout_s=0.05)
+        with pytest.raises(UnreachableError, match=r"no answer within 0 s"):
+            get_unless_aborted(wire.client, JOB_URL, CancelSignal(), timeout_s=0)
         release.set()

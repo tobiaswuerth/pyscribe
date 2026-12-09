@@ -139,12 +139,12 @@ async def test_a_running_transcription_shows_progress_until_it_is_aborted(
     user.find(marker="stop").click()
     await settle()
 
-    await until(lambda: _progress_bars(user) == bars + 1, deadline_s=10)
-    await until(lambda: "Hanging (10 %)" in label_texts(user), deadline_s=10)
+    await until(lambda: _progress_bars(user) == bars + 1)
+    await until(lambda: "Hanging (10 %)" in label_texts(user))
 
     user.find(marker=f"abort:{run_id}").click()
     await settle()
-    await until(lambda: _progress_bars(user) == bars, deadline_s=10)
+    await until(lambda: _progress_bars(user) == bars)
     assert "Hanging (10 %)" not in label_texts(user)
 
 
@@ -227,7 +227,7 @@ async def test_a_running_job_shows_its_percentage_in_the_list_and_under_the_titl
         lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.RUNNING
     )
 
-    await until(lambda: _badge_text(env, run_id) == "Transcribing 42 %", deadline_s=5)
+    await until(lambda: _badge_text(env, run_id) == "Transcribing 42 %")
     await env.user.should_see("Transcribing (42 %)")
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()

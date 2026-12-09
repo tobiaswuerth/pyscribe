@@ -14,11 +14,8 @@ from controller_harness import (
     summarizer,
     transcribed_run,
 )
-from fakes import (
-    WAIT_S,
-    FakeClock,
-    wait_until,
-)
+from fakes import FakeClock
+from hang_guards import WAIT_S, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.summaries import SummaryChoice
@@ -151,7 +148,7 @@ def test_closing_the_app_ends_a_summary_that_is_still_running(
     wait_until(started.exists)
 
     controller.shutdown()
-    worker.join(timeout=5)
+    worker.join(timeout=WAIT_S)
 
     assert not worker.is_alive()
     assert [str(e) for e in errors] == [
