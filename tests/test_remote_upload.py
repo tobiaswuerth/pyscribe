@@ -6,8 +6,7 @@ from typing import override
 
 import httpx2
 import pytest
-from fakes import at_line
-from hang_guards import WAIT_S, threads_end, wait_until
+from hang_guards import WAIT_S, threads_end
 from remote_harness import (
     CREATED,
     FAST,
@@ -312,22 +311,34 @@ def test_an_ok_answer_that_is_no_job_says_the_address_is_not_a_worker(
     assert wire.client.is_closed
 
 
+class _CountedWaits(threading.Event):
+    def __init__(self) -> None:
+        super().__init__()
+        self.woken_again = threading.Event()
+        self._waits = 0
+
+    @override
+    def wait(self, timeout: float | None = None) -> bool:
+        self._waits += 1
+        if self._waits > 1:
+            self.woken_again.set()
+        return super().wait(timeout)
+
+
 def test_an_upload_that_outlasts_the_wake_interval_is_still_waited_for() -> None:
     created = Created(id="job-1")
-    finish = threading.Event()
+    done = _CountedWaits()
 
     def send() -> Created:
-        assert finish.wait(WAIT_S)
+        assert done.woken_again.wait(WAIT_S)
         return created
 
     with threads_end():
         abandoned: list[object] = []
-        pending = upload.Upload(send, abandoned.append, wake_s=0)
+        pending = upload.Upload(send, abandoned.append, wake_s=0, done=done)
         results: list[Created | None] = []
         waiter = threading.Thread(target=lambda: results.append(pending.created()))
         waiter.start()
-        wait_until(lambda: at_line(waiter, "Upload.created", "continue"))
-        finish.set()
         waiter.join(WAIT_S)
         assert not waiter.is_alive()
 
