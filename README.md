@@ -16,7 +16,8 @@ PyTorch, ONNX Runtime and TorchCodec publish no current builds for them. The com
 file are the same in PowerShell, bash and zsh unless noted.
 
 ```sh
-uv tool install --python 3.12 --torch-backend auto pyscribe-app
+uv tool install --python 3.12 --torch-backend auto pyscribe-app  # with an NVIDIA GPU
+uv tool install --python 3.12 --torch-backend cpu pyscribe-app   # without one, and on a Mac
 ```
 
 The package is `pyscribe-app`; `pyscribe` on PyPI is an unrelated package. The install is about
@@ -24,13 +25,15 @@ The package is `pyscribe-app`; `pyscribe` on PyPI is an unrelated package. The i
 the CPU build; models come on top (see [First run](https://github.com/tobiaswuerth/pyscribe#first-run)).
 
 Then start it with `pyscribe`. To update, close PyScribe (Windows cannot replace a running
-program) and run the install line again with `--upgrade` at the end, so that the PyTorch build
+program) and run your install line again with `--upgrade` at the end, so that the PyTorch build
 for your computer is chosen again (uv does not record `--torch-backend` for `uv tool upgrade`).
 To remove it: `uv tool uninstall pyscribe-app` (recordings, settings and models stay; see
 [Files](https://github.com/tobiaswuerth/pyscribe#files)).
 
-`--torch-backend auto` installs the CUDA build of PyTorch on computers with an NVIDIA GPU and the
-CPU build elsewhere. On Windows and Linux, PyScribe also brings NVIDIA's cuBLAS for CUDA 12, which
+`--torch-backend auto` installs the CUDA build of PyTorch that the NVIDIA driver supports.
+Without an NVIDIA GPU, use `--torch-backend cpu`: there `auto` picks the build for Intel or AMD
+graphics, which PyScribe does not use and for which TorchCodec has no Windows build, so the
+install fails. On Windows and Linux, PyScribe also brings NVIDIA's cuBLAS for CUDA 12, which
 the Whisper models need on the GPU. PyScribe starts with the GPU where an NVIDIA driver is
 installed and with the processor elsewhere (on every Mac); **Device** in the settings changes it,
 and a [remote worker](https://github.com/tobiaswuerth/pyscribe#remote-worker) lends a GPU.
