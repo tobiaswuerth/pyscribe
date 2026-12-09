@@ -9,10 +9,6 @@ from unittest.mock import MagicMock
 mock = MagicMock()
 
 _ = (
-    # Audio adapters loaded per OS by dotted path in pyscribe.audio.platform.ADAPTERS.
-    mock.MacBackend,
-    mock.PulseBackend,
-    mock.WasapiBackend,
     # Engine targets of the process tests, imported by dotted path inside the spawned child.
     mock.say_device,
     mock.boom,
@@ -20,8 +16,15 @@ _ = (
     mock.die,
     # Read by pytest from tests/conftest.py by name.
     mock.collect_ignore,
-    # Attributes of other libraries' objects that the tests and the smoke script assign.
-    mock.should_exit,
+    # Attributes of other libraries' objects that the tests assign.
     mock.exitstatus,
     mock.event_hooks,
+    # Keys of the pyproject.toml tables in tests/repo_files.py, which the tests read as strings.
+    mock.fail_under,
+    mock.precision,
+    mock.ancestors,
+    mock.protected_modules,
+    mock.allowed_importers,
+    mock.ini_options,
+    mock.importlinter,
 )

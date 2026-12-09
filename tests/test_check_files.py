@@ -1,0 +1,49 @@
+"""Which files the repository checks read."""
+
+from pathlib import Path
+
+from sample_repo import write_repo
+
+from tools.files import python_files, toml_list, toml_table, toml_tables, toml_value
+
+PYPROJECT = {
+    "project": {"name": "x", "dependencies": ["a>=1"]},
+    "tool": {"mypy": {"strict": True, "overrides": [{"module": "m"}, "not a table"]}},
+}
+"""A parsed pyproject.toml, with one entry of the wrong kind."""
+
+
+def test_hidden_and_generated_folders_are_not_checked(tmp_path: Path) -> None:
+    root = write_repo(
+        tmp_path,
+        {
+            ".venv/x.py": "",
+            "dist/y.py": "",
+            "src/__pycache__/z.py": "",
+            "src/a.pyi": "",
+            "b.txt": "",
+        },
+    )
+
+    assert python_files(root) == [root / "src" / "a.pyi"]
+
+
+def test_toml_values_are_read_along_their_path() -> None:
+    assert toml_value(PYPROJECT, ("tool", "mypy", "strict")) is True
+    assert toml_table(PYPROJECT, ("project",)) == {"name": "x", "dependencies": ["a>=1"]}
+    assert toml_list(PYPROJECT, ("project", "dependencies")) == ["a>=1"]
+    assert toml_tables(PYPROJECT, ("tool", "mypy", "overrides")) == [{"module": "m"}]
+
+
+def test_a_missing_toml_value_reads_as_nothing() -> None:
+    assert toml_value(PYPROJECT, ("tool", "ruff", "lint")) is None
+    assert toml_value(PYPROJECT, ("project", "name", "first")) is None
+    assert toml_table(PYPROJECT, ("tool", "ruff")) == {}
+    assert toml_list(PYPROJECT, ("dependency-groups", "dev")) == []
+    assert toml_tables(PYPROJECT, ("tool", "importlinter", "contracts")) == []
+
+
+def test_a_toml_value_of_another_kind_reads_as_empty() -> None:
+    assert toml_table(PYPROJECT, ("project", "dependencies")) == {}
+    assert toml_list(PYPROJECT, ("tool", "mypy")) == []
+    assert toml_tables(PYPROJECT, ("project", "name")) == []

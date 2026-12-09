@@ -58,7 +58,7 @@ def stubtest_output(
     with receiver:
         if not receiver.poll(timeout_s):
             child.kill()
-            child.join()
+            child.join(timeout_s)
             msg = f"stubtest gave no report within {timeout_s:g} s; run it alone to see where."
             raise TimeoutError(msg)
         try:

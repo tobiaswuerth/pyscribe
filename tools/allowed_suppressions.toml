@@ -2,7 +2,7 @@
 # fails on any suppression not listed here and on entries that no longer match the code.
 
 [[allowed]]
-path = "hardware/smoke.py"
+path = "hardware/smoke_flows.py"
 code = "noqa: S603"
 reason = "Starts PyScribe itself with a fixed argument list, no shell."
 
@@ -13,6 +13,6 @@ count = 2
 reason = "sounddevice documents _terminate/_initialize as the way to read the devices afresh."
 
 [[allowed]]
-path = "src/pyscribe/summary/claude_cli.py"
+path = "src/pyscribe/summary/process_tree.py"
 code = "noqa: S603"
-reason = "Runs Claude Code with an argument list and no shell; the transcript goes in on stdin."
+reason = "Runs a summarizer with an argument list and no shell; the transcript goes in on stdin."
