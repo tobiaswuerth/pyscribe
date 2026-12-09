@@ -31,9 +31,9 @@ To remove it: `uv tool uninstall pyscribe-app` (recordings, settings and models 
 [Files](https://github.com/tobiaswuerth/pyscribe#files)).
 
 `--torch-backend auto` installs the CUDA build of PyTorch that the NVIDIA driver supports.
-Without an NVIDIA GPU, use `--torch-backend cpu`: there `auto` picks the build for Intel or AMD
-graphics, which PyScribe does not use and for which TorchCodec has no Windows build, so the
-install fails. On Windows and Linux, PyScribe also brings NVIDIA's cuBLAS for CUDA 12, which
+Without an NVIDIA GPU, use `--torch-backend cpu`: where `auto` finds Intel or AMD graphics, it
+picks PyTorch's build for them, which PyScribe does not use, and the install fails on Windows
+with Intel graphics and on Linux with AMD graphics. On Windows and Linux, PyScribe also brings NVIDIA's cuBLAS for CUDA 12, which
 the Whisper models need on the GPU. PyScribe starts with the GPU where an NVIDIA driver is
 installed and with the processor elsewhere (on every Mac); **Device** in the settings changes it,
 and a [remote worker](https://github.com/tobiaswuerth/pyscribe#remote-worker) lends a GPU.
