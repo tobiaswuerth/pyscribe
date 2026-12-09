@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.3.2 - 2026-12-09
+
+- When PyScribe closed on Windows while a summary was being written, closing could return before
+  the summarizer's processes had ended, and they could still hold the summary's empty folder.
+  Closing now returns once they are gone.
+- Ending a summary on Windows could wait up to 10 s for an unrelated program that had been given
+  the process id of one of the summarizer's ended processes; it waits only for the summarizer's
+  own processes now.
+- Two notes folders at the roots of drives (`C:\` and `D:\`) were both offered as `/` under Save
+  as note; each is named by its path now.
+
+### Project
+
+- The tests wait for events, never for time. Only `tests/hang_guards.py` reads the clock, to give
+  up on a wait that should have ended long before (20 s). The gate refuses a sleep, a clock read,
+  a real timeout shorter than that, NiceGUI's own clocked waits (`should_see`) and an inner pytest
+  run without a time limit anywhere else in the tests, and a test fails if PyScribe's own code
+  reads the real clock in it, unless the read only bounds a wait. The job queue, the app's
+  services and the remote client take their clock from outside for this.
+- A wait that gives up names what it waited for and shows what every thread was doing.
+- The tests pass fakes through PyScribe's interfaces; a check refuses monkeypatching PyScribe's
+  own code, and the controller's parts cannot be swapped after it is built.
+- Comments and docstrings say only what the code and the checks cannot; a check accepts each one
+  under its kind (`tools/allowed_prose.toml`).
+- The test harnesses clean up also when a test fails, and a check refuses a context manager whose
+  cleanup a failing test would skip.
+- A test run keeps its temporary folders in one folder that it removes at the end, and the smoke
+  script releases its folder lock, so neither leaves folders behind.
+- CI installs PulseAudio also on Ubuntu runners whose image lacks Ubuntu's own package sources.
+
 ## 2.3.1 - 2026-12-09
 
 - The README gives the install command for a computer without an NVIDIA GPU,
