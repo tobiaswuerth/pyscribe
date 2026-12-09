@@ -653,6 +653,7 @@ why = [
     "A newer PyScribe may add job states. The run stays visible, with a message that says why it cannot be shown as it is, instead of being reported as damaged.",
     "Also those without metadata (an upload that was killed).",
     "Finish the deletions that a crash or a locked file interrupted.",
+    "no clock gives it, or Windows cannot place it",
     "Remove what killed processes left of atomic writes.",
     "The folder is renamed first, which fails cleanly while another program (a player) holds a file in it; the renamed folder is then emptied. What cannot be removed from it is left for the next start to sweep; the run is gone either way.",
     "The only writer of the metadata files.",
