@@ -10,6 +10,7 @@ import io
 import os
 import subprocess
 import threading
+import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
@@ -27,8 +28,11 @@ CREATE_SUSPENDED = 0x4
 _KILL_ON_JOB_CLOSE = 0x2000
 """Also ends the job's processes if PyScribe itself ends without ending them."""
 _EXTENDED_LIMIT_INFORMATION = 9
-_ACCOUNTING_INFORMATION = 1
-_POLL_S = 0.01
+_PROCESS_ID_LIST = 3
+_MOST_PROCESSES = 256
+"""Process ids asked of a job at most: a summarizer starts a handful."""
+_SYNCHRONIZE = 0x00100000
+"""The right to wait for a process to be gone."""
 _PROCESS_RIGHTS = 0x0001 | 0x0100 | 0x0200 | 0x0800
 """Terminate, set quota (to join a job), set information and suspend/resume."""
 _NOT_INHERITED = 0
@@ -63,13 +67,11 @@ class _ExtendedLimits(ctypes.Structure):
     )
 
 
-class _Accounting(ctypes.Structure):
+class _ProcessIds(ctypes.Structure):
     _fields_: ClassVar[_Fields] = (
-        ("times", ctypes.c_int64 * 4),
-        ("page_faults", ctypes.c_uint32),
-        ("processes", ctypes.c_uint32),
-        ("active_processes", ctypes.c_uint32),
-        ("terminated_processes", ctypes.c_uint32),
+        ("assigned", ctypes.c_uint32),
+        ("listed", ctypes.c_uint32),
+        ("ids", ctypes.c_size_t * _MOST_PROCESSES),
     )
 
 
@@ -132,19 +134,31 @@ class Win32Jobs:
         return job
 
     def end(self, job: int) -> None:
-        """End the job's processes and wait until they are gone: until then they hold folders."""
+        """End the job's processes and wait until each is gone: until then it holds its folder.
+
+        A process is gone once Windows closed its handles, which the job counts a moment later.
+        """
         kernel32 = self._kernel32
+        held = [
+            process
+            for pid in self._processes(job)
+            if (process := kernel32.OpenProcess(_SYNCHRONIZE, _NOT_INHERITED, pid))
+        ]
         kernel32.TerminateJobObject(job, 1)
-        accounting = _Accounting()
-        size = ctypes.sizeof(accounting)
-        for _ in range(round(self._reap_s / _POLL_S)):
-            asked = kernel32.QueryInformationJobObject(
-                job, _ACCOUNTING_INFORMATION, ctypes.pointer(accounting), size, None
+        deadline = time.monotonic() + self._reap_s
+        for process in held:
+            kernel32.WaitForSingleObject(
+                process, round(max(0.0, deadline - time.monotonic()) * 1000)
             )
-            if not asked or not accounting.active_processes:
-                break
-            threading.Event().wait(_POLL_S)
+            kernel32.CloseHandle(process)
         kernel32.CloseHandle(job)
+
+    def _processes(self, job: int) -> list[int]:
+        """Return the ids of the job's processes; none if Windows cannot say."""
+        ids = _ProcessIds()
+        info = (_PROCESS_ID_LIST, ctypes.pointer(ids), ctypes.sizeof(ids), None)
+        self._kernel32.QueryInformationJobObject(job, *info)
+        return list(ids.ids[: ids.listed])
 
     def _checked(self, result: object, doing: str) -> int:
         """Return a handle or a success; zero is the call failing, the reason kept by Windows."""
@@ -171,6 +185,8 @@ def load_win32_jobs() -> Win32Jobs:
         ctypes.c_uint32,
         handle,
     )
+    kernel32.WaitForSingleObject.argtypes = (handle, ctypes.c_uint32)
+    kernel32.WaitForSingleObject.restype = ctypes.c_uint32
     kernel32.CloseHandle.argtypes = (handle,)
     ntdll = ctypes.CDLL("ntdll")
     ntdll.NtResumeProcess.argtypes = (handle,)
