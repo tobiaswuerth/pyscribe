@@ -970,6 +970,8 @@ outside = [
 
 ["tests/conftest.py"]
 why = [
+    "The one temporary folder of a test run, which every process of the run puts its folders in: the process that starts the run makes it, its xdist workers inherit it, and it goes at the end of the run with all they left, also a worker that ended abruptly.",
+    "after xdist ended its workers, whose folders are in the run's",
     "A folder for the Hugging Face downloads of the `models` tests (`nox -s models` sets it), so a run does not fetch the models again; nothing else is redirected there.",
     "An audit hook cannot be removed: it stands down once the run is over, for a process that goes on (mutmut runs the tests inside its own).",
     "Collected only when named, as `nox -s models` and `nox -s audio` do: they need downloads or audio devices, and importing what they test (pyannote, faster-whisper) slowed every other run.",

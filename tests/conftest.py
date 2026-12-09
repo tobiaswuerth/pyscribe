@@ -122,7 +122,7 @@ def _folders_tests_may_use() -> set[str]:
 
 _GUARD = pytest.StashKey[_StoreGuard]()
 _HOME = pytest.StashKey[Path]()
-_CACHES = pytest.StashKey[Path]()
+_OWNED_RUN_FOLDER = pytest.StashKey[Path | None]()
 _VARIABLES = (
     "HOME",
     "USERPROFILE",
@@ -166,6 +166,11 @@ MODELS_CACHE_VARIABLE = "PYSCRIBE_TEST_MODELS_CACHE"
 """A folder for the Hugging Face downloads of the `models` tests (`nox -s models` sets it), so a
 run does not fetch the models again; nothing else is redirected there."""
 
+RUN_FOLDER_VARIABLE = "PYSCRIBE_TEST_RUN_FOLDER"
+"""The one temporary folder of a test run, which every process of the run puts its folders in: the
+process that starts the run makes it, its xdist workers inherit it, and it goes at the end of the
+run with all they left, also a worker that ended abruptly."""
+
 
 def _claude_guard(folder: Path) -> Path:
     # The real `claude` sends the transcript to Anthropic and costs money: a test must never
@@ -184,10 +189,10 @@ def pytest_configure(config: pytest.Config) -> None:
         _folders_tests_may_use(), [str(ROOT / name) for name in _REAL_DATA]
     )
     sys.addaudithook(guard)
-    home = Path(tempfile.mkdtemp(prefix="pyscribe-unused-home-"))
+    run = _run_folder(config)
+    home = Path(tempfile.mkdtemp(prefix="pyscribe-unused-home-", dir=run))
     config.stash[_HOME] = home
-    caches = Path(tempfile.mkdtemp(prefix="pyscribe-test-caches-"))
-    config.stash[_CACHES] = caches
+    caches = Path(tempfile.mkdtemp(prefix="pyscribe-test-caches-", dir=run))
     # Libraries keep files of their own: the engine's a cache, libpulse (audio device tests on
     # Linux) its cookie.
     os.environ["MPLCONFIGDIR"] = str(caches / "matplotlib")
@@ -233,13 +238,28 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     gc.freeze()
 
 
+def _run_folder(config: pytest.Config) -> Path:
+    if inherited := os.environ.get(RUN_FOLDER_VARIABLE):
+        config.stash[_OWNED_RUN_FOLDER] = None
+        return Path(inherited)
+    folder = Path(tempfile.mkdtemp(prefix="pyscribe-test-run-"))
+    os.environ[RUN_FOLDER_VARIABLE] = str(folder)
+    config.stash[_OWNED_RUN_FOLDER] = folder
+    return folder
+
+
+@pytest.hookimpl(trylast=True)  # after xdist ended its workers, whose folders are in the run's
 def pytest_sessionfinish(session: pytest.Session) -> None:
     home = session.config.stash[_HOME]
     used = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
-    shutil.rmtree(home, ignore_errors=True)
-    shutil.rmtree(session.config.stash[_CACHES], ignore_errors=True)
     if used:
         _fail_run(session, "A test wrote into the default home instead of its tmp_path: ", used)
+    if (run := session.config.stash[_OWNED_RUN_FOLDER]) is not None:
+        try:
+            shutil.rmtree(run)
+        except OSError as error:
+            problem = "The test run could not remove its temporary folder; a test left it held: "
+            _fail_run(session, problem, [str(error)])
     refused = sorted(set(session.config.stash[_GUARD].refused))
     worker_output = getattr(session.config, "workeroutput", None)  # set in xdist's workers
     if worker_output is not None:  # only the controller's report reaches the user
