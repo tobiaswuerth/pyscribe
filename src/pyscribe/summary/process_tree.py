@@ -148,8 +148,8 @@ class Win32Jobs:
         if not process:
             return None
         inside = ctypes.c_int()
-        kernel32.IsProcessInJob(process, job, ctypes.pointer(inside))
-        if inside.value:
+        told = kernel32.IsProcessInJob(process, job, ctypes.pointer(inside))
+        if inside.value or not told:  # its id came from the job: waiting for a stranger costs less
             return process
         kernel32.CloseHandle(process)
         return None

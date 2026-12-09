@@ -59,6 +59,8 @@ class FakeLibrary(ctypes.CDLL):
                 return 1
             answer = results.pop(0) if len(results) > 1 else results[0]
             if name == "IsProcessInJob" and isinstance(args[2], ctypes._Pointer):
+                if answer is None:
+                    return 0
                 args[2].contents.value = answer
                 return 1
             return answer
@@ -167,6 +169,14 @@ def test_an_id_windows_gave_to_a_process_outside_the_job_is_not_waited_for() -> 
 
     assert [handle for handle, _ in kernel32.named("WaitForSingleObject")] == [112]
     assert kernel32.named("CloseHandle") == [(111,), (JOB,), (112,)]
+
+
+def test_a_process_windows_cannot_tell_to_be_in_the_job_is_waited_for() -> None:
+    kernel32 = _kernel32(QueryInformationJobObject=[[11]], OpenProcess=[111], IsProcessInJob=[None])
+
+    Win32Jobs(kernel32, FakeLibrary({})).end(JOB)
+
+    assert [handle for handle, _ in kernel32.named("WaitForSingleObject")] == [111]
 
 
 def test_a_job_windows_does_not_terminate_is_closed_before_the_wait_which_ends_it() -> None:
