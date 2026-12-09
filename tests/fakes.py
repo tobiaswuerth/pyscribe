@@ -13,10 +13,10 @@ import numpy.typing as npt
 
 from pyscribe.audio.backend import Block, BlockCallback
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
-from pyscribe.domain.notes import SummaryModel
+from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import Access, HuggingFace
 from pyscribe.storage.settings import Settings
-from pyscribe.summary.claude_cli import Notes, SummaryError
+from pyscribe.summary.prompt import Notes, SummaryError
 
 
 class FakeClock:
@@ -167,12 +167,18 @@ def returns_within(function: Callable[[], object], seconds: float = 2.0) -> bool
 class FakeSummarizer:
     notes: Notes = field(default_factory=lambda: Notes("Plan für Q1", "## Summary\n\nÜbersicht."))
     error: str | None = None
-    calls: list[tuple[str, SummaryModel, str]] = field(
-        default_factory=list[tuple[str, SummaryModel, str]]
+    calls: list[tuple[str, SummaryChoice, str]] = field(
+        default_factory=list[tuple[str, SummaryChoice, str]]
     )
+    hold: threading.Event | None = None
+    """When given, each summary waits for it, as a slow Claude would; `started` says it began."""
+    started: threading.Event = field(default_factory=threading.Event)
 
-    def summarize(self, transcript: str, model: SummaryModel, *, language: str) -> Notes:
-        self.calls.append((transcript, model, language))
+    def summarize(self, transcript: str, choice: SummaryChoice, *, language: str) -> Notes:
+        self.calls.append((transcript, choice, language))
+        self.started.set()
+        if self.hold is not None:
+            assert self.hold.wait(timeout=WAIT_S)
         if self.error is not None:
             raise SummaryError(self.error)
         return self.notes
@@ -210,3 +216,25 @@ def read_only_settings(settings: Settings) -> None:
     del settings
     msg = "settings.json is read-only"
     raise PermissionError(msg)
+
+
+@dataclass
+class FakeJobs:
+    """Holds a summarizer's processes as job objects would, without Windows: by its pid."""
+
+    creation_flags: int = 0
+    new_session: bool = False
+    started: list[int] = field(default_factory=list[int])
+    ended: list[int] = field(default_factory=list[int])
+    refuse: bool = False
+    """Fail to make a job, as Windows may."""
+
+    def start(self, pid: int) -> int:
+        if self.refuse:
+            msg = "Windows could not make a job for the summarizer's process (error 5)."
+            raise OSError(msg)
+        self.started.append(pid)
+        return pid
+
+    def end(self, job: int) -> None:
+        self.ended.append(job)

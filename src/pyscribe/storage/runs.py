@@ -1,7 +1,7 @@
 """Run folders: <save dir>/<YYYY-MM-DD_HH-MM-SS>/ with tracks and JSON metadata.
 
-RunStore is the only writer of the metadata files. Its lock serialises reads and writes, because on
-Windows replacing a file fails while another thread has it open.
+RunStore is the only writer of the metadata files. The lock of its folders serialises reads and
+writes, because on Windows replacing a file fails while another thread has it open.
 """
 
 import json
@@ -30,7 +30,7 @@ NOTES_FILE = "notes.json"
 """Title, summary and whether it is archived; written by the app only, never by the recorder."""
 
 _TOMBSTONE = ".deleting-"
-"""Prefix of a deleted run's folder while its files are removed (see `RunStore.delete_run`)."""
+"""Prefix of a deleted run's folder while its files are removed (see `RunFolders.delete`)."""
 _STAMP_FORMAT = "%Y-%m-%d_%H-%M-%S"
 _STAMP_LENGTH = len("2026-11-26_09-30-00")
 _RUN_ID = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(-\d+)?$")
@@ -67,10 +67,16 @@ class RunEntry:
     """Its transcript is saved (whether it can be read is found out when it is opened)."""
 
 
-class RunStore:
+class RunFolders:
+    """The run folders in the save folder, and reading and writing the files in them.
+
+    Its lock serialises reads and writes, because on Windows replacing a file fails while another
+    thread has it open.
+    """
+
     def __init__(self, root: Path) -> None:
         self.root = root
-        self._lock = threading.RLock()
+        self.lock = threading.RLock()
         self._swept: set[Path] = set()
         """Folders cleaned of leftovers of killed processes by this process."""
 
@@ -80,9 +86,9 @@ class RunStore:
             raise RunStoreError(msg)
         return self.root / run_id
 
-    def create_run_dir(self, created: datetime) -> tuple[str, Path]:
+    def create(self, created: datetime) -> tuple[str, Path]:
         base = created.strftime(_STAMP_FORMAT)
-        with self._lock:
+        with self.lock:
             self.root.mkdir(parents=True, exist_ok=True)
             for n in range(1, 1000):
                 run_id = base if n == 1 else f"{base}-{n}"
@@ -95,18 +101,7 @@ class RunStore:
         msg = f"Could not create a run folder for {base} in {self.root}."
         raise RunStoreError(msg)
 
-    def list_runs(self) -> list[RunEntry]:
-        if not self.root.is_dir():
-            return []
-        self._sweep_deleted_runs()
-        entries = [
-            self._entry(path.name)
-            for path in self.root.iterdir()
-            if path.is_dir() and _RUN_ID.fullmatch(path.name) and (path / INFO_FILE).exists()
-        ]
-        return sorted(entries, key=_sort_key, reverse=True)
-
-    def folders(self) -> list[str]:
+    def ids(self) -> list[str]:
         """Ids of all run folders, also those without metadata (an upload that was killed)."""
         if not self.root.is_dir():
             return []
@@ -116,102 +111,14 @@ class RunStore:
         """When the run's folder last changed."""
         return datetime.fromtimestamp(self.run_dir(run_id).stat().st_mtime, UTC)
 
-    def entry(self, run_id: str) -> RunEntry | None:
-        """One run as `list_runs` lists it; None once it is gone."""
-        if not _RUN_ID.fullmatch(run_id) or not (self.run_dir(run_id) / INFO_FILE).exists():
-            return None
-        return self._entry(run_id)
-
-    def _entry(self, run_id: str) -> RunEntry:
-        self._sweep_temps(self.run_dir(run_id))
-        try:
-            info = self.load_info(run_id)
-        except (OSError, UnicodeDecodeError, ValidationError) as error:
-            problem = f"{INFO_FILE} in {self.run_dir(run_id)} cannot be read: {error}"
-            return RunEntry(run_id, None, problem)
-        transcribed = self.has_transcript(run_id)
-        try:
-            return RunEntry(run_id, info, notes=self.load_notes(run_id), transcribed=transcribed)
-        except (OSError, UnicodeDecodeError, ValidationError) as error:
-            problem = (
-                f"{NOTES_FILE} in {self.run_dir(run_id)} cannot be read ({error}); "
-                "fix it to keep the title, summary and archiving, or delete it."
-            )
-            return RunEntry(run_id, info, problem, transcribed=transcribed)
-
-    def save_info(self, info: RunInfo) -> None:
-        self._write(info.id, INFO_FILE, info.model_dump_json(indent=2))
-
-    def load_info(self, run_id: str) -> RunInfo:
-        info = RunInfo.model_validate_json(self._read(run_id, INFO_FILE))
-        return info.model_copy(update={"id": run_id})
-
-    def save_status(self, run_id: str, status: JobStatus) -> None:
-        self._write(run_id, STATUS_FILE, status.model_dump_json(indent=2))
-
-    def load_status(self, run_id: str) -> JobStatus | None:
-        if not (self.run_dir(run_id) / STATUS_FILE).exists():
-            return None
-        return _parse_status(self._read(run_id, STATUS_FILE))
-
-    def save_transcript(self, run_id: str, transcript: Transcript) -> None:
-        with self._lock:
-            self._write(run_id, TRANSCRIPT_JSON, transcript.model_dump_json(indent=2))
-            self._write(run_id, TRANSCRIPT_TXT, format_transcript(transcript))
-
-    def has_transcript(self, run_id: str) -> bool:
-        return (self.run_dir(run_id) / TRANSCRIPT_JSON).exists()
-
-    def load_transcript(self, run_id: str) -> Transcript | None:
-        if not self.has_transcript(run_id):
-            return None
-        return Transcript.model_validate_json(self._read(run_id, TRANSCRIPT_JSON))
-
-    def save_notes(self, run_id: str, notes: RunNotes) -> None:
-        self._write(run_id, NOTES_FILE, notes.model_dump_json(indent=2))
-
-    def load_notes(self, run_id: str) -> RunNotes:
-        if not (self.run_dir(run_id) / NOTES_FILE).exists():
-            return RunNotes()
-        return RunNotes.model_validate_json(self._read(run_id, NOTES_FILE))
-
-    def audio_bytes(self, run_id: str) -> int:
-        """Disk space taken by the run's track files."""
-        with self._lock:
-            info = self.load_info(run_id)
-            paths = [self.run_dir(run_id) / t.file for t in info.tracks]
-            return sum(p.stat().st_size for p in paths if p.exists())
-
-    def delete_audio(self, run_id: str) -> RunInfo:
-        """Delete a run's track files, keeping its metadata and transcript."""
-        with self._lock:
-            info = self.load_info(run_id)
-            stuck = [t.file for t in info.tracks if not self._unlink(run_id, t.file)]
-            if stuck:
-                msg = (
-                    f"Could not delete {', '.join(stuck)} in {self.run_dir(run_id)}. Close "
-                    "whatever uses the file (a player?), then delete the audio again."
-                )
-                raise RunStoreError(msg)
-            updated = info.model_copy(update={"audio_deleted": True})
-            self.save_info(updated)
-            return updated
-
-    def _unlink(self, run_id: str, name: str) -> bool:
-        try:
-            (self.run_dir(run_id) / name).unlink(missing_ok=True)
-        except OSError:
-            return False
-        return True
-
-    def delete_run(self, run_id: str) -> None:
+    def delete(self, run_id: str) -> None:
         """Delete a run's folder, all or nothing.
 
         The folder is renamed first, which fails cleanly while another program (a player) holds a
         file in it; the renamed folder is then emptied. What cannot be removed from it is left for
         the next start to sweep; the run is gone either way.
         """
-        with self._lock:
+        with self.lock:
             folder = self.run_dir(run_id)
             tombstone = self.root / f"{_TOMBSTONE}{run_id}-{uuid4().hex[:8]}"
             try:
@@ -227,9 +134,9 @@ class RunStore:
                 raise RunStoreError(msg) from error
             _remove_tree(tombstone)
 
-    def _sweep_deleted_runs(self) -> None:
+    def sweep_deleted(self) -> None:
         """Finish the deletions that a crash or a locked file interrupted (once per folder)."""
-        with self._lock:
+        with self.lock:
             if self.root in self._swept:
                 return
             self._swept.add(self.root)
@@ -237,24 +144,157 @@ class RunStore:
                 if path.name.startswith(_TOMBSTONE) and path.is_dir():
                     _remove_tree(path)
 
-    def _sweep_temps(self, run_dir: Path) -> None:
-        with self._lock:
+    def sweep(self, run_dir: Path) -> None:
+        """Remove what killed processes left of atomic writes in the run's folder (once)."""
+        with self.lock:
             if run_dir not in self._swept:
                 self._swept.add(run_dir)
                 sweep_stale_temps(run_dir)
 
-    def _write(self, run_id: str, name: str, text: str) -> None:
-        with self._lock:
+    def write(self, run_id: str, name: str, text: str) -> None:
+        with self.lock:
             run_dir = self.run_dir(run_id)
             if not run_dir.is_dir():
                 msg = f"Run {run_id} no longer exists (it was deleted); nothing was saved."
                 raise RunStoreError(msg)
-            self._sweep_temps(run_dir)
+            self.sweep(run_dir)
             write_text_atomic(run_dir / name, text)
 
-    def _read(self, run_id: str, name: str) -> str:
-        with self._lock:
+    def read(self, run_id: str, name: str) -> str:
+        with self.lock:
             return (self.run_dir(run_id) / name).read_text(encoding="utf-8-sig")
+
+
+class RunStore:
+    """The documents of each run: its recording, transcription status, transcript and notes.
+
+    The only writer of the metadata files. `folders` holds the run folders, `listing` lists the
+    runs, and `audio` holds their track files.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.folders = RunFolders(root)
+        self.listing = RunListing(self)
+        self.audio = AudioFiles(self)
+
+    def save_info(self, info: RunInfo) -> None:
+        self.folders.write(info.id, INFO_FILE, info.model_dump_json(indent=2))
+
+    def load_info(self, run_id: str) -> RunInfo:
+        info = RunInfo.model_validate_json(self.folders.read(run_id, INFO_FILE))
+        return info.model_copy(update={"id": run_id})
+
+    def save_status(self, run_id: str, status: JobStatus) -> None:
+        self.folders.write(run_id, STATUS_FILE, status.model_dump_json(indent=2))
+
+    def load_status(self, run_id: str) -> JobStatus | None:
+        if not (self.folders.run_dir(run_id) / STATUS_FILE).exists():
+            return None
+        return _parse_status(self.folders.read(run_id, STATUS_FILE))
+
+    def save_transcript(self, run_id: str, transcript: Transcript) -> None:
+        with self.folders.lock:
+            self.folders.write(run_id, TRANSCRIPT_JSON, transcript.model_dump_json(indent=2))
+            self.folders.write(run_id, TRANSCRIPT_TXT, format_transcript(transcript))
+
+    def has_transcript(self, run_id: str) -> bool:
+        return (self.folders.run_dir(run_id) / TRANSCRIPT_JSON).exists()
+
+    def load_transcript(self, run_id: str) -> Transcript | None:
+        if not self.has_transcript(run_id):
+            return None
+        return Transcript.model_validate_json(self.folders.read(run_id, TRANSCRIPT_JSON))
+
+    def save_notes(self, run_id: str, notes: RunNotes) -> None:
+        self.folders.write(run_id, NOTES_FILE, notes.model_dump_json(indent=2))
+
+    def load_notes(self, run_id: str) -> RunNotes:
+        if not (self.folders.run_dir(run_id) / NOTES_FILE).exists():
+            return RunNotes()
+        return RunNotes.model_validate_json(self.folders.read(run_id, NOTES_FILE))
+
+
+class RunListing:
+    """The runs as the window lists them, newest first, each with what can be read of it."""
+
+    def __init__(self, store: RunStore) -> None:
+        self._store = store
+
+    def runs(self) -> list[RunEntry]:
+        folders = self._store.folders
+        if not folders.root.is_dir():
+            return []
+        folders.sweep_deleted()
+        entries = [
+            self._entry(path.name)
+            for path in folders.root.iterdir()
+            if path.is_dir() and _RUN_ID.fullmatch(path.name) and (path / INFO_FILE).exists()
+        ]
+        return sorted(entries, key=_sort_key, reverse=True)
+
+    def entry(self, run_id: str) -> RunEntry | None:
+        """One run as `runs` lists it; None once it is gone."""
+        folders = self._store.folders
+        if not _RUN_ID.fullmatch(run_id) or not (folders.run_dir(run_id) / INFO_FILE).exists():
+            return None
+        return self._entry(run_id)
+
+    def _entry(self, run_id: str) -> RunEntry:
+        store = self._store
+        run_dir = store.folders.run_dir(run_id)
+        store.folders.sweep(run_dir)
+        try:
+            info = store.load_info(run_id)
+        except (OSError, UnicodeDecodeError, ValidationError) as error:
+            problem = f"{INFO_FILE} in {run_dir} cannot be read: {error}"
+            return RunEntry(run_id, None, problem)
+        transcribed = store.has_transcript(run_id)
+        try:
+            return RunEntry(run_id, info, notes=store.load_notes(run_id), transcribed=transcribed)
+        except (OSError, UnicodeDecodeError, ValidationError) as error:
+            problem = (
+                f"{NOTES_FILE} in {run_dir} cannot be read ({error}); "
+                "fix it to keep the title, summary and archiving, or delete it."
+            )
+            return RunEntry(run_id, info, problem, transcribed=transcribed)
+
+
+class AudioFiles:
+    """The track files of the runs: how much space they take, and deleting them."""
+
+    def __init__(self, store: RunStore) -> None:
+        self._store = store
+
+    def size(self, run_id: str) -> int:
+        """Disk space taken by the run's track files."""
+        store = self._store
+        with store.folders.lock:
+            info = store.load_info(run_id)
+            paths = [store.folders.run_dir(run_id) / t.file for t in info.tracks]
+            return sum(p.stat().st_size for p in paths if p.exists())
+
+    def delete(self, run_id: str) -> RunInfo:
+        """Delete a run's track files, keeping its metadata and transcript."""
+        store = self._store
+        with store.folders.lock:
+            info = store.load_info(run_id)
+            stuck = [t.file for t in info.tracks if not self._unlink(run_id, t.file)]
+            if stuck:
+                msg = (
+                    f"Could not delete {', '.join(stuck)} in {store.folders.run_dir(run_id)}. "
+                    "Close whatever uses the file (a player?), then delete the audio again."
+                )
+                raise RunStoreError(msg)
+            updated = info.model_copy(update={"audio_deleted": True})
+            store.save_info(updated)
+            return updated
+
+    def _unlink(self, run_id: str, name: str) -> bool:
+        try:
+            (self._store.folders.run_dir(run_id) / name).unlink(missing_ok=True)
+        except OSError:
+            return False
+        return True
 
 
 def _remove_tree(folder: Path) -> None:

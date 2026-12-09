@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner
 from fakes import WAIT_S, wait_until
+from jobs_harness import wait_idle
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -19,7 +21,7 @@ OPTIONS = TranscriptionOptions()
 
 
 def _run(store: RunStore) -> str:
-    run_id, _ = store.create_run_dir(NOW)
+    run_id, _ = store.folders.create(NOW)
     track = TrackInfo(
         file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000
     )
@@ -39,7 +41,9 @@ def _running(tmp_path: Path) -> tuple[JobManager, RunStore, str, ScriptedJob]:
     manager.start()
     job = ScriptedJob()
     manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
-    wait_until(lambda: (s := manager.status(run_id)) is not None and s.state is JobState.RUNNING)
+    wait_until(
+        lambda: (s := manager.watch.status(run_id)) is not None and s.state is JobState.RUNNING
+    )
     return manager, store, run_id, job
 
 
@@ -48,7 +52,7 @@ def test_statuses_cannot_be_reloaded_while_a_job_is_running(tmp_path: Path) -> N
     try:
         with pytest.raises(InvalidTransitionError, match="Wait for the running transcriptions"):
             manager.load_existing()
-        status = manager.status(run_id)
+        status = manager.watch.status(run_id)
     finally:
         manager.cancel(run_id)
         manager.shutdown()
@@ -64,16 +68,16 @@ def test_runs_that_were_never_transcribed_have_no_status(tmp_path: Path) -> None
 
     manager.load_existing()
 
-    assert manager.statuses() == {}
+    assert manager.watch.statuses() == {}
 
 
 def test_waiting_for_a_running_job_gives_up_at_the_timeout(tmp_path: Path) -> None:
     manager, _, run_id, _ = _running(tmp_path)
     try:
-        finished = manager.wait_finished(run_id, timeout=0.05)
-        idle = manager.wait_idle(timeout=0.05)
+        finished = manager.watch.wait_finished(run_id, timeout=0.05)
+        idle = wait_idle(manager, timeout=0.05)
         manager.cancel(run_id)
-        finished_after_cancel = manager.wait_finished(run_id, timeout=WAIT_S)
+        finished_after_cancel = manager.watch.wait_finished(run_id, timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -89,12 +93,12 @@ def test_a_running_job_cannot_be_forgotten_but_a_finished_one_can(tmp_path: Path
         ):
             manager.forget(run_id)
         manager.cancel(run_id)
-        assert manager.wait_idle(timeout=WAIT_S)
+        assert wait_idle(manager, timeout=WAIT_S)
         manager.forget(run_id)
     finally:
         manager.shutdown()
 
-    assert manager.status(run_id) is None
+    assert manager.watch.status(run_id) is None
 
 
 class _CountingStore(RunStore):
@@ -104,6 +108,7 @@ class _CountingStore(RunStore):
         super().__init__(root)
         self.saved_progress: list[float] = []
 
+    @override
     def save_status(self, run_id: str, status: JobStatus) -> None:
         self.saved_progress.append(status.progress)
         super().save_status(run_id, status)
@@ -121,11 +126,11 @@ def test_progress_is_saved_at_most_once_a_second(tmp_path: Path) -> None:
     ]
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
-        assert manager.wait_idle(timeout=WAIT_S)
+        assert wait_idle(manager, timeout=WAIT_S)
     finally:
         manager.shutdown()
 
-    status = manager.status(run_id)
+    status = manager.watch.status(run_id)
     assert status is not None
     assert status.state is JobState.DONE
     # queued, running, one progress snapshot (the second came within a second), done
@@ -138,7 +143,7 @@ def test_shutting_down_a_manager_that_never_started_does_nothing(tmp_path: Path)
 
     manager.shutdown()
 
-    assert not manager.busy
+    assert not manager.watch.busy
 
 
 def test_cancelling_an_unknown_or_finished_run_changes_nothing(tmp_path: Path) -> None:
@@ -152,4 +157,4 @@ def test_cancelling_an_unknown_or_finished_run_changes_nothing(tmp_path: Path) -
     manager.cancel("2026-01-01_00-00-00")
     manager.cancel(run_id)
 
-    assert manager.statuses() == {run_id: finished}
+    assert manager.watch.statuses() == {run_id: finished}

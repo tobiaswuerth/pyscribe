@@ -1,5 +1,6 @@
 import pytest
-from fake_audio_libs import FakeCatapWorld, FakeSoundDeviceWorld, build_backend, sd_device
+from fake_audio_libs import FakeCatapWorld, FakeSoundDeviceWorld, build_backend
+from fake_portaudio import sd_device
 
 from pyscribe.domain.devices import DeviceKind
 

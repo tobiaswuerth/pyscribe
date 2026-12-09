@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import override
 
 import pytest
 from fake_core import PlayingRunner, started_manager, stored_run
@@ -42,8 +43,8 @@ def _transcribe(manager: JobManager, run_id: str, *events: EngineEvent) -> JobSt
         return list(events)
 
     manager.enqueue(run_id, TranscriptionOptions(), PlayingRunner(play))
-    assert manager.wait_finished(run_id, WAIT_S)
-    status = manager.status(run_id)
+    assert manager.watch.wait_finished(run_id, WAIT_S)
+    status = manager.watch.status(run_id)
     assert status is not None
     return status
 
@@ -92,6 +93,7 @@ class _CountingStore(RunStore):
         super().__init__(root)
         self.transcripts_read = 0
 
+    @override
     def load_transcript(self, run_id: str) -> Transcript | None:
         self.transcripts_read += 1
         return super().load_transcript(run_id)
@@ -121,7 +123,7 @@ def test_a_run_that_was_never_transcribed_has_no_counts(tmp_path: Path) -> None:
 
     manager.load_existing()
 
-    status = manager.status(run_id)
+    status = manager.watch.status(run_id)
     assert status is not None
     assert status.counts is None
 
@@ -130,12 +132,12 @@ def test_a_transcript_that_cannot_be_read_leaves_the_counts_unknown(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     store, run_id = _done_before_counts(tmp_path)
-    (store.run_dir(run_id) / TRANSCRIPT_JSON).write_text("{broken", encoding="utf-8")
+    (store.folders.run_dir(run_id) / TRANSCRIPT_JSON).write_text("{broken", encoding="utf-8")
     manager = JobManager(store, now=lambda: NOW)
 
     manager.load_existing()
 
-    status = manager.status(run_id)
+    status = manager.watch.status(run_id)
     assert status is not None
     assert (status.state, status.counts) == (JobState.DONE, None)
     assert TRANSCRIPT_JSON in caplog.text

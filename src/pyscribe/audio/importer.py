@@ -34,7 +34,7 @@ def import_audio(store: RunStore, source: Path, created: datetime) -> RunInfo:
     if duration <= 0:
         msg = f"{source.name} contains no audio."
         raise AudioDecodeError(msg)
-    run_id, path = store.create_run_dir(created)
+    run_id, path = store.folders.create(created)
     file = "01-audio.flac" if video else f"01-audio{source.suffix.lower()}"
     try:
         staging = path / f".{file}.partial"
@@ -83,11 +83,11 @@ def _has_picture(path: Path) -> bool:
 def recover_interrupted(store: RunStore) -> list[str]:
     """Mark runs a crash left "recording" as interrupted, with the duration actually written."""
     recovered = []
-    for entry in store.list_runs():
+    for entry in store.listing.runs():
         info = entry.info
         if info is None or info.state is not RecordingState.RECORDING:
             continue
-        run_dir = store.run_dir(info.id)
+        run_dir = store.folders.run_dir(info.id)
         durations = [
             _playable_seconds(run_dir / t.file) for t in info.tracks if (run_dir / t.file).exists()
         ]

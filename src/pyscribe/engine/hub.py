@@ -22,6 +22,20 @@ SIGNUP_URL = "https://huggingface.co/join"
 UNAUTHORIZED = 401
 
 
+HUB_ERRORS: tuple[type[Exception], ...] = (HfHubHTTPError,)
+"""What a failed request to the Hugging Face Hub raises, for code that only catches it."""
+
+
+def http_status(error: Exception) -> int | None:
+    """Return the HTTP status of a failed Hub request; None for any other error."""
+    return error.response.status_code if isinstance(error, HfHubHTTPError) else None
+
+
+def stored_token() -> str | None:
+    """Return the token Hugging Face's own tools use (`hf auth login`, HF_TOKEN), if any."""
+    return huggingface_hub.get_token()
+
+
 class Access(StrEnum):
     GRANTED = "granted"
     TERMS_NOT_ACCEPTED = "terms-not-accepted"

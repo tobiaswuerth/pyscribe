@@ -107,7 +107,9 @@ def _rig(
 
 
 def _audio(rig: Rig, run_id: str, info: RunInfo, index: int) -> npt.NDArray[np.float32]:
-    data, rate = sf.read(rig.store.run_dir(run_id) / info.tracks[index].file, dtype="float32")
+    data, rate = sf.read(
+        rig.store.folders.run_dir(run_id) / info.tracks[index].file, dtype="float32"
+    )
     assert rate == RATE
     return np.asarray(data, dtype=np.float32)
 

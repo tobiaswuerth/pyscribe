@@ -27,7 +27,7 @@ async def _ask_path(title: str, initial: str) -> Path | None:
         )
         field.on("keydown.enter", lambda: dialog.submit(field.value))
         with ui.row().classes("justify-end w-full"):
-            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat no-caps")
+            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("outline no-caps")
             ui.button("OK", on_click=lambda: dialog.submit(field.value)).props("no-caps").mark(
                 "path-ok"
             )

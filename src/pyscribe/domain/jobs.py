@@ -2,7 +2,6 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
 
 from pydantic import BaseModel
 
@@ -71,7 +70,7 @@ def transition(
     if target not in _ALLOWED[status.state]:
         msg = f"A {status.state} job cannot become {target}."
         raise InvalidTransitionError(msg)
-    update: dict[str, Any] = {"state": target, "error": error}
+    update: dict[str, object] = {"state": target, "error": error}
     if target is JobState.QUEUED:
         update |= {"stage": "", "progress": 0.0, "started_at": None, "finished_at": None}
     elif target is JobState.RUNNING:

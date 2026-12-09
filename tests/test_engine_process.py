@@ -205,7 +205,16 @@ def test_engine_exits_with_status_1_once_its_parent_is_gone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class Parent:
-        def join(self) -> None:
+        """The app process, which ends while the engine waits for it."""
+
+        alive = True
+
+        def is_alive(self) -> bool:
+            return self.alive
+
+        def join(self, timeout: float) -> None:
+            assert timeout > 0
+            self.alive = False
             exits.append("parent gone")
 
     exits: list[str] = []

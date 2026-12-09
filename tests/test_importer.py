@@ -20,7 +20,7 @@ RATE = 16_000
 
 def _crashed_run(store: RunStore, files: dict[str, bytes | None]) -> str:
     """Make a run that a crash left "recording"; a file given as None gets 1.5 s of FLAC audio."""
-    run_id, path = store.create_run_dir(NOW)
+    run_id, path = store.folders.create(NOW)
     tracks = []
     for name, content in files.items():
         if content is None:
@@ -85,9 +85,9 @@ def test_an_imported_file_becomes_a_complete_run_with_a_copy_of_the_audio(tmp_pa
         "Talk.WAV",
         RATE,
     )
-    assert (store.run_dir(info.id) / track.file).read_bytes() == source.read_bytes()
+    assert (store.folders.run_dir(info.id) / track.file).read_bytes() == source.read_bytes()
     assert store.load_info(info.id) == info
-    assert sorted(p.name for p in store.run_dir(info.id).iterdir()) == [
+    assert sorted(p.name for p in store.folders.run_dir(info.id).iterdir()) == [
         "01-audio.wav",
         "recording.json",
     ]
@@ -142,12 +142,12 @@ def test_a_video_is_imported_as_its_sound_alone_with_the_duration_of_the_sound(
     (track,) = info.tracks
     assert info.duration_s == pytest.approx(2.0, abs=0.05)
     assert (track.file, track.sample_rate) == ("01-audio.flac", RATE)
-    stored = store.run_dir(info.id) / track.file
+    stored = store.folders.run_dir(info.id) / track.file
     assert stored.stat().st_size < source.stat().st_size  # the picture was not copied
     data, rate = sf.read(stored)
     assert rate == RATE
     assert len(data) / rate == pytest.approx(2.0, abs=0.05)
-    assert sorted(p.name for p in store.run_dir(info.id).iterdir()) == [
+    assert sorted(p.name for p in store.folders.run_dir(info.id).iterdir()) == [
         "01-audio.flac",
         "recording.json",
     ]
@@ -179,7 +179,7 @@ def test_a_song_with_cover_art_is_still_copied_as_it_is(tmp_path: Path) -> None:
 
     (track,) = info.tracks
     assert track.file == "01-audio.mp3"
-    assert (store.run_dir(info.id) / track.file).read_bytes() == source.read_bytes()
+    assert (store.folders.run_dir(info.id) / track.file).read_bytes() == source.read_bytes()
 
 
 def test_a_video_whose_audio_stream_holds_no_sound_is_refused(tmp_path: Path) -> None:
@@ -189,7 +189,7 @@ def test_a_video_whose_audio_stream_holds_no_sound_is_refused(tmp_path: Path) ->
     with pytest.raises(AudioDecodeError, match=r"silent\.mkv contains no audio\."):
         import_audio(store, source, NOW)
 
-    assert store.list_runs() == []
+    assert store.listing.runs() == []
 
 
 def test_a_file_that_is_not_audio_at_all_is_refused_and_creates_no_run(tmp_path: Path) -> None:
@@ -200,7 +200,7 @@ def test_a_file_that_is_not_audio_at_all_is_refused_and_creates_no_run(tmp_path:
     with pytest.raises(AudioDecodeError, match="Cannot read"):
         import_audio(store, source, NOW)
 
-    assert store.list_runs() == []
+    assert store.listing.runs() == []
 
 
 def test_a_file_without_audio_is_refused_and_creates_no_run(tmp_path: Path) -> None:
@@ -210,7 +210,7 @@ def test_a_file_without_audio_is_refused_and_creates_no_run(tmp_path: Path) -> N
     with pytest.raises(AudioDecodeError, match=r"empty\.wav contains no audio\."):
         import_audio(store, source, NOW)
 
-    assert store.list_runs() == []
+    assert store.listing.runs() == []
 
 
 def test_a_failed_copy_removes_the_half_made_run(
@@ -228,8 +228,8 @@ def test_a_failed_copy_removes_the_half_made_run(
     with pytest.raises(OSError, match="disk full"):
         import_audio(store, source, NOW)
 
-    assert store.list_runs() == []
-    assert list(store.root.iterdir()) == []
+    assert store.listing.runs() == []
+    assert list(store.folders.root.iterdir()) == []
 
 
 @pytest.mark.parametrize(
@@ -249,14 +249,14 @@ def test_an_import_that_fails_after_the_copy_leaves_no_run_folder_behind(
     with pytest.raises(type(crash)):
         import_audio(store, source, NOW)
 
-    assert store.list_runs() == []
-    assert list(store.root.iterdir()) == []  # neither the copy nor a .partial file is left
+    assert store.listing.runs() == []
+    assert list(store.folders.root.iterdir()) == []  # neither the copy nor a .partial file is left
 
 
 def test_recovery_leaves_finished_and_unreadable_runs_alone(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     imported = import_audio(store, _audio_file(tmp_path / "talk.wav", 1.0), NOW)
-    _, broken_dir = store.create_run_dir(NOW.replace(hour=9))
+    _, broken_dir = store.folders.create(NOW.replace(hour=9))
     (broken_dir / "recording.json").write_text("{not json", encoding="utf-8")
 
     assert recover_interrupted(store) == []

@@ -1,0 +1,129 @@
+"""What earlier releases stored is read by this one: the files they wrote, kept as fixtures.
+
+Each folder in tests/upgrades is named by the release that wrote it (see write_fixtures.py there).
+"""
+
+import importlib.util
+import re
+import shutil
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path, PureWindowsPath
+
+import pytest
+from repo_files import ROOT, read_pyproject, read_text
+
+import pyscribe
+from pyscribe.domain.jobs import JobState
+from pyscribe.domain.transcription import ComputeDevice
+from pyscribe.jobs.manager import JobManager
+from pyscribe.jobs.protocol import Manifest
+from pyscribe.storage.runs import RunStore
+from pyscribe.storage.settings import SettingsStore
+
+UPGRADES = ROOT / "tests" / "upgrades"
+RELEASES = sorted(p.name for p in UPGRADES.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+", p.name))
+RUN_ID = "2026-11-26_09-30-00"
+
+
+def test_the_release_before_this_one_left_fixtures_for_it() -> None:
+    """From the second release on, each release's stored files are read by the next one."""
+    changelog = read_text("CHANGELOG.md")
+    dated = re.findall(r"^## (\d+\.\d+\.\d+) - \d{4}-\d{2}-\d{2}$", changelog, re.MULTILINE)
+    current = read_pyproject()["project"]["version"]
+
+    previous = next(version for version in dated if version != current)
+    assert previous in RELEASES, f"run tests/upgrades/write_fixtures.py with {previous} installed"
+
+
+@pytest.mark.parametrize("release", RELEASES)
+def test_a_recording_of_an_earlier_release_is_listed_with_everything_it_had(
+    release: str, tmp_path: Path
+) -> None:
+    shutil.copytree(UPGRADES / release / "runs", tmp_path / "runs")
+    store = RunStore(tmp_path / "runs")
+
+    [entry] = store.listing.runs()
+    assert (entry.id, entry.problem, entry.transcribed) == (RUN_ID, None, True)
+    assert entry.info is not None
+    assert [t.device_name for t in entry.info.tracks] == ["Example Headset"]
+    assert (entry.notes.title, entry.notes.archived) == ("Kick-off", True)
+    assert entry.notes.summary is not None
+    assert entry.notes.summary.markdown == "## Summary\n\nA greeting."
+    transcript = store.load_transcript(RUN_ID)
+    assert transcript is not None
+    assert [u.text for u in transcript.utterances] == ["Grüezi mitenand.", "Hello, everyone."]
+
+
+@pytest.mark.parametrize("release", RELEASES)
+def test_the_transcription_status_of_an_earlier_release_survives_a_start(
+    release: str, tmp_path: Path
+) -> None:
+    shutil.copytree(UPGRADES / release / "runs", tmp_path / "runs")
+    manager = JobManager(RunStore(tmp_path / "runs"), now=lambda: datetime.now(UTC))
+
+    manager.load_existing()
+
+    status = manager.watch.status(RUN_ID)
+    assert status is not None
+    assert (status.state, status.model) == (JobState.DONE, "german-turbo")
+    assert status.counts is not None
+    assert (status.counts.words, status.counts.speakers) == (5, 2)
+
+
+@pytest.mark.parametrize("release", RELEASES)
+def test_the_settings_of_an_earlier_release_are_kept(release: str, tmp_path: Path) -> None:
+    shutil.copy2(UPGRADES / release / "settings.json", tmp_path / "settings.json")
+
+    settings = SettingsStore(tmp_path / "settings.json").load()
+
+    transcription = settings.transcription
+    assert (transcription.backend, transcription.remote_url) == (
+        "remote",
+        "http://gpu-box.example:41738",
+    )
+    assert (transcription.options.model, transcription.options.device) == (
+        "german-turbo",
+        ComputeDevice.CPU,
+    )
+    assert transcription.auto_transcribe is False
+    assert settings.selected_devices == ("input:Example Headset",)
+    assert settings.summary_model == "sonnet"
+    # The fixtures are written on Windows; Linux and macOS keep its backslashes in the path.
+    assert PureWindowsPath(str(settings.notes_dir)) == PureWindowsPath("/srv/vault")
+
+
+@pytest.mark.parametrize("release", RELEASES)
+def test_a_worker_reads_what_an_earlier_release_uploads(release: str) -> None:
+    manifest = Manifest.model_validate_json(
+        read_text("tests", "upgrades", release, "manifest.json")
+    )
+
+    assert manifest.tracks == ("01-mic.flac",)
+    assert manifest.options.language == "de"
+
+
+def _fixture_writer() -> Callable[[Path], Path]:
+    """Load tests/upgrades/write_fixtures.py, as it runs with a release installed."""
+    spec = importlib.util.spec_from_file_location("write_fixtures", UPGRADES / "write_fixtures.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    main: Callable[[Path], Path] = module.main
+    return main
+
+
+def test_this_release_leaves_its_successor_the_settings_it_added(tmp_path: Path) -> None:
+    written = _fixture_writer()(tmp_path)
+
+    settings = SettingsStore(written / "settings.json").load()
+
+    assert written == tmp_path / pyscribe.__version__
+    assert settings.notes_dirs == (Path("/srv/vault"), Path("/srv/vault-2"))
+    assert settings.notes_dir == Path("/srv/vault")  # where 2.2 looks: the latest
+    assert (settings.summary_tool, settings.summary_tool_models, settings.summary_command) == (
+        "pi",
+        {"pi": "anthropic/sonnet"},
+        "my-summarizer --fast",
+    )

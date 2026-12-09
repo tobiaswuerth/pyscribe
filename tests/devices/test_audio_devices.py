@@ -72,7 +72,7 @@ def test_a_tone_played_into_the_device_is_recorded(device_id: str, tmp_path: Pat
     finally:
         info = recorder.stop()
 
-    data, rate = sf.read(store.run_dir(run_id) / info.tracks[0].file, dtype="float32")
+    data, rate = sf.read(store.folders.run_dir(run_id) / info.tracks[0].file, dtype="float32")
     audio = np.asarray(data, dtype=np.float32)
     assert float(np.sqrt(np.mean(audio**2))) > 0.01, "silence: the device delivered no audio"
     assert abs(_dominant_hz(audio, rate) - TONE_HZ) < 5

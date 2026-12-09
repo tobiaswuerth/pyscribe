@@ -61,30 +61,30 @@ def test_only_temp_files_of_this_store_are_swept(tmp_path: Path) -> None:
 
 def test_folders_lists_run_folders_only(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    run_id, _ = store.create_run_dir(CREATED)
+    run_id, _ = store.folders.create(CREATED)
     (tmp_path / "notes").mkdir()
     (tmp_path / ".deleting-gone").mkdir()
     (tmp_path / "2026-11-26_09-30-01").write_text("a file, not a run", encoding="utf-8")
 
-    assert store.folders() == [run_id]
+    assert store.folders.ids() == [run_id]
 
 
 def test_deleted_runs_are_swept_once_per_store_and_folder(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    store.list_runs()
+    store.listing.runs()
     late = tmp_path / ".deleting-late"
     late.mkdir()
 
-    store.list_runs()
+    store.listing.runs()
 
     assert late.exists()  # the sweep is for what an earlier process left
-    RunStore(tmp_path).list_runs()
+    RunStore(tmp_path).listing.runs()
     assert not late.exists()
 
 
 def test_temp_files_of_a_run_are_swept_once_per_store(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    run_id, folder = store.create_run_dir(CREATED)
+    run_id, folder = store.folders.create(CREATED)
     store.save_notes(run_id, store.load_notes(run_id))
     late = folder / STALE_TEMP
     late.write_text("{", encoding="utf-8")

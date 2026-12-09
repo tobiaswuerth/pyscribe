@@ -195,5 +195,5 @@ def test_deleting_a_job_whose_files_are_in_use_asks_the_client_to_retry_and_keep
     assert "in use" in early.json()["detail"]
     assert "retry" in early.json()["detail"]
     assert late.status_code == 204
-    assert not store.run_dir(run).exists()
-    assert manager.status(run) is None
+    assert not store.folders.run_dir(run).exists()
+    assert manager.watch.status(run) is None

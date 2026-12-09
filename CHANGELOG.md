@@ -1,5 +1,100 @@
 # Changelog
 
+## 2.3.0 - unreleased
+
+### Search
+
+- The search finds recordings by every word they hold: the title, the date, the devices, the
+  summary and the transcript, whatever their case and accents ("muller" finds "Müller"). Each
+  word must be found; a word finds the words it is part of, so a word being typed finds already.
+  A typo is forgiven in words of five letters and more, two from nine; numbers match whole
+  numbers (but the last one, as it is typed) and are never taken for others. Accents written
+  apart from their letters, as macOS stores them, are found like the others, and a word keeps its
+  marks (the vowel signs of Hindi) instead of being cut at each one.
+- The best hits come first: exact before misspelled, then found in the title before the date and
+  the devices, the summary and the transcript; equal ones stay newest first. A recording found
+  in its summary or transcript shows the line it was found in, the words found in bold.
+- Transcripts are read for the search the first time it needs them and again once they change,
+  off the window's thread: a few hundred long ones take a few seconds once, a search after that
+  a few hundredths of a second.
+
+### Recording
+
+- While it records, the recording shows a lane per device with what it recorded, as a sound
+  editor draws it: the loudest moments of each tenth of a second on a decibel scale, the first
+  minute filling the lane and a longer recording drawn whole. A device that records nothing shows
+  a flat lane at a glance; a paused recording's lanes stand still.
+
+### Summaries
+
+- Summaries can be written by Codex, Pi or OpenClaw instead of Claude Code (settings, Summarize
+  with), with a model of the tool's own naming or its default, or by a command of your own that
+  reads the instructions and the transcript on standard input and answers in Markdown (the title
+  first, as a `# ` heading) or as JSON. Older settings keep Claude Code.
+- Each tool runs without tools, in an empty folder, and gets the transcript on standard input
+  only: Codex in its read-only sandbox with its shell, web search, plugins and every other tool
+  that Codex 0.162 lists switched off; Pi with every tool, extension, skill and context file off;
+  OpenClaw with every tool denied and no skills or workspace files. A model name of other
+  characters than letters, digits and `. : / @ + -` is refused, as a shell could act on them.
+- Your own command is split into its program and arguments as its system splits a command line:
+  on Windows by the rules programs use (quotes group words, `\"` is a quote; no shell reads it
+  unless it is a batch file), elsewhere as a POSIX shell would. A command with an unclosed quote
+  or a control character is refused in the settings.
+- A summary says what wrote it ("Summary by Pi (sonnet)"), and so does the Summarize button.
+- Claude Code gets its instructions on standard input too, with the transcript, instead of on its
+  command line.
+- A summarizer ends with everything it started: on Windows it runs in a job object, which also
+  ends its processes if PyScribe itself ends, elsewhere in a process group of its own. A process
+  it leaves running (an update check) no longer holds up the summary or the empty folder it ran
+  in. Its output is capped at 16 MB, and an answer that is no UTF-8 or nests deeper than Python
+  can read is reported as such instead of crashing the summary.
+
+### Notes
+
+- Notes can go to several folders: the arrow beside **Copy Markdown** offers each folder a note
+  was saved in, the latest first, and **Other folder...** saves in a new one and lists it. The
+  settings list the folders (up to eight), add one, and take one off the list, which leaves its
+  notes where they are. The notes folder of 2.2 is the first on the list; 2.2 still finds the
+  latest one where it looks for its folder.
+
+### Window
+
+- Buttons with a text have a border or, for the main action, a fill; the icon buttons in the panes
+  (reload, add a file, copy the summary, look for devices) have a border too. A test fails on a
+  text button without either.
+- The reload button above the recordings spins while the folder is read, which takes a moment
+  for a big folder or one on a network drive.
+
+### Project
+
+- Modules hold at most 400 lines and classes at most 10 methods, and a check enforces both
+  (`python -m tools limits`). The window is split into a controller package without any UI
+  toolkit (`pyscribe.ui.control`) and NiceGUI views (`pyscribe.ui.view`); the recorder, the job
+  queue, the remote client, the worker and the run store are split by responsibility, and so are
+  the long test files. Nothing a user sees changed with it.
+- The gate checks more: cognitive complexity of at most 15 (complexipy), no import cycles at any
+  level of the package, each contained library (PyTorch, the Whisper, pyannote, onnx-asr and
+  Hugging Face libraries, the audio and web server libraries) imported by its one owning module,
+  a domain layer that does no I/O, dead code in the code beside the tests on its own, every wait
+  given a timeout, imports of the tests and tools declared in a dependency group, no TODO
+  comments, strict pytest options (`strict = true`), and credentials in what a commit stages and
+  in every commit (gitleaks).
+- `nox -s mutants` runs mutation tests (mutmut) of the functions it is given, in WSL on Windows;
+  the tests of this release's changes were checked with it.
+- The tests fail when one opens a file outside its temporary folders and the repository, such as
+  a real recording or settings file elsewhere; property tests draw the same examples in every
+  gate run, and `nox -s properties` draws fresh ones before a release.
+- What PyScribe 2.2.0 stores is kept in `tests/upgrades` and read by the tests, so a release
+  reads what the one before it wrote.
+- CI runs every session of the gate, and the tests at the lowest versions, on Windows, macOS and
+  Linux, with the exact uv that builds the package (`uv_build` is pinned to it). A weekly job
+  looks up known advisories of the locked, the lowest and the newest versions (`nox -s audit`,
+  with `uv audit`); the floors of PyTorch (2.13), OpenTelemetry (1.45.2) and pytest (9.0.3) rose
+  past versions with advisories.
+- A status request to the remote worker that gets no answer within two minutes counts as an
+  outage, as an unreachable worker does, instead of waiting for good.
+- `AGENTS.md` records the gate and the decisions the rules leave open.
+
 ## 2.2.0 - 2026-12-07
 
 ### Recordings list

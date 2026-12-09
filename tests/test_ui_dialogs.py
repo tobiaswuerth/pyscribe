@@ -284,7 +284,7 @@ async def test_the_dialog_and_the_typed_path_survive_a_refresh_of_the_area_it_wa
         assert isinstance(field, ui.input)
         field.value = "typed path"
 
-        areas[0].refresh()  # e.g. a device came and went, and the page redrew the button's area
+        _ = areas[0].refresh()  # e.g. a device came and went, and the page redrew the button's area
         for _ in range(10):
             await asyncio.sleep(0)
 

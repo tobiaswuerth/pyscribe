@@ -1,6 +1,6 @@
 # Minimal stubs for the parts of sounddevice that PyScribe uses (the package ships no types).
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import TypedDict
 
 import numpy as np
 import numpy.typing as npt
@@ -8,7 +8,15 @@ import numpy.typing as npt
 class PortAudioError(Exception): ...
 class CallbackFlags: ...
 
-type _InputCallback = Callable[[npt.NDArray[np.float32], int, Any, CallbackFlags], None]
+class _DeviceInfo(TypedDict):
+    name: str
+    index: int
+    hostapi: int
+    max_input_channels: int
+    max_output_channels: int
+    default_samplerate: float
+
+type _InputCallback = Callable[[npt.NDArray[np.float32], int, object, CallbackFlags], None]
 
 class InputStream:
     def __init__(
@@ -26,7 +34,7 @@ class InputStream:
     def start(self) -> None: ...
     def close(self, *, ignore_errors: bool = True) -> None: ...
 
-def query_devices() -> Sequence[dict[str, Any]]: ...
+def query_devices() -> Sequence[_DeviceInfo]: ...
 def play(
     data: npt.NDArray[np.float32], samplerate: float | None = None, *, device: int, blocking: bool
 ) -> None: ...

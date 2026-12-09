@@ -2,8 +2,9 @@
 
 FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, overloaded, empty, crash, hang (no
 answer, for the timeout; it touches the file FAKE_CLAUDE_STARTED once it runs), raw (replies with
-the JSON text in FAKE_CLAUDE_JSON), string_title or list_summary. crash writes FAKE_CLAUDE_STDERR
-to stderr if set.
+the JSON text in FAKE_CLAUDE_JSON), string_title, list_summary or garbled (fails with bytes that are
+no UTF-8). crash writes FAKE_CLAUDE_STDERR to stderr if set. What it saw goes as JSON to the file
+FAKE_CLAUDE_SEEN, if set.
 """
 
 import json
@@ -19,7 +20,10 @@ seen = {
     "cwd_entries": [p.name for p in Path.cwd().iterdir()],
     "api_key_set": "ANTHROPIC_API_KEY" in os.environ,
     "first_line": transcript.splitlines()[0] if transcript else "",
+    "stdin": transcript,
 }
+if "FAKE_CLAUDE_SEEN" in os.environ:
+    Path(os.environ["FAKE_CLAUDE_SEEN"]).write_text(json.dumps(seen), encoding="utf-8")
 if mode == "crash":
     sys.stderr.write(os.environ.get("FAKE_CLAUDE_STDERR", "claude: fatal error\n"))
     sys.exit(3)
@@ -28,6 +32,10 @@ if mode == "hang":
         Path(os.environ["FAKE_CLAUDE_STARTED"]).touch()
     time.sleep(8)
     sys.exit(0)
+if mode == "garbled":
+    sys.stdout.buffer.write(b"\xff not JSON")
+    sys.stderr.buffer.write(b"claude: fatal \xff\n")
+    sys.exit(1)
 if mode == "raw":
     sys.stdout.write(os.environ["FAKE_CLAUDE_JSON"])
     sys.exit(0)

@@ -11,6 +11,7 @@ from fake_core import ScriptedJob, ScriptedRunner
 from fakes import WAIT_S, wait_until
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from jobs_harness import wait_idle
 
 from pyscribe import __version__
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -58,7 +59,7 @@ def _stored_run(store: RunStore) -> str:
     track = TrackInfo(
         file="01-mic.flac", label="Mic", kind=TrackKind.FILE, device_name="", sample_rate=0
     )
-    run_id, _ = store.create_run_dir(NOW)
+    run_id, _ = store.folders.create(NOW)
     store.save_info(
         RunInfo(
             id=run_id,
@@ -73,7 +74,7 @@ def _stored_run(store: RunStore) -> str:
 
 
 def _running(manager: JobManager, run_id: str) -> bool:
-    status = manager.status(run_id)
+    status = manager.watch.status(run_id)
     return status is not None and status.state is JobState.RUNNING
 
 
@@ -91,8 +92,8 @@ def test_uploads_that_do_not_match_the_manifest_are_refused_and_nothing_is_store
 
     assert response.status_code == 422
     assert response.json()["detail"] == "Uploaded files must match manifest tracks."
-    assert manager.statuses() == {}
-    assert not store.root.exists()
+    assert manager.watch.statuses() == {}
+    assert not store.folders.root.exists()
 
 
 @pytest.mark.parametrize(
@@ -149,7 +150,7 @@ def test_deleting_a_job_that_is_slow_to_stop_asks_the_client_to_retry(
 
         early = client.delete(f"/v1/jobs/{run_id}", headers=HEADERS)
         stopped.set()
-        assert manager.wait_idle(timeout=WAIT_S)
+        assert wait_idle(manager, timeout=WAIT_S)
         late = client.delete(f"/v1/jobs/{run_id}", headers=HEADERS)
     finally:
         stopped.set()
@@ -158,8 +159,8 @@ def test_deleting_a_job_that_is_slow_to_stop_asks_the_client_to_retry(
     assert early.status_code == 409
     assert early.json()["detail"] == "The job is still stopping; retry."
     assert late.status_code == 204
-    assert not store.run_dir(run_id).exists()
-    assert manager.status(run_id) is None
+    assert not store.folders.run_dir(run_id).exists()
+    assert manager.watch.status(run_id) is None
 
 
 def test_recent_and_unfinished_jobs_survive_the_purge_of_the_next_upload(tmp_path: Path) -> None:
@@ -172,13 +173,13 @@ def test_recent_and_unfinished_jobs_survive_the_purge_of_the_next_upload(tmp_pat
         manager.cancel(queued)  # finished just now: well inside the retention time
         third = _upload(client)
 
-        statuses = manager.statuses()
+        statuses = manager.watch.statuses()
     finally:
         stopped.set()
         manager.shutdown()
 
     assert set(statuses) == {running, queued, third}
-    assert all(store.run_dir(r).is_dir() for r in statuses)
+    assert all(store.folders.run_dir(r).is_dir() for r in statuses)
 
 
 def test_a_worker_without_a_token_is_refused(tmp_path: Path) -> None:

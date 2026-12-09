@@ -230,7 +230,7 @@ async def test_a_search_that_leaves_one_of_several_selected_shows_it(env: Env) -
     await _reload(env)
     await _click(env, older, CTRL)
 
-    env.page.search("Budget")
+    await env.page.listing.search("Budget")
     await settle()
 
     assert not has_marker(env.user, "bulk")
@@ -262,7 +262,7 @@ async def test_a_reload_keeps_several_selected_that_are_still_listed(env: Env) -
     await _click(env, older, CTRL)
     await _click(env, oldest, CTRL)
 
-    env.store.delete_run(newest)
+    env.store.folders.delete(newest)
     await _reload(env)
 
     assert _marked(env, older, oldest) == [older, oldest]
@@ -273,7 +273,7 @@ async def test_a_reload_that_leaves_one_of_several_selected_shows_it(env: Env) -
     newest, older, oldest = await _three(env)
     await _click(env, older, CTRL)
 
-    env.store.delete_run(newest)
+    env.store.folders.delete(newest)
     await _reload(env)
 
     assert _shown(env, older, oldest) == [older]
@@ -283,8 +283,8 @@ async def test_a_reload_that_leaves_none_of_several_selected_shows_the_next(env:
     newest, older, oldest = await _three(env)
     await _click(env, older, CTRL)
 
-    env.store.delete_run(newest)
-    env.store.delete_run(older)
+    env.store.folders.delete(newest)
+    env.store.folders.delete(older)
     await _reload(env)
 
     assert _shown(env, oldest) == [oldest]
@@ -295,7 +295,7 @@ async def test_a_reload_with_nothing_left_shows_the_welcome(env: Env) -> None:
     await _click(env, ids[1], CTRL)
 
     for run_id in ids:
-        env.store.delete_run(run_id)
+        env.store.folders.delete(run_id)
     await _reload(env)
 
     await env.user.should_see("Ready to record")

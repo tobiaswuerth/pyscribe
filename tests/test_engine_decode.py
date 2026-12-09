@@ -1,0 +1,94 @@
+"""Decoding tracks, joining sub-word tokens and mixing tracks down."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from engine_pipeline_helpers import write_tone
+from hypothesis import given
+from hypothesis import strategies as st
+from hypothesis.extra.numpy import arrays
+
+from pyscribe.engine.audio_io import SAMPLE_RATE, Audio, AudioDecodeError, decode_mono_16k, mix_down
+from pyscribe.engine.tokens import words_from_tokens
+
+
+def test_decode_resamples_and_downmixes(tmp_path: Path) -> None:
+    path = tmp_path / "Aufnahme ü.flac"
+    write_tone(path, 2.0)
+
+    audio = decode_mono_16k(path)
+
+    assert audio.dtype == np.float32
+    assert abs(len(audio) - 2 * SAMPLE_RATE) <= 32
+    assert 0.1 < float(np.abs(audio).max()) < 0.3
+
+
+def test_decode_reads_a_flac_whose_writer_was_killed(tmp_path: Path) -> None:
+    path = tmp_path / "killed.flac"
+    write_tone(path, 3.0)
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) * 2 // 3])  # writer died: tail missing
+
+    audio = decode_mono_16k(path)
+
+    assert 1.0 * SAMPLE_RATE < len(audio) < 3.0 * SAMPLE_RATE
+
+
+def test_decode_rejects_non_audio(tmp_path: Path) -> None:
+    path = tmp_path / "notes.txt"
+    path.write_text("not audio", encoding="utf-8")
+
+    with pytest.raises(AudioDecodeError, match=r"notes\.txt"):
+        decode_mono_16k(path)
+
+
+def test_words_from_tokens_joins_subwords() -> None:
+    tokens = [" Die", " W", "iss", "ens", "chaft", ",", " ja"]
+    starts = [0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 1.0]
+
+    words = words_from_tokens(tokens, starts, segment_start=10.0, segment_end=11.5)
+
+    assert [(w.text, w.start, w.end) for w in words] == [
+        ("Die", 10.0, 10.2),
+        ("Wissenschaft,", 10.2, 11.0),
+        ("ja", 11.0, 11.5),
+    ]
+
+
+def test_words_from_tokens_drops_blank_words() -> None:
+    words = words_from_tokens([" ", " a"], [0.0, 0.5], segment_start=0.0, segment_end=1.0)
+
+    assert [(w.text, w.start, w.end) for w in words] == [("a", 0.5, 1.0)]
+
+
+def test_words_from_tokens_handles_empty_input() -> None:
+    assert words_from_tokens([], [], 0.0, 1.0) == []
+
+
+tracks_st = st.lists(
+    arrays(np.float32, st.integers(0, 50), elements=st.floats(-1, 1, allow_nan=False, width=32)),
+    max_size=5,
+)
+"""Up to five tracks of up to 50 samples; arrays() draws a track at once, not sample by sample."""
+
+
+@given(tracks_st)
+def test_mix_is_as_long_as_the_longest_track_and_never_clips(tracks: list[Audio]) -> None:
+    mixed = mix_down(iter(tracks))
+
+    assert len(mixed) == max((len(t) for t in tracks), default=0)
+    assert float(np.abs(mixed).max(initial=0.0)) <= 1.0 + 1e-6
+    assert mixed.dtype == np.float32
+
+
+@given(tracks_st.filter(lambda ts: len(ts) == 1))
+def test_mix_of_one_track_is_that_track(tracks: list[Audio]) -> None:
+    np.testing.assert_array_equal(mix_down(tracks), tracks[0])
+
+
+def test_mix_adds_quiet_tracks_without_scaling() -> None:
+    a = np.full(4, 0.25, dtype=np.float32)
+    b = np.full(2, 0.5, dtype=np.float32)
+
+    np.testing.assert_allclose(mix_down([a, b]), [0.75, 0.75, 0.25, 0.25])

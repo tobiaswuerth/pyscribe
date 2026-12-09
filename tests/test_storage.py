@@ -37,8 +37,8 @@ def test_atomic_write_replaces_content_and_leaves_no_temp_files(tmp_path: Path) 
 def test_new_run_dirs_are_unique_per_second(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
 
-    first, _ = store.create_run_dir(CREATED)
-    second, path = store.create_run_dir(CREATED)
+    first, _ = store.folders.create(CREATED)
+    second, path = store.folders.create(CREATED)
 
     assert first == "2026-11-26_09-30-00"
     assert second == "2026-11-26_09-30-00-2"
@@ -47,7 +47,7 @@ def test_new_run_dirs_are_unique_per_second(tmp_path: Path) -> None:
 
 def test_info_status_and_transcript_round_trip(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    run_id, _ = store.create_run_dir(CREATED)
+    run_id, _ = store.folders.create(CREATED)
     transcript = Transcript(
         utterances=(Utterance(start=1, end=2, speaker="Mic", text="Grüezi"),),
         model="m",
@@ -67,7 +67,7 @@ def test_info_status_and_transcript_round_trip(tmp_path: Path) -> None:
 
 def test_missing_status_and_transcript_are_none(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    run_id, _ = store.create_run_dir(CREATED)
+    run_id, _ = store.folders.create(CREATED)
 
     assert store.load_status(run_id) is None
     assert store.load_transcript(run_id) is None
@@ -75,8 +75,8 @@ def test_missing_status_and_transcript_are_none(tmp_path: Path) -> None:
 
 def test_list_runs_newest_first_and_reports_broken_metadata(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    old, _ = store.create_run_dir(CREATED)
-    new, _ = store.create_run_dir(CREATED.replace(hour=10))
+    old, _ = store.folders.create(CREATED)
+    new, _ = store.folders.create(CREATED.replace(hour=10))
     store.save_info(_info(old))
     store.save_info(_info(new))
     broken = tmp_path / "2026-12-01_11-00-00"  # days later: whatever the time zone of the test
@@ -84,7 +84,7 @@ def test_list_runs_newest_first_and_reports_broken_metadata(tmp_path: Path) -> N
     (broken / "recording.json").write_text("{not json", encoding="utf-8")
     (tmp_path / "unrelated-folder").mkdir()
 
-    runs = store.list_runs()
+    runs = store.listing.runs()
 
     assert [r.id for r in runs] == ["2026-12-01_11-00-00", new, old]
     assert runs[0].info is None
@@ -98,25 +98,25 @@ def test_run_with_a_mangled_info_file_is_listed_with_its_problem(tmp_path: Path)
     broken.mkdir()
     (broken / "recording.json").write_bytes(b'{"id": "\xff\xfe"}')  # not UTF-8
 
-    [run] = store.list_runs()
+    [run] = store.listing.runs()
 
     assert run.info is None
     assert run.problem is not None
 
 
 def test_list_runs_of_missing_root_is_empty(tmp_path: Path) -> None:
-    assert RunStore(tmp_path / "does-not-exist").list_runs() == []
+    assert RunStore(tmp_path / "does-not-exist").listing.runs() == []
 
 
 @pytest.mark.parametrize("bad", ["..", "../x", "a/b", "", "C:\\x"])
 def test_run_ids_cannot_escape_the_root(tmp_path: Path, bad: str) -> None:
     with pytest.raises(RunStoreError, match="run id"):
-        RunStore(tmp_path).run_dir(bad)
+        RunStore(tmp_path).folders.run_dir(bad)
 
 
 def test_concurrent_status_writes_do_not_corrupt(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    run_id, _ = store.create_run_dir(CREATED)
+    run_id, _ = store.folders.create(CREATED)
 
     def writer(stage: str) -> None:
         for i in range(50):
@@ -165,7 +165,7 @@ def test_settings_saved_in_another_encoding_name_the_file_and_the_fix(tmp_path: 
 
 
 def _run_with_transcript(store: RunStore) -> str:
-    run_id, path = store.create_run_dir(CREATED)
+    run_id, path = store.folders.create(CREATED)
     store.save_info(_info(run_id))
     (path / "01-mic.flac").write_bytes(b"audio")
     utterance = Utterance(start=0, end=1, speaker="Speaker 1", text="Grüezi")
@@ -177,11 +177,11 @@ def test_deleting_the_audio_keeps_the_transcript(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     run_id = _run_with_transcript(store)
 
-    info = store.delete_audio(run_id)
+    info = store.audio.delete(run_id)
 
     assert info.audio_deleted
     assert store.load_info(run_id) == info
-    assert sorted(p.name for p in store.run_dir(run_id).iterdir()) == [
+    assert sorted(p.name for p in store.folders.run_dir(run_id).iterdir()) == [
         "recording.json",
         "transcript.json",
         "transcript.txt",
@@ -192,10 +192,10 @@ def test_deleting_a_run_removes_its_folder(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     run_id = _run_with_transcript(store)
 
-    store.delete_run(run_id)
+    store.folders.delete(run_id)
 
-    assert store.list_runs() == []
-    assert not store.run_dir(run_id).exists()
+    assert store.listing.runs() == []
+    assert not store.folders.run_dir(run_id).exists()
 
 
 def test_notes_round_trip_and_default_to_empty(tmp_path: Path) -> None:
@@ -210,16 +210,16 @@ def test_notes_round_trip_and_default_to_empty(tmp_path: Path) -> None:
     store.save_notes(run_id, notes)
 
     assert store.load_notes(run_id) == notes
-    [entry] = store.list_runs()
+    [entry] = store.listing.runs()
     assert entry.notes == notes
 
 
 def test_unreadable_notes_are_reported_and_the_run_still_listed(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     run_id = _run_with_transcript(store)
-    (store.run_dir(run_id) / "notes.json").write_text("{broken", encoding="utf-8")
+    (store.folders.run_dir(run_id) / "notes.json").write_text("{broken", encoding="utf-8")
 
-    [entry] = store.list_runs()
+    [entry] = store.listing.runs()
 
     assert entry.info == _info(run_id)
     assert entry.notes == RunNotes()
@@ -231,9 +231,9 @@ def test_audio_size_counts_the_track_files_that_exist(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     run_id = _run_with_transcript(store)  # one 5-byte track
 
-    assert store.audio_bytes(run_id) == 5
-    store.delete_audio(run_id)
-    assert store.audio_bytes(run_id) == 0
+    assert store.audio.size(run_id) == 5
+    store.audio.delete(run_id)
+    assert store.audio.size(run_id) == 0
     assert store.load_notes(run_id) == RunNotes()  # deleting audio keeps the notes
 
 
@@ -275,7 +275,7 @@ def test_run_folder_names_that_are_all_taken_report_that_no_folder_is_left(
     with pytest.raises(
         RunStoreError, match=r"Could not create a run folder for 2026-11-26_09-30-00"
     ):
-        store.create_run_dir(CREATED)
+        store.folders.create(CREATED)
 
     assert [p.name for p in created[:3]] == [
         "2026-11-26_09-30-00",
@@ -287,28 +287,28 @@ def test_run_folder_names_that_are_all_taken_report_that_no_folder_is_left(
 
 def test_one_run_is_read_by_its_id_and_is_none_once_gone(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    run_id, _ = store.create_run_dir(CREATED)
-    assert store.entry(run_id) is None  # its recording.json is not written yet
+    run_id, _ = store.folders.create(CREATED)
+    assert store.listing.entry(run_id) is None  # its recording.json is not written yet
 
     store.save_info(_info(run_id))
-    entry = store.entry(run_id)
+    entry = store.listing.entry(run_id)
     assert entry is not None
     assert entry.info == _info(run_id)
 
-    store.delete_run(run_id)
-    assert store.entry(run_id) is None
-    assert store.entry("../" + run_id) is None
+    store.folders.delete(run_id)
+    assert store.listing.entry(run_id) is None
+    assert store.listing.entry("../" + run_id) is None
 
 
 def test_notes_are_stored_with_their_format_version(tmp_path: Path) -> None:
     """Later versions read the version first, to upgrade older notes in place."""
     store = RunStore(tmp_path)
-    run_id, _ = store.create_run_dir(CREATED)
+    run_id, _ = store.folders.create(CREATED)
     store.save_info(_info(run_id))
 
     store.save_notes(run_id, RunNotes(title="Weekly sync"))
 
-    stored = json.loads((store.run_dir(run_id) / "notes.json").read_text(encoding="utf-8"))
+    stored = json.loads((store.folders.run_dir(run_id) / "notes.json").read_text(encoding="utf-8"))
     assert stored == {"version": 1, "title": "Weekly sync", "summary": None, "archived": False}
 
 
@@ -329,25 +329,25 @@ def test_runs_are_listed_by_when_they_began_not_by_their_folder_names(tmp_path: 
     The later run has the earlier name; the same happens when the computer travels west.
     """
     store = RunStore(tmp_path)
-    first, _ = store.create_run_dir(datetime(2026, 10, 25, 2, 30, tzinfo=UTC))
-    second, _ = store.create_run_dir(datetime(2026, 10, 25, 2, 15, tzinfo=UTC))
+    first, _ = store.folders.create(datetime(2026, 10, 25, 2, 30, tzinfo=UTC))
+    second, _ = store.folders.create(datetime(2026, 10, 25, 2, 15, tzinfo=UTC))
     began_first = datetime(2026, 10, 25, 0, 30, tzinfo=UTC)
     began_second = datetime(2026, 10, 25, 1, 15, tzinfo=UTC)
     store.save_info(_info(first).model_copy(update={"created": began_first}))
     store.save_info(_info(second).model_copy(update={"created": began_second}))
 
-    assert [r.id for r in store.list_runs()] == [second, first]
+    assert [r.id for r in store.listing.runs()] == [second, first]
 
 
 def test_runs_that_began_in_the_same_second_are_listed_in_the_order_they_were_made(
     tmp_path: Path,
 ) -> None:
     store = RunStore(tmp_path)
-    ids = [store.create_run_dir(CREATED)[0] for _ in range(3)]
+    ids = [store.folders.create(CREATED)[0] for _ in range(3)]
     for run_id in ids:
         store.save_info(_info(run_id))
 
-    assert [r.id for r in store.list_runs()] == ids[::-1]
+    assert [r.id for r in store.listing.runs()] == ids[::-1]
 
 
 @pytest.mark.parametrize(
