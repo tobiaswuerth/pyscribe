@@ -89,11 +89,14 @@ class FakeBackend:
         if device.id in self.fail_open:
             msg = f"Device {device.name} is busy"
             raise OSError(msg)
-        stream = FakeStream(device, on_block)
+        stream = self.new_stream(device, on_block)
         with self.lock:
             self.streams[device.id] = stream
             self.opened.append(stream)
         return stream
+
+    def new_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
+        return FakeStream(device, on_block)
 
     def emit(self, device_id: str, seconds: float, at: float, value: float = 0.5) -> None:
         """Deliver audio to every open stream of a device (monitor and recorder alike)."""

@@ -33,7 +33,7 @@ def test_a_speaker_that_plays_nothing_for_a_minute_is_reported_silent(
     listen(int(SILENT_AFTER_S) - 1)
     assert recorder.status().silent == frozenset()
 
-    listen(2)
+    listen(1)
     assert recorder.status().silent == {out.id}
 
     recorder.pause()

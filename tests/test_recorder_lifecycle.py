@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -28,14 +29,14 @@ def test_invalid_actions_are_rejected(
 ) -> None:
     recorder, backend, _, _ = env
 
-    with pytest.raises(InvalidTransitionError):
+    with pytest.raises(InvalidTransitionError, match=r"^No recording is running\.$"):
         recorder.pause()
-    with pytest.raises(InvalidTransitionError):
+    with pytest.raises(InvalidTransitionError, match=r"^No recording is running\.$"):
         recorder.stop()
-    with pytest.raises(ValueError, match="at least one device"):
+    with pytest.raises(ValueError, match=r"^Select at least one device to record\.$"):
         recorder.start([])
     recorder.start([backend.devices[0]])
-    with pytest.raises(InvalidTransitionError):
+    with pytest.raises(InvalidTransitionError, match=r"^A recording is already running\.$"):
         recorder.start([backend.devices[0]])
     recorder.stop()
 
@@ -172,7 +173,11 @@ def test_a_stop_that_cannot_save_keeps_the_recording_so_stop_can_be_repeated(
         raise OSError(msg)
 
     monkeypatch.setattr(store, "save_info", disk_full)
-    with pytest.raises(OSError, match=r"Cannot save recording\.json.*No space left.*Stop again"):
+    saving = (
+        "Cannot save recording.json (No space left on device). The audio files are complete: free "
+        "up space on the save drive or reconnect it, then press Stop again."
+    )
+    with pytest.raises(OSError, match=f"^{re.escape(saving)}$"):
         recorder.stop()
 
     assert recorder.status().state is RecorderState.RECORDING
