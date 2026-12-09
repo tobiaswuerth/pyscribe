@@ -1,3 +1,4 @@
+import math
 from datetime import datetime
 from enum import StrEnum
 
@@ -53,7 +54,8 @@ class JobStatus(BaseModel):
     """Of the run's saved transcript, which decides: a status without them is counted from it."""
 
     def with_progress(self, stage: str, fraction: float) -> "JobStatus":
-        return self.model_copy(update={"stage": stage, "progress": min(max(fraction, 0.0), 1.0)})
+        progress = 0.0 if math.isnan(fraction) else min(max(fraction, 0.0), 1.0)
+        return self.model_copy(update={"stage": stage, "progress": progress})
 
     def counting(self, transcript: Transcript) -> "JobStatus":
         counts = TranscriptCounts(words=word_count(transcript), speakers=speaker_count(transcript))

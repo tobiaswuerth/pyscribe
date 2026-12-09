@@ -64,6 +64,7 @@ def test_progress_is_clamped() -> None:
 
     assert status.with_progress("x", 1.7).progress == 1.0
     assert status.with_progress("x", -1).progress == 0.0
+    assert status.with_progress("x", float("nan")).progress == 0.0
 
 
 @pytest.mark.parametrize("state", [JobState.QUEUED, JobState.RUNNING])
