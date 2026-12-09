@@ -1,0 +1,104 @@
+import os
+import tempfile
+from pathlib import Path
+
+import pytest
+from conftest import RUN_FOLDER_VARIABLE
+from hang_guards import WAIT_S
+
+CONFTEST = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
+
+
+def _temp_of_its_own(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    for variable in ("TEMP", "TMP", "TMPDIR"):
+        monkeypatch.setenv(variable, str(temp))
+    monkeypatch.delenv(RUN_FOLDER_VARIABLE, raising=False)
+    return temp
+
+
+def test_the_folders_of_a_run_live_in_one_folder_in_the_temporary_folder() -> None:
+    run = Path(os.environ[RUN_FOLDER_VARIABLE])
+    home = Path(os.environ["HOME"]).parent
+    caches = Path(os.environ["MPLCONFIGDIR"]).parent
+
+    assert run.parent == Path(tempfile.gettempdir())
+    assert run.name.startswith("pyscribe-test-run-")
+    assert home.parent == run
+    assert caches.parent == run
+
+
+def test_a_worker_that_ends_abruptly_leaves_no_folder_behind(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytester.makeconftest(CONFTEST)
+    pytester.makepyfile(
+        test_abrupt="""
+        import os
+
+
+        def test_ends_its_worker():
+            os._exit(1)
+        """
+    )
+    temp = _temp_of_its_own(monkeypatch, tmp_path)
+
+    result = pytester.runpytest_subprocess("-n", "1", timeout=WAIT_S)
+
+    result.stdout.fnmatch_lines(["*crashed while running*test_ends_its_worker*"])
+    assert [entry.name for entry in temp.iterdir() if entry.name.startswith("pyscribe-")] == []
+
+
+def test_a_run_whose_folder_cannot_be_removed_fails_and_says_so(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytester.makeconftest(CONFTEST)
+    pytester.makepyfile(
+        test_stuck="""
+        import os
+        import stat
+        from pathlib import Path
+
+
+        def test_leaves_a_file_that_cannot_be_deleted():
+            locked = Path(os.environ["PYSCRIBE_TEST_RUN_FOLDER"]) / "locked"
+            locked.mkdir()
+            (locked / "kept").write_text("x")
+            (locked / "kept").chmod(stat.S_IREAD)
+            locked.chmod(stat.S_IREAD | stat.S_IEXEC)
+        """
+    )
+    temp = _temp_of_its_own(monkeypatch, tmp_path)
+
+    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["*could not remove its temporary folder*"])
+    [run] = temp.glob("pyscribe-test-run-*")
+    (run / "locked").chmod(0o700)
+    (run / "locked" / "kept").chmod(0o600)
+
+
+def test_a_file_a_worker_keeps_open_until_it_ends_does_not_fail_the_run(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytester.makeconftest(CONFTEST)
+    pytester.makepyfile(
+        test_open="""
+        import os
+        from pathlib import Path
+
+        KEPT = []
+
+
+        def test_keeps_a_file_open():
+            KEPT.append((Path(os.environ["MPLCONFIGDIR"]).parent / "kept").open("w"))
+        """
+    )
+    temp = _temp_of_its_own(monkeypatch, tmp_path)
+
+    result = pytester.runpytest_subprocess("-n", "1", timeout=WAIT_S)
+
+    assert result.ret == pytest.ExitCode.OK
+    assert [entry.name for entry in temp.iterdir() if entry.name.startswith("pyscribe-")] == []

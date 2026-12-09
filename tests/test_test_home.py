@@ -2,12 +2,11 @@ import gc
 import os
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 import platformdirs
 import pytest
-from conftest import HYPOTHESIS_PROFILE_VARIABLE, MODELS_CACHE_VARIABLE
+from conftest import HYPOTHESIS_PROFILE_VARIABLE, MODELS_CACHE_VARIABLE, RUN_FOLDER_VARIABLE
 from hang_guards import WAIT_S
 from hypothesis import settings
 
@@ -28,7 +27,7 @@ def _unused_home() -> Path:
 def test_default_stores_point_into_the_unused_home() -> None:
     home = _unused_home()
     assert home.name.startswith("pyscribe-unused-home-")
-    assert home.parent == Path(tempfile.gettempdir())
+    assert home.parent == Path(os.environ[RUN_FOLDER_VARIABLE])
 
     for path in (default_settings_path(), models_dir(), Settings().save_dir):
         assert path.is_relative_to(home), path

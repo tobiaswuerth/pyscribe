@@ -52,6 +52,14 @@ STEPS: dict[str, tuple[str, Callable[[Smoke], None]]] = {
 }
 
 
+def removal_failure(root: Path) -> str | None:
+    try:
+        shutil.rmtree(root)
+    except OSError as error:
+        return f"could not remove {root}: {error}"
+    return None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -79,8 +87,11 @@ def main() -> None:
                     print(f"PASS  {name:9} {description} ({time.perf_counter() - started:.1f} s)")
         finally:
             smoke.jobs.shutdown()
+            smoke.folder_lock.close()
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        if problem := removal_failure(root):
+            print(f"FAIL  cleanup   {problem}")
+            failed.append("cleanup")
     if failed:
         print("Failed steps:", ", ".join(failed))
         sys.exit(1)
