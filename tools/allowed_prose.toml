@@ -698,6 +698,7 @@ outside = [
 
 ["src/pyscribe/summary/process_tree.py"]
 why = [
+    "kill-on-close ends what terminating the job did not",
     "Also ends the job's processes if PyScribe itself ends without ending them.",
     "How the program is started, so that it starts nothing before it is in its job.",
     "Process ids asked of a job at most: a summarizer starts a handful.",
