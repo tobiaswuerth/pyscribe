@@ -1,4 +1,5 @@
 import logging
+import sys
 import threading
 import time
 from pathlib import Path
@@ -73,13 +74,13 @@ def test_a_recording_left_running_does_not_keep_python_from_exiting(
     pytester: pytest.Pytester,
 ) -> None:
     tests = str(Path(__file__).parent)
-    pytester.makepyfile(
-        test_left_running=f"""
+    script = pytester.makepyfile(
+        left_running=f"""
         import sys
+        from datetime import UTC, datetime
+        from pathlib import Path
 
         sys.path.insert(0, {tests!r})
-
-        from datetime import UTC, datetime
 
         from fakes import FakeBackend, make_device
 
@@ -87,18 +88,18 @@ def test_a_recording_left_running_does_not_keep_python_from_exiting(
         from pyscribe.domain.devices import DeviceKind
         from pyscribe.storage.runs import RunStore
 
-
-        def test_leaves_a_recording_running(tmp_path):
-            mic = make_device("Mic A", DeviceKind.INPUT, 1000)
-            backend = FakeBackend(devices=[mic])
-            recorder = Recorder(backend, RunStore(tmp_path), wall_clock=lambda: datetime.now(UTC))
-            recorder.start([mic])
+        mic = make_device("Mic A", DeviceKind.INPUT, 1000)
+        backend = FakeBackend(devices=[mic])
+        recorder = Recorder(backend, RunStore(Path("runs")), wall_clock=lambda: datetime.now(UTC))
+        recorder.start([mic])
+        print("left a recording running")
         """
     )
 
-    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", timeout=WAIT_S)
+    result = pytester.run(sys.executable, script, timeout=WAIT_S)
 
-    result.assert_outcomes(passed=1)
+    assert result.ret == 0
+    result.stdout.fnmatch_lines(["left a recording running"])
 
 
 def test_a_pump_that_crashes_while_the_recording_is_stopped_leaves_it_stopped(
