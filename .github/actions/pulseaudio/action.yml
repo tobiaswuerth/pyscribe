@@ -8,7 +8,8 @@ runs:
       run: |
         sudo apt-get update
         if ! apt-cache show pulseaudio-utils > /dev/null 2>&1; then
-          # The ubuntu-26.04 image 20261207.23.1 came without Ubuntu's own package sources.
+          # A runner of the ubuntu-26.04 image 20261207.23.1 came without Ubuntu's own package
+          # sources, while other runners of that image had them.
           . /etc/os-release
           printf '%s\n' \
             'Types: deb' \
