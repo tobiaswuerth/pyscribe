@@ -28,6 +28,7 @@ _PROCESS_ID_LIST = 3
 _MOST_PROCESSES = 256
 """Process ids asked of a job at most: a summarizer starts a handful."""
 _SYNCHRONIZE = 0x00100000
+_QUERY_LIMITED_INFORMATION = 0x1000
 """The right to wait for a process to be gone."""
 _PROCESS_RIGHTS = 0x0001 | 0x0100 | 0x0200 | 0x0800
 """Terminate, set quota (to join a job), set information and suspend/resume."""
@@ -126,19 +127,28 @@ class Win32Jobs:
         A process is gone once Windows closed its handles, which the job counts a moment later.
         """
         kernel32 = self._kernel32
-        held = [
-            process
-            for pid in self._processes(job)
-            if (process := kernel32.OpenProcess(_SYNCHRONIZE, _NOT_INHERITED, pid))
-        ]
+        held = [process for pid in self._processes(job) if (process := self._member(job, pid))]
         kernel32.TerminateJobObject(job, 1)
+        kernel32.CloseHandle(job)  # kill-on-close ends what terminating the job did not
         deadline = time.monotonic() + self._reap_s
         for process in held:
             kernel32.WaitForSingleObject(
                 process, round(max(0.0, deadline - time.monotonic()) * 1000)
             )
             kernel32.CloseHandle(process)
-        kernel32.CloseHandle(job)
+
+    def _member(self, job: int, pid: int) -> int | None:
+        kernel32 = self._kernel32
+        rights = _SYNCHRONIZE | _QUERY_LIMITED_INFORMATION
+        process: int | None = kernel32.OpenProcess(rights, _NOT_INHERITED, pid)
+        if not process:
+            return None
+        inside = ctypes.c_int()
+        kernel32.IsProcessInJob(process, job, ctypes.pointer(inside))
+        if inside.value:
+            return process
+        kernel32.CloseHandle(process)
+        return None
 
     def _processes(self, job: int) -> list[int]:
         ids = _ProcessIds()
@@ -171,6 +181,7 @@ def load_win32_jobs() -> Win32Jobs:
         ctypes.c_uint32,
         handle,
     )
+    kernel32.IsProcessInJob.argtypes = (handle, handle, ctypes.POINTER(ctypes.c_int))
     kernel32.WaitForSingleObject.argtypes = (handle, ctypes.c_uint32)
     kernel32.WaitForSingleObject.restype = ctypes.c_uint32
     kernel32.CloseHandle.argtypes = (handle,)
@@ -260,9 +271,9 @@ class Tree:
             if self._ended:
                 return
             self._ended = True
-        self._end_all()
-        with suppress(subprocess.TimeoutExpired):
-            self._process.wait(timeout=_REAP_S)
+            self._end_all()
+            with suppress(subprocess.TimeoutExpired):
+                self._process.wait(timeout=_REAP_S)
 
 
 def _feed(stdin: IO[bytes], data: bytes) -> None:

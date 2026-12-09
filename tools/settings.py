@@ -31,6 +31,7 @@ REQUIRED_SETTINGS: Mapping[tuple[str, ...], object] = {
     ("pydantic-mypy", "warn_required_dynamic_aliases"): True,
     ("ruff", "lint", "select"): ["ALL"],
     ("pytest", "ini_options", "timeout"): 30,
+    ("pytest", "ini_options", "faulthandler_timeout"): 25,
     ("pytest", "ini_options", "strict"): True,
     ("pytest", "ini_options", "addopts"): ADDOPTS,
 }

@@ -1,8 +1,10 @@
 import ctypes
 import os
 import sys
+import threading
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, override
 
 import pytest
 from fakes import WAIT_S, FakeJobs, threads_end
@@ -27,6 +29,7 @@ _TAKING = (
     "AssignProcessToJobObject",
     "TerminateJobObject",
     "QueryInformationJobObject",
+    "IsProcessInJob",
     "WaitForSingleObject",
     "CloseHandle",
 )
@@ -53,7 +56,11 @@ class FakeLibrary(ctypes.CDLL):
                 for index, pid in enumerate(pids):
                     listed.ids[index] = pid
                 return 1
-            return results.pop(0) if len(results) > 1 else results[0]
+            answer = results.pop(0) if len(results) > 1 else results[0]
+            if name == "IsProcessInJob" and isinstance(args[2], ctypes._Pointer):
+                args[2].contents.value = answer
+                return 1
+            return answer
 
         return call
 
@@ -69,6 +76,7 @@ def _kernel32(**answers: list[object]) -> FakeLibrary:
         "AssignProcessToJobObject": [1],
         "TerminateJobObject": [1],
         "QueryInformationJobObject": [[]],
+        "IsProcessInJob": [1],
         "WaitForSingleObject": [0],
         "CloseHandle": [1],
         "GetLastError": [5],
@@ -131,19 +139,45 @@ def test_ending_a_job_waits_until_each_of_its_processes_is_gone() -> None:
     assert [call[0] for call in kernel32.calls] == [
         "QueryInformationJobObject",
         "OpenProcess",
+        "IsProcessInJob",
         "OpenProcess",
+        "IsProcessInJob",
         "TerminateJobObject",  # held before it ends them, so no other process gets their ids
-        "WaitForSingleObject",
         "CloseHandle",
         "WaitForSingleObject",
         "CloseHandle",
+        "WaitForSingleObject",
         "CloseHandle",
     ]
     [(job, kind, _, size, rest)] = kernel32.named("QueryInformationJobObject")
     assert (job, kind, size, rest) == (JOB, 3, 8 + 256 * ctypes.sizeof(ctypes.c_size_t), None)
-    assert kernel32.named("OpenProcess") == [(0x00100000, 0, 11), (0x00100000, 0, 12)]
+    assert kernel32.named("OpenProcess") == [(0x00101000, 0, 11), (0x00101000, 0, 12)]
+    assert [call[:2] for call in kernel32.named("IsProcessInJob")] == [(111, JOB), (112, JOB)]
     assert [handle for handle, _ in kernel32.named("WaitForSingleObject")] == [111, 112]
-    assert kernel32.named("CloseHandle") == [(111,), (112,), (JOB,)]
+    assert kernel32.named("CloseHandle") == [(JOB,), (111,), (112,)]
+
+
+def test_an_id_windows_gave_to_a_process_outside_the_job_is_not_waited_for() -> None:
+    kernel32 = _kernel32(
+        QueryInformationJobObject=[[11, 12]], OpenProcess=[111, 112], IsProcessInJob=[0, 1]
+    )
+
+    Win32Jobs(kernel32, FakeLibrary({})).end(JOB)
+
+    assert [handle for handle, _ in kernel32.named("WaitForSingleObject")] == [112]
+    assert kernel32.named("CloseHandle") == [(111,), (JOB,), (112,)]
+
+
+def test_a_job_windows_does_not_terminate_is_closed_before_the_wait_which_ends_it() -> None:
+    kernel32 = _kernel32(
+        QueryInformationJobObject=[[11]], OpenProcess=[111], TerminateJobObject=[0]
+    )
+
+    Win32Jobs(kernel32, FakeLibrary({})).end(JOB)
+
+    names = [call[0] for call in kernel32.calls]
+    assert names.index("CloseHandle") < names.index("WaitForSingleObject")
+    assert kernel32.named("CloseHandle")[0] == (JOB,)
 
 
 def test_a_process_gone_before_it_is_held_is_not_waited_for() -> None:
@@ -151,8 +185,9 @@ def test_a_process_gone_before_it_is_held_is_not_waited_for() -> None:
 
     Win32Jobs(kernel32, FakeLibrary({})).end(JOB)
 
+    assert [call[0] for call in kernel32.named("IsProcessInJob")] == [112]
     assert [handle for handle, _ in kernel32.named("WaitForSingleObject")] == [112]
-    assert kernel32.named("CloseHandle") == [(112,), (JOB,)]
+    assert kernel32.named("CloseHandle") == [(JOB,), (112,)]
 
 
 def test_the_libraries_are_loaded_with_handles_as_wide_as_pointers(
@@ -178,6 +213,7 @@ def test_the_libraries_are_loaded_with_handles_as_wide_as_pointers(
         "AssignProcessToJobObject": (handle, handle),
         "TerminateJobObject": (handle, word),
         "QueryInformationJobObject": (handle, number, handle, word, handle),
+        "IsProcessInJob": (handle, handle, ctypes.POINTER(number)),
         "WaitForSingleObject": (handle, word),
         "CloseHandle": (handle,),
     }
@@ -236,6 +272,45 @@ def test_error_output_past_the_limit_is_refused_too(
         _tree(FakeJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=5)
 
 
+@dataclass
+class _HeldJobs(FakeJobs):
+    ending: threading.Event = field(default_factory=threading.Event)
+    release: threading.Event = field(default_factory=threading.Event)
+
+    @override
+    def end(self, job: int) -> None:
+        self.ending.set()
+        self.release.wait(WAIT_S)
+        super().end(job)
+
+
+def test_ending_a_program_again_returns_only_once_its_processes_are_gone(tmp_path: Path) -> None:
+    jobs = _HeldJobs()
+    tree = _tree(jobs, tmp_path)
+    first = threading.Thread(
+        target=tree.finish, args=(b"",), kwargs={"timeout_s": WAIT_S, "limit": 1 << 20}
+    )
+    first.start()
+    assert jobs.ending.wait(WAIT_S)
+    again = threading.Event()
+
+    def end_again() -> None:
+        tree.end()
+        again.set()
+
+    second = threading.Thread(target=end_again)
+    second.start()
+
+    assert not again.wait(0.2)
+    jobs.release.set()
+    first.join(WAIT_S)
+    assert not first.is_alive()
+    second.join(WAIT_S)
+    assert not second.is_alive()
+    assert again.is_set()
+    assert jobs.ended == jobs.started
+
+
 def test_a_program_that_ends_without_reading_its_input_is_not_waited_for(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -247,7 +322,7 @@ def test_a_program_that_ends_without_reading_its_input_is_not_waited_for(
     assert done == Done(0, b"", b"")
 
 
-def test_a_job_whose_processes_do_not_end_is_closed_after_its_wait() -> None:
+def test_a_job_whose_processes_do_not_end_is_waited_for_no_longer_than_its_wait() -> None:
     kernel32 = _kernel32(
         QueryInformationJobObject=[[11]], OpenProcess=[111], WaitForSingleObject=[258]
     )
@@ -257,7 +332,7 @@ def test_a_job_whose_processes_do_not_end_is_closed_after_its_wait() -> None:
     [(handle, waited_ms)] = kernel32.named("WaitForSingleObject")
     assert handle == 111
     assert 900 < int(str(waited_ms)) <= 1000
-    assert kernel32.named("CloseHandle") == [(111,), (JOB,)]
+    assert kernel32.named("CloseHandle") == [(JOB,), (111,)]
 
 
 def test_posix_holds_a_program_by_the_session_it_leads(monkeypatch: pytest.MonkeyPatch) -> None:

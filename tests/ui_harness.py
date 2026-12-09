@@ -1,4 +1,6 @@
 import asyncio
+import faulthandler
+import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -203,8 +205,15 @@ async def poll(
         await asyncio.sleep(0.05)
         if between is not None:
             await between()
-    msg = "condition not met"
+    msg = f"condition not met; every thread then:\n{thread_stacks()}"
     raise AssertionError(msg)
+
+
+def thread_stacks() -> str:
+    with tempfile.TemporaryFile() as dump:
+        faulthandler.dump_traceback(dump, all_threads=True)
+        dump.seek(0)
+        return dump.read().decode("utf-8", "replace")
 
 
 async def start_recording(env: Env) -> str:
