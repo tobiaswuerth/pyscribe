@@ -35,9 +35,7 @@ jobs:
           version: "0.13.9"
           enable-cache: false  # a cache would hold last week's versions
       - name: A PulseAudio server, which soundcard connects to when the stub check imports it
-        run: |
-          sudo apt-get update && sudo apt-get install --yes --no-install-recommends pulseaudio
-          pulseaudio --start --exit-idle-time=-1
+        uses: ./.github/actions/pulseaudio
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .nox/models-cache  # the real models' downloads, as the highest session names them

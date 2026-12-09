@@ -1,0 +1,24 @@
+name: PulseAudio server
+description: Install and start a PulseAudio server on an Ubuntu runner.
+runs:
+  using: composite
+  steps:
+    - name: Install and start PulseAudio
+      shell: bash
+      run: |
+        sudo apt-get update
+        if ! apt-cache show pulseaudio-utils > /dev/null 2>&1; then
+          # A runner of the ubuntu-26.04 image 20261207.23.1 came without Ubuntu's own package
+          # sources, while other runners of that image had them.
+          . /etc/os-release
+          printf '%s\n' \
+            'Types: deb' \
+            'URIs: http://archive.ubuntu.com/ubuntu' \
+            "Suites: $VERSION_CODENAME $VERSION_CODENAME-updates $VERSION_CODENAME-security" \
+            'Components: main universe' \
+            'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
+            | sudo tee /etc/apt/sources.list.d/ubuntu-archive.sources > /dev/null
+          sudo apt-get update
+        fi
+        sudo apt-get install --yes --no-install-recommends pulseaudio pulseaudio-utils
+        pulseaudio --start --exit-idle-time=-1

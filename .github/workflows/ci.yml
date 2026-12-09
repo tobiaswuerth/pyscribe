@@ -42,9 +42,7 @@ jobs:
           enable-cache: true
       - name: A PulseAudio server, which soundcard connects to when the stub check imports it (Linux)
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update && sudo apt-get install --yes --no-install-recommends pulseaudio
-          pulseaudio --start --exit-idle-time=-1
+        uses: ./.github/actions/pulseaudio
       - name: nox -s ${{ matrix.session }}
         env:
           SESSION: ${{ matrix.session }}
@@ -98,12 +96,12 @@ jobs:
                 WHERE service IN ('kTCCServiceMicrophone', 'kTCCServiceAudioCapture');"
           done
           sudo killall tccd
+      - name: A PulseAudio server (Linux)
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/pulseaudio
       - name: Virtual audio devices (PulseAudio null sink, its monitor as a microphone)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
-          pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=pyscribe_speaker sink_properties=device.description=PyScribe-Speaker
           pactl load-module module-remap-source master=pyscribe_speaker.monitor source_name=pyscribe_mic source_properties=device.description=PyScribe-Mic
       - name: Record a played tone through PyScribe's audio adapter
