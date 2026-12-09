@@ -1,6 +1,9 @@
 import os
 from pathlib import Path
 
+from hypothesis import given
+from hypothesis import strategies as st
+
 from pyscribe.domain.search import Snippet, Where
 from pyscribe.ui.view.describe import credited, folder_labels, snippet_parts
 
@@ -33,6 +36,50 @@ def test_two_folders_without_a_name_are_each_named_by_their_path() -> None:
     roots = [Path("C:/"), Path("D:/")] if os.name == "nt" else [Path("/"), Path("//")]
 
     assert folder_labels(roots) == [str(root) for root in roots]
+
+
+def test_folders_whose_parents_share_a_name_are_told_apart_further_up() -> None:
+    folders = [Path("/vaults/a/x/Notes"), Path("/vaults/b/x/Notes"), Path("/vaults/Notes")]
+
+    assert folder_labels(folders) == ["a/x/Notes", "b/x/Notes", "vaults/Notes"]
+
+
+def test_a_folder_whose_parent_is_a_root_is_named_by_its_path_when_its_name_is_shared() -> None:
+    folders = [Path("/Notes"), Path("/vaults/Notes")]
+
+    assert folder_labels(folders) == [str(Path("/Notes")), "vaults/Notes"]
+
+
+def test_the_same_folder_twice_gets_its_whole_path_twice() -> None:
+    folder = Path("/vaults/Notes")
+
+    assert folder_labels([folder, folder]) == [str(folder), str(folder)]
+
+
+_ROOTS = ("C:/", "D:/", "//server/share/", "//other/share/") if os.name == "nt" else ("/", "//")
+
+
+@st.composite
+def _distinct_folders(draw: st.DrawFn) -> list[Path]:
+    paths = draw(
+        st.lists(
+            st.tuples(st.sampled_from(_ROOTS), st.lists(st.sampled_from("abx"), max_size=4)),
+            max_size=8,
+        )
+    )
+    return list(dict.fromkeys(Path(root, *names) for root, names in paths))
+
+
+@given(_distinct_folders())
+def test_distinct_folders_get_distinct_labels_from_the_end_of_their_paths(
+    folders: list[Path],
+) -> None:
+    labels = folder_labels(folders)
+
+    assert len(set(labels)) == len(folders)
+    for folder, label in zip(folders, labels, strict=True):
+        tails = {"/".join(folder.parts[-n:]) for n in range(1, len(folder.parts))}
+        assert label == str(folder) or (label in tails and label.endswith(folder.name))
 
 
 def test_a_summary_names_claudes_model_and_any_other_tool_as_it_is() -> None:

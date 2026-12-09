@@ -8,8 +8,9 @@
 - Ending a summary on Windows could wait up to 10 s for an unrelated program that had been given
   the process id of one of the summarizer's ended processes; it waits only for the summarizer's
   own processes now.
-- Two notes folders at the roots of drives (`C:\` and `D:\`) were both offered as `/` under Save
-  as note; each is named by its path now.
+- Notes folders of the same name are told apart under Save as note by as much of their paths as
+  it takes. Folders at the roots of drives (`C:\` and `D:\`) were both offered as `/`, `C:\Notes`
+  and `D:\Notes` both as `/Notes`, and `C:\a\x\Notes` and `D:\b\x\Notes` both as `x/Notes`.
 
 ### Project
 
