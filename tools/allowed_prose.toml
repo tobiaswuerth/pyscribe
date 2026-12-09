@@ -1487,6 +1487,7 @@ outside = [
 
 ["tests/test_storage.py"]
 why = [
+    "200 fsynced writes in a row: a disk busy with other writes, as in a push check, slows them",
     "Later versions read the version first, to upgrade older notes in place.",
 ]
 outside = [
