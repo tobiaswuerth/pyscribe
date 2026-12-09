@@ -25,6 +25,8 @@ PARTIAL_STUBS = ("stub does not have", "is not keyword-only", "metaclass differs
 """What stubtest says of stubs that hold only what PyScribe calls, as meant; the rest is drift."""
 STUBTEST_TIMEOUT_S = 600.0
 """stubtest compares all stubs in seconds; one that has not answered after this hangs."""
+KILLED_END_S = 5.0
+"""A killed process ends at once, but on a busy machine later than a short report timeout."""
 
 
 def stubbed_modules(typings: Path) -> list[str]:
@@ -58,7 +60,7 @@ def stubtest_output(
     with receiver:
         if not receiver.poll(timeout_s):
             child.kill()
-            child.join(timeout_s)
+            child.join(KILLED_END_S)
             msg = f"stubtest gave no report within {timeout_s:g} s; run it alone to see where."
             raise TimeoutError(msg)
         try:
