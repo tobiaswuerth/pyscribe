@@ -390,6 +390,7 @@ why = [
 ["src/pyscribe/domain/transcription.py"]
 why = [
     "Languages from LANGUAGES this model transcribes well.",
+    "The defaults of the two depend on each other: a setting of a newer version that is left out must not make the other one unusable.",
     "The keys are Whisper language codes.",
     "The number of voices is always found automatically.",
 ]

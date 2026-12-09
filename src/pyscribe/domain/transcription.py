@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import Self
 
@@ -110,6 +111,7 @@ PRESETS: tuple[ModelPreset, ...] = (
 )
 DEFAULT_PRESET = "german-turbo"
 _DEFAULT_PRESETS = {"de": DEFAULT_PRESET, "en": "english-distil"}
+_PRESET_IDS = frozenset(p.id for p in PRESETS)
 
 
 def default_preset(language: str) -> str:
@@ -133,6 +135,20 @@ class TranscriptionOptions(BaseModel):
     language: str = "de"
     diarize: bool = True
     """The number of voices is always found automatically."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _missing_from_the_other(cls, data: object) -> object:
+        # The defaults of the two depend on each other: a setting of a newer version that is left
+        # out must not make the other one unusable.
+        if not isinstance(data, Mapping):
+            return data
+        language, model = data.get("language"), data.get("model")
+        if "model" not in data and isinstance(language, str) and language in _DEFAULT_PRESETS:
+            return {**data, "model": default_preset(language)}
+        if "language" not in data and isinstance(model, str) and model in _PRESET_IDS:
+            return {**data, "language": preset(model).languages[0]}
+        return data
 
     @field_validator("model")
     @classmethod
