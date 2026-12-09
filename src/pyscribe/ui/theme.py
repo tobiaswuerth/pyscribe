@@ -134,6 +134,9 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
 @media (max-width: 640px) {
   .transcript .utt { grid-template-columns: 1fr; gap: 0; }
 }
+svg.lane { display: block; width: 100%; height: 32px; }
+.lane-axis { stroke: var(--ps-border); stroke-width: 1px; }
+.lane-wave { stroke: var(--q-primary); stroke-width: 1.5px; fill: none; }
 .summary h2 { font-size: 1rem; font-weight: 650; margin: .8rem 0 .3rem; }
 .summary ul { margin: .2rem 0 .2rem 1.1rem; list-style: disc; }
 """

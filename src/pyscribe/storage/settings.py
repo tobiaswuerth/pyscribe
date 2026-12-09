@@ -5,15 +5,16 @@ Owner: the app, which writes the file whenever a setting changes in the UI.
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import MutableMapping
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import platformdirs
 from pydantic import BaseModel, Field, ValidationError
 
 from pyscribe.domain.formats import STORED
 from pyscribe.domain.notes import SummaryModel
+from pyscribe.domain.summaries import SummaryTool
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.storage.atomic import write_text_atomic
 
@@ -56,8 +57,17 @@ class Settings(BaseModel):
     selected_devices: tuple[str, ...] = ()
     transcription: TranscriptionSettings = TranscriptionSettings()
     summary_model: SummaryModel = "haiku"
+    """Claude Code's model for summaries."""
     notes_dir: Path | None = None
-    """Where notes are saved as Markdown files (an Obsidian vault, say); chosen on first use."""
+    """Where notes are saved as Markdown files (an Obsidian vault, say): the first of notes_dirs,
+    kept here for PyScribe 2.2, which knows this one folder only."""
+    notes_dirs: tuple[Path, ...] = ()
+    """The folders notes were saved in, the latest first."""
+    summary_tool: SummaryTool = "claude"
+    summary_tool_models: dict[str, str] = Field(default_factory=dict[str, str])
+    """The model of each tool other than Claude Code, by tool; none for the tool's own default."""
+    summary_command: str = ""
+    """The user's own command line that summarizes, for the custom tool."""
 
 
 class SettingsStore:
@@ -99,6 +109,10 @@ def _stores_a_device(text: str) -> bool:
     return isinstance(options, dict) and "device" in options
 
 
+type _JsonObject = MutableMapping[str, _JsonObject]
+"""The JSON objects on the way to a value pydantic rejected, which it locates inside objects."""
+
+
 def _load_tolerantly(text: str, path: Path) -> Settings:
     """Parse settings; a model, language or summary model a newer PyScribe added falls back.
 
@@ -110,10 +124,10 @@ def _load_tolerantly(text: str, path: Path) -> Settings:
         return Settings.model_validate_json(text)
     except ValidationError as error:
         failure = error
-    data: dict[str, Any] | None = None
+    data: _JsonObject | None = None
     while True:
         problems = failure.errors()
-        if not all(_from_a_newer_version(problem) for problem in problems):
+        if not all(_from_a_newer_version(p["type"], p["loc"]) for p in problems):
             raise failure
         data = json.loads(text) if data is None else data  # valid JSON, or it raised above
         for problem in problems:
@@ -132,12 +146,12 @@ def _load_tolerantly(text: str, path: Path) -> Settings:
             failure = error
 
 
-def _from_a_newer_version(problem: Mapping[str, Any]) -> bool:
+def _from_a_newer_version(kind: str, location: tuple[int | str, ...]) -> bool:
     """Whether a setting holds a value a later 2.x added; the file's own version never does."""
-    return problem["type"] in _UNKNOWN_VALUE and problem["loc"][-1] != "version"
+    return kind in _UNKNOWN_VALUE and location[-1] != "version"
 
 
-def _drop(data: dict[str, Any], location: tuple[int | str, ...]) -> None:
+def _drop(data: _JsonObject, location: tuple[int | str, ...]) -> None:
     *parents, key = location
     for parent in parents:
         data = data[str(parent)]

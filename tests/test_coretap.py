@@ -12,8 +12,8 @@ from fake_audio_libs import (
     build_backend,
     is_active,
     one_hot,
-    sd_device,
 )
+from fake_portaudio import sd_device
 from fakes import FakeClock, make_device, wait_until
 
 from pyscribe.audio.backend import AudioBackend

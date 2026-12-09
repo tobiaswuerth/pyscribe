@@ -1,0 +1,212 @@
+"""Actions on several recordings at once: transcribe, summarize, archive, delete, skipped ones."""
+
+import re
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+from fakes import FakeHub
+from nicegui import ui
+from ui_bulk_checks import SUMMARY, button, confirm, press, select_all, transcribed
+from ui_harness import (
+    Env,
+    add_run,
+    echo_play,
+    element_of,
+    hang_play,
+    has_marker,
+    long_transcript,
+    page_env,
+    settle,
+    start_recording,
+    until,
+)
+
+from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.jobs import JobState
+from pyscribe.domain.notes import RunNotes
+from pyscribe.ui.control.outcome import Outcome
+from pyscribe.ui.control.state import MOVING
+
+README = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+async def env(tmp_path: Path) -> AsyncIterator[Env]:
+    async for e in page_env(tmp_path, echo_play):
+        yield e
+
+
+async def test_transcribe_queues_the_selected_recordings_that_have_no_transcript(env: Env) -> None:
+    new = add_run(env, 1, audio=100).id
+    done = transcribed(env, 2)
+    no_audio = add_run(env, 3, audio_deleted=True).id
+    await select_all(env, [new, done, no_audio])
+
+    assert button(env, "bulk-transcribe").text == "Transcribe (1)"
+    await press(env, "bulk-transcribe")
+
+    await until(lambda: (s := env.jobs.watch.status(new)) is not None and s.state is JobState.DONE)
+    assert env.user.notify.contains("Queued 1 recording for transcription.")
+    assert not env.user.notify.contains("skipped")  # those it does not suit are not even tried
+    assert env.jobs.watch.status(no_audio) is None
+
+
+async def test_an_action_on_several_names_once_why_it_skipped_them(tmp_path: Path) -> None:
+    async for env in page_env(tmp_path, echo_play, FakeHub(token=None)):
+        first, second = add_run(env, 1, audio=100).id, add_run(env, 2, audio=100).id
+        await select_all(env, [first, second])
+
+        await press(env, "bulk-transcribe")
+
+        assert env.user.notify.contains(
+            "2 recordings skipped: Separating speakers needs a free Hugging Face token."
+        )
+        assert env.jobs.watch.status(first) is None
+
+
+async def test_summarize_writes_the_summaries_one_after_another(env: Env) -> None:
+    first, second = transcribed(env, 1), transcribed(env, 2)
+    summarized = add_run(env, 3, transcript=long_transcript(), notes=RunNotes(summary=SUMMARY)).id
+    await select_all(env, [first, second, summarized])
+
+    assert button(env, "bulk-summarize").text == "Summarize (2)"
+    await press(env, "bulk-summarize")
+
+    await until(lambda: env.user.notify.contains("Summarized 2 recordings."))
+    assert len(env.summarizer.calls) == 2
+    assert env.store.load_notes(first).summary is not None
+    assert env.store.load_notes(second).summary is not None
+
+
+async def test_the_first_summary_that_fails_stops_the_rest(env: Env) -> None:
+    first, second = transcribed(env, 1), transcribed(env, 2)
+    await select_all(env, [first, second])
+    env.summarizer.error = "Not logged in · Please run /login"
+
+    await press(env, "bulk-summarize")
+
+    await until(lambda: env.user.notify.contains("Summarized 0 of 2: Not logged in"))
+    assert len(env.summarizer.calls) == 1
+
+
+async def test_archive_and_unarchive_several(env: Env) -> None:
+    first, second = add_run(env, 1).id, add_run(env, 2).id
+    await select_all(env, [first, second])
+
+    await press(env, "bulk-archive")
+
+    assert env.store.load_notes(first).archived
+    assert env.store.load_notes(second).archived
+    assert env.user.notify.contains("Archived 2 recordings.")
+    await press(env, "show-archived")
+    await select_all(env, [first, second])
+    assert button(env, "bulk-unarchive").text == "Unarchive (2)"
+    await press(env, "bulk-unarchive")
+    assert not env.store.load_notes(first).archived
+    assert env.user.notify.contains("Took 2 recordings out of the archive.")
+
+
+async def test_the_readme_names_every_action_on_several(env: Env) -> None:
+    active, archived = add_run(env, 1).id, add_run(env, 2, notes=RunNotes(archived=True)).id
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+    await press(env, "show-archived")
+    await select_all(env, [active, archived])
+
+    bulk = element_of(env.user, "bulk", ui.column)
+    counted = [b.text for b in bulk.descendants() if isinstance(b, ui.button) and "(" in b.text]
+    actions = [text.rsplit(" (", 1)[0] for text in counted]
+    offered = re.search(r"pane then offers\s(.*?)\sfor all of them", README, re.DOTALL)
+
+    assert len(actions) == 7
+    assert offered, "the README says what 'the middle pane then offers ... for all of them'"
+    assert [action for action in actions if f"**{action}**" not in offered[1]] == []
+
+
+async def test_deleting_the_audio_of_several_asks_first(env: Env) -> None:
+    first, second = transcribed(env, 1), transcribed(env, 2)
+    untranscribed = add_run(env, 3, audio=100).id
+    await select_all(env, [first, second, untranscribed])
+    assert button(env, "bulk-delete-audio").text == "Delete audio (2)"
+
+    await press(env, "bulk-delete-audio")
+    await env.user.should_see("Delete the audio files of 2 recordings?")
+    await confirm(env)
+
+    assert env.store.load_info(first).audio_deleted
+    assert env.store.load_info(second).audio_deleted
+    assert not env.store.load_info(untranscribed).audio_deleted
+    assert env.user.notify.contains("Deleted the audio of 2 recordings.")
+
+
+async def test_deleting_several_asks_first(env: Env) -> None:
+    first, second, kept = add_run(env, 1).id, add_run(env, 2).id, add_run(env, 3).id
+    await select_all(env, [first, second])
+
+    await press(env, "bulk-delete")
+    await env.user.should_see("Delete 2 recordings with their audio and transcripts?")
+    await confirm(env)
+
+    assert not env.store.folders.run_dir(first).exists()
+    assert not env.store.folders.run_dir(second).exists()
+    assert env.user.notify.contains("Deleted 2 recordings.")
+    assert has_marker(env.user, f"title:{kept}")
+
+
+async def test_an_action_refused_for_all_of_them_says_why(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = add_run(env, 1).id, add_run(env, 2).id
+    await select_all(env, [first, second])
+
+    def moving(run_ids: object, *, archived: bool) -> Outcome:
+        del run_ids, archived
+        raise InvalidTransitionError(MOVING)
+
+    monkeypatch.setattr(env.controller.several, "set_archived", moving)
+    await press(env, "bulk-archive")
+
+    assert env.user.notify.contains(MOVING)
+    assert not env.store.load_notes(first).archived
+
+
+async def test_the_recording_under_way_is_left_out_of_actions_on_several(env: Env) -> None:
+    recording = await start_recording(env)
+    other = add_run(env, 1, audio=100).id
+    await select_all(env, [recording, other])
+
+    assert [button(env, f"bulk-{key}").text for key in ("transcribe", "archive", "delete")] == [
+        "Transcribe (1)",
+        "Archive (1)",
+        "Delete (1)",
+    ]
+    await press(env, "stop")
+
+
+@pytest.fixture
+async def hanging_env(tmp_path: Path) -> AsyncIterator[Env]:
+    async for e in page_env(tmp_path, hang_play):
+        yield e
+
+
+async def test_a_recording_being_transcribed_is_left_out_of_actions_on_several(
+    hanging_env: Env,
+) -> None:
+    env = hanging_env
+    running = add_run(env, 1, audio=100).id
+    other = add_run(env, 2, audio=100).id
+    env.controller.actions.transcribe(running)
+    await until(
+        lambda: (s := env.jobs.watch.status(running)) is not None and s.state is JobState.RUNNING
+    )
+    await select_all(env, [running, other])
+
+    assert [button(env, f"bulk-{key}").text for key in ("transcribe", "delete")] == [
+        "Transcribe (1)",
+        "Delete (1)",
+    ]
+    env.controller.actions.abort(running)
+    await until(
+        lambda: (s := env.jobs.watch.status(running)) is not None and s.state is JobState.CANCELLED
+    )

@@ -21,3 +21,5 @@ dist/
 .coverage
 .coverage.*
 .nox/
+# mutmut's mutated copy (nox -s mutants)
+mutants/

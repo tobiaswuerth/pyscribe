@@ -19,7 +19,6 @@ from functools import partial
 from pathlib import Path
 from typing import Annotated
 
-import huggingface_hub
 import platformdirs
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
@@ -30,6 +29,7 @@ from pyscribe import __version__
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, track_labels
 from pyscribe.domain.transcript import Transcript
+from pyscribe.engine.hub import stored_token
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import API, AUTH_ENV_VAR, DEFAULT_PORT, Created, Health, Manifest
 from pyscribe.jobs.runners import LocalRunner, Runner
@@ -46,22 +46,71 @@ _COPY_CHUNK = 1024 * 1024
 logger = logging.getLogger(__name__)
 
 
+class _Cleanup:
+    """Deletes jobs with their folders: the one a client deletes, and the ones past RETENTION."""
+
+    def __init__(self, store: RunStore, manager: JobManager, now: Callable[[], datetime]) -> None:
+        self.store = store
+        self.manager = manager
+        self.now = now
+        self._removing = threading.Lock()
+
+    def remove(self, run_id: str) -> bool:
+        """Delete the job; False if a concurrent call already did."""
+        self.manager.cancel(run_id)
+        # The engine process holds the track files open until it has been stopped.
+        if not self.manager.watch.wait_finished(run_id, timeout=CANCEL_WAIT_S):
+            raise HTTPException(status.HTTP_409_CONFLICT, "The job is still stopping; retry.")
+        with self._removing:
+            folder = self.store.folders.run_dir(run_id)
+            if not folder.exists():
+                return False
+            self.store.folders.delete(run_id)
+            self.manager.forget(run_id)  # only now: a folder that could not be deleted is retried
+            return True
+
+    def purge_old(self) -> None:
+        now = self.now()
+        known = self.manager.watch.statuses()
+        for run_id, current in known.items():
+            done_at = current.finished_at
+            if current.state in FINISHED and done_at is not None and now - done_at > RETENTION:
+                self._purge(run_id, partial(self.remove, run_id))
+        for run_id in self.store.folders.ids():
+            if run_id not in known:
+                self._purge(run_id, partial(self._remove_if_old, run_id, now))
+
+    def _remove_if_old(self, run_id: str, now: datetime) -> None:
+        """Remove a folder that no job owns (an upload killed before it was queued)."""
+        if now - self.store.folders.modified_at(run_id) > RETENTION:
+            self.store.folders.delete(run_id)
+
+    def _purge(self, run_id: str, remove: Callable[[], object]) -> None:
+        try:
+            remove()
+        except (OSError, RunStoreError):
+            logger.warning("Cannot purge the folder %s yet; will retry", run_id, exc_info=True)
+
+
 class _Worker:
+    """The worker's HTTP API: it takes jobs, reports on them and hands out their transcripts."""
+
     def __init__(
         self,
         store: RunStore,
         manager: JobManager,
         now: Callable[[], datetime],
         runner: Callable[[], Runner],
+        cleanup: _Cleanup,
     ) -> None:
         self.store = store
         self.manager = manager
         self.now = now
         self.runner = runner
-        self._removing = threading.Lock()
+        self.cleanup = cleanup
 
     def health(self) -> Health:
-        return Health(version=__version__, hf_token=bool(huggingface_hub.get_token()))
+        return Health(version=__version__, hf_token=bool(stored_token()))
 
     def create(
         self, manifest: Annotated[str, Form()], files: Annotated[list[UploadFile], File()]
@@ -72,9 +121,9 @@ class _Worker:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "Uploaded files must match manifest tracks."
             )
-        self.purge_old()
+        self.cleanup.purge_old()
         created = self.now()
-        run_id, path = self.store.create_run_dir(created)
+        run_id, path = self.store.folders.create(created)
         try:
             for track in tracks:
                 with (path / track.file).open("wb") as out:
@@ -96,7 +145,7 @@ class _Worker:
         return Created(id=run_id)
 
     def status(self, run_id: str) -> JobStatus:
-        current = self.manager.status(run_id)
+        current = self.manager.watch.status(run_id)
         if current is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No job {run_id}.")
         return current
@@ -116,48 +165,12 @@ class _Worker:
     def delete(self, run_id: str) -> None:
         self.status(run_id)
         try:
-            removed = self.remove(run_id)
+            removed = self.cleanup.remove(run_id)
         except RunStoreError as error:
             detail = f"The job's files are in use on the worker; retry. ({error})"
             raise HTTPException(status.HTTP_409_CONFLICT, detail) from error
         if not removed:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No job {run_id}.")
-
-    def remove(self, run_id: str) -> bool:
-        """Delete the job; False if a concurrent call already did."""
-        self.manager.cancel(run_id)
-        # The engine process holds the track files open until it has been stopped.
-        if not self.manager.wait_finished(run_id, timeout=CANCEL_WAIT_S):
-            raise HTTPException(status.HTTP_409_CONFLICT, "The job is still stopping; retry.")
-        with self._removing:
-            folder = self.store.run_dir(run_id)
-            if not folder.exists():
-                return False
-            self.store.delete_run(run_id)
-            self.manager.forget(run_id)  # only now: a folder that could not be deleted is retried
-            return True
-
-    def purge_old(self) -> None:
-        now = self.now()
-        known = self.manager.statuses()
-        for run_id, current in known.items():
-            done_at = current.finished_at
-            if current.state in FINISHED and done_at is not None and now - done_at > RETENTION:
-                self._purge(run_id, partial(self.remove, run_id))
-        for run_id in self.store.folders():
-            if run_id not in known:
-                self._purge(run_id, partial(self._remove_if_old, run_id, now))
-
-    def _remove_if_old(self, run_id: str, now: datetime) -> None:
-        """Remove a folder that no job owns (an upload killed before it was queued)."""
-        if now - self.store.modified_at(run_id) > RETENTION:
-            self.store.delete_run(run_id)
-
-    def _purge(self, run_id: str, remove: Callable[[], object]) -> None:
-        try:
-            remove()
-        except (OSError, RunStoreError):
-            logger.warning("Cannot purge the folder %s yet; will retry", run_id, exc_info=True)
 
 
 def _parse_manifest(manifest: str) -> tuple[tuple[TrackInfo, ...], Manifest]:
@@ -182,8 +195,9 @@ def create_app(
     runner: Callable[[], Runner] = LocalRunner,
 ) -> FastAPI:
     check_token(token)
-    worker = _Worker(store, manager, now, runner)
-    worker.purge_old()
+    cleanup = _Cleanup(store, manager, now)
+    cleanup.purge_old()
+    worker = _Worker(store, manager, now, runner, cleanup)
     job = f"{API}/jobs/{{run_id}}"
     app = FastAPI(title="PyScribe worker", version="1")
 

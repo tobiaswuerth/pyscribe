@@ -46,6 +46,7 @@ PLATFORMS = ("win32", "darwin", "linux")
 COMMANDS = ("pyscribe", "pyscribe-worker")
 TWINE = "twine==6.2.0"
 WSL_CLONE = "~/pyscribe-fresh"
+WSL_MUTANTS = "~/pyscribe-mutants"
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 PYTHON = str(PROJECT["requires-python"]).removeprefix(">=").split(",")[0]
 """The oldest supported interpreter; isolated tool runs would otherwise take the newest."""
@@ -61,6 +62,15 @@ ALONE_TMP = ROOT / ".nox" / "alone"
 pytest's default one delete each other's old folders and fail on Windows."""
 FRESH_SESSIONS = (*nox.options.sessions, "lowest")
 """What a fresh clone runs: the gate, and the tests at the version floors."""
+NON_TEST_CODE = (
+    "src",
+    "tools",
+    "scripts",
+    "hardware",
+    "noxfile.py",
+    "tests/vulture_whitelist_framework.py",
+)
+"""What the second vulture run reads: a name only the tests use is dead code there."""
 PUSH_CHECKS = ("fresh", *(("fresh-wsl",) if platform.system() == "Windows" else ()))
 """What must pass before a push: a fresh clone of HEAD on each OS this machine runs."""
 
@@ -109,12 +119,7 @@ def lint(session: nox.Session) -> None:
     _gate(session, "prek", "run", "--all-files", "--show-diff-on-failure")
     _gate(session, "lint-imports")
     _gate(session, "vulture")
-    _gate(session, "python", "-m", "tools", "stubs")
-
-
-@nox.session
-def stubs(session: nox.Session) -> None:
-    """Check the library stubs alone: CI runs this where lint does not (some stubs are per OS)."""
+    _gate(session, "vulture", *NON_TEST_CODE)
     _gate(session, "python", "-m", "tools", "stubs")
 
 
@@ -136,6 +141,25 @@ def types(session: nox.Session) -> None:
 def tests(session: nox.Session) -> None:
     """Every test, in several processes, with 100 % line and branch coverage."""
     _gate(session, "pytest", "--cov", *PARALLEL, *session.posargs)
+
+
+@nox.session
+def properties(session: nox.Session) -> None:
+    """Run the property tests with fresh random examples, many of them: once before a release.
+
+    The gate draws the same examples every time, so that a failure reproduces; this run looks
+    further. A failure prints the blob that reproduces it.
+    """
+    files = [
+        str(path.relative_to(ROOT))
+        for path in sorted((ROOT / "tests").glob("test_*.py"))
+        if "@given" in path.read_text(encoding="utf-8")
+    ]
+    env = _gate_env() | {"PYSCRIBE_HYPOTHESIS": "fresh"}
+    torch_cpu = ("--no-group", "gpu", "--group", "cpu")
+    session.run(
+        "uv", "run", "--locked", *torch_cpu, *ALONE, *PARALLEL, *files, env=env, external=True
+    )
 
 
 @nox.session
@@ -231,8 +255,8 @@ def package(session: nox.Session) -> None:
     with zipfile.ZipFile(wheel) as archive:
         # nox loads this file by path, so the repository's own package is imported from ROOT.
         sys.path.insert(0, str(ROOT))
-        checks = importlib.import_module("tools.checks")
-        if problems := checks.wheel_problems(archive.namelist()):
+        contents = importlib.import_module("tools.wheel")
+        if problems := contents.wheel_problems(archive.namelist()):
             session.error("\n".join(problems))
     version = _said(session, "uv", "version", "--short")
     for command in COMMANDS:
@@ -251,6 +275,28 @@ def package(session: nox.Session) -> None:
         )
         if reported != f"{command} {version}":
             session.error(f"{command} --version said {reported!r}, expected '{command} {version}'.")
+
+
+@nox.session
+def audit(session: nox.Session) -> None:
+    """Look up known advisories of the locked, the lowest and the newest allowed versions.
+
+    CI runs it weekly: advisories appear without any change here. Each resolution is locked in a
+    temporary copy of the project, so uv.lock stays as it is.
+    """
+    quiet = ("--preview-features", "audit-command")
+    session.run("uv", "audit", "--locked", *quiet, external=True)
+    for name, resolution in (
+        ("lowest", ("--resolution", "lowest-direct")),
+        ("newest", ("--upgrade",)),
+    ):
+        copy = Path(session.create_tmp()) / f"audit-{name}"
+        _remove(copy)
+        copy.mkdir(parents=True)
+        for file in ("pyproject.toml", "README.md", "LICENSE"):
+            shutil.copy2(ROOT / file, copy / file)
+        session.run("uv", "lock", "--quiet", f"--directory={copy}", *resolution, external=True)
+        session.run("uv", "audit", "--frozen", f"--directory={copy}", *quiet, external=True)
 
 
 @nox.session
@@ -314,6 +360,22 @@ def fresh_wsl(session: nox.Session) -> None:
         f"uv run --only-group=nox nox -s {' '.join(FRESH_SESSIONS)}"
     )
     session.run("wsl", "-e", "bash", "-lc", script, external=True)
+
+
+@nox.session
+def mutants(session: nox.Session) -> None:
+    """Mutation tests of the functions named, e.g. `-- "pyscribe.domain.search*"` (mutmut)."""
+    if platform.system() != "Windows":
+        _gate(session, "mutmut", "run", *session.posargs)
+        return
+    source = _said(session, "wsl", "wslpath", "-a", ROOT.as_posix())  # mutmut needs POSIX
+    script = (
+        f"set -e; rm -rf {WSL_MUTANTS}; mkdir {WSL_MUTANTS}; cd {source}; "
+        f"git ls-files -coz --exclude-standard | rsync -a0 --ignore-missing-args --files-from=- . "
+        f"{WSL_MUTANTS}; "
+        f'cd {WSL_MUTANTS}; uv run --locked --no-group gpu --group cpu mutmut run "$@"'
+    )
+    session.run("wsl", "-e", "bash", "-lc", script, "mutants", *session.posargs, external=True)
 
 
 @nox.session

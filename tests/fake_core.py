@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import override
 
 from fakes import WAIT_S, FakeBackend, FakeStream
 
@@ -25,6 +26,7 @@ class CrashingBackend(FakeBackend):
     armed: bool = False
     before_crash: Callable[[], None] = lambda: None
 
+    @override
     def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
         if self.armed:
             self.before_crash()
@@ -72,6 +74,7 @@ class ScriptedJob(PlainJob):
         self.release.wait(timeout)
         return None
 
+    @override
     def acknowledge(self) -> None:
         self.acknowledged = True
 
@@ -124,7 +127,7 @@ class PlayingRunner(PlainRunner):
 def stored_run(root: Path, created: datetime) -> tuple[RunStore, str]:
     """Make a run folder with one (empty) track, ready to be transcribed."""
     store = RunStore(root)
-    run_id, path = store.create_run_dir(created)
+    run_id, path = store.folders.create(created)
     (path / "01-mic.flac").write_bytes(b"")
     track = TrackInfo(
         file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000

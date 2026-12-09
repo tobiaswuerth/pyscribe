@@ -1,7 +1,7 @@
 # Minimal stubs for the parts of python-soundfile that PyScribe uses (the package ships no types).
 from os import PathLike
 from types import TracebackType
-from typing import Any, Self
+from typing import Self
 
 import numpy as np
 import numpy.typing as npt
@@ -37,4 +37,4 @@ def write(
 ) -> None: ...
 def read(
     file: _File, frames: int = ..., start: int = ..., stop: int | None = ..., dtype: str = ...
-) -> tuple[npt.NDArray[np.float32 | np.float64 | Any], int]: ...
+) -> tuple[npt.NDArray[np.float64 | np.float32 | np.int32 | np.int16], int]: ...

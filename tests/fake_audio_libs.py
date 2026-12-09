@@ -9,11 +9,12 @@ import sys
 import threading
 from collections.abc import Callable
 from types import ModuleType
-from typing import Any, Protocol, Self
+from typing import Self, override
 
 import numpy as np
 import numpy.typing as npt
 import pytest
+from fake_portaudio import DeviceInfo, FakePaStream, FakePyAudio, SdCallback, SetUpAgain
 from fakes import WAIT_S, make_device
 
 from pyscribe.audio.backend import AudioBackend, InputStream
@@ -78,137 +79,11 @@ def library(name: str, **attributes: object) -> ModuleType:
 
 # PyAudioWPatch -------------------------------------------------------------------------------
 
-WASAPI_HOST_API = 3
 
-
-def wasapi_device(
-    name: str,
-    *,
-    inputs: int = 2,
-    rate: float = 48_000.0,
-    loopback: bool = False,
-    host_api: int = WASAPI_HOST_API,
-) -> dict[str, Any]:
-    info: dict[str, Any] = {
-        "name": name,
-        "hostApi": host_api,
-        "maxInputChannels": inputs,
-        "defaultSampleRate": rate,
-    }
-    if loopback:
-        info["isLoopbackDevice"] = True
-    return info
-
-
-class _NativeStream(Protocol):
-    device: str
-    running: bool
-
-
-class _SetUpAgain[S: _NativeStream]:
-    """The devices of a fake PortAudio world, which the system can set up again."""
-
-    def __init__(self) -> None:
-        self.setups: dict[str, int] = {}
-        """How often the system set each device up again since the world began."""
-        self.streams: list[S] = []
-
-    def set_up_again(self, name: str) -> None:
-        """Have the system set a device up again, as when a call app switches a headset to calls.
-
-        Its streams stop, and only a PortAudio started since then can open it.
-        """
-        self.setups[name] = self.setups.get(name, 0) + 1
-        for stream in self.streams:
-            if stream.device == name:
-                stream.running = False
-
-
-UNANTICIPATED_HOST_ERROR = (-9999, "Unanticipated host error")
-"""What PortAudio says when asked to open a device with a handle Windows no longer honours."""
-
-
-class FakePaStream:
-    """A PyAudioWPatch stream: like the real one, it cannot be used once closed."""
-
-    def __init__(
-        self, callback: Callable[..., object], *, device: str, fail_stop: bool = False
-    ) -> None:
-        self.callback = callback
-        self.device = device
-        self.running = True
-        self.closed = False
-        self.fail_stop = fail_stop
-        self.calls: list[str] = []
-
-    def is_active(self) -> bool:
-        if self.closed:
-            raise OSError(-9988, "Stream closed")
-        return self.running
-
-    def stop_stream(self) -> None:
-        self.calls.append("stop")
-        self.running = False
-        if self.fail_stop:
-            msg = "host error"
-            raise OSError(msg)
-
-    def close(self) -> None:
-        if self.closed:
-            raise KeyError(self)  # PyAudio forgets a stream it closed, so closing it again fails
-        self.calls.append("close")
-        self.closed = True
-        self.running = False
-
-
-class FakePyAudio:
-    """One start of PortAudio: it sees the devices as Windows had them set up at that moment."""
-
-    def __init__(self, world: "FakePyAudioWorld") -> None:
-        self._world = world
-        self._devices = list(world.devices)
-        self._setups = dict(world.setups)
-        self._streams: list[FakePaStream] = []
-        self.terminated = False
-
-    def terminate(self) -> None:
-        assert all(s.closed for s in self._streams), "PortAudio was stopped under open streams"
-        self.terminated = True
-
-    def get_host_api_info_by_type(self, host_api_type: int) -> dict[str, Any]:
-        assert host_api_type == self._world.module.paWASAPI
-        return {"index": WASAPI_HOST_API}
-
-    def get_device_count(self) -> int:
-        if self._world.error is not None:
-            raise self._world.error
-        return len(self._devices)
-
-    def get_device_info_by_index(self, device_index: int) -> dict[str, Any]:
-        return self._devices[device_index]
-
-    def open(self, *, stream_callback: Callable[..., object], **kwargs: object) -> FakePaStream:
-        assert not self.terminated
-        index = kwargs["input_device_index"]
-        assert isinstance(index, int)
-        name = str(self._devices[index]["name"])
-        if self._world.setups.get(name, 0) != self._setups.get(name, 0) or not any(
-            d["name"] == name for d in self._world.devices
-        ):
-            raise OSError(*UNANTICIPATED_HOST_ERROR)
-        if name in self._world.refused:
-            raise OSError(*UNANTICIPATED_HOST_ERROR)
-        stream = FakePaStream(stream_callback, device=name, fail_stop=self._world.fail_stop)
-        self._streams.append(stream)
-        self._world.opened.append(kwargs)
-        self._world.streams.append(stream)
-        return stream
-
-
-class FakePyAudioWorld(_SetUpAgain[FakePaStream]):
+class FakePyAudioWorld(SetUpAgain[FakePaStream]):
     """The devices a fake PyAudioWPatch reports and everything the adapter did with it."""
 
-    def __init__(self, devices: list[dict[str, Any]]) -> None:
+    def __init__(self, devices: list[DeviceInfo]) -> None:
         super().__init__()
         self.devices = devices
         self.refused: set[str] = set()
@@ -228,14 +103,14 @@ class FakePyAudioWorld(_SetUpAgain[FakePaStream]):
             "pyaudiowpatch", paWASAPI=7, paFloat32=1, paContinue=0, PyAudio=self._new
         )
 
-    def unplug(self, name: str) -> dict[str, Any]:
+    def unplug(self, name: str) -> DeviceInfo:
         """Take a device away (a KVM switch turned to another computer); return it for `plug`."""
         (gone,) = (d for d in self.devices if d["name"] == name)
         self.devices.remove(gone)
         self.set_up_again(name)
         return gone
 
-    def plug(self, device: dict[str, Any]) -> None:
+    def plug(self, device: DeviceInfo) -> None:
         self.devices.append(device)
         self.set_up_again(str(device["name"]))
 
@@ -261,20 +136,9 @@ class PortAudioError(Exception):
     pass
 
 
-def sd_device(
-    name: str, *, inputs: int = 2, outputs: int = 0, rate: float = 44_100.0
-) -> dict[str, Any]:
-    return {
-        "name": name,
-        "max_input_channels": inputs,
-        "max_output_channels": outputs,
-        "default_samplerate": rate,
-    }
-
-
 class FakeSdStream:
     def __init__(
-        self, world: "FakeSoundDeviceWorld", callback: Callable[..., object], **kwargs: object
+        self, world: "FakeSoundDeviceWorld", callback: SdCallback, **kwargs: object
     ) -> None:
         if world.fail_open:
             msg = "no such device"
@@ -309,10 +173,10 @@ class FakeSdStream:
             raise PortAudioError(msg)
 
 
-class FakeSoundDeviceWorld(_SetUpAgain[FakeSdStream]):
+class FakeSoundDeviceWorld(SetUpAgain[FakeSdStream]):
     """sounddevice's PortAudio: it sees the devices as macOS had them set up when it started."""
 
-    def __init__(self, devices: list[dict[str, Any]]) -> None:
+    def __init__(self, devices: list[DeviceInfo]) -> None:
         super().__init__()
         self.devices = devices
         self.view = list(devices)
@@ -355,12 +219,12 @@ class FakeSoundDeviceWorld(_SetUpAgain[FakeSdStream]):
         self.view, self.view_setups = list(self.devices), dict(self.setups)
         self.calls.append("initialize")
 
-    def _query(self) -> list[dict[str, Any]]:
+    def _query(self) -> list[DeviceInfo]:
         if self.error is not None:
             raise self.error
         return self.view
 
-    def _stream(self, *, callback: Callable[..., object], **kwargs: object) -> FakeSdStream:
+    def _stream(self, *, callback: SdCallback, **kwargs: object) -> FakeSdStream:
         stream = FakeSdStream(self, callback, **kwargs)
         self.streams.append(stream)
         return stream
@@ -383,6 +247,7 @@ class FakeTapFormat:
         self.bits_per_sample = bits
         self.is_float = is_float
 
+    @override
     def __str__(self) -> str:
         return f"{self.sample_rate:g} Hz {self.bits_per_sample} bit"
 

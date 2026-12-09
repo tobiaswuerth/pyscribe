@@ -5,10 +5,12 @@ import os
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
 from fakes import WAIT_S
+from jobs_harness import wait_idle
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
@@ -36,6 +38,7 @@ class _Store(RunStore):
         self.gated_state = JobState.FAILED
         self.saving = threading.Event()
 
+    @override
     def save_status(self, run_id: str, status: JobStatus) -> None:
         if self.error is not None:
             raise self.error
@@ -52,6 +55,7 @@ class _Releasing(ScriptedRunner):
         super().__init__(job)
         self.asked: list[str] = []
 
+    @override
     def release(self, reference: str) -> bool:
         self.asked.append(reference)
         return True
@@ -59,11 +63,11 @@ class _Releasing(ScriptedRunner):
 
 def _run(manager: JobManager, run_id: str, runner: ScriptedRunner) -> None:
     manager.enqueue(run_id, OPTIONS, runner)
-    assert manager.wait_idle(timeout=WAIT_S)
+    assert wait_idle(manager, timeout=WAIT_S)
 
 
 def _status(manager: JobManager, run_id: str) -> JobStatus:
-    status = manager.status(run_id)
+    status = manager.watch.status(run_id)
     assert status is not None
     return status
 
@@ -135,7 +139,7 @@ def test_status_readers_do_not_wait_while_a_finished_job_is_written(tmp_path: Pa
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob([Failed("no")])))
         assert store.saving.wait(WAIT_S)
-        reader = threading.Thread(target=manager.statuses)
+        reader = threading.Thread(target=manager.watch.statuses)
         reader.start()
         reader.join(5)
         blocked = reader.is_alive()
@@ -154,7 +158,7 @@ def test_nobody_sees_a_job_finish_before_its_status_is_saved(tmp_path: Path) -> 
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob([Failed("no")])))
         assert store.saving.wait(WAIT_S)
-        seen_early = manager.wait_finished(run_id, timeout=0.3)
+        seen_early = manager.watch.wait_finished(run_id, timeout=0.3)
     finally:
         gate.set()
         manager.shutdown()
@@ -179,7 +183,7 @@ def test_a_transcript_of_this_job_counts_whatever_the_clock_of_the_disk_says(
     store, run_id = stored_run(tmp_path, NOW)
     started = NOW - timedelta(hours=1)
     store.save_transcript(run_id, TRANSCRIPT.model_copy(update={"job_started_at": started}))
-    _set_mtime(store.run_dir(run_id) / "transcript.json", started - timedelta(days=1))
+    _set_mtime(store.folders.run_dir(run_id) / "transcript.json", started - timedelta(days=1))
 
     manager = _crashed_while_running(store, run_id, started)
 
@@ -193,7 +197,7 @@ def test_a_transcript_of_an_earlier_job_does_not_count_whatever_the_clock_says(
     started = NOW - timedelta(hours=1)
     earlier = started - timedelta(days=2)
     store.save_transcript(run_id, TRANSCRIPT.model_copy(update={"job_started_at": earlier}))
-    _set_mtime(store.run_dir(run_id) / "transcript.json", NOW + timedelta(days=1))
+    _set_mtime(store.folders.run_dir(run_id) / "transcript.json", NOW + timedelta(days=1))
 
     manager = _crashed_while_running(store, run_id, started)
 
@@ -230,6 +234,7 @@ class _CannotStart(ScriptedRunner):
         super().__init__(ScriptedJob())
         self.error = error
 
+    @override
     def start(self, *_arguments: object) -> RunningJob:
         raise self.error
 
@@ -281,7 +286,7 @@ def test_a_run_that_is_being_queued_cannot_be_queued_a_second_time(tmp_path: Pat
 
 def test_a_damaged_transcript_is_no_proof_that_a_crashed_job_finished(tmp_path: Path) -> None:
     store, run_id = stored_run(tmp_path, NOW)
-    (store.run_dir(run_id) / "transcript.json").write_text("{not json", encoding="utf-8")
+    (store.folders.run_dir(run_id) / "transcript.json").write_text("{not json", encoding="utf-8")
 
     manager = _crashed_while_running(store, run_id, NOW - timedelta(hours=1))
 
@@ -291,6 +296,7 @@ def test_a_damaged_transcript_is_no_proof_that_a_crashed_job_finished(tmp_path: 
 class _BreaksOnFinish(RunStore):
     """A store with a bug: it raises something that is no disk problem for a finished status."""
 
+    @override
     def save_status(self, run_id: str, status: JobStatus) -> None:
         if status.state in FINISHED:
             msg = "unexpected"

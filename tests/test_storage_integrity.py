@@ -33,7 +33,7 @@ def _info(run_id: str, state: RecordingState = RecordingState.COMPLETE) -> RunIn
 
 
 def _run(store: RunStore, created: datetime = CREATED) -> str:
-    run_id, path = store.create_run_dir(created)
+    run_id, path = store.folders.create(created)
     store.save_info(_info(run_id))
     (path / "01-mic.flac").write_bytes(b"a")
     (path / "02-sys.flac").write_bytes(b"b")
@@ -46,24 +46,24 @@ def test_a_copied_run_folder_is_its_own_run_and_deleting_its_audio_leaves_the_or
     store = RunStore(tmp_path)
     original = _run(store)
     copy = "2026-11-27_10-00-00"
-    shutil.copytree(store.run_dir(original), store.run_dir(copy))
+    shutil.copytree(store.folders.run_dir(original), store.folders.run_dir(copy))
 
     assert store.load_info(copy).id == copy
-    store.delete_audio(copy)
+    store.audio.delete(copy)
 
     assert store.load_info(copy).audio_deleted
     assert not store.load_info(original).audio_deleted
-    assert [e.id for e in store.list_runs()] == [copy, original]
-    assert [e.info.id for e in store.list_runs() if e.info] == [copy, original]
+    assert [e.id for e in store.listing.runs()] == [copy, original]
+    assert [e.info.id for e in store.listing.runs() if e.info] == [copy, original]
 
 
 def test_recovering_a_copied_interrupted_run_marks_the_copy_only(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    original, path = store.create_run_dir(CREATED)
+    original, path = store.folders.create(CREATED)
     store.save_info(_info(original, RecordingState.RECORDING))
     copy = "2026-11-27_10-00-00"
-    shutil.copytree(path, store.run_dir(copy))
-    (store.run_dir(copy) / "recording.json").write_bytes(
+    shutil.copytree(path, store.folders.run_dir(copy))
+    (store.folders.run_dir(copy) / "recording.json").write_bytes(
         (path / "recording.json").read_bytes().replace(original.encode(), b"other")
     )
 
@@ -81,7 +81,7 @@ def test_writing_to_a_deleted_run_fails_and_does_not_recreate_the_folder(
     store = RunStore(tmp_path)
     run_id = _run(store)
     info = store.load_info(run_id)
-    store.delete_run(run_id)
+    store.folders.delete(run_id)
 
     writes = {
         "info": lambda: store.save_info(info),
@@ -94,7 +94,7 @@ def test_writing_to_a_deleted_run_fails_and_does_not_recreate_the_folder(
     with pytest.raises(RunStoreError, match=rf"{run_id}.*no longer exists"):
         writes[write]()
 
-    assert not store.run_dir(run_id).exists()
+    assert not store.folders.run_dir(run_id).exists()
 
 
 def test_files_with_a_utf8_bom_are_read(tmp_path: Path) -> None:
@@ -102,10 +102,10 @@ def test_files_with_a_utf8_bom_are_read(tmp_path: Path) -> None:
     run_id = _run(store)
     store.save_notes(run_id, RunNotes(title="Plan"))
     for name in ("recording.json", "notes.json"):
-        file = store.run_dir(run_id) / name
+        file = store.folders.run_dir(run_id) / name
         file.write_bytes(BOM + file.read_bytes())
 
-    [entry] = store.list_runs()
+    [entry] = store.listing.runs()
 
     assert entry.problem is None
     assert entry.info == _info(run_id)
@@ -119,7 +119,7 @@ def test_status_and_transcript_with_a_bom_are_read(tmp_path: Path) -> None:
     transcript = Transcript(utterances=(), model="m", language="de")
     store.save_transcript(run_id, transcript)
     for name in ("transcription.json", "transcript.json"):
-        file = store.run_dir(run_id) / name
+        file = store.folders.run_dir(run_id) / name
         file.write_bytes(BOM + file.read_bytes())
 
     assert store.load_status(run_id) == JobStatus(state=JobState.DONE, progress=1.0)
@@ -159,14 +159,14 @@ def test_a_failed_audio_delete_names_the_file_and_a_retry_finishes_the_job(
     blocked = _refuse_second_track(monkeypatch)
 
     with pytest.raises(RunStoreError, match=r"(?s)02-sys\.flac.*Close whatever.*again"):
-        store.delete_audio(run_id)
+        store.audio.delete(run_id)
     assert not store.load_info(run_id).audio_deleted
 
     blocked[0] = False
-    info = store.delete_audio(run_id)
+    info = store.audio.delete(run_id)
 
     assert info.audio_deleted
-    assert store.audio_bytes(run_id) == 0
+    assert store.audio.size(run_id) == 0
 
 
 def test_runs_created_in_the_same_second_sort_by_their_number(tmp_path: Path) -> None:
@@ -175,7 +175,7 @@ def test_runs_created_in_the_same_second_sort_by_their_number(tmp_path: Path) ->
     later = _run(store, CREATED + timedelta(seconds=1))
     earlier = _run(store, CREATED - timedelta(seconds=1))
 
-    listed = [e.id for e in store.list_runs()]
+    listed = [e.id for e in store.listing.runs()]
 
     assert listed == [later, *reversed(ids), earlier]
     assert listed[1] == "2026-11-26_09-30-00-12"

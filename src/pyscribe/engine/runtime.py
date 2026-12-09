@@ -5,8 +5,6 @@ Imported only inside the engine process by its dotted path, so the UI never load
 
 import sys
 
-import torch  # before whisper: CTranslate2 uses the cuDNN that torch loads
-
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import (
@@ -16,6 +14,7 @@ from pyscribe.domain.transcription import (
     TranscriptionOptions,
     preset,
 )
+from pyscribe.engine import tensors  # before whisper: CTranslate2 uses the cuDNN that torch loads
 from pyscribe.engine.api import EngineRequest, Report
 from pyscribe.engine.diarize import PyannoteDiarizer
 from pyscribe.engine.parakeet import ParakeetRecognizer
@@ -41,7 +40,7 @@ def _no_cuda() -> UserError:
     on_a_mac = sys.platform == "darwin"  # a variable, so that no platform check hides the rest
     if on_a_mac:
         return UserError(f"A Mac has no CUDA GPU; {_CHOOSE_CPU}")
-    if torch.version.cuda is None:
+    if not tensors.built_with_cuda():
         return UserError(
             "PyTorch was installed without CUDA support. With an NVIDIA GPU, reinstall PyScribe "
             f"as the README shows (--torch-backend auto); without one, {_CHOOSE_CPU}"
@@ -54,7 +53,7 @@ def run(request: EngineRequest, report: Report) -> Transcript:
     if (
         options.device is ComputeDevice.CUDA
         and _uses_the_device(options)
-        and not torch.cuda.is_available()
+        and not tensors.cuda_available()
     ):
         # Checked before any model loads; on a worker the message reaches the client.
         raise _no_cuda()

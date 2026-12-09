@@ -3,18 +3,22 @@
 import gc
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
 import platformdirs
 import pytest
-from conftest import MODELS_CACHE_VARIABLE
+from conftest import HYPOTHESIS_PROFILE_VARIABLE, MODELS_CACHE_VARIABLE
 from fakes import WAIT_S
+from hypothesis import settings
 
 from pyscribe.engine.models import models_dir
 from pyscribe.engine.process import TELEMETRY_OFF
 from pyscribe.storage.settings import Settings, default_settings_path
-from pyscribe.summary.claude_cli import ClaudeCli, SummaryError
+from pyscribe.summary.claude_cli import ClaudeCli
+from pyscribe.summary.prompt import SummaryError
+from pyscribe.summary.runner import Runner
 
 CONFTEST = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
 
@@ -55,7 +59,7 @@ def test_the_claude_command_tests_could_reach_only_fails() -> None:
     assert Path(found).parent.parent.name.startswith("pyscribe-test-caches-")
 
     with pytest.raises(SummaryError, match=r"exit code 97.*A test ran the claude command"):
-        ClaudeCli(timeout_s=WAIT_S).summarize(
+        ClaudeCli(runner=Runner(timeout_s=WAIT_S)).summarize(
             "[00:00:01] Speaker 1: Hallo", "haiku", language="German"
         )
 
@@ -148,3 +152,168 @@ def test_what_collection_built_is_left_out_of_garbage_collection() -> None:
     time cost minutes per run.
     """
     assert gc.get_freeze_count() > len(gc.get_objects())
+
+
+def test_a_test_that_opens_a_file_outside_its_folders_fails_the_run(
+    pytester: pytest.Pytester,
+) -> None:
+    """Like a real recording or settings file elsewhere: refused even where nothing is found."""
+    pytester.makeconftest(CONFTEST)
+    probe = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "settings.json"
+    pytester.makepyfile(
+        test_nosy=f"""
+        import pytest
+        from pathlib import Path
+
+
+        def test_reads_a_store_it_does_not_own():
+            with pytest.raises(FileNotFoundError):  # where a careless test expects nothing
+                Path({str(probe)!r}).read_text()
+        """
+    )
+
+    result = pytester.runpytest_subprocess()
+
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["*opened*pyscribe-store-guard-probe*outside*"])
+
+
+def test_the_guard_ends_with_the_run_in_a_process_that_goes_on(
+    pytester: pytest.Pytester,
+) -> None:
+    """A tool that runs the tests in its own process, as mutmut does, then reads its own files."""
+    pytester.makeconftest(CONFTEST)
+    pytester.makepyfile(test_quiet="def test_nothing():\n    pass\n")
+    probe = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "after-the-run.txt"
+    pytester.path.joinpath("run.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "import pytest\n"
+        'code = pytest.main(["-q", "-p", "no:cacheprovider", "test_quiet.py"])\n'
+        "try:\n"
+        f"    Path({str(probe)!r}).read_text()\n"
+        "except FileNotFoundError:\n"
+        '    print("read after the run")\n'
+        "sys.exit(int(code))\n",
+        encoding="utf-8",
+    )
+
+    result = pytester.run(sys.executable, "run.py", timeout=WAIT_S)
+
+    assert result.ret == 0
+    result.stdout.fnmatch_lines(["read after the run"])
+
+
+@pytest.mark.parametrize("workers", [[], ["-n", "2"]], ids=["one-process", "parallel"])
+def test_a_store_opened_by_code_that_hides_the_error_fails_the_run(
+    pytester: pytest.Pytester, workers: list[str]
+) -> None:
+    """A library that catches every error (as one reading fonts does) cannot hide the attempt."""
+    pytester.makeconftest(CONFTEST)
+    probe = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "settings.json"
+    pytester.makepyfile(
+        test_hidden=f"""
+        from pathlib import Path
+
+
+        def test_reads_a_store_and_hides_it():
+            try:
+                Path({str(probe)!r}).read_text()
+            except Exception:
+                pass
+        """
+    )
+
+    result = pytester.runpytest_subprocess(*workers)
+
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["*opened*outside*pyscribe-store-guard-probe*"])
+
+
+def test_a_font_is_read_wherever_it_was_installed(pytester: pytest.Pytester) -> None:
+    """A program may install its fonts in its own folder; libraries that draw text read them.
+
+    macOS keeps fonts in folders such as /Network/Library/Fonts, which they list.
+    """
+    pytester.makeconftest(CONFTEST)
+    fonts = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "Fonts"
+    pytester.makepyfile(
+        test_fonts=f"""
+        import os
+        import pytest
+        from pathlib import Path
+
+
+        def test_reads_a_font():
+            with pytest.raises(FileNotFoundError):
+                Path({str(fonts / "Fixture-Bold.ttf")!r}).read_bytes()
+
+
+        def test_lists_fonts():
+            for folder in ({str(fonts)!r}, {str(fonts / "Supplemental")!r}):
+                with pytest.raises(FileNotFoundError):
+                    os.listdir(folder)
+        """
+    )
+
+    result = pytester.runpytest_subprocess()
+
+    assert result.ret == pytest.ExitCode.OK
+
+
+def test_the_folders_above_the_repository_may_be_listed_but_no_other(
+    pytester: pytest.Pytester,
+) -> None:
+    """Coverage.py lists them to learn how a path is spelled; one beside them may be a store."""
+    pytester.makeconftest(CONFTEST)
+    root = Path(Path(__file__).anchor)
+    beside = root / "pyscribe-store-guard-probe"
+    pytester.makepyfile(
+        test_listing=f"""
+        import os
+        import pytest
+
+
+        def test_lists_the_drive_the_repository_is_on():
+            assert os.listdir({str(root)!r})
+
+
+        def test_lists_a_folder_beside_it():
+            with pytest.raises(FileNotFoundError):
+                os.listdir({str(beside)!r})
+        """
+    )
+
+    result = pytester.runpytest_subprocess()
+
+    result.assert_outcomes(passed=1, failed=1)
+    result.stdout.fnmatch_lines(["*test_lists_a_folder_beside_it*StoreGuard*"])
+
+
+def test_a_test_given_a_text_too_long_for_its_id_is_refused(pytester: pytest.Pytester) -> None:
+    """Older pytest spells a parameter out in the id it keeps in an environment variable."""
+    pytester.makeconftest(CONFTEST)
+    pytester.makepyfile(
+        test_long="""
+        import pytest
+
+
+        @pytest.mark.parametrize("text", ["x" * 2000])
+        def test_with_a_long_value(text):
+            assert text
+        """
+    )
+
+    result = pytester.runpytest_subprocess()
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*Build the long texts*test_with_a_long_value*"])
+
+
+def test_property_tests_draw_the_same_examples_in_every_gate_run() -> None:
+    """A failure then reproduces; `nox -s properties` draws fresh ones before a release."""
+    current = settings.default
+    assert current is not None
+    assert current.derandomize
+    assert current.database is None
+    assert os.environ.get(HYPOTHESIS_PROFILE_VARIABLE, "gate") == "gate"

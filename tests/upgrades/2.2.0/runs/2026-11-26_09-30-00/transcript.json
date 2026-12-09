@@ -1,0 +1,19 @@
+{
+  "utterances": [
+    {
+      "start": 0.0,
+      "end": 2.0,
+      "speaker": "Speaker 1",
+      "text": "Grüezi mitenand."
+    },
+    {
+      "start": 2.5,
+      "end": 4.0,
+      "speaker": "Speaker 2",
+      "text": "Hello, everyone."
+    }
+  ],
+  "model": "german-turbo",
+  "language": "de",
+  "job_started_at": null
+}

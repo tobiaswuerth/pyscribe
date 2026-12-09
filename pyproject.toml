@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "2.2.0"
+version = "2.3.0"
 description = "Record microphones and system audio, transcribe meetings on your own machine, summarize with Claude."
 readme = "README.md"
 license = "MIT"
@@ -42,12 +42,13 @@ dependencies = [
     "nicegui>=4.1,<5",
     # FastAPI 0.165 calls opentelemetry._logs.get_logger as 1.45 defines it; 1.46 changed it, so
     # every request fails. Lift once FastAPI uses opentelemetry.logs.
-    "opentelemetry-api<1.46",
+    "opentelemetry-api>=1.45.2,<1.46",
     "numpy>=2",
     "platformdirs>=4.3",
     "pyaudiowpatch>=0.2.12.9; sys_platform == 'win32'",
     "pydantic>=2.10",
     "python-multipart>=0.0.20",
+    "rapidfuzz>=3.10",  # the search forgives typos: words a few edits apart
     "pywebview>=6",
     "pywebview[pyside6]>=6; sys_platform == 'linux'",
     "catap>=0.6.2; sys_platform == 'darwin'",
@@ -65,7 +66,7 @@ dependencies = [
     "nvidia-cublas-cu12>=12.6; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64')",
     "onnx-asr[hub]>=0.12",
     "pyannote-audio>=4.1.1",
-    "torch>=2.11",
+    "torch>=2.13",
     "torchaudio>=2.11",
     "transformers>=4.57",
 ]
@@ -82,6 +83,8 @@ pyscribe-worker = "pyscribe.worker.server:main"
 
 [dependency-groups]
 dev = [
+    "complexipy>=9",
+    "coverage>=7.10.6",  # the tests read its configuration; pytest-cov 7 needs 7.10.6
     # Measured on the lowest versions, tests spread over 8 workers: below 6.135.19 Hypothesis
     # keeps its generator where gc.get_referrers does not see it once conftest freezes the heap,
     # and warns in CI; below 6.151.5 a first draw in a worker stalls past its too_slow check.
@@ -89,8 +92,9 @@ dev = [
     "import-linter>=2.1",
     "jiwer>=4",
     "mypy>=1.15",
+    "mutmut>=3.9",
     { include-group = "nox" },
-    "pytest>=8.4",
+    "pytest>=9.0.3",  # `strict` turns every strictness option on; 9.0.3 fixes tmpdir handling
     # Below 1.4 an event loop is left unclosed when tests run in some orders (as pytest-xdist
     # spreads them); its sockets then fail a later test. 1.4 needs pytest 8.4.
     "pytest-asyncio>=1.4",
@@ -106,17 +110,17 @@ nox = ["nox>=2025.5"]
 # gpu (the default) is CUDA on Windows and Linux and the standard build on macOS; CI and the
 # gate use cpu: `uv sync --no-group gpu --group cpu`.
 gpu = [
-    "torch>=2.11",
+    "torch>=2.13",
     "torchaudio>=2.11",
     "torchcodec",
     # torch's CUDA build warns without Triton and only depends on it on Linux. Keep the minor
     # version on the one torch pins there (a test checks this against uv.lock).
     "triton-windows>=3.9,<3.10; sys_platform == 'win32'",
 ]
-cpu = ["torch>=2.11", "torchaudio>=2.11", "torchcodec"]
+cpu = ["torch>=2.13", "torchaudio>=2.11", "torchcodec"]
 
 [build-system]
-requires = ["uv_build>=0.9,<0.14"]
+requires = ["uv_build==0.13.9"]  # the uv that CI installs (a test keeps them equal)
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
@@ -124,6 +128,9 @@ module-name = "pyscribe"
 
 [tool.uv]
 default-groups = ["dev", "gpu"]
+# nox allows any virtualenv; those before 21.14.10 have known advisories (PYSEC-2026-4372 and
+# others), and the audit checks the lowest versions too.
+constraint-dependencies = ["virtualenv>=21.14.10"]
 conflicts = [[{ group = "cpu" }, { group = "gpu" }]]
 # Lock only versions with a Windows wheel: nvidia-cublas-cu12's newest has none.
 required-environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
@@ -154,7 +161,7 @@ url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
 [tool.vulture]
-paths = ["src", "tests", "tools", "scripts", "hardware"]
+paths = ["src", "tests", "tools", "scripts", "hardware", "noxfile.py"]
 min_confidence = 60
 # Used by reference, not by name: pydantic and pytest hooks and Protocol parameters. Other names
 # go into tests/vulture_whitelist.py with a reason.
@@ -167,7 +174,39 @@ ignore_names = [
     "samplerate",
     "blocksize",
 ]
-ignore_decorators = ["@field_validator", "@model_validator", "@pytest.fixture"]
+ignore_decorators = ["@field_validator", "@model_validator", "@pytest.fixture", "@nox.session"]
+
+[tool.complexipy]
+# Cognitive complexity: how hard a function is to follow (nesting counts, flat branches less).
+paths = ["src", "tools", "scripts", "hardware", "tests", "noxfile.py"]
+max-complexity-allowed = 15
+failed = true
+plain = true
+
+[tool.mutmut]
+# `nox -s mutants -- "pyscribe.domain.search*"` mutates a copy in mutants/; the tests read these.
+source_paths = ["src/pyscribe"]
+also_copy = [
+    "tools",
+    "typings",
+    "hardware",
+    "scripts",
+    "docs",
+    ".github",
+    "noxfile.py",
+    "README.md",
+    "CHANGELOG.md",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "LICENSE",
+    ".pre-commit-config.yaml",
+    ".gitignore",
+    ".gitattributes",
+    ".python-version",
+    "uv.lock",
+]
+pytest_add_cli_args = ["-p", "no:cacheprovider"]
 
 [tool.codespell]
 skip = "uv.lock,*.flac,*.wav"
@@ -185,8 +224,6 @@ ignore = [
     "D1",     # docstrings are not required on every public object
     "D203",   # incompatible with D211
     "D213",   # incompatible with D212
-    "TD",     # TODOs are banned outright by review, not formatted
-    "FIX",
 ]
 
 [tool.ruff.lint.flake8-type-checking]
@@ -226,13 +263,37 @@ ban-relative-imports = "all"
 strict = true
 files = ["src", "tests", "scripts", "hardware", "tools", "noxfile.py"]
 mypy_path = ["typings", "scripts", "hardware"]
+plugins = ["pydantic.mypy"]
 warn_unreachable = true
-enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+disallow_any_explicit = true
+disallow_any_unimported = true
+disallow_any_generics = true
+enable_error_code = [
+    "ignore-without-code",
+    "redundant-expr",
+    "truthy-bool",
+    "possibly-undefined",
+    "redundant-self",
+    "truthy-iterable",
+    "unused-awaitable",
+    "explicit-override",
+    "mutable-override",
+    "exhaustive-match",
+    "deprecated",
+    "unimported-reveal",
+    "narrowed-type-not-subtype",
+]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["scripts", "hardware", "."]
-addopts = "-q --strict-markers"
+addopts = "-q"
+strict = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 timeout = 30
@@ -271,6 +332,98 @@ layers = [
     "pyscribe.engine | pyscribe.storage",
     "pyscribe.domain",
 ]
+
+[[tool.importlinter.contracts]]
+name = "The window's behaviour is apart from how NiceGUI draws it"
+type = "layers"
+layers = ["pyscribe.ui.view", "pyscribe.ui.control"]
+
+[[tool.importlinter.contracts]]
+name = "The window's behaviour needs no UI toolkit"
+type = "forbidden"
+source_modules = ["pyscribe.ui.control"]
+forbidden_modules = ["nicegui", "webview", "starlette", "fastapi"]
+
+[[tool.importlinter.contracts]]
+name = "No import cycles, at any level of the package"
+type = "acyclic_siblings"
+ancestors = ["pyscribe"]
+
+# Contained libraries: each is imported by its one owning module, so replacing or upgrading it
+# touches one place. numpy, pydantic, platformdirs, httpx2, soundfile, sounddevice, av and NiceGUI
+# are shared by the code of their layer instead.
+
+[[tool.importlinter.contracts]]
+name = "PyTorch is imported in its one module"
+type = "protected"
+protected_modules = ["torch"]
+allowed_importers = ["pyscribe.engine.tensors"]
+
+[[tool.importlinter.contracts]]
+name = "The Whisper libraries are imported by its adapter alone"
+type = "protected"
+protected_modules = ["faster_whisper", "ctranslate2", "transformers"]
+allowed_importers = ["pyscribe.engine.whisper"]
+
+[[tool.importlinter.contracts]]
+name = "pyannote is imported by its adapter alone"
+type = "protected"
+protected_modules = ["pyannote"]
+allowed_importers = ["pyscribe.engine.diarize"]
+
+[[tool.importlinter.contracts]]
+name = "onnx-asr is imported by its adapter alone"
+type = "protected"
+protected_modules = ["onnx_asr"]
+allowed_importers = ["pyscribe.engine.parakeet"]
+
+[[tool.importlinter.contracts]]
+name = "The Hugging Face Hub library is imported by the hub module alone"
+type = "protected"
+protected_modules = ["huggingface_hub"]
+allowed_importers = ["pyscribe.engine.hub"]
+
+[[tool.importlinter.contracts]]
+name = "PyAudioWPatch is imported by the WASAPI backend alone"
+type = "protected"
+protected_modules = ["pyaudiowpatch"]
+allowed_importers = ["pyscribe.audio.wasapi"]
+
+[[tool.importlinter.contracts]]
+name = "soundcard is imported by the PulseAudio backend alone"
+type = "protected"
+protected_modules = ["soundcard"]
+allowed_importers = ["pyscribe.audio.pulse"]
+
+[[tool.importlinter.contracts]]
+name = "catap is imported by the Core Audio tap backend alone"
+type = "protected"
+protected_modules = ["catap"]
+allowed_importers = ["pyscribe.audio.coretap"]
+
+[[tool.importlinter.contracts]]
+name = "rapidfuzz is imported by the search alone"
+type = "protected"
+protected_modules = ["rapidfuzz"]
+allowed_importers = ["pyscribe.ui.control.search"]
+
+[[tool.importlinter.contracts]]
+name = "The web server libraries are imported by the worker's server alone"
+type = "protected"
+protected_modules = ["fastapi", "uvicorn"]
+allowed_importers = ["pyscribe.worker.server"]
+
+[[tool.importlinter.contracts]]
+name = "pywebview is imported by the native window alone"
+type = "protected"
+protected_modules = ["webview"]
+allowed_importers = ["pyscribe.ui.native"]
+
+[[tool.importlinter.contracts]]
+name = "Starlette is imported by the request checks of the window alone"
+type = "protected"
+protected_modules = ["starlette"]
+allowed_importers = ["pyscribe.ui.security"]
 
 [[tool.importlinter.contracts]]
 name = "Heavy ML libraries stay inside the engine adapters"

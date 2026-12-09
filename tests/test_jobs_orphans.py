@@ -3,10 +3,12 @@
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, stored_run
 from fakes import WAIT_S, wait_until
+from jobs_harness import wait_idle
 
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcript import Transcript
@@ -30,6 +32,7 @@ class _Runner(ScriptedRunner):
         self.answer = answer
         self.asked: list[str] = []
 
+    @override
     def release(self, reference: str) -> bool:
         self.asked.append(reference)
         return self.answer(reference)
@@ -43,18 +46,18 @@ def _crashed(store: RunStore, run_id: str, reference: str) -> None:
 
 def _run_one_job(manager: JobManager, store: RunStore, runner: _Runner) -> str:
     """Transcribe a fresh run, which releases the orphans first."""
-    _, run_id = stored_run(store.root, NOW + timedelta(minutes=5))
+    _, run_id = stored_run(store.folders.root, NOW + timedelta(minutes=5))
     manager.start()
     try:
         manager.enqueue(run_id, OPTIONS, runner)
-        assert manager.wait_idle(timeout=WAIT_S)
+        assert wait_idle(manager, timeout=WAIT_S)
     finally:
         manager.shutdown()
     return run_id
 
 
 def _remote_job(manager: JobManager, store: RunStore, run_id: str) -> tuple[str | None, str | None]:
-    in_memory = manager.status(run_id)
+    in_memory = manager.watch.status(run_id)
     on_disk = store.load_status(run_id)
     assert in_memory is not None
     assert on_disk is not None
@@ -141,10 +144,10 @@ def test_an_orphan_whose_run_got_a_newer_job_leaves_that_job_recorded(tmp_path: 
     # The worker could not be asked about FIRST (not its job); the run is transcribed again.
     try:
         manager.enqueue(crashed, OPTIONS, offline)
-        assert manager.wait_idle(timeout=WAIT_S)
+        assert wait_idle(manager, timeout=WAIT_S)
         _, other = stored_run(tmp_path, NOW + timedelta(minutes=5))
         manager.enqueue(other, OPTIONS, _Runner(lambda reference: reference == FIRST))
-        assert manager.wait_idle(timeout=WAIT_S)
+        assert wait_idle(manager, timeout=WAIT_S)
     finally:
         manager.shutdown()
 
@@ -159,8 +162,10 @@ def test_the_reference_of_a_running_job_is_visible_while_it_runs(tmp_path: Path)
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
 
-        wait_until(lambda: (s := manager.status(run_id)) is not None and s.remote_job == FIRST)
+        wait_until(
+            lambda: (s := manager.watch.status(run_id)) is not None and s.remote_job == FIRST
+        )
         manager.cancel(run_id)
-        assert manager.wait_idle(timeout=WAIT_S)
+        assert wait_idle(manager, timeout=WAIT_S)
     finally:
         manager.shutdown()

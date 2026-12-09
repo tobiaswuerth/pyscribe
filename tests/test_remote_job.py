@@ -1,0 +1,330 @@
+"""Following a job on the worker: progress, outages, the transcript, cancel and delete."""
+
+import logging
+from dataclasses import replace
+
+import httpx2
+import pytest
+from remote_harness import (
+    FAST,
+    JOB_URL,
+    Handler,
+    Wire,
+    status_answer,
+    timeouts,
+    unreachable,
+)
+
+from pyscribe.domain.jobs import JobState
+from pyscribe.domain.transcript import Transcript
+from pyscribe.engine.api import Done, Failed, Progress
+from pyscribe.jobs import remote, transport
+from pyscribe.jobs.remote import RemoteError, RemoteJob
+
+
+@pytest.mark.parametrize(
+    ("status", "event"),
+    [
+        (status_answer(JobState.QUEUED), Progress("Waiting on the remote worker", 0.0)),
+        (
+            status_answer(JobState.RUNNING, stage="Transcribing Mic", progress=0.4),
+            Progress("Transcribing Mic (remote)", 0.4),
+        ),
+    ],
+)
+def test_a_job_that_is_not_finished_reports_its_progress(
+    status: httpx2.Response, event: Progress
+) -> None:
+    wire = Wire(lambda _request: status)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    reported = job.poll(0.0)
+
+    assert reported == event
+    assert not job.finished
+    assert wire.sent == ["GET /v1/jobs/run-1"]
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (status_answer(JobState.FAILED, error="out of memory"), "Remote worker: out of memory"),
+        (status_answer(JobState.CANCELLED), "The job was cancelled on the remote worker."),
+    ],
+)
+def test_a_job_that_ended_without_a_transcript_is_failed_and_deleted_on_the_worker(
+    status: httpx2.Response, message: str
+) -> None:
+    wire = Wire(lambda request: status if request.method == "GET" else httpx2.Response(204))
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    assert job.poll(0.0) == Failed(message)
+
+    assert job.finished
+    assert wire.sent == ["GET /v1/jobs/run-1", "DELETE /v1/jobs/run-1"]
+    assert wire.client.is_closed
+
+
+def test_a_finished_job_is_not_asked_again() -> None:
+    wire = Wire(lambda _request: status_answer(JobState.CANCELLED))
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+    job.poll(0.0)
+    asked = len(wire.requests)
+
+    assert job.poll(0.0) is None
+    job.cancel()
+
+    assert len(wire.requests) == asked
+
+
+def test_cancelling_asks_the_worker_to_stop_and_then_deletes_the_job() -> None:
+    wire = Wire(lambda _request: httpx2.Response(202))
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    job.cancel()
+
+    assert job.finished
+    assert wire.sent == ["POST /v1/jobs/run-1/cancel", "DELETE /v1/jobs/run-1"]
+    assert wire.client.is_closed
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [unreachable, lambda _request: httpx2.Response(401)],
+    ids=["unreachable", "token rejected"],
+)
+def test_a_cancel_the_worker_does_not_get_is_logged_and_the_job_still_ends(
+    handler: Handler, caplog: pytest.LogCaptureFixture
+) -> None:
+    wire = Wire(handler)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    with caplog.at_level(logging.ERROR):
+        job.cancel()
+
+    assert any(f"Cancelling the remote job {JOB_URL} failed" in r.message for r in caplog.records)
+    assert job.finished
+    assert wire.client.is_closed
+
+
+def test_a_job_that_cannot_be_deleted_on_the_worker_is_logged_and_still_closed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "DELETE":
+            return unreachable(request)
+        return status_answer(JobState.FAILED, error="x")
+
+    wire = Wire(handler)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    with caplog.at_level(logging.ERROR):
+        assert job.poll(0.0) == Failed("Remote worker: x")
+
+    assert any(f"Could not delete the finished job {JOB_URL}" in r.message for r in caplog.records)
+    assert job.finished
+    assert wire.client.is_closed
+
+
+def test_the_worker_is_asked_at_once_and_then_at_most_once_per_status_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(remote, "monotonic", lambda: 5.0)  # a computer that has just started
+    wire = Wire(lambda _request: status_answer(JobState.QUEUED))
+    job = RemoteJob(wire.client, JOB_URL, timing=replace(FAST, status_every_s=3600.0))
+
+    first = job.poll(0.0)
+    second = job.poll(0.0)
+
+    assert first == Progress("Waiting on the remote worker", 0.0)
+    assert second is None
+    assert wire.sent == ["GET /v1/jobs/run-1"]
+
+
+def test_a_worker_that_stays_unreachable_fails_the_job_without_deleting_it() -> None:
+    wire = Wire(unreachable)
+    job = RemoteJob(wire.client, JOB_URL, timing=replace(FAST, outage_limit_s=0.0))
+
+    assert job.poll(0.0) == Failed("Lost the remote worker for 0 s: connection refused")
+
+    assert job.finished
+    assert wire.sent == ["GET /v1/jobs/run-1"]
+    assert wire.client.is_closed
+
+
+def test_a_short_outage_is_waited_out_and_forgotten_once_the_worker_answers() -> None:
+    answers: list[Handler] = [unreachable, lambda _request: status_answer(JobState.QUEUED)]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return answers.pop(0)(request)
+
+    wire = Wire(handler)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    assert job.poll(0.0) is None
+    assert job.poll(0.0) == Progress("Waiting on the remote worker", 0.0)
+
+    assert not job.finished
+
+
+TRANSCRIPT = Transcript(utterances=(), model="tiny", language="de")
+
+
+def _done_worker(request: httpx2.Request) -> httpx2.Response:
+    if request.method == "DELETE":
+        return httpx2.Response(204)
+    if request.url.path.endswith("/transcript"):
+        return httpx2.Response(200, content=TRANSCRIPT.model_dump_json())
+    return status_answer(JobState.DONE)
+
+
+def test_a_finished_transcript_stays_on_the_worker_until_it_is_acknowledged() -> None:
+    wire = Wire(_done_worker)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    assert job.poll(0.0) == Done(TRANSCRIPT)
+
+    assert wire.sent == ["GET /v1/jobs/run-1", "GET /v1/jobs/run-1/transcript"]
+    finished_before, reference_before = job.finished, job.reference
+    assert (finished_before, reference_before) == (False, JOB_URL)
+    assert wire.client.is_closed is False
+
+    job.acknowledge()
+
+    assert wire.sent[2:] == ["DELETE /v1/jobs/run-1"]
+    assert job.finished
+    assert job.reference is None
+    assert wire.client.is_closed
+
+
+def test_a_delivered_transcript_is_not_downloaded_again_while_waiting_for_the_acknowledgement() -> (
+    None
+):
+    wire = Wire(_done_worker)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+    job.poll(0.0)
+    asked = len(wire.requests)
+
+    assert job.poll(0.0) is None
+
+    assert len(wire.requests) == asked
+
+
+def test_acknowledging_twice_or_a_job_without_transcript_changes_nothing() -> None:
+    wire = Wire(lambda _request: status_answer(JobState.QUEUED))
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+    job.poll(0.0)
+
+    job.acknowledge()
+
+    assert wire.sent == ["GET /v1/jobs/run-1"]
+    assert not job.finished
+
+
+def test_a_transcript_that_could_not_be_saved_stays_on_the_worker_when_the_job_is_stopped() -> None:
+    wire = Wire(_done_worker)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+    job.poll(0.0)
+    asked = len(wire.requests)
+
+    job.cancel()
+
+    assert len(wire.requests) == asked  # no cancel, no delete: it can be fetched by hand
+    assert job.finished
+    assert job.reference == JOB_URL
+    assert wire.client.is_closed
+
+
+def test_a_job_the_worker_would_not_delete_keeps_its_reference_for_a_later_cleanup() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "DELETE":
+            return httpx2.Response(409, json={"detail": "The job is still stopping; retry."})
+        return status_answer(JobState.FAILED, error="x")
+
+    wire = Wire(handler)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    assert job.poll(0.0) == Failed("Remote worker: x")
+
+    assert job.reference == JOB_URL
+
+
+def test_a_job_that_is_already_gone_from_the_worker_has_nothing_left_to_clean_up() -> None:
+    wire = Wire(
+        lambda request: (
+            status_answer(JobState.FAILED, error="x")
+            if request.method == "GET"
+            else httpx2.Response(404)
+        )
+    )
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    job.poll(0.0)
+
+    assert job.reference is None
+
+
+def test_a_worker_that_lost_the_job_says_so_and_what_to_do() -> None:
+    wire = Wire(lambda _request: httpx2.Response(404, json={"detail": "No job run-1."}))
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    with pytest.raises(RemoteError) as raised:
+        job.poll(0.0)
+
+    message = str(raised.value)
+    assert "restarted or cleaned up" in message
+    assert "Transcribe again" in message
+    assert "HTTP 404" not in message
+    assert "No job run-1" not in message
+
+
+def test_cancelling_bounds_its_requests_so_abort_never_waits_for_the_normal_timeouts() -> None:
+    wire = Wire(lambda _request: httpx2.Response(202))
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    job.cancel()
+
+    bound = {"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0}
+    assert wire.sent == ["POST /v1/jobs/run-1/cancel", "DELETE /v1/jobs/run-1"]
+    assert timeouts(wire) == [bound, bound]
+    assert transport.CANCEL_TIMEOUT.read == 5.0
+
+
+def test_cancelling_an_unreachable_worker_asks_once_not_twice() -> None:
+    wire = Wire(unreachable)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    job.cancel()
+
+    assert wire.sent == ["POST /v1/jobs/run-1/cancel"]
+    assert timeouts(wire)[0]["connect"] == 5.0
+    assert job.finished
+    assert job.reference == JOB_URL  # the worker still has it: cleaned up at the next start
+
+
+def test_cancelling_after_the_worker_refused_does_not_try_to_delete() -> None:
+    wire = Wire(lambda _request: httpx2.Response(401))
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    job.cancel()
+
+    assert wire.sent == ["POST /v1/jobs/run-1/cancel"]
+
+
+def test_a_status_from_a_newer_worker_is_reported_with_the_side_to_update() -> None:
+    wire = Wire(lambda _request: httpx2.Response(200, json={"state": "paused"}))
+    job = RemoteJob(wire.client, JOB_URL, update_hint="Update this app.", timing=FAST)
+
+    with pytest.raises(RemoteError, match=r"does not understand.*Update this app"):
+        job.poll(0.0)
+
+
+def test_a_status_answered_by_a_server_error_counts_as_an_outage_and_is_asked_again() -> None:
+    answers = [httpx2.Response(502, text="bad gateway"), status_answer(JobState.QUEUED)]
+    wire = Wire(lambda _request: answers.pop(0))
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    assert job.poll(0.0) is None
+    assert job.poll(0.0) == Progress("Waiting on the remote worker", 0.0)
+
+    assert not job.finished

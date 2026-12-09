@@ -1,4 +1,4 @@
-"""Run checks by name: `python -m tools suppressions settings twins dependencies domain stubs`."""
+"""Run repository checks by name: `python -m tools limits stubs`; with none, list them."""
 
 import sys
 

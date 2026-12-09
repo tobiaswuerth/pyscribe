@@ -21,12 +21,13 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_instance_lock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import SettingsError, SettingsStore, default_settings_path
-from pyscribe.summary.claude_cli import ClaudeCli
-from pyscribe.ui.controller import AppController, Services
+from pyscribe.summary.summarizers import Summarizers
+from pyscribe.ui.control.controller import AppController
+from pyscribe.ui.control.services import Services
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
-from pyscribe.ui.page import Page
 from pyscribe.ui.security import protect
+from pyscribe.ui.view.page import Page
 
 if TYPE_CHECKING:
     from pyscribe.ui.ports import Dialogs
@@ -103,7 +104,7 @@ def create_controller(settings_path: Path) -> AppController:
     folder_lock = FolderLock(settings.save_dir)
     store = RunStore(settings.save_dir)
     backend = default_backend()
-    summarizer = ClaudeCli()
+    summarizer = Summarizers()
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend),
@@ -122,7 +123,7 @@ def create_controller(settings_path: Path) -> AppController:
     services.jobs.load_existing()
     services.jobs.start()
     try:
-        controller.refresh_devices()
+        controller.devices.refresh()
     except OSError as error:  # the window shows it, and its refresh button tries again
         logger.warning("Could not list the audio devices: %s", error)
     return controller

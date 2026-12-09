@@ -19,14 +19,14 @@ from typing import BinaryIO, Protocol
 class _Msvcrt(Protocol):
     LK_NBLCK: int
 
-    def locking(self, fd: int, mode: int, nbytes: int, /) -> None: ...
+    def locking(self, fd: int, mode: int, _nbytes: int, /) -> None: ...
 
 
 class _Fcntl(Protocol):
     LOCK_EX: int
     LOCK_NB: int
 
-    def flock(self, fd: int, operation: int, /) -> None: ...
+    def flock(self, fd: int, _operation: int, /) -> None: ...
 
 
 def _lock_windows(handle: BinaryIO) -> None:

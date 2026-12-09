@@ -1,9 +1,10 @@
 # PyScribe
 
 PyScribe records any mix of microphones and speakers (system audio) and transcribes the recording
-on your own computer or a GPU worker, with speakers separated. Claude can summarize and title it;
-the result copies as plain text or as a Markdown note. Tuned for German (including Swiss German)
-and English. Windows, macOS 14.2+ (Apple Silicon) and Linux.
+on your own computer or a GPU worker, with speakers separated. Claude Code, Codex, Pi, OpenClaw or
+a command of your own can summarize and title it; the result copies as plain text or as a Markdown
+note, and a typo-tolerant search finds any recording by its words. Tuned for German (including
+Swiss German) and English. Windows, macOS 14.2+ (Apple Silicon) and Linux.
 
 ![PyScribe: recordings on the left, the selected recording in the middle, devices on the right](https://raw.githubusercontent.com/tobiaswuerth/pyscribe/main/docs/screenshot.png)
 
@@ -73,6 +74,8 @@ PyScribe runs in the terminal that starts it; closing that terminal ends it. Its
    on one clock; a device added later starts with silence so its track lines up. A recording
    pauses by itself while the computer sleeps (**Resume** continues it), and a speaker that has
    played nothing for a minute is pointed out: a call may use another output of the headset.
+   While it records, the recording shows a lane per device with what it recorded so far, as a
+   sound editor draws it, so a device that captures nothing stands out as a flat line.
 3. **Transcribe** starts by itself after **Stop** (setting *Transcribe automatically*). The arrow
    next to it picks another model for this recording; **Abort** stops a job at once.
 4. **The recording** (middle pane): edit its title; see status, length, words, speakers and audio
@@ -87,6 +90,12 @@ PyScribe runs in the terminal that starts it; closing that terminal ends it. Its
    and **Delete** for all of them. Each button says how many recordings it suits and leaves the
    others alone (a recording without audio is not transcribed, one with a transcript is not
    transcribed again); what it skipped is said, with the reason.
+6. **Search** (above the recordings) finds recordings by every word they hold: title, date,
+   devices, summary and transcript, whatever the case and accents ("muller" finds "Müller"). Each
+   word of the search must be found; a word finds the words it is part of, so typing finds at
+   once, and a typo is forgiven in words of five letters or more. Numbers match whole numbers.
+   The best hits come first (exact before misspelled, title before summary before transcript), and
+   a hit in the summary or the transcript shows the line it was found in.
 
 All tracks are mixed before transcription; voices are numbered by first appearance:
 
@@ -97,8 +106,9 @@ All tracks are mixed before transcription; voices are numbered by first appearan
 
 **Copy Markdown** gives title, summary and transcript with YAML front matter (date, duration,
 recording, speakers, words, language, model, tags), ready to paste into Obsidian. The arrow next
-to it saves the note as a file, `YYYYMMDD - title.md`, in a notes folder chosen the first time
-(an Obsidian vault, say), where Obsidian shows it at once. Saved again, the recording's note is
+to it saves the note as a file, `YYYYMMDD - title.md`, in one of your notes folders (an Obsidian
+vault, say), where Obsidian shows it at once: it offers each folder you saved a note in, the latest
+first, and **Other folder...** for a new one. Saved again, the recording's note is
 replaced only when you confirm, since you may have added to it; a note of that name from another
 recording, or one of your own, is kept, and the new one is saved as `YYYYMMDD - title (2).md`.
 
@@ -114,12 +124,27 @@ recording, or one of your own, is kept, and the new one is saved as `YYYYMMDD - 
   an account, accept the model's terms, create a Read token, paste it, **Check and save**. The
   token is stored where Hugging Face's own tools look (`HF_TOKEN` also works). Or turn off
   *Separate speakers*.
-- **Summaries** run through [Claude Code](https://claude.com/claude-code): install it and run
-  `claude` once to log in. PyScribe uses that login; an `ANTHROPIC_API_KEY` in the environment is
-  removed for the call, so a key alone does not work. PyScribe calls it with no tools, no MCP
-  servers and no saved session, capped at USD 2 per summary; the transcript goes to Anthropic. A
-  summary is written in the language of the recording and has sections for summary, decisions,
-  action items and open questions; it also titles an untitled recording.
+- **Summaries** run through [Claude Code](https://claude.com/claude-code) by default: install it
+  and run `claude` once to log in. PyScribe uses that login; an `ANTHROPIC_API_KEY` in the
+  environment is removed for the call, so a key alone does not work. PyScribe calls it with no
+  tools, no MCP servers and no saved session, capped at USD 2 per summary. A summary is written in
+  the language of the recording and has sections for summary, decisions, action items and open
+  questions; it also titles an untitled recording.
+- **Other summarizers** (settings, *Summarize with*): the transcript is untrusted text that may
+  tell a tool to act, so each runs without tools, in an empty folder, with the transcript on
+  standard input only, never on its command line.
+
+  | Tool | How PyScribe runs it |
+  |---|---|
+  | Codex | `codex exec` in its read-only sandbox, no session saved, your `config.toml` and rules not loaded, web search and the shell, plugins, apps, browser and computer use, sub-agents and every other tool that Codex 0.162 lists switched off. A later Codex may add tools PyScribe does not know to switch off. |
+  | Pi | `pi --print` with every tool, extension, MCP server, skill, prompt template and context file (`AGENTS.md`, `CLAUDE.md`) off and no session saved; built from Pi's documentation. |
+  | OpenClaw | `openclaw agent exec` with every tool denied, no skills and no workspace files injected; built from OpenClaw's documentation. |
+  | Your own command | gets the instructions and the transcript on standard input and answers with the notes in Markdown, the title first as a `# ` heading, or as JSON (`title`, `summary_markdown`). It is split into arguments as your system splits a command line (on Windows: quotes group words, `\"` is a quote) and runs as you wrote it, with no shell in between unless it is a `.cmd` or `.bat` file: make sure it cannot use tools on the transcript. |
+
+  A model goes by the tool's own name for it (empty: the tool's default) and may hold letters,
+  digits and `. : / @ + -` only, since a Windows shell could act on anything else. Every
+  summarizer, Claude Code included, ends with all it started: on Windows in a job object, elsewhere
+  in a process group of its own; it gets 10 minutes and may answer with up to 16 MB.
 
 ## Privacy
 
@@ -128,7 +153,8 @@ Recording, transcription and speaker separation run on your computer. What leave
 - Hugging Face is asked for model updates whenever a transcription starts (downloads happen on
   first use), with your stored token if there is one; PyScribe also checks that token against the
   speaker model's terms.
-- The transcript, to Anthropic, only when you press **Summarize** (through Claude Code).
+- The transcript, to the summarizer you chose (Anthropic through Claude Code by default), only
+  when you press **Summarize**.
 - The audio, to your own worker, only if **Transcribe on** is *Remote worker*.
 
 Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
@@ -138,13 +164,14 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 | Setting | Meaning |
 |---|---|
 | Save folder | where recordings go (default `Documents/PyScribe`); change it with **Change** under the recordings list, not in the settings panel |
-| Notes folder | where **Save as a file** puts Markdown notes; asked for the first time, shown and changed under *Notes* in the settings |
+| Notes folders | the folders notes were saved in, offered beside **Copy Markdown**, the latest first; listed under *Notes folders* in the settings, where **Add folder** adds one and the x takes one off the list (its notes stay) |
 | Transcribe on | *This PC* or *Remote worker* (URL and token) |
 | Device | *Graphics card (GPU)* or *Processor (CPU)* of the computer that transcribes; Parakeet always uses the CPU |
 | Language, Model | German or English and one of its models, see below |
 | Separate speakers | name voices Speaker 1, 2, … (pyannote counts them) |
 | Transcribe automatically after recording | start a job when a recording stops or a file is added |
-| Claude model | Haiku (fast, cheap) or Sonnet (more thorough) for summaries |
+| Summarize with | Claude Code (default), Codex, Pi, OpenClaw or your own command; see *Other summarizers* above |
+| Claude model, Model, Command | Claude Code's model, Haiku (fast, cheap) or Sonnet (more thorough); another tool's model (empty: its default); your own command line |
 
 ## Models
 
@@ -201,7 +228,7 @@ in the settings file.
 | What | Where (Windows · macOS · Linux) | Owner and lifecycle |
 |---|---|---|
 | Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: `NN-mic-….flac` / `NN-system-….flac` per track (added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, archived) | Written by PyScribe; deleted from the app or by you. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. |
-| Saved notes | `YYYYMMDD - title.md` in the notes folder | Written by **Save as a file**, under a new name or over a note you agreed to replace; yours from then on: PyScribe never deletes them. |
+| Saved notes | `YYYYMMDD - title.md` in a notes folder | Written by **Save as a file**, under a new name or over a note you agreed to replace; yours from then on: PyScribe never deletes them. |
 | Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change; delete to reset. |
 | Instance locks | `settings.lock` next to the settings file; `.pyscribe.lock` in the save folder; `worker.lock` in the worker's data folder | Never written; the OS releases them when PyScribe or the worker exits, even after a crash, so a leftover file is harmless. |
 | Log | `pyscribe.log` in `%LOCALAPPDATA%\PyScribe\Logs` · `~/Library/Logs/PyScribe` · `~/.local/state/PyScribe/log` | Written while PyScribe runs; kept to 1 MB plus three older files (`pyscribe.log.1` to `.3`). |
@@ -257,6 +284,9 @@ uv run nox -s audio      # record from virtual devices (CI sets them up)
 uv run nox -s models     # the model adapters on the CPU against the real ML libraries (0.8 GB)
 uv run nox -s smoke      # end to end: real devices, GPU, CPU, remote worker, the app's flows
 uv run nox -s bench -- --language en   # WER and speed of a language's presets
+uv run nox -s properties # before a release: the property tests with fresh random examples
+uv run nox -s audit      # known advisories at the locked, the lowest and the newest versions
+uv run nox -s mutants -- "pyscribe.domain.search*"   # mutation tests of changed code (WSL on Windows)
 ```
 
 CI runs the gate sessions as jobs (each test file alone and the lowest versions on every OS), the
@@ -273,11 +303,11 @@ Code layout (`src/pyscribe`; dependencies point down only, enforced by import-li
 | Package | Responsibility |
 |---|---|
 | `app.py` | composition root, command line |
-| `ui/` | `controller.py` (all behaviour, no toolkit), `page.py` (NiceGUI view), `native.py` (window) |
+| `ui/` | `control/` (all behaviour, no UI toolkit: recording, runs, search, summaries, notes, settings), `view/` (the NiceGUI page and its parts), `native.py` (window) |
 | `worker/` | the remote worker's HTTP API |
-| `jobs/`, `audio/`, `summary/` | job queue and remote client; capture per OS, recorder, level meters, file import; Claude Code summaries |
+| `jobs/`, `audio/`, `summary/` | job queue and remote client; capture per OS, recorder, lanes, level meters, file import; summarizer commands (Claude Code, Codex, Pi, OpenClaw, your own) |
 | `engine/`, `storage/` | decoding, ASR and diarization adapters in a killable process, Hugging Face access; run folders, settings, instance lock, atomic writes |
-| `domain/` | pure logic: timeline, job states, model presets, transcript merge, notes |
+| `domain/` | pure logic: timeline, job states, model presets, transcript merge, notes, search, summarizer choice |
 
 Torch, faster-whisper, pyannote and onnx-asr load only inside the engine process; a test checks
 that the app loads none of them.

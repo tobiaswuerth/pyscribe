@@ -1,0 +1,37 @@
+name: Advisories
+
+# Known vulnerabilities and adverse statuses (deprecated, quarantined) of the dependencies, looked
+# up weekly: they appear without any change here. Checked at the locked versions and at the lowest
+# and newest versions the bounds allow, which users of `uv tool install` may get. Not part of
+# ci.yml's required check.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash  # also on Windows, whose runners default to PowerShell
+
+env:
+  UV_PYTHON: "3.12"
+
+jobs:
+  audit:
+    name: advisories of the dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.9"
+          enable-cache: false  # a cache would hold last week's versions
+      - name: nox -s audit
+        run: uv run --only-group=nox nox -s audit

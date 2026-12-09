@@ -1,0 +1,106 @@
+"""The dependency groups, the lock file and the torch builds agree."""
+
+import re
+import tomllib
+
+from repo_files import ROOT, read_pyproject, read_text
+
+
+def _locked_version(packages: list[dict[str, object]], dependency: dict[str, str]) -> str:
+    """Return the version a lock entry's dependency resolves to (named only if ambiguous)."""
+    if "version" in dependency:
+        return dependency["version"]
+    [version] = [p["version"] for p in packages if p["name"] == dependency["name"]]
+    return str(version)
+
+
+def test_the_gpu_build_installs_the_windows_triton_matching_torch() -> None:
+    """Without Triton, torch's CUDA build warns on import; on Windows it comes as triton-windows."""
+    packages = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
+    [pyscribe] = [p for p in packages if p["name"] == "pyscribe-app"]
+    gpu = {d["name"]: d for d in pyscribe["dev-dependencies"]["gpu"]}
+    assert gpu.get("triton-windows", {}).get("marker") == "sys_platform == 'win32'", (
+        "add triton-windows to the gpu group for Windows only"
+    )
+
+    [cuda_torch] = [p for p in packages if p["name"] == "torch" and "+cu" in p["version"]]
+    [triton] = [d for d in cuda_torch["dependencies"] if d["name"] == "triton"]
+    wanted = _locked_version(packages, triton).split(".")[:2]
+    [windows] = [p["version"] for p in packages if p["name"] == "triton-windows"]
+    assert windows.split(".")[:2] == wanted, (
+        f"pin triton-windows to {'.'.join(wanted)}.x, the Triton the locked torch uses on Linux"
+    )
+
+
+CUBLAS_OF_THE_OLDEST_CUDA_12_TORCH = (12, 6)
+"""`--torch-backend auto` picks torch's CUDA 12.6 build for drivers 560-569; it pins cuBLAS 12.6."""
+
+
+def test_the_cublas_floor_admits_the_cublas_every_cuda_12_torch_pins() -> None:
+    [cublas] = [d for d in read_pyproject()["project"]["dependencies"] if "nvidia-cublas-cu12" in d]
+    floor = re.search(r">=\s*(\d+)\.(\d+)", cublas)
+
+    assert floor is not None, "give nvidia-cublas-cu12 a lower bound"
+    assert (int(floor[1]), int(floor[2])) <= CUBLAS_OF_THE_OLDEST_CUDA_12_TORCH, (
+        "a higher floor makes the install fail next to torch's CUDA 12.6 build"
+    )
+
+
+def test_a_plain_uv_sync_keeps_the_cuda_build_of_torch() -> None:
+    """`uv run` syncs the default groups; without gpu it swaps CUDA torch for the CPU build."""
+    uv = read_pyproject()["tool"]["uv"]
+
+    assert "gpu" in uv["default-groups"], "keep gpu in [tool.uv] default-groups"
+    for package in ("torch", "torchaudio"):
+        sources = {s["group"]: s["index"] for s in uv["sources"][package]}
+        assert sources == {"cpu": "pytorch-cpu", "gpu": "pytorch-cu132"}, package
+
+
+def test_every_pytorch_package_comes_from_the_index_of_its_torch_build() -> None:
+    """PyPI's Linux torchcodec needs CUDA torch; next to the CPU build it fails to load."""
+    pyproject = read_pyproject()
+    groups, sources = pyproject["dependency-groups"], pyproject["tool"]["uv"]["sources"]
+
+    for package in ("torch", "torchaudio", "torchcodec"):
+        for group in ("cpu", "gpu"):
+            named = [d for d in groups[group] if re.match(rf"{package}(?![\w.-])", d)]
+            assert named, f"add {package} to the {group} group"
+        cpu = [s for s in sources[package] if s["group"] == "cpu"]
+        assert cpu == [{"index": "pytorch-cpu", "group": "cpu"}], package
+
+
+def test_the_typed_classifier_is_backed_by_a_marker_file() -> None:
+    assert "Typing :: Typed" in read_pyproject()["project"]["classifiers"]
+    assert (ROOT / "src" / "pyscribe" / "py.typed").read_bytes() == b""
+
+
+def test_torch_floors_agree_between_the_dependencies_and_the_groups() -> None:
+    config = read_pyproject()
+    requirements = {
+        "project": config["project"]["dependencies"],
+        "cpu": config["dependency-groups"]["cpu"],
+        "gpu": config["dependency-groups"]["gpu"],
+    }
+    floors = {
+        (place, match[1]): match[2]
+        for place, listed in requirements.items()
+        for requirement in listed
+        if (match := re.match(r"(torch|torchaudio)>=([\d.]+)$", requirement))
+    }
+
+    assert len(floors) == 6, "list torch and torchaudio with a minimum in all three places"
+    for package in ("torch", "torchaudio"):
+        assert {floors[place, package] for place in requirements} == {floors["project", package]}
+
+
+def test_dependabot_leaves_the_pytorch_packages_to_the_pytorch_indexes() -> None:
+    config = read_pyproject()
+    gpu = config["dependency-groups"]["gpu"]
+    triton = [re.split(r"[^\w-]", d, maxsplit=1)[0] for d in gpu if d.startswith("triton")]
+    held_back = {*config["tool"]["uv"]["sources"], *triton}
+    ignored = set(
+        re.findall(r'dependency-name: "?([\w-]+)"?', read_text(".github", "dependabot.yml"))
+    )
+
+    assert {"torch", "torchaudio", "torchcodec", "triton-windows"} <= held_back
+    assert held_back <= ignored, f"add {sorted(held_back - ignored)} to dependabot's ignore list"

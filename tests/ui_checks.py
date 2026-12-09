@@ -1,0 +1,68 @@
+"""Helpers the page tests share."""
+
+from nicegui import ui
+from nicegui.testing.user import User
+from ui_harness import (
+    NOW,
+    Env,
+    add_run,
+    element_of,
+    select_run,
+    settle,
+)
+
+from pyscribe.domain.notes import RunNotes
+from pyscribe.domain.runs import RecordingState, RunInfo
+
+
+def old_runs(env: Env, count: int) -> list[str]:
+    ids = []
+    for day in range(count):
+        created = NOW.replace(day=1 + day)
+        run_id, _ = env.store.folders.create(created)
+        env.store.save_info(
+            RunInfo(
+                id=run_id,
+                created=created,
+                duration_s=60,
+                state=RecordingState.COMPLETE,
+                tracks=(),
+            )
+        )
+        ids.append(run_id)
+    return ids
+
+
+async def open_settings(env: Env) -> None:
+    env.user.find(marker="settings").click()
+    await settle()
+
+
+async def choose_remote(env: Env) -> None:
+    await open_settings(env)
+    env.user.find(marker="backend").click()
+    env.user.find("Remote worker").click()
+    await settle()
+
+
+async def titled_and_shown(env: Env) -> tuple[ui.input, RunInfo]:
+    info = add_run(env, 1, notes=RunNotes(title="Budget review"))
+    await select_run(env, info.id)
+    return element_of(env.user, f"title:{info.id}", ui.input), info
+
+
+def button_of(env: Env, marker: str) -> ui.button:
+    button = env.user.find(marker=marker).elements.pop()
+    assert isinstance(button, ui.button)
+    return button
+
+
+def hint(user: User, marker: str) -> str:
+    """Return the text of the tooltip on the button with this marker."""
+    target = f"#{element_of(user, marker, ui.button).html_id}"
+    [tooltip] = [
+        element
+        for element in user.find(kind=ui.tooltip).elements
+        if element.props["target"] == target
+    ]
+    return str(tooltip.text)

@@ -24,7 +24,7 @@ FRESH_TEMP = ".transcription.json.ef56gh78.tmp"
 
 
 def _run(store: RunStore) -> str:
-    run_id, path = store.create_run_dir(CREATED)
+    run_id, path = store.folders.create(CREATED)
     track = TrackInfo(
         file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16_000
     )
@@ -113,13 +113,13 @@ def test_a_file_that_stays_held_keeps_its_old_content_and_the_error(
 
 def test_old_temp_files_of_killed_writes_are_swept_when_runs_are_listed(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    folder = store.run_dir(_run(store))
+    folder = store.folders.run_dir(_run(store))
     (folder / STALE_TEMP).write_text("{", encoding="utf-8")
     (folder / FRESH_TEMP).write_text("{", encoding="utf-8")
     (folder / ".keep.tmp").write_text("not ours", encoding="utf-8")
     _age(folder / STALE_TEMP, 2 * 3600)
 
-    RunStore(tmp_path).list_runs()  # a new process listing the runs
+    RunStore(tmp_path).listing.runs()  # a new process listing the runs
 
     assert sorted(p.name for p in folder.iterdir() if p.name.startswith(".")) == [
         ".keep.tmp",
@@ -130,7 +130,7 @@ def test_old_temp_files_of_killed_writes_are_swept_when_runs_are_listed(tmp_path
 def test_old_temp_files_are_swept_when_a_run_is_written(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     run_id = _run(store)
-    folder = store.run_dir(run_id)
+    folder = store.folders.run_dir(run_id)
     (folder / STALE_TEMP).write_text("{", encoding="utf-8")
     _age(folder / STALE_TEMP, 2 * 3600)
 
@@ -144,13 +144,13 @@ def test_a_temp_file_that_cannot_be_removed_is_logged_and_does_not_stop_listing(
 ) -> None:
     store = RunStore(tmp_path)
     run_id = _run(store)
-    stuck = store.run_dir(run_id) / STALE_TEMP
+    stuck = store.folders.run_dir(run_id) / STALE_TEMP
     stuck.write_text("{", encoding="utf-8")
     _age(stuck, 2 * 3600)
     _refuse_for(monkeypatch, "unlink", STALE_TEMP)
 
     with caplog.at_level(logging.WARNING):
-        entries = RunStore(tmp_path).list_runs()
+        entries = RunStore(tmp_path).listing.runs()
 
     assert [e.id for e in entries] == [run_id]
     assert f"Cannot remove the stale temp file {stuck}" in caplog.text
@@ -164,18 +164,18 @@ def test_a_run_with_a_file_in_use_is_not_half_deleted(
 ) -> None:
     store = RunStore(tmp_path)
     run_id = _run(store)
-    folder = store.run_dir(run_id)
+    folder = store.folders.run_dir(run_id)
     refused = _refuse_for(monkeypatch, "rename", run_id)  # Windows: a player holds a track open
 
     with pytest.raises(RunStoreError) as raised:
-        store.delete_run(run_id)
+        store.folders.delete(run_id)
 
     assert refused == [folder]
     assert str(folder) in str(raised.value)
     assert "another process" in str(raised.value)
     assert "Close whatever uses" in str(raised.value)
     assert (folder / "01-mic.flac").read_bytes() == b"audio"
-    assert [e.id for e in store.list_runs()] == [run_id]
+    assert [e.id for e in store.listing.runs()] == [run_id]
     assert store.load_info(run_id).tracks[0].file == "01-mic.flac"
 
 
@@ -183,7 +183,7 @@ def test_deleting_a_run_leaves_no_trace_and_the_id_can_be_reused(tmp_path: Path)
     store = RunStore(tmp_path)
     run_id = _run(store)
 
-    store.delete_run(run_id)
+    store.folders.delete(run_id)
 
     assert list(tmp_path.iterdir()) == []
     assert _run(store) == run_id
@@ -204,15 +204,15 @@ def test_a_deleted_run_whose_files_cannot_all_be_removed_is_gone_for_the_user_an
 
     with monkeypatch.context() as stuck, caplog.at_level(logging.WARNING):
         stuck.setattr(os, "unlink", unlink)
-        store.delete_run(run_id)
+        store.folders.delete(run_id)
 
-    assert not store.run_dir(run_id).exists()
+    assert not store.folders.run_dir(run_id).exists()
     assert "Could not remove" in caplog.text
     assert "01-mic.flac" in caplog.text
     leftovers = [p for p in tmp_path.iterdir() if p.name.startswith(".")]
     assert len(leftovers) == 1
 
-    assert [e.id for e in RunStore(tmp_path).list_runs()] == [other]  # PyScribe starts again
+    assert [e.id for e in RunStore(tmp_path).listing.runs()] == [other]  # PyScribe starts again
 
     assert [p.name for p in tmp_path.iterdir()] == [other]
 
@@ -222,7 +222,7 @@ def test_a_deleted_run_whose_files_cannot_all_be_removed_is_gone_for_the_user_an
 
 def _save_status_text(store: RunStore, run_id: str, **fields: object) -> None:
     text = json.dumps({"stage": "Transcribing", "model": "german-turbo", **fields})
-    (store.run_dir(run_id) / "transcription.json").write_text(text, encoding="utf-8")
+    (store.folders.run_dir(run_id) / "transcription.json").write_text(text, encoding="utf-8")
 
 
 def test_a_run_with_a_job_state_of_a_newer_version_is_shown_as_such(tmp_path: Path) -> None:
@@ -253,7 +253,7 @@ def test_a_run_with_a_job_state_of_a_newer_version_is_shown_as_such(tmp_path: Pa
 def test_a_status_file_that_is_really_damaged_is_still_an_error(tmp_path: Path, text: str) -> None:
     store = RunStore(tmp_path)
     run_id = _run(store)
-    (store.run_dir(run_id) / "transcription.json").write_text(text, encoding="utf-8")
+    (store.folders.run_dir(run_id) / "transcription.json").write_text(text, encoding="utf-8")
 
     with pytest.raises(ValidationError):
         store.load_status(run_id)

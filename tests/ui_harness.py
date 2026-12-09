@@ -38,8 +38,10 @@ from pyscribe.jobs.runners import Runner
 from pyscribe.storage.instance import FolderLock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore
-from pyscribe.ui.controller import AppController, Services
-from pyscribe.ui.page import Page, device_marker
+from pyscribe.ui.control.controller import AppController
+from pyscribe.ui.control.services import Services
+from pyscribe.ui.view.describe import device_marker
+from pyscribe.ui.view.page import Page
 
 NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
@@ -140,7 +142,7 @@ async def page_env(tmp_path: Path, play: Play, hub: FakeHub | None = None) -> As
         clock=clock.now,
     )
     controller = AppController(services, settings_store.load())
-    controller.refresh_devices()
+    controller.devices.refresh()
     jobs.start()
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
     PAGES.clear()
@@ -180,7 +182,9 @@ async def settle() -> None:
         await asyncio.sleep(0)
     await catch_up()
     # One condition, not two in turn: a call that ends starts its folder read in the same step.
-    await poll(lambda: not any(page.reading or page._busy.locked() for page in PAGES))
+    await poll(
+        lambda: not any(page.listing.reading or page.w.background.busy.locked() for page in PAGES)
+    )
     for _ in range(10):
         await asyncio.sleep(0)
 
@@ -192,7 +196,7 @@ async def catch_up() -> None:
     """
     for page in PAGES:
         await page.tick()
-    await poll(lambda: not any(page.reading for page in PAGES))
+    await poll(lambda: not any(page.listing.reading for page in PAGES))
 
 
 async def until(predicate: Callable[[], bool], deadline_s: float = WAIT_S) -> None:
@@ -222,7 +226,7 @@ async def start_recording(env: Env) -> str:
     await settle()
     env.user.find(marker="start").click()
     await settle()
-    run_id = env.controller.recorder_status().run_id
+    run_id = env.controller.recording.status().run_id
     assert run_id is not None
     return run_id
 
@@ -234,7 +238,9 @@ async def transcribed_recording(env: Env) -> str:
     env.backend.emit(MIC.id, 1.0, at=env.clock.now())
     user.find(marker="stop").click()
     await settle()
-    await until(lambda: (s := env.jobs.status(run_id)) is not None and s.state is JobState.DONE)
+    await until(
+        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
+    )
     await user.should_see("Transcribed")
     return run_id
 
@@ -288,7 +294,7 @@ class RunFields(TypedDict, total=False):
 def add_run(env: Env, day: int, /, **fields: Unpack[RunFields]) -> RunInfo:
     """Store a recording of 1:02:05 on the given day of the month, with what `fields` name."""
     created = NOW.replace(day=day)
-    run_id, path = env.store.create_run_dir(created)
+    run_id, path = env.store.folders.create(created)
     source = fields.get("source", "recording")
     kind = TrackKind.FILE if source == "import" else TrackKind.INPUT
     tracks = tuple(

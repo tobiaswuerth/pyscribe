@@ -26,6 +26,8 @@ otherwise writes a device id and a telemetry database into the user's cache, and
 every diarization (duration, speaker settings, a session id) to its server. An explicit choice of
 the user, made in the environment, is kept."""
 _DRAIN_AFTER_EXIT_S = 1.0
+_PARENT_WATCH_S = 5.0
+"""How often the engine looks up while it waits for the app to end; it ends when the app does."""
 
 
 def _resolve(target: str) -> EngineTarget:
@@ -37,7 +39,8 @@ def _exit_with_parent() -> None:
     """End this engine when the app ends: an app that was killed cannot terminate it."""
     parent = mp.parent_process()
     if parent is not None:
-        parent.join()
+        while parent.is_alive():
+            parent.join(_PARENT_WATCH_S)
         os._exit(1)
 
 

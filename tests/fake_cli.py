@@ -1,0 +1,78 @@
+"""Stands in for a summarizer's command: Codex, Pi, OpenClaw or the user's own.
+
+It writes what it saw (its arguments, the files of its folder with their text, its standard input)
+as JSON to the file FAKE_CLI_SEEN, if set, then answers as FAKE_CLI_MODE says: markdown (default),
+json, claude (as `claude -p --output-format json` answers), preamble, fenced, untitled, empty, crash
+(exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3
+with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (sleeps 8 s, after
+touching FAKE_CLI_STARTED) or flood (17 MB of output, then it sleeps 30 s). With FAKE_CLI_LEAVE set
+to detached or holding, it first starts a process that sleeps 30 s and writes its pid to the file
+FAKE_CLI_LEAVE_PID: detached from its output, or holding it open. With FAKE_CLI_DEAF set it ends at
+once, without reading its standard input. An answer goes to the file after --output-last-message
+when that is given, else to standard output.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ANSWERS = {
+    "markdown": "# Plan für Q1\n\n## Summary\n\nÜbersicht.\n",
+    "json": json.dumps({"title": "Plan für Q1", "summary_markdown": "## Summary\n\nÜbersicht."}),
+    "preamble": "Here are the notes:\n\n# Plan für Q1\n\n## Summary\n\nÜbersicht.",
+    "fenced": "```markdown\n# Plan für Q1\n\n## Summary\n\nÜbersicht.\n```",
+    "untitled": "## Summary\n\nÜbersicht.",
+    "empty": "  \n",
+    "garbled": "# Plan für Q1\n\n## Summary\n\nÜbersicht.\n",
+    "claude": json.dumps(
+        {
+            "structured_output": {
+                "title": "Plan für Q1",
+                "summary_markdown": "## Summary\n\nÜbersicht.",
+            }
+        }
+    ),
+}
+
+mode = os.environ.get("FAKE_CLI_MODE", "markdown")
+if "FAKE_CLI_DEAF" in os.environ:
+    sys.exit(0)
+stdin = sys.stdin.buffer.read().decode("utf-8")
+if "FAKE_CLI_SEEN" in os.environ:
+    seen = {
+        "argv": sys.argv[1:],
+        "files": {p.name: p.read_text(encoding="utf-8") for p in sorted(Path.cwd().iterdir())},
+        "stdin": stdin,
+    }
+    Path(os.environ["FAKE_CLI_SEEN"]).write_text(json.dumps(seen), encoding="utf-8")
+if leave := os.environ.get("FAKE_CLI_LEAVE"):
+    pipe = None if leave == "holding" else subprocess.DEVNULL
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"], stdout=pipe, stderr=pipe
+    )
+    Path(os.environ["FAKE_CLI_LEAVE_PID"]).write_text(str(child.pid), encoding="utf-8")
+if mode == "flood":
+    sys.stdout.buffer.write(b"x" * (17 << 20))
+    sys.stdout.flush()
+    time.sleep(30)
+if mode == "crash":
+    sys.stderr.write(os.environ.get("FAKE_CLI_STDERR", "fatal: not logged in\n"))
+    sys.exit(3)
+if mode == "hang":
+    Path(os.environ["FAKE_CLI_STARTED"]).touch()
+    time.sleep(8)
+    sys.exit(0)
+if mode == "garbled_crash":
+    stream = sys.stdout if os.environ.get("FAKE_CLI_STREAM") == "stdout" else sys.stderr
+    stream.buffer.write(b"fatal: \xff\n")
+    sys.exit(3)
+answer = ANSWERS[mode].encode()
+if mode == "garbled":
+    answer = answer.replace("ü".encode(), b"\xfc")  # Latin-1, no UTF-8
+if "--output-last-message" in sys.argv:
+    Path(sys.argv[sys.argv.index("--output-last-message") + 1]).write_bytes(answer)
+else:
+    sys.stdout.buffer.write(answer)
