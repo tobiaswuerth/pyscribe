@@ -2300,7 +2300,7 @@ wheels = [
 
 [[package]]
 name = "pyscribe-app"
-version = "2.3.0"
+version = "2.3.1"
 source = { editable = "." }
 default-groups = ["dev", "gpu"]
 dependencies = [
