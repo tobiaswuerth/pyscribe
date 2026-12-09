@@ -52,7 +52,7 @@ _BYTE_STEP = 1000
 
 def format_bytes(size: int) -> str:
     value, unit = float(size), 0
-    while value >= _BYTE_STEP and unit < len(_BYTE_UNITS) - 1:
+    while round(value, 1) >= _BYTE_STEP and unit < len(_BYTE_UNITS) - 1:
         value /= _BYTE_STEP
         unit += 1
     return f"{size} B" if unit == 0 else f"{value:.1f} {_BYTE_UNITS[unit]}"
