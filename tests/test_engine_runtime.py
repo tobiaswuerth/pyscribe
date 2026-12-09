@@ -1,8 +1,6 @@
-import sys
 from collections.abc import Callable
 
 import pytest
-import torch
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript, Word
@@ -15,6 +13,7 @@ from pyscribe.engine import runtime
 from pyscribe.engine.api import EngineRequest
 from pyscribe.engine.audio_io import Audio
 from pyscribe.engine.diarize import PyannoteDiarizer
+from pyscribe.engine.runtime import Gpu
 
 
 def _never_transcribe(*args: object) -> Transcript:
@@ -27,10 +26,8 @@ def _ignore_progress(stage: str, fraction: float) -> None:
     del stage, fraction
 
 
-def _no_gpu(monkeypatch: pytest.MonkeyPatch, *, platform: str, cuda_build: str | None) -> None:
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    monkeypatch.setattr(torch.version, "cuda", cuda_build)
-    monkeypatch.setattr(sys, "platform", platform)
+def _no_gpu(*, platform: str, cuda_build: bool) -> Gpu:
+    return Gpu(available=lambda: False, built_with_cuda=lambda: cuda_build, platform=platform)
 
 
 def _request(model: str = "german-turbo", *, diarize: bool = True) -> EngineRequest:
@@ -41,19 +38,23 @@ def _request(model: str = "german-turbo", *, diarize: bool = True) -> EngineRequ
 @pytest.mark.parametrize(
     ("platform", "cuda_build", "expected"),
     [
-        ("linux", "12.9", r"No CUDA GPU on this computer; choose Processor \(CPU\)"),
-        ("win32", None, r"installed without CUDA support.*--torch-backend auto.*Processor \(CPU\)"),
-        ("darwin", None, r"A Mac has no CUDA GPU; choose Processor \(CPU\)"),
+        ("linux", True, r"No CUDA GPU on this computer; choose Processor \(CPU\)"),
+        (
+            "win32",
+            False,
+            r"installed without CUDA support.*--torch-backend auto.*Processor \(CPU\)",
+        ),
+        ("darwin", False, r"A Mac has no CUDA GPU; choose Processor \(CPU\)"),
     ],
     ids=["no gpu", "cpu build of pytorch", "mac"],
 )
 def test_choosing_the_gpu_without_one_fails_before_loading_models_and_names_the_cause(
-    monkeypatch: pytest.MonkeyPatch, platform: str, cuda_build: str | None, expected: str
+    platform: str, *, cuda_build: bool, expected: str
 ) -> None:
-    _no_gpu(monkeypatch, platform=platform, cuda_build=cuda_build)
+    gpu = _no_gpu(platform=platform, cuda_build=cuda_build)
 
     with pytest.raises(UserError, match=expected):
-        runtime.run(_request(), _ignore_progress, transcribe=_never_transcribe)
+        runtime.run(_request(), _ignore_progress, transcribe=_never_transcribe, gpu=gpu)
 
 
 @pytest.mark.parametrize(
@@ -65,9 +66,9 @@ def test_choosing_the_gpu_without_one_fails_before_loading_models_and_names_the_
     ],
 )
 def test_the_gpu_is_demanded_only_when_a_part_of_the_job_uses_it(
-    monkeypatch: pytest.MonkeyPatch, model: str, *, diarize: bool, refused: bool
+    model: str, *, diarize: bool, refused: bool
 ) -> None:
-    _no_gpu(monkeypatch, platform="linux", cuda_build="12.9")
+    gpu = _no_gpu(platform="linux", cuda_build=True)
     transcript = Transcript(utterances=(), model=model, language="de")
 
     def transcribe(*_args: object) -> Transcript:
@@ -76,9 +77,10 @@ def test_the_gpu_is_demanded_only_when_a_part_of_the_job_uses_it(
     request = _request(model, diarize=diarize)
     if refused:
         with pytest.raises(UserError):
-            runtime.run(request, _ignore_progress, transcribe=transcribe)
+            runtime.run(request, _ignore_progress, transcribe=transcribe, gpu=gpu)
     else:
-        assert runtime.run(request, _ignore_progress, transcribe=transcribe) is transcript
+        result = runtime.run(request, _ignore_progress, transcribe=transcribe, gpu=gpu)
+        assert result is transcript
 
 
 class _Marker:
@@ -121,7 +123,7 @@ def test_each_model_is_loaded_by_its_own_adapter(model: str, adapter: str) -> No
     [(ComputeDevice.CPU, False), (ComputeDevice.CUDA, True)],
 )
 def test_run_transcribes_with_the_real_adapters_when_the_device_is_usable(
-    monkeypatch: pytest.MonkeyPatch, device: ComputeDevice, *, cuda_available: bool
+    device: ComputeDevice, *, cuda_available: bool
 ) -> None:
     transcript = Transcript(utterances=(), model="german-turbo", language="de")
     calls: list[tuple[object, ...]] = []
@@ -130,10 +132,10 @@ def test_run_transcribes_with_the_real_adapters_when_the_device_is_usable(
         calls.append(args)
         return transcript
 
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda_available)
+    gpu = Gpu(available=lambda: cuda_available)
     request = EngineRequest(tracks=("a.flac",), options=TranscriptionOptions(device=device))
 
-    result = runtime.run(request, _ignore_progress, transcribe=fake_transcribe)
+    result = runtime.run(request, _ignore_progress, transcribe=fake_transcribe, gpu=gpu)
 
     assert result is transcript
     assert calls == [(request, _ignore_progress, runtime.load_recognizer, PyannoteDiarizer)]

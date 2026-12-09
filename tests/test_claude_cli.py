@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 import sys
 import threading
 import time
@@ -148,9 +147,10 @@ def test_failures_say_what_happened(mode: str, error: str, monkeypatch: pytest.M
 
 
 def test_a_missing_claude_command_explains_how_to_install_it(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.chdir(tmp_path)  # Windows looks in the current folder too
 
     with pytest.raises(SummaryError, match=r"not found.*Install Claude Code"):
         ClaudeCli(runner=Runner(timeout_s=WAIT_S)).summarize(TRANSCRIPT, "haiku", language="German")

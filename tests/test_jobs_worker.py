@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-import uvicorn
 from fake_core import ScriptedJob, ScriptedRunner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -15,7 +14,7 @@ from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker.server import create_app
+from pyscribe.worker.server import Outside, create_app
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
@@ -62,7 +61,10 @@ def _start_worker(root: Path) -> tuple[TestClient, JobManager, RunStore]:
     manager = JobManager(store, now=lambda: NOW)
     manager.load_existing()
     app = create_app(
-        store, manager, AUTH, now=lambda: NOW, runner=lambda: ScriptedRunner(ScriptedJob())
+        store,
+        manager,
+        AUTH,
+        outside=Outside(now=lambda: NOW, runner=lambda: ScriptedRunner(ScriptedJob())),
     )
     return TestClient(app), manager, store
 
@@ -85,9 +87,8 @@ def test_a_second_worker_on_the_same_data_folder_exits_and_leaves_the_first_ones
             exits.append(stopped)
 
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
-    monkeypatch.setattr(uvicorn, "run", serve_while_a_second_worker_starts)
 
-    main_without_port_check(["--data-dir", str(tmp_path)])
+    main_without_port_check(["--data-dir", str(tmp_path)], serve_while_a_second_worker_starts)
 
     [stopped] = exits
     assert stopped.code == 1
@@ -100,14 +101,17 @@ def test_a_second_worker_on_the_same_data_folder_exits_and_leaves_the_first_ones
     assert still_running.state is JobState.RUNNING
 
 
+def _serve_nothing(app: FastAPI, *, host: str, port: int) -> None:
+    del app, host, port
+
+
 def test_the_lock_of_a_worker_is_released_when_it_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
-    monkeypatch.setattr(uvicorn, "run", lambda *_args, **_options: None)
 
-    main_without_port_check(["--data-dir", str(tmp_path)])
-    main_without_port_check(["--data-dir", str(tmp_path)])
+    main_without_port_check(["--data-dir", str(tmp_path)], _serve_nothing)
+    main_without_port_check(["--data-dir", str(tmp_path)], _serve_nothing)
 
 
 def test_old_folders_without_a_status_are_purged_when_the_worker_starts(tmp_path: Path) -> None:

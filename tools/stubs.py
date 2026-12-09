@@ -81,11 +81,14 @@ def _compare(modules: list[str], typings: Path, send: Callable[[str], object]) -
     send(report.getvalue())
 
 
-def stubs(root: Path, compare: Callable[[Sequence[str], Path], str] = stubtest_output) -> list[str]:
+def stubs(
+    root: Path,
+    compare: Callable[[Sequence[str], Path], str] = stubtest_output,
+    *,
+    platform: str = sys.platform,
+) -> list[str]:
     typings = root / "typings"
-    here = [
-        m for m in stubbed_modules(typings) if ONE_OS_STUBS.get(m, sys.platform) == sys.platform
-    ]
+    here = [m for m in stubbed_modules(typings) if ONE_OS_STUBS.get(m, platform) == platform]
     lines = compare(here, typings).splitlines()
     return [
         f"typings: {line}; fix the stub to match the library."

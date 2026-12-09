@@ -1,4 +1,3 @@
-import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -272,11 +271,6 @@ async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
     ],
 )
 def test_the_graphics_card_is_not_offered_where_it_can_never_work(
-    monkeypatch: pytest.MonkeyPatch,
-    platform: str,
-    current: ComputeDevice,
-    offered: set[ComputeDevice],
+    platform: str, current: ComputeDevice, offered: set[ComputeDevice]
 ) -> None:
-    monkeypatch.setattr(sys, "platform", platform)
-
-    assert set(device_choices(current)) == offered
+    assert set(device_choices(current, platform=platform)) == offered

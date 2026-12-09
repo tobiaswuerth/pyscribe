@@ -29,7 +29,7 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker.server import create_app
+from pyscribe.worker.server import Outside, create_app
 
 
 def step_devices(smoke: Smoke) -> None:
@@ -120,7 +120,7 @@ def step_remote(smoke: Smoke) -> None:
     worker_jobs = JobManager(worker_store, now=now)
     worker_jobs.start()
     token, port = secrets.token_urlsafe(16), free_port()
-    app = create_app(worker_store, worker_jobs, token, now=now)
+    app = create_app(worker_store, worker_jobs, token, outside=Outside(now=now))
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

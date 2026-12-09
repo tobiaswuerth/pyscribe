@@ -7,6 +7,7 @@
 #   shown    text the program shows, such as the session descriptions of `nox --list`
 
 
+
 ["hardware/bench.py"]
 shown = [
     "Compare speech models on FLEURS clips: word error rate and speed. uv run nox -s bench # German presets on the GPU uv run nox -s bench -- --language en # English presets uv run nox -s bench -- --presets parakeet-cpu --device cpu --clips 50 Results are printed and written to .bench/results/<language>-<preset>-<device>.json (git-ignored).",
@@ -1148,6 +1149,7 @@ why = [
     "would bill an API account instead",
 ]
 outside = [
+    "Windows looks in the current folder too",
     "A transcript's language comes from its file; a `.cmd` shim hands the line to cmd.exe.",
     "An npm install gives a script that starts the program, via a shell.",
 ]
@@ -1626,15 +1628,11 @@ outside = [
 
 ["tests/test_worker_app.py"]
 why = [
-    "Jobs separate speakers by default, which a worker without a token refuses.",
     "Not 8765 (the websockets default, which many local projects share).",
     "What a delete running at the same moment leaves: the status still known, the folder gone. The concurrent test above reaches this only when its threads happen to overlap.",
 ]
 
 ["tests/test_worker_round_trip.py"]
-why = [
-    "Jobs separate speakers by default, which a worker without a token refuses.",
-]
 outside = [
     "what a reverse proxy answers while the worker restarts",
     "on Windows, e.g. while a virus scanner reads a track",

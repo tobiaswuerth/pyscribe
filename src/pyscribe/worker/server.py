@@ -6,10 +6,11 @@ import shutil
 import socket
 import threading
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Protocol
 
 import platformdirs
 import uvicorn
@@ -36,6 +37,21 @@ MAX_PORT = 65535
 RESTARTED = "The remote worker was restarted before this job finished. Start it again."
 _COPY_CHUNK = 1024 * 1024
 logger = logging.getLogger(__name__)
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class Outside:
+    now: Callable[[], datetime] = utc_now
+    runner: Callable[[], Runner] = LocalRunner
+    stored_token: Callable[[], str | None] = stored_token
+
+
+class Serve(Protocol):
+    def __call__(self, app: FastAPI, /, *, host: str, port: int) -> None: ...
 
 
 class _Cleanup:
@@ -96,9 +112,6 @@ class _Worker:
         self.now = now
         self.runner = runner
         self.cleanup = cleanup
-
-    def health(self) -> Health:
-        return Health(version=__version__, hf_token=bool(stored_token()))
 
     def create(
         self, manifest: Annotated[str, Form()], files: Annotated[list[UploadFile], File()]
@@ -179,15 +192,17 @@ def create_app(
     manager: JobManager,
     token: str,
     *,
-    now: Callable[[], datetime],
-    runner: Callable[[], Runner] = LocalRunner,
+    outside: Outside = Outside(),
 ) -> FastAPI:
     check_token(token)
-    cleanup = _Cleanup(store, manager, now)
+    cleanup = _Cleanup(store, manager, outside.now)
     cleanup.purge_old()
-    worker = _Worker(store, manager, now, runner, cleanup)
+    worker = _Worker(store, manager, outside.now, outside.runner, cleanup)
     job = f"{API}/jobs/{{run_id}}"
     app = FastAPI(title="PyScribe worker", version="1")
+
+    def health() -> Health:
+        return Health(version=__version__, hf_token=bool(outside.stored_token()))
 
     async def authorize(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -204,7 +219,7 @@ def create_app(
         return await call_next(request)
 
     app.middleware("http")(authorize)
-    app.add_api_route(f"{API}/health", worker.health, methods=["GET"])
+    app.add_api_route(f"{API}/health", health, methods=["GET"])
     app.add_api_route(f"{API}/jobs", worker.create, methods=["POST"], status_code=201)
     app.add_api_route(job, worker.status, methods=["GET"])
     app.add_api_route(f"{job}/cancel", worker.cancel, methods=["POST"], status_code=202)
@@ -245,6 +260,7 @@ def main(
     argv: list[str] | None = None,
     *,
     check_port: Callable[[str, int], None] = ensure_port_is_free,
+    serve: Serve = uvicorn.run,
 ) -> None:
     default_data_dir = platformdirs.user_cache_path("PyScribe", appauthor=False) / "worker"
     parser = argparse.ArgumentParser(
@@ -280,19 +296,16 @@ def main(
     except AlreadyRunningError as error:
         parser.exit(1, f"{error}\n")
     with lock:
-        _serve(args, token)
+        _serve(args, token, serve)
 
 
-def _serve(args: argparse.Namespace, token: str) -> None:
+def _serve(args: argparse.Namespace, token: str, serve: Serve) -> None:
     store = RunStore(args.data_dir)
-
-    def utc_now() -> datetime:
-        return datetime.now(UTC)
 
     manager = JobManager(store, now=utc_now, restart_message=RESTARTED)
     manager.load_existing()
     manager.start()
     try:
-        uvicorn.run(create_app(store, manager, token, now=utc_now), host=args.host, port=args.port)
+        serve(create_app(store, manager, token), host=args.host, port=args.port)
     finally:
         manager.shutdown()

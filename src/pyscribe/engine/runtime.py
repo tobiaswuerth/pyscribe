@@ -2,6 +2,7 @@
 
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript
@@ -45,11 +46,18 @@ def _uses_the_device(options: TranscriptionOptions) -> bool:
     return options.diarize or preset(options.model).engine is AsrEngine.WHISPER
 
 
-def _no_cuda() -> UserError:
-    on_a_mac = sys.platform == "darwin"  # a variable, so that no platform check hides the rest
+@dataclass(frozen=True)
+class Gpu:
+    available: Callable[[], bool] = tensors.cuda_available
+    built_with_cuda: Callable[[], bool] = tensors.built_with_cuda
+    platform: str = sys.platform
+
+
+def _no_cuda(gpu: Gpu) -> UserError:
+    on_a_mac = gpu.platform == "darwin"  # a variable, so that no platform check hides the rest
     if on_a_mac:
         return UserError(f"A Mac has no CUDA GPU; {_CHOOSE_CPU}")
-    if not tensors.built_with_cuda():
+    if not gpu.built_with_cuda():
         return UserError(
             "PyTorch was installed without CUDA support. With an NVIDIA GPU, reinstall PyScribe "
             f"as the README shows (--torch-backend auto); without one, {_CHOOSE_CPU}"
@@ -58,14 +66,14 @@ def _no_cuda() -> UserError:
 
 
 def run(
-    request: EngineRequest, report: Report, *, transcribe: Transcribe = transcribe_tracks
+    request: EngineRequest,
+    report: Report,
+    *,
+    transcribe: Transcribe = transcribe_tracks,
+    gpu: Gpu = Gpu(),
 ) -> Transcript:
     options = request.options
-    if (
-        options.device is ComputeDevice.CUDA
-        and _uses_the_device(options)
-        and not tensors.cuda_available()
-    ):
+    if options.device is ComputeDevice.CUDA and _uses_the_device(options) and not gpu.available():
         # Checked before any model loads; on a worker the message reaches the client.
-        raise _no_cuda()
+        raise _no_cuda(gpu)
     return transcribe(request, report, load_recognizer, PyannoteDiarizer)

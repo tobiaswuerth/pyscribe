@@ -6,9 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import override
 
-import huggingface_hub
 import pytest
-import uvicorn
 from fake_core import ScriptedJob, ScriptedRunner
 from fakes import WAIT_S, wait_until
 from fastapi import FastAPI
@@ -23,7 +21,7 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR, DEFAULT_PORT
 from pyscribe.jobs.watch import JobWatch
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker.server import create_app, main
+from pyscribe.worker.server import Outside, create_app, main
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
@@ -65,7 +63,9 @@ def _app(
     manager = (_ImpatientManager if impatient else JobManager)(store, now=lambda: NOW)
     if started:
         manager.start()
-    app = create_app(store, manager, AUTH, now=lambda: NOW, runner=lambda: ScriptedRunner(job))
+    app = create_app(
+        store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=lambda: ScriptedRunner(job))
+    )
     return TestClient(app), manager, store
 
 
@@ -144,7 +144,7 @@ def test_a_done_job_whose_transcript_file_is_gone_is_a_server_error(tmp_path: Pa
     store.save_status(run_id, JobStatus(state=JobState.DONE, finished_at=NOW))
     manager = JobManager(store, now=lambda: NOW)
     manager.load_existing()
-    client = TestClient(create_app(store, manager, AUTH, now=lambda: NOW))
+    client = TestClient(create_app(store, manager, AUTH, outside=Outside(now=lambda: NOW)))
 
     response = client.get(f"/v1/jobs/{run_id}/transcript", headers=HEADERS)
 
@@ -200,7 +200,7 @@ def test_a_worker_without_a_token_is_refused(tmp_path: Path) -> None:
     manager = JobManager(store, now=lambda: NOW)
 
     with pytest.raises(ValueError, match=rf"The worker needs a token; set {AUTH_ENV_VAR}\."):
-        create_app(store, manager, "", now=lambda: NOW)
+        create_app(store, manager, "", outside=Outside(now=lambda: NOW))
 
 
 def test_starting_the_worker_without_a_token_says_which_variable_to_set(
@@ -227,10 +227,9 @@ def test_a_restarted_worker_fails_the_jobs_a_crash_left_running_as_of_now(
         answers.append(TestClient(app).get(f"/v1/jobs/{run_id}", headers=HEADERS).json())
 
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
-    monkeypatch.setattr(uvicorn, "run", serve)
     before = datetime.now(UTC)
 
-    main_without_port_check(["--data-dir", str(tmp_path)])
+    main_without_port_check(["--data-dir", str(tmp_path)], serve)
 
     [answer] = answers
     assert answer["state"] == "failed"
@@ -246,9 +245,9 @@ def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one
     manager = JobManager(store, now=lambda: NOW)
 
     with pytest.raises(ValueError, match=r"at least 16 characters.*secrets\.token_urlsafe"):
-        create_app(store, manager, "short", now=lambda: NOW)
+        create_app(store, manager, "short", outside=Outside(now=lambda: NOW))
 
-    create_app(store, manager, "a" * 16, now=lambda: NOW)
+    create_app(store, manager, "a" * 16, outside=Outside(now=lambda: NOW))
 
 
 def test_starting_the_worker_with_a_short_token_exits_and_says_what_to_do(
@@ -313,12 +312,16 @@ def test_the_worker_version_and_help_name_the_worker_and_its_defaults(
 
 @pytest.mark.parametrize("stored", [None, "hf_fictional"])
 def test_health_tells_the_version_and_whether_the_worker_has_a_hugging_face_token(
-    tmp_path: Path, stored: str | None, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, stored: str | None
 ) -> None:
-    monkeypatch.setattr(huggingface_hub, "get_token", lambda: stored)
     store = RunStore(tmp_path)
     manager = JobManager(store, now=lambda: NOW)
-    app = create_app(store, manager, AUTH, now=lambda: NOW)
+    app = create_app(
+        store,
+        manager,
+        AUTH,
+        outside=Outside(now=lambda: NOW, stored_token=lambda: stored),
+    )
 
     answer = TestClient(app).get("/v1/health").json()
 

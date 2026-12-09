@@ -2,7 +2,6 @@ import gc
 import multiprocessing as mp
 import os
 import re
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -65,11 +64,10 @@ def test_a_stub_that_disagrees_with_its_library_is_reported_but_a_partial_one_is
     ],
 )
 def test_a_stub_of_a_library_that_installs_on_one_os_is_checked_on_that_os_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, checked: list[str]
+    tmp_path: Path, platform: str, checked: list[str]
 ) -> None:
     names = ["common", "pyaudiowpatch", "soundcard", "sounddevice", "catap"]
     write_repo(tmp_path / "typings", {f"{name}.pyi": "" for name in names})
-    monkeypatch.setattr(sys, "platform", platform)
     asked: list[Sequence[str]] = []
 
     def compare(modules: Sequence[str], typings: Path) -> str:
@@ -77,7 +75,7 @@ def test_a_stub_of_a_library_that_installs_on_one_os_is_checked_on_that_os_only(
         asked.append(modules)
         return ""
 
-    assert stubs(tmp_path, compare) == []
+    assert stubs(tmp_path, compare, platform=platform) == []
     assert sorted(asked[0]) == checked
 
 
