@@ -107,7 +107,7 @@ async def test_a_failed_transcription_shows_its_error(failing_env: Env) -> None:
 
 
 async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
-    hanging_env: Env, monkeypatch: pytest.MonkeyPatch
+    hanging_env: Env,
 ) -> None:
     env = hanging_env
     run_id = await start_recording(env)
@@ -116,11 +116,11 @@ async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
     await until(lambda: (s := env.jobs.watch.status(run_id)) is not None and s.stage == "Hanging")
     await env.user.should_see("Hanging")
 
-    monkeypatch.setattr(env.controller.runs, "statuses", dict)
+    env.jobs.switches.empty_reads = 1
     await env.page.tick()
-    await settle()
 
     await env.user.should_see("Hanging")
+    await settle()
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()
 

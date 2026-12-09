@@ -14,6 +14,7 @@ from fake_core import stored_run
 from fakes import WAIT_S, wait_until
 from starlette.types import Message
 from worker_harness import AUTH, NOW, Worker, echo_worker
+from worker_main import main_without_port_check
 
 from pyscribe import __version__
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
@@ -21,16 +22,9 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker import server
-from pyscribe.worker.server import create_app, main
+from pyscribe.worker.server import create_app
 
 HEADERS = {"Authorization": f"Bearer {AUTH}"}
-
-
-@pytest.fixture(autouse=True)
-def _port_is_not_probed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Skip the probe of the port: these tests never listen, whatever runs on this computer."""
-    monkeypatch.setattr(server, "ensure_port_is_free", lambda _host, _port: None)
 
 
 @pytest.fixture(autouse=True)
@@ -106,7 +100,7 @@ def test_the_worker_serves_on_its_own_port_by_default(
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
     monkeypatch.setattr(uvicorn, "run", serve)
 
-    main(["--data-dir", str(tmp_path)])
+    main_without_port_check(["--data-dir", str(tmp_path)])
 
     assert served == {"host": "127.0.0.1", "port": 41738}
 

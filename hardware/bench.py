@@ -10,9 +10,10 @@ Results are printed and written to .bench/results/<language>-<preset>-<device>.j
 import argparse
 import json
 import time
+from collections.abc import Callable, Sequence
 
 import jiwer
-from fleurs import ROOT, clips, normalise
+from fleurs import ROOT, Clip, clips, normalise
 
 from pyscribe.domain.transcription import LANGUAGES, PRESETS, ComputeDevice, preset
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
@@ -26,7 +27,11 @@ def _clip_count(text: str) -> int:
     return int(text)
 
 
-def main() -> None:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    fetch_clips: Callable[[str, int], list[Clip]] = clips,
+) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -34,11 +39,11 @@ def main() -> None:
     parser.add_argument("--presets", nargs="+", help="default: every preset for the language")
     parser.add_argument("--device", choices=[d.value for d in ComputeDevice], default="cuda")
     parser.add_argument("--clips", type=_clip_count, default=100)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     device = ComputeDevice(args.device)
     language = args.language
     presets = args.presets or [p.id for p in PRESETS if language in p.languages]
-    data = [(decode_mono_16k(c.path), c.text) for c in clips(language, args.clips)]
+    data = [(decode_mono_16k(c.path), c.text) for c in fetch_clips(language, args.clips)]
     audio_s = sum(len(a) for a, _ in data) / SAMPLE_RATE
     out = ROOT / "results"
     out.mkdir(parents=True, exist_ok=True)

@@ -10,6 +10,7 @@ import multiprocessing as mp
 import os
 import queue
 import threading
+from multiprocessing.context import SpawnContext
 from typing import TYPE_CHECKING, cast
 
 from pyscribe.domain.errors import describe
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     from multiprocessing.process import BaseProcess
     from multiprocessing.queues import Queue
 
+SPAWN = mp.get_context("spawn")
 KILL_TIMEOUT_S = 5.0
 TELEMETRY_OFF = {"ORT_DISABLE_TELEMETRY": "1", "PYANNOTE_METRICS_ENABLED": "0"}
 """What the libraries of the engine process read before they import: on Linux, onnxruntime
@@ -65,10 +67,14 @@ def _child(target: str, request_json: str, events: "Queue[EngineEvent]") -> None
 
 class EngineJob:
     def __init__(
-        self, request: EngineRequest, target: str, kill_timeout_s: float = KILL_TIMEOUT_S
+        self,
+        request: EngineRequest,
+        target: str,
+        kill_timeout_s: float = KILL_TIMEOUT_S,
+        *,
+        context: SpawnContext = SPAWN,
     ) -> None:
         self._kill_timeout_s = kill_timeout_s
-        context = mp.get_context("spawn")
         self._events: Queue[EngineEvent] = context.Queue()
         self._process: BaseProcess = context.Process(
             target=_child,

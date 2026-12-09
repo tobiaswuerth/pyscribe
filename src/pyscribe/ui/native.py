@@ -1,5 +1,7 @@
 import json
+from collections.abc import Awaitable
 from pathlib import Path
+from typing import Protocol
 
 import webview
 from nicegui import app, ui
@@ -31,11 +33,18 @@ class NativeDialogs:
         return Path(chosen[0]) if chosen else None
 
 
+class RunJavascript(Protocol):
+    def __call__(self, code: str, *, timeout: float) -> Awaitable[object]: ...
+
+
 class BrowserClipboard:
+    def __init__(self, *, run_javascript: RunJavascript = ui.run_javascript) -> None:
+        self._run_javascript = run_javascript
+
     async def copy(self, text: str) -> bool:
         # The browser may refuse to copy, for example outside of a click.
         script = (
             f"navigator.clipboard ? navigator.clipboard.writeText({json.dumps(text)})"
             ".then(() => true, () => false) : false"
         )
-        return await ui.run_javascript(script, timeout=CLIPBOARD_TIMEOUT_S) is True
+        return await self._run_javascript(script, timeout=CLIPBOARD_TIMEOUT_S) is True

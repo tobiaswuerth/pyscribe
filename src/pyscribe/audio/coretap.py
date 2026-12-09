@@ -80,8 +80,11 @@ class _RateAdapter:
 
 
 class CoreAudioTapBackend:
-    def __init__(self, clock: Clock | None = None) -> None:
+    def __init__(
+        self, clock: Clock | None = None, *, start_timeout_s: float = START_TIMEOUT_S
+    ) -> None:
         self._clock = clock or MonotonicClock()
+        self._start_timeout_s = start_timeout_s
 
     def list_devices(self) -> list[AudioDevice]:
         # The nominal rate of an output device is the rate of its tap.
@@ -127,11 +130,11 @@ class CoreAudioTapBackend:
         except Exception as error:
             msg = f"Cannot record what {device.name} plays: {error}"
             raise OSError(msg) from error
-        _start(session, device.name)
+        _start(session, device.name, self._start_timeout_s)
         return TapStream(session, unusable)
 
 
-def _start(session: catap.RecordingSession, name: str) -> None:
+def _start(session: catap.RecordingSession, name: str, timeout_s: float) -> None:
     done, abandoned, lock = threading.Event(), threading.Event(), threading.Lock()
     failure: list[str] = []
 
@@ -147,13 +150,13 @@ def _start(session: catap.RecordingSession, name: str) -> None:
             done.set()
 
     threading.Thread(target=run, name=f"tap-start:{name}", daemon=True).start()
-    done.wait(START_TIMEOUT_S)
+    done.wait(timeout_s)
     with lock:
         if not done.is_set():
             abandoned.set()
             msg = (
                 f"macOS did not let PyScribe record what {name} plays within "
-                f"{START_TIMEOUT_S:.0f} s. {PERMISSION_HELP}"
+                f"{timeout_s:.0f} s. {PERMISSION_HELP}"
             )
             raise OSError(msg)
     if failure:

@@ -17,8 +17,8 @@ from pyscribe.summary.prompt import SummaryError
 
 
 @pytest.fixture
-def launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Launch]:
-    with launched(tmp_path, monkeypatch) as started:
+def launch(tmp_path: Path) -> Iterator[Launch]:
+    with launched(tmp_path) as started:
         yield started
 
 
@@ -42,18 +42,18 @@ def test_the_page_gets_the_controller_of_the_saved_settings(launch: Launch, tmp_
 
 
 def test_the_first_start_chooses_the_device_this_computer_can_use(
-    launch: Launch, monkeypatch: pytest.MonkeyPatch
+    launch: Launch,
 ) -> None:
     launch.settings.write_text(json.dumps({"save_dir": str(launch.settings.parent / "runs")}))
-    monkeypatch.setattr(app_module, "default_device", lambda: ComputeDevice.CPU)
+    launch.device = ComputeDevice.CPU
 
     launch.start()
 
     assert launch.controller.settings.transcription.options.device is ComputeDevice.CPU
 
 
-def test_a_stored_device_is_kept(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(app_module, "default_device", lambda: ComputeDevice.CPU)
+def test_a_stored_device_is_kept(launch: Launch) -> None:
+    launch.device = ComputeDevice.CPU
 
     launch.start()
 
@@ -100,10 +100,7 @@ def test_closing_the_app_saves_the_recording(launch: Launch) -> None:
     launch.shutdown_handlers.clear()
 
 
-def test_a_recording_a_crash_cut_off_is_recovered_on_start(
-    launch: Launch, tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    store = RunStore(tmp_path / "runs")
+def _cut_off_by_a_crash(store: RunStore) -> str:
     run_id, _ = store.folders.create(datetime(2026, 11, 26, 9, 30, tzinfo=UTC))
     store.save_info(
         RunInfo(
@@ -114,6 +111,14 @@ def test_a_recording_a_crash_cut_off_is_recovered_on_start(
             tracks=(),
         )
     )
+    return run_id
+
+
+def test_a_recording_a_crash_cut_off_is_recovered_on_start(
+    launch: Launch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = RunStore(tmp_path / "runs")
+    run_id = _cut_off_by_a_crash(store)
 
     with caplog.at_level(logging.WARNING, logger="pyscribe.app"):
         launch.start()
@@ -130,6 +135,15 @@ def test_the_web_modes_say_where_they_serve_and_how_to_stop(
         launch.start("--mode", mode, "--port", "8123")
 
     assert "PyScribe serves http://127.0.0.1:8123 (Ctrl+C stops it)" in caplog.text
+
+
+def test_the_app_logs_into_the_log_folder_of_the_user(launch: Launch, tmp_path: Path) -> None:
+    run_id = _cut_off_by_a_crash(RunStore(tmp_path / "runs"))
+
+    launch.start()
+
+    logged = (tmp_path / app_module.LOG_FILE).read_text(encoding="utf-8")
+    assert f"Recording {run_id} was interrupted" in logged
 
 
 def test_window_mode_names_no_address(launch: Launch, caplog: pytest.LogCaptureFixture) -> None:

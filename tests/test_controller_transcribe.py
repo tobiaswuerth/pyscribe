@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from controller_harness import running_controller, transcribed_run, with_hub
+from controller_harness import fakes_of, running_controller, transcribed_run, with_hub
 from fakes import (
     FakeClock,
     FakeHub,
@@ -105,15 +105,10 @@ def test_a_refused_transcription_still_reports_the_audio_as_saved(
 
 
 def test_a_transcription_that_cannot_be_queued_is_reported_with_the_saved_audio(
-    controller: AppController, monkeypatch: pytest.MonkeyPatch
+    controller: AppController,
 ) -> None:
-    def disk_full(run_id: str, status: object) -> None:
-        del run_id, status
-        msg = "No space left on device"
-        raise OSError(msg)
-
     controller.recording.start()
-    monkeypatch.setattr(controller._s.store, "save_status", disk_full)
+    fakes_of(controller).store.switches.save_status_error = OSError("No space left on device")
 
     saved = controller.recording.stop()
 

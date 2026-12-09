@@ -2,10 +2,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from controller_harness import running_controller
+from controller_harness import fakes_of, running_controller
 from fakes import (
     FakeClock,
-    read_only_settings,
 )
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -53,11 +52,11 @@ def test_save_folder_must_exist_and_is_stored_absolute(
 
 
 def test_save_folder_that_cannot_be_saved_changes_nothing(
-    controller: AppController, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    controller: AppController, tmp_path: Path
 ) -> None:
     (tmp_path / "new").mkdir()
 
-    monkeypatch.setattr(controller._s.settings_store, "save", read_only_settings)
+    fakes_of(controller).settings_store.save_error = PermissionError("settings.json is read-only")
     with pytest.raises(PermissionError):
         controller.folder.change(tmp_path / "new")
 

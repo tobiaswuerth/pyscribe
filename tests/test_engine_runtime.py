@@ -1,10 +1,11 @@
 import sys
+from collections.abc import Callable
 
 import pytest
 import torch
 
 from pyscribe.domain.errors import UserError
-from pyscribe.domain.transcript import Transcript
+from pyscribe.domain.transcript import Transcript, Word
 from pyscribe.domain.transcription import (
     ComputeDevice,
     TranscriptionOptions,
@@ -12,10 +13,11 @@ from pyscribe.domain.transcription import (
 )
 from pyscribe.engine import runtime
 from pyscribe.engine.api import EngineRequest
+from pyscribe.engine.audio_io import Audio
 from pyscribe.engine.diarize import PyannoteDiarizer
 
 
-def _never_load(*args: object) -> None:
+def _never_transcribe(*args: object) -> Transcript:
     del args
     msg = "a model was loaded"
     raise AssertionError(msg)
@@ -29,8 +31,6 @@ def _no_gpu(monkeypatch: pytest.MonkeyPatch, *, platform: str, cuda_build: str |
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch.version, "cuda", cuda_build)
     monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setattr(runtime, "PyannoteDiarizer", _never_load)
-    monkeypatch.setattr(runtime, "load_recognizer", _never_load)
 
 
 def _request(model: str = "german-turbo", *, diarize: bool = True) -> EngineRequest:
@@ -53,7 +53,7 @@ def test_choosing_the_gpu_without_one_fails_before_loading_models_and_names_the_
     _no_gpu(monkeypatch, platform=platform, cuda_build=cuda_build)
 
     with pytest.raises(UserError, match=expected):
-        runtime.run(_request(), _ignore_progress)
+        runtime.run(_request(), _ignore_progress, transcribe=_never_transcribe)
 
 
 @pytest.mark.parametrize(
@@ -69,30 +69,47 @@ def test_the_gpu_is_demanded_only_when_a_part_of_the_job_uses_it(
 ) -> None:
     _no_gpu(monkeypatch, platform="linux", cuda_build="12.9")
     transcript = Transcript(utterances=(), model=model, language="de")
-    monkeypatch.setattr(runtime, "transcribe_tracks", lambda *_args: transcript)
 
+    def transcribe(*_args: object) -> Transcript:
+        return transcript
+
+    request = _request(model, diarize=diarize)
     if refused:
         with pytest.raises(UserError):
-            runtime.run(_request(model, diarize=diarize), _ignore_progress)
+            runtime.run(request, _ignore_progress, transcribe=transcribe)
     else:
-        assert runtime.run(_request(model, diarize=diarize), _ignore_progress) is transcript
+        assert runtime.run(request, _ignore_progress, transcribe=transcribe) is transcript
 
 
 class _Marker:
     def __init__(self, *args: object) -> None:
         self.args = args
 
+    def transcribe(
+        self, audio: Audio, language: str, on_progress: Callable[[float], None]
+    ) -> list[Word]:
+        raise NotImplementedError
+
+
+class Whisper(_Marker):
+    pass
+
+
+class Parakeet(_Marker):
+    pass
+
 
 @pytest.mark.parametrize(
     ("model", "adapter"), [("german-turbo", "Whisper"), ("parakeet-cpu", "Parakeet")]
 )
-def test_each_model_is_loaded_by_its_own_adapter(
-    monkeypatch: pytest.MonkeyPatch, model: str, adapter: str
-) -> None:
-    monkeypatch.setattr(runtime, "WhisperRecognizer", type("Whisper", (_Marker,), {}))
-    monkeypatch.setattr(runtime, "ParakeetRecognizer", type("Parakeet", (_Marker,), {}))
-
-    recognizer = runtime.load_recognizer(preset(model), ComputeDevice.CPU, _ignore_progress)
+def test_each_model_is_loaded_by_its_own_adapter(model: str, adapter: str) -> None:
+    recognizer = runtime.load_recognizer(
+        preset(model),
+        ComputeDevice.CPU,
+        _ignore_progress,
+        whisper=Whisper,
+        parakeet=Parakeet,
+    )
 
     assert type(recognizer).__name__ == adapter
     assert isinstance(recognizer, _Marker)
@@ -114,10 +131,9 @@ def test_run_transcribes_with_the_real_adapters_when_the_device_is_usable(
         return transcript
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda_available)
-    monkeypatch.setattr(runtime, "transcribe_tracks", fake_transcribe)
     request = EngineRequest(tracks=("a.flac",), options=TranscriptionOptions(device=device))
 
-    result = runtime.run(request, _ignore_progress)
+    result = runtime.run(request, _ignore_progress, transcribe=fake_transcribe)
 
     assert result is transcript
     assert calls == [(request, _ignore_progress, runtime.load_recognizer, PyannoteDiarizer)]

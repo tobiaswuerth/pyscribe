@@ -7,8 +7,10 @@ import torch
 
 from pyscribe.domain.transcription import ComputeDevice
 
+Device = torch.device
 
-def device(choice: ComputeDevice) -> torch.device:
+
+def device(choice: ComputeDevice) -> Device:
     return torch.device(choice.value)
 
 

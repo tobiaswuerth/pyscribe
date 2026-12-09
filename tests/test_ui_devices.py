@@ -224,18 +224,14 @@ async def test_the_last_recording_device_cannot_be_unticked(env: Env) -> None:
     await settle()
 
 
-async def test_why_a_device_stays_lost_is_said_once(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_why_a_device_stays_lost_is_said_once(env: Env) -> None:
     user = env.user
     reason = "Example Mic now runs at 44100 Hz, not the 48000 Hz of its track."
-    status = [RecorderStatus(state=RecorderState.IDLE)]
-    monkeypatch.setattr(env.controller.recording, "status", lambda: status[0])
     assert user.client
     client = user.client
 
     async def tick_with(reasons: dict[str, str]) -> None:
-        status[0] = RecorderStatus(
+        env.recorder.reported = RecorderStatus(
             state=RecorderState.RECORDING,
             run_id="2026-11-26_09-30-00",
             devices=frozenset({MIC.id}),

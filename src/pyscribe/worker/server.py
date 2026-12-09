@@ -241,7 +241,11 @@ def ensure_port_is_free(host: str, port: int) -> None:
             raise ValueError(msg) from error
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(
+    argv: list[str] | None = None,
+    *,
+    check_port: Callable[[str, int], None] = ensure_port_is_free,
+) -> None:
     default_data_dir = platformdirs.user_cache_path("PyScribe", appauthor=False) / "worker"
     parser = argparse.ArgumentParser(
         description=f"PyScribe transcription worker. The access token is read from {AUTH_ENV_VAR}."
@@ -263,7 +267,7 @@ def main(argv: list[str] | None = None) -> None:
     token = os.environ.get(AUTH_ENV_VAR, "")
     try:
         check_token(token)
-        ensure_port_is_free(args.host, args.port)
+        check_port(args.host, args.port)
     except ValueError as error:
         parser.error(str(error))
     logging.basicConfig(level=logging.INFO)

@@ -23,7 +23,6 @@ from ui_harness import (
 
 from pyscribe.domain.notes import TITLE_MAX, RunNotes
 from pyscribe.domain.runs import RunInfo
-from pyscribe.ui.control.views import RunView
 from pyscribe.ui.formatting import format_created
 
 
@@ -141,13 +140,11 @@ async def test_a_title_that_is_not_being_edited_follows_the_saved_one(env: Env) 
     assert renamed.value == "Plan für Q1"
 
 
-async def test_leaving_the_title_field_unchanged_saves_and_redraws_nothing(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_leaving_the_title_field_unchanged_saves_and_redraws_nothing(env: Env) -> None:
     info = add_run(env, 1, notes=RunNotes(title="Budget review"))
     await select_run(env, info.id)
-    saved: list[str] = []
-    monkeypatch.setattr(env.controller.actions, "set_title", lambda _id, title: saved.append(title))
+    saved = env.store.switches.notes_saved
+    saved.clear()
     field = element_of(env.user, f"title:{info.id}", ui.input)
     row = element_of(env.user, f"run:{info.id}", ui.element)
 
@@ -159,34 +156,24 @@ async def test_leaving_the_title_field_unchanged_saves_and_redraws_nothing(
     assert element_of(env.user, f"run:{info.id}", ui.element) is row
 
 
-async def test_a_changed_title_is_saved_once_however_often_the_field_is_left(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_changed_title_is_saved_once_however_often_the_field_is_left(env: Env) -> None:
     field, info = await _editing(env, "Weekly sync")
-    saved: list[str] = []
-    set_title = env.controller.actions.set_title
-
-    def record(run_id: str, title: str) -> None:
-        saved.append(title)
-        set_title(run_id, title)
-
-    monkeypatch.setattr(env.controller.actions, "set_title", record)
+    saved = env.store.switches.notes_saved
+    saved.clear()
 
     env.user.find(marker=f"title:{info.id}").trigger("blur").trigger("blur")
     await settle()
 
-    assert saved == ["Weekly sync"]
+    assert [notes.title for notes in saved] == ["Weekly sync"]
     assert env.store.load_notes(info.id).title == "Weekly sync"
     assert field.value == "Weekly sync"
 
 
-async def test_blanks_around_the_saved_title_are_no_change(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_blanks_around_the_saved_title_are_no_change(env: Env) -> None:
     info = add_run(env, 1, notes=RunNotes(title="Budget review"))
     await select_run(env, info.id)
-    saved: list[str] = []
-    monkeypatch.setattr(env.controller.actions, "set_title", lambda _id, title: saved.append(title))
+    saved = env.store.switches.notes_saved
+    saved.clear()
     field = element_of(env.user, f"title:{info.id}", ui.input)
 
     env.user.find(marker=f"title:{info.id}").trigger("focus").type("   ").trigger("blur")
@@ -226,21 +213,15 @@ async def test_what_is_typed_in_the_title_is_saved_before_another_recording_is_s
 
 
 async def test_a_title_typed_for_an_unreadable_recording_is_not_saved_onto_it_later(
-    env: Env, monkeypatch: pytest.MonkeyPatch
+    env: Env,
 ) -> None:
     field, info = await titled_and_shown(env)
     other = add_run(env, 2)
     env.user.find(marker=f"title:{info.id}").trigger("focus").type(" and more")
-    run = env.controller.runs.view
-
-    def unreadable(_run_id: str | None) -> RunView:
-        msg = "folder unreadable"
-        raise OSError(msg)
-
-    monkeypatch.setattr(env.controller.runs, "view", unreadable)
+    env.store.switches.entry_error = OSError("folder unreadable")
     await env.page.listing.refresh()
     await settle()
-    monkeypatch.setattr(env.controller.runs, "view", run)
+    env.store.switches.entry_error = None
 
     await env.page.listing.refresh()
     env.user.find(marker=f"run:{other.id}").click()

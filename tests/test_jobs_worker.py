@@ -9,23 +9,17 @@ import uvicorn
 from fake_core import ScriptedJob, ScriptedRunner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from worker_main import main_without_port_check
 
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker import server
-from pyscribe.worker.server import create_app, main
+from pyscribe.worker.server import create_app
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
 HEADERS = {"Authorization": f"Bearer {AUTH}"}
-
-
-@pytest.fixture(autouse=True)
-def _port_is_not_probed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Skip the probe of the port: these tests never listen, whatever runs on this computer."""
-    monkeypatch.setattr(server, "ensure_port_is_free", lambda _host, _port: None)
 
 
 LOCKED = "The process cannot access the file because it is being used by another process"
@@ -86,14 +80,14 @@ def test_a_second_worker_on_the_same_data_folder_exits_and_leaves_the_first_ones
         del app
         store.save_status(run, JobStatus(state=JobState.RUNNING, stage="Mic"))
         try:
-            main(["--data-dir", str(tmp_path)])
+            main_without_port_check(["--data-dir", str(tmp_path)])
         except SystemExit as stopped:
             exits.append(stopped)
 
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
     monkeypatch.setattr(uvicorn, "run", serve_while_a_second_worker_starts)
 
-    main(["--data-dir", str(tmp_path)])
+    main_without_port_check(["--data-dir", str(tmp_path)])
 
     [stopped] = exits
     assert stopped.code == 1
@@ -112,8 +106,8 @@ def test_the_lock_of_a_worker_is_released_when_it_stops(
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
     monkeypatch.setattr(uvicorn, "run", lambda *_args, **_options: None)
 
-    main(["--data-dir", str(tmp_path)])
-    main(["--data-dir", str(tmp_path)])
+    main_without_port_check(["--data-dir", str(tmp_path)])
+    main_without_port_check(["--data-dir", str(tmp_path)])
 
 
 def test_old_folders_without_a_status_are_purged_when_the_worker_starts(tmp_path: Path) -> None:

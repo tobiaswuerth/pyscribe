@@ -59,8 +59,8 @@ def test_a_second_pyscribe_on_the_same_save_folder_exits_with_an_explanation(
 
 
 @pytest.fixture
-def launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Launch]:
-    with launched(tmp_path, monkeypatch) as started:
+def launch(tmp_path: Path) -> Iterator[Launch]:
+    with launched(tmp_path) as started:
         yield started
 
 
@@ -135,7 +135,7 @@ def test_a_port_out_of_range_is_an_argument_error(
     launch: Launch, capsys: pytest.CaptureFixture[str], port: str
 ) -> None:
     with pytest.raises(SystemExit) as exited:
-        main(["--settings", str(launch.settings), "--mode", "server", "--port", port])
+        launch.main("--mode", "server", "--port", port)
 
     assert exited.value.code == 2
     assert "must be a number from 1 to 65535" in capsys.readouterr().err
@@ -146,7 +146,7 @@ def test_the_port_is_refused_in_window_mode_where_it_would_be_ignored(
     launch: Launch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as exited:
-        main(["--settings", str(launch.settings), "--port", "8123"])
+        launch.main("--port", "8123")
 
     assert exited.value.code == 2
     assert "--port only applies with --mode browser or --mode server" in capsys.readouterr().err
@@ -159,7 +159,7 @@ def test_a_busy_port_is_named_before_anything_starts(
     launch.busy_ports.add(8123)
 
     with pytest.raises(SystemExit) as exited:
-        main(["--settings", str(launch.settings), "--mode", "server", "--port", "8123"])
+        launch.main("--mode", "server", "--port", "8123")
 
     assert exited.value.code == 1
     error = capsys.readouterr().err
@@ -175,7 +175,7 @@ def test_a_busy_default_port_says_how_to_choose_another(
     launch.busy_ports.add(8080)
 
     with pytest.raises(SystemExit):
-        main(["--settings", str(launch.settings), "--mode", "browser"])
+        launch.main("--mode", "browser")
 
     assert "Port 8080 is already in use. Choose another one with --port" in capsys.readouterr().err
 

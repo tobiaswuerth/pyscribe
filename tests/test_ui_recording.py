@@ -156,18 +156,14 @@ async def test_record_needs_an_idle_recorder_and_a_selected_device(env: Env) -> 
     assert is_enabled(user, "start")
 
 
-async def test_a_recorder_error_is_notified_once_until_it_changes(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_recorder_error_is_notified_once_until_it_changes(env: Env) -> None:
     user = env.user
-    status = [RecorderStatus(state=RecorderState.IDLE)]
-    monkeypatch.setattr(env.controller.recording, "status", lambda: status[0])
 
     assert user.client
     client = user.client
 
     async def tick_with(error: str | None) -> None:
-        status[0] = RecorderStatus(state=RecorderState.IDLE, error=error)
+        env.recorder.reported = RecorderStatus(state=RecorderState.IDLE, error=error)
         with client:
             await env.page.tick()
 
@@ -249,16 +245,12 @@ async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env
     await settle()
 
 
-async def test_a_speaker_that_plays_nothing_is_reported_once_per_silence(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    status = [RecorderStatus(state=RecorderState.IDLE)]
-    monkeypatch.setattr(env.controller.recording, "status", lambda: status[0])
+async def test_a_speaker_that_plays_nothing_is_reported_once_per_silence(env: Env) -> None:
     assert env.user.client
     client = env.user.client
 
     async def tick_with(silent: frozenset[str]) -> None:
-        status[0] = RecorderStatus(
+        env.recorder.reported = RecorderStatus(
             state=RecorderState.RECORDING,
             run_id="2026-11-26_09-30-00",
             devices=frozenset({SPEAKERS.id}),
@@ -279,12 +271,10 @@ async def test_a_speaker_that_plays_nothing_is_reported_once_per_silence(
     assert reports() == 2
 
 
-async def test_a_recording_that_paused_by_itself_says_why_once(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_recording_that_paused_by_itself_says_why_once(env: Env) -> None:
     notice = "The computer was asleep for 42 minutes, so the recording was paused."
     status = RecorderStatus(state=RecorderState.PAUSED, run_id="2026-11-26_09-30-00", notice=notice)
-    monkeypatch.setattr(env.controller.recording, "status", lambda: status)
+    env.recorder.reported = status
     assert env.user.client
     with env.user.client:
         await env.page.tick()

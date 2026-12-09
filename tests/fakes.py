@@ -13,7 +13,6 @@ from pyscribe.audio.backend import Block, BlockCallback
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import Access, HuggingFace
-from pyscribe.storage.settings import Settings
 from pyscribe.summary.prompt import Notes, SummaryError
 
 
@@ -193,12 +192,6 @@ class FakeHub:
             cached=lambda repo, name: (repo, name) in self.cached,
             models_root=models_root,
         )
-
-
-def read_only_settings(settings: Settings) -> None:
-    del settings
-    msg = "settings.json is read-only"
-    raise PermissionError(msg)
 
 
 @dataclass

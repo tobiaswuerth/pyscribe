@@ -1,19 +1,24 @@
 import argparse
 import logging
 import socket
+from collections.abc import Callable, Coroutine
+from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Protocol, TypedDict, Unpack
 
 import platformdirs
 from nicegui import app, ui
 
 from pyscribe import __version__
+from pyscribe.audio.backend import AudioBackend
 from pyscribe.audio.importer import recover_interrupted
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
+from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device
 from pyscribe.jobs.manager import JobManager
 from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_instance_lock
@@ -24,11 +29,9 @@ from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
+from pyscribe.ui.ports import Clipboard, Dialogs
 from pyscribe.ui.security import protect
 from pyscribe.ui.view.page import Page
-
-if TYPE_CHECKING:
-    from pyscribe.ui.ports import Dialogs
 
 logger = logging.getLogger(__name__)
 DEFAULT_PORT = 8080
@@ -90,13 +93,51 @@ def port_is_free(port: int) -> bool:
     return True
 
 
-def create_controller(settings_path: Path) -> AppController:
+Root = Callable[[], Coroutine[object, None, None]]
+
+
+class Rendering(Protocol):
+    async def render(self) -> None: ...
+
+
+class UiOptions(TypedDict):
+    title: str
+    host: str
+    port: int | None
+    native: bool
+    show: bool
+    window_size: tuple[int, int] | None
+    dark: bool | None
+    reload: bool
+    show_welcome_message: bool
+    favicon: str
+
+
+class RunUi(Protocol):
+    def __call__(self, root: Root, /, **options: Unpack[UiOptions]) -> None: ...
+
+
+_PROTECT_APP = partial(protect, app)
+
+
+@dataclass(frozen=True)
+class Outside:
+    backend: Callable[[], AudioBackend] = default_backend
+    device: Callable[[], ComputeDevice] = default_device
+    port_is_free: Callable[[int], bool] = port_is_free
+    page: Callable[[AppController, Dialogs, Clipboard], Rendering] = Page
+    run: RunUi = ui.run
+    on_shutdown: Callable[[Callable[[], None]], None] = app.on_shutdown
+    protect: Callable[[], None] = _PROTECT_APP
+
+
+def create_controller(settings_path: Path, outside: Outside) -> AppController:
     # Raises AlreadyRunningError if another PyScribe records into their save folder.
-    settings_store = SettingsStore(settings_path, default_device=default_device())
+    settings_store = SettingsStore(settings_path, default_device=outside.device())
     settings = settings_store.load()
     folder_lock = FolderLock(settings.save_dir)
     store = RunStore(settings.save_dir)
-    backend = default_backend()
+    backend = outside.backend()
     summarizer = Summarizers()
     services = Services(
         backend=backend,
@@ -122,7 +163,7 @@ def create_controller(settings_path: Path) -> AppController:
     return controller
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None, *, outside: Outside = Outside()) -> None:
     parser = argparse.ArgumentParser(
         prog="pyscribe", description="Record audio devices and transcribe them."
     )
@@ -156,28 +197,27 @@ def main(argv: list[str] | None = None) -> None:
     except AlreadyRunningError as error:
         parser.exit(1, f"{error}\n")
     with lock:
-        if port is not None and not port_is_free(port):
+        if port is not None and not outside.port_is_free(port):
             parser.exit(1, PORT_BUSY.format(port=port))
         try:
-            controller = create_controller(args.settings)
+            controller = create_controller(args.settings, outside)
         except (SettingsError, AlreadyRunningError) as error:
             parser.exit(1, f"{error}\n")
-        _serve(controller, args.mode, port)
+        _serve(controller, args.mode, port, outside)
 
 
-def _serve(controller: AppController, mode: str, port: int | None) -> None:
-    app.on_shutdown(controller.shutdown)
-    protect(app)
+def _serve(controller: AppController, mode: str, port: int | None, outside: Outside) -> None:
+    outside.on_shutdown(controller.shutdown)
+    outside.protect()
     native = mode == "window"
     if port is not None:
         logger.info(SERVING.format(host=HOST, port=port))
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
 
     async def root() -> None:
-        await Page(controller, dialogs, BrowserClipboard()).render()
+        await outside.page(controller, dialogs, BrowserClipboard()).render()
 
-    ui.run(
-        root,
+    options = UiOptions(
         title="PyScribe",
         host=HOST,
         port=port,
@@ -189,3 +229,4 @@ def _serve(controller: AppController, mode: str, port: int | None) -> None:
         show_welcome_message=False,
         favicon="🎙️",
     )
+    outside.run(root, **options)

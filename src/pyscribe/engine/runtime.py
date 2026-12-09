@@ -1,6 +1,7 @@
 """Imported only inside the engine process by its dotted path, so the UI never loads torch."""
 
 import sys
+from collections.abc import Callable
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript
@@ -15,16 +16,29 @@ from pyscribe.engine import tensors  # before whisper: CTranslate2 uses the cuDN
 from pyscribe.engine.api import EngineRequest, Report
 from pyscribe.engine.diarize import PyannoteDiarizer
 from pyscribe.engine.parakeet import ParakeetRecognizer
-from pyscribe.engine.pipeline import Recognizer, transcribe_tracks
+from pyscribe.engine.pipeline import (
+    DiarizerFactory,
+    Recognizer,
+    RecognizerFactory,
+    transcribe_tracks,
+)
 from pyscribe.engine.whisper import WhisperRecognizer
 
+Transcribe = Callable[[EngineRequest, Report, RecognizerFactory, DiarizerFactory], Transcript]
 _CHOOSE_CPU = "choose Processor (CPU) as the device in the transcription settings."
 
 
-def load_recognizer(preset: ModelPreset, device: ComputeDevice, report: Report) -> Recognizer:
+def load_recognizer(
+    preset: ModelPreset,
+    device: ComputeDevice,
+    report: Report,
+    *,
+    whisper: RecognizerFactory = WhisperRecognizer,
+    parakeet: RecognizerFactory = ParakeetRecognizer,
+) -> Recognizer:
     if preset.engine is AsrEngine.WHISPER:
-        return WhisperRecognizer(preset, device, report)
-    return ParakeetRecognizer(preset, device, report)
+        return whisper(preset, device, report)
+    return parakeet(preset, device, report)
 
 
 def _uses_the_device(options: TranscriptionOptions) -> bool:
@@ -43,7 +57,9 @@ def _no_cuda() -> UserError:
     return UserError(f"No CUDA GPU on this computer; {_CHOOSE_CPU}")
 
 
-def run(request: EngineRequest, report: Report) -> Transcript:
+def run(
+    request: EngineRequest, report: Report, *, transcribe: Transcribe = transcribe_tracks
+) -> Transcript:
     options = request.options
     if (
         options.device is ComputeDevice.CUDA
@@ -52,4 +68,4 @@ def run(request: EngineRequest, report: Report) -> Transcript:
     ):
         # Checked before any model loads; on a worker the message reaches the client.
         raise _no_cuda()
-    return transcribe_tracks(request, report, load_recognizer, PyannoteDiarizer)
+    return transcribe(request, report, load_recognizer, PyannoteDiarizer)

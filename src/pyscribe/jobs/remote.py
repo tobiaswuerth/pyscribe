@@ -43,6 +43,7 @@ class RemoteTiming:
     outage_limit_s: float = 120.0
     retry_delay_s: float = 2.0
     """Between upload attempts that failed before the worker could have the whole upload."""
+    clock: Callable[[], float] = monotonic
 
 
 class RemoteError(UserError):
@@ -318,9 +319,9 @@ class RemoteJob:
             return None
         self._wait.wait(timeout)
         asked = self._last_check
-        if asked is not None and monotonic() - asked < self._timing.status_every_s:
+        if asked is not None and self._timing.clock() - asked < self._timing.status_every_s:
             return None
-        self._last_check = monotonic()
+        self._last_check = self._timing.clock()
         try:
             status = self._reader.status()
             event = self._reader.event(status)
@@ -355,7 +356,7 @@ class RemoteJob:
             self._close(delete=True, timeout=CANCEL_TIMEOUT)
 
     def _outage(self, error: UnreachableError) -> EngineEvent | None:
-        now = monotonic()
+        now = self._timing.clock()
         if self._unreachable_since is None:
             self._unreachable_since = now
         limit = self._timing.outage_limit_s

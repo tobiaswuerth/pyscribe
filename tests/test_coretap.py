@@ -1,5 +1,4 @@
 import logging
-import sys
 
 import numpy as np
 import pytest
@@ -9,8 +8,8 @@ from fake_audio_libs import (
     FakeSoundDeviceWorld,
     FakeTapBuffer,
     FakeTapFormat,
-    build_backend,
     is_active,
+    load_adapter,
     one_hot,
 )
 from fake_portaudio import sd_device
@@ -35,10 +34,14 @@ def _backend(
     tap: FakeCatapWorld,
     clock: FakeClock,
     sounddevice: FakeSoundDeviceWorld | None = None,
+    start_timeout_s: float | None = None,
 ) -> AudioBackend:
     sounddevice = sounddevice or _speakers()
     libraries = {"catap": tap.module, "sounddevice": sounddevice.module}
-    return build_backend(monkeypatch, "coretap", "CoreAudioTapBackend", libraries, clock)
+    options = {} if start_timeout_s is None else {"start_timeout_s": start_timeout_s}
+    adapter = load_adapter(monkeypatch, "coretap", libraries)
+    backend: AudioBackend = adapter.CoreAudioTapBackend(clock, **options)
+    return backend
 
 
 def test_only_devices_with_outputs_are_listed_as_speakers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -188,8 +191,7 @@ def test_closing_a_tap_twice_destroys_it_once_and_never_raises(
 def _waiting_for_permission(monkeypatch: pytest.MonkeyPatch, tap: FakeCatapWorld) -> None:
     """Open a tap while macOS asks for System Audio Recording and nobody answers yet."""
     tap.start_gate.clear()
-    backend = _backend(monkeypatch, tap, FakeClock())
-    monkeypatch.setattr(sys.modules[type(backend).__module__], "START_TIMEOUT_S", 0.2)
+    backend = _backend(monkeypatch, tap, FakeClock(), start_timeout_s=0.2)
 
     with pytest.raises(OSError, match=r"Fixture Speaker.*Screen & System Audio Recording"):
         backend.open_stream(backend.list_devices()[0], lambda *_: None)

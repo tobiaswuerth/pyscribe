@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from fakes import FakeHub, read_only_settings
+from fakes import FakeHub
 from nicegui import ui
 from ui_checks import open_settings
 from ui_harness import (
@@ -42,14 +42,12 @@ async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
     assert env.store.folders.root == tmp_path / "anderer Ordner"
 
 
-async def test_switch_shows_the_saved_value_when_saving_fails(
-    env: Env, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_switch_shows_the_saved_value_when_saving_fails(env: Env) -> None:
     user = env.user
     user.find(marker="settings").click()
     await settle()
 
-    monkeypatch.setattr(env.settings_store, "save", read_only_settings)
+    env.settings_store.save_error = PermissionError("settings.json is read-only")
     user.find(marker="diarize").click()
     await settle()
 

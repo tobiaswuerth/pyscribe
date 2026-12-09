@@ -2,7 +2,6 @@ import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -23,7 +22,6 @@ def test_a_locked_file_is_waited_for_between_attempts_for_about_half_a_second(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sleeps: list[float] = []
-    monkeypatch.setattr(atomic, "time", SimpleNamespace(sleep=sleeps.append, time=time.time))
     target = tmp_path / "transcription.json"
     write_text_atomic(target, "old")
     attempts: list[Path] = []
@@ -37,7 +35,7 @@ def test_a_locked_file_is_waited_for_between_attempts_for_about_half_a_second(
     monkeypatch.setattr(Path, "replace", replace)
 
     with pytest.raises(PermissionError):
-        write_text_atomic(target, "new")
+        write_text_atomic(target, "new", sleep=sleeps.append)
 
     assert len(sleeps) == len(attempts) - 1
     assert all(s == atomic.REPLACE_DELAY_S > 0 for s in sleeps)
