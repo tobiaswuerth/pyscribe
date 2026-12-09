@@ -31,7 +31,10 @@ def test_linux_jobs_that_import_soundcard_start_a_sound_server_first(
     jobs = re.split(r"^  (?=[a-z-]+:\n)", text, flags=re.MULTILINE)
     [found] = [j for j in jobs if j.startswith(f"{job}:")]
 
-    assert "pulseaudio --start" in found, f"start a PulseAudio server in {workflow}'s {job} job"
+    assert "uses: ./.github/actions/pulseaudio" in found, (
+        f"start a PulseAudio server in {workflow}'s {job} job"
+    )
+    assert "pulseaudio --start" in read_text(".github", "actions", "pulseaudio", "action.yml")
 
 
 def test_two_quick_pushes_release_one_after_the_other_and_tag_the_published_commit() -> None:

@@ -1,0 +1,6 @@
+# The self-repository audit asks for `uses: $/...` in place of `uses: ./...`, which actionlint
+# (the actionlint hook) rejects as an invalid action reference and GitHub's documentation does
+# not describe. Of the two contradicting rules, actionlint's and the documented `./` form are kept.
+rules:
+  self-repository:
+    disable: true
