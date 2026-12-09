@@ -1,15 +1,30 @@
-"""What the repository checks share: where the repository is and which files they read."""
-
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "pyscribe"
 SKIPPED = {"__pycache__", "recordings", "build", "dist"}
-"""Folders never checked, besides hidden ones (.venv, .git, .nox, caches)."""
 Check = Callable[[Path], list[str]]
 Toml = Mapping[str, object]
-"""A parsed TOML document or table; read its values with the `toml_*` functions."""
+
+
+def listed_problems(
+    found: Mapping[tuple[str, str], int],
+    listed: Mapping[tuple[str, str], int],
+    unlisted: Callable[[str, str, int], str],
+    stale: Callable[[str, str, int, int], str],
+) -> list[str]:
+    problems = [
+        unlisted(path, item, count)
+        for (path, item), count in sorted(found.items())
+        if count > listed.get((path, item), 0)
+    ]
+    problems += [
+        stale(path, item, found.get((path, item), 0), count)
+        for (path, item), count in sorted(listed.items())
+        if found.get((path, item), 0) < count
+    ]
+    return problems
 
 
 def python_files(root: Path) -> list[Path]:
@@ -21,7 +36,6 @@ def python_files(root: Path) -> list[Path]:
 
 
 def read_sources(root: Path, paths: Sequence[str]) -> dict[str, str]:
-    """Read the Python files of these folders and files of the repository, by relative path."""
     files = [
         file
         for path in paths
@@ -32,7 +46,6 @@ def read_sources(root: Path, paths: Sequence[str]) -> dict[str, str]:
 
 
 def toml_value(table: Toml, path: Sequence[str]) -> object:
-    """Return the value at the path of keys; None where a key or a table on the way is missing."""
     value: object = table
     for key in path:
         value = value.get(key) if isinstance(value, Mapping) else None
@@ -40,17 +53,14 @@ def toml_value(table: Toml, path: Sequence[str]) -> object:
 
 
 def toml_table(table: Toml, path: Sequence[str]) -> Toml:
-    """Return the table at the path of keys, or an empty one where there is none."""
     value = toml_value(table, path)
     return value if isinstance(value, Mapping) else {}
 
 
 def toml_list(table: Toml, path: Sequence[str]) -> list[object]:
-    """Return the array at the path of keys, or an empty one where there is none."""
     value = toml_value(table, path)
     return value if isinstance(value, list) else []
 
 
 def toml_tables(table: Toml, path: Sequence[str]) -> list[Toml]:
-    """Return the tables of the array of tables at the path of keys, skipping other entries."""
     return [entry for entry in toml_list(table, path) if isinstance(entry, Mapping)]

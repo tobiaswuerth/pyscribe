@@ -1,5 +1,3 @@
-"""The repository checks by name, and how a run of some of them reports."""
-
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -7,6 +5,7 @@ from pathlib import Path
 from tools.files import ROOT, Check
 from tools.imports import dependencies, domain
 from tools.limits import limits
+from tools.prose import prose
 from tools.settings import settings
 from tools.suppressions import suppressions
 from tools.twins import twins
@@ -20,6 +19,7 @@ CHECKS: dict[str, Check] = {
     "domain": domain,
     "limits": limits,
     "waits": waits,
+    "prose": prose,
 }
 
 

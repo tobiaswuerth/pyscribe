@@ -1,12 +1,10 @@
-"""Every suppression comment in the code is listed with its reason in allowed_suppressions.toml."""
-
 import re
 import tomllib
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from tools.files import python_files
+from tools.files import listed_problems, python_files
 
 SUPPRESSION = re.compile(
     r"#\s*(?P<keyword>(?:ruff:\s*|flake8:\s*)?noqa|type:\s*ignore|pyright:\s*[a-z]+"
@@ -17,7 +15,6 @@ SUPPRESSION = re.compile(
 
 
 def _suppression_code(match: re.Match[str]) -> str:
-    """Spell a suppression one way whatever its case and spacing, as the allowlist does."""
     keyword = " ".join(match["keyword"].lower().split())
     keyword = re.sub(r"^pragma:?\s*no\s*", "pragma: no ", keyword)
     detail = " ".join((match["detail"] or "").split())
@@ -46,19 +43,21 @@ def allowed_suppressions(text: str) -> Counter[tuple[str, str]]:
 def compare_suppressions(
     found: Mapping[tuple[str, str], int], allowed: Mapping[tuple[str, str], int]
 ) -> list[str]:
-    problems = [
+    return listed_problems(found, allowed, _unjustified, _stale)
+
+
+def _unjustified(path: str, code: str, count: int) -> str:
+    return (
         f"{path}: '{code}' x{count} is not justified in tools/allowed_suppressions.toml; fix the "
         "cause instead, or ask for the suppression and list it there with its reason."
-        for (path, code), count in sorted(found.items())
-        if count > allowed.get((path, code), 0)
-    ]
-    problems += [
-        f"tools/allowed_suppressions.toml: {path} has {found.get((path, code), 0)} of "
-        f"'{code}', not {count}; update the entry."
-        for (path, code), count in sorted(allowed.items())
-        if found.get((path, code), 0) < count
-    ]
-    return problems
+    )
+
+
+def _stale(path: str, code: str, found: int, allowed: int) -> str:
+    return (
+        f"tools/allowed_suppressions.toml: {path} has {found} of '{code}', not {allowed}; "
+        "update the entry."
+    )
 
 
 def suppressions(root: Path) -> list[str]:

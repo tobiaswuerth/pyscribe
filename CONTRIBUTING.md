@@ -29,6 +29,10 @@ What it enforces:
 - Every suppression (`noqa`, `type: ignore`, `pragma: no cover`, `fmt: off`, ...) is listed with
   its reason in `tools/allowed_suppressions.toml`; no coverage exclusions, no mypy
   `ignore_errors`, no new ruff per-file ignores.
+- Every comment and docstring is accepted, under its kind, in `tools/allowed_prose.toml`: `why`
+  (a cause, a constraint, an alternative ruled out), `outside` (how a system, library, format or
+  person outside this code behaves) or `shown` (text the program shows, such as the session list
+  of `nox --list`). Everything else is said in the code: a name, a type, a test or a check.
 - No function body written twice (renamed variables do not hide a copy).
 - Every third-party import in `src/pyscribe` is a declared dependency; the domain layer imports
   only the standard library and pydantic.
@@ -45,7 +49,7 @@ tiny models by `uv run nox -s models` (it downloads about 0.8 GB) and the weekly
 - **No suppressions.** Fix the cause. If one is truly right, ask in the pull request; it is
   scoped to one rule and one place, with its reason.
 - Match the surrounding code; keep functions small and one module to one job. Comments only for a
-  reason the code cannot show.
+  reason the code cannot show; the prose check lists each one.
 - Tests use fake audio libraries and temporary folders; never point them at your real recordings
   or settings, and never put real recordings, transcripts or tokens in a commit or an issue.
 - Add a line to the top `CHANGELOG.md` section for anything a user would notice.

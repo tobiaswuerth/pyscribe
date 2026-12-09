@@ -1,0 +1,1777 @@
+# Every comment and docstring in the Python code, by file and kind. The prose check
+# (`python -m tools prose`) fails on any that is not listed here and on entries that no longer
+# match the code. Say what the code does in the code (a name, a type, a test or a check); list
+# only what it cannot say, each text on one line as the check prints it. Kinds:
+#   why      why the code is as it is: a cause, a constraint, an alternative ruled out
+#   outside  how something outside this code behaves: a system, library, format or person
+#   shown    text the program shows, such as the session descriptions of `nox --list`
+
+["hardware/bench.py"]
+shown = [
+    "Compare speech models on FLEURS clips: word error rate and speed. uv run nox -s bench # German presets on the GPU uv run nox -s bench -- --language en # English presets uv run nox -s bench -- --presets parakeet-cpu --device cpu --clips 50 Results are printed and written to .bench/results/<language>-<preset>-<device>.json (git-ignored).",
+]
+
+["hardware/fleurs.py"]
+why = [
+    "Extracted next to the final folder and renamed when complete: an interrupted download must not leave a partial folder that later runs take for the whole split.",
+    "Swiss spelling counts as correct, so ß is written as ss.",
+]
+outside = [
+    "FLEURS dev clips (public, CC-BY-4.0) for the benchmark and smoke test, German or English. Downloaded once per language into .bench/fleurs (git-ignored; delete the folder to re-download).",
+]
+
+["hardware/smoke.py"]
+shown = [
+    "End-to-end smoke test with real devices, models and HTTP, and the app's user flows. The `flows`, `several` and `recorded` steps drive the app's controller as the window does: import a file or record, transcribe, rename, summarize (with tests/fake_claude.py in place of Claude), check the counts the list shows, save the note into a notes folder, archive, delete the audio and the entry, and do the same to two recordings at once. Not covered here: Hugging Face connect (it needs the owner's token), window mode and the page itself (tests/test_ui*.py drive those). uv run nox -s smoke # needs a CUDA GPU and audio devices uv run nox -s smoke -- --skip gpu cpu # skip steps by name (see STEPS) Recordings go to a temporary folder that is deleted afterwards. The first run downloads the models and the German and English FLEURS clips (about 9 GB in total).",
+]
+
+["hardware/smoke_flows.py"]
+why = [
+    "a typo in the title; the summary without accents",
+]
+outside = [
+    "A real process: NiceGUI's ui.run deliberately does nothing inside multiprocessing children.",
+    "A speaker's loopback delivers nothing while nothing plays: its silence comes seconds later.",
+]
+
+["hardware/smoke_support.py"]
+why = [
+    "1.5 s before the pause plus 1.5 s after it",
+    "Stands in for Codex, Pi and OpenClaw, which the smoke test must not pay for.",
+]
+
+["noxfile.py"]
+why = [
+    "A test keeps them equal to pyscribe.engine.process.TELEMETRY_OFF.",
+    "Each file's run gets a temporary folder of its own here: runs side by side that share pytest's default one delete each other's old folders and fail on Windows.",
+    "Name the failures only: nox shows the output of each that failed.",
+    "One test file's run; without the cache, runs side by side do not write the same files.",
+    "Test processes side by side: enough to be quick, few enough to leave the machine usable.",
+    "The gate: `uv run nox` before a commit, `uv run nox -s push` (the git hook) before a push. The gate runs every default session; CI runs each as its own job. push runs the gate and lowest from fresh clones of HEAD. lint, types, tests and alone share one environment (.nox/gate) with the CPU build of PyTorch; lowest gets its own at the lowest versions the dependencies allow. highest, which CI runs weekly and not in the gate, does the same with the newest versions (what `uv tool install` picks up) and also runs the models session's tests, which exercise the real ML libraries; models runs them alone, at the locked versions.",
+    "The oldest supported interpreter; isolated tool runs would otherwise take the newest.",
+    "a fresh clone has none",
+]
+outside = [
+    "Git writes read-only files on Windows.",
+    "mutmut needs POSIX",
+    "nox loads this file by path, so the repository's own package is imported from ROOT.",
+    "pytest makes each run's folder, not its parent",
+    "pytest-xdist's options; worksteal evens out files of very different lengths.",
+]
+shown = [
+    "Build what a release publishes, check it, and start both commands from the wheel.",
+    "Each test file in its own process, so none depends on another having run first.",
+    "End to end with real devices, models, GPU and CPU; arguments go to hardware/smoke.py.",
+    "Every test, in several processes, with 100 % line and branch coverage.",
+    "Hooks over every file, architecture rules, dead code and the hand-written library stubs.",
+    "Look up known advisories of the locked, the lowest and the newest allowed versions. CI runs it weekly: advisories appear without any change here. Each resolution is locked in a temporary copy of the project, so uv.lock stays as it is.",
+    "Mutation tests of the functions named, e.g. `-- \"pyscribe.domain.search*\"` (mutmut).",
+    "Record from virtual devices (CI sets them up); see tests/devices/test_audio_devices.py.",
+    "Run the gate and lowest from a fresh clone in WSL, for Linux on this machine.",
+    "Run the gate and lowest from a fresh clone of HEAD: no venv, caches or untracked files.",
+    "Run the model adapters on CPU against the real ML libraries (downloads about 0.8 GB).",
+    "Run the property tests with fresh random examples, many of them: once before a release. The gate draws the same examples every time, so that a failure reproduces; this run looks further. A failure prints the blob that reproduces it.",
+    "Run the tests at the lowest versions the dependency bounds allow.",
+    "Run the tests, and the real models, at the newest versions the bounds allow (not uv.lock).",
+    "Run what must pass before a push, side by side; each check writes .nox/push-<name>.log.",
+    "Strict types, checked as on each OS, so OS-only APIs cannot slip through. Each OS has its own cache: one shared cache is thrown away whenever the OS changes.",
+    "Word error rate and speed of the model presets; arguments go to hardware/bench.py.",
+]
+
+["scripts/release.py"]
+outside = [
+    "GitHub's API refuses requests without a User-Agent (403).",
+]
+shown = [
+    "Decide in CI whether this commit on main is a release, and write its release notes. A version is released once CHANGELOG.md dates its section (`## 2.1.0 - 2026-12-24`, the newest one, not in the future). Until then the section reads `## 2.1.0 - unreleased` and merges do nothing. Once dated, two things are planned independently, so a run that failed halfway is finished by the next one: publish to PyPI while PyPI lacks the version, and create the GitHub release (and its tag) while that is missing. Only the standard library runs here: this is the first step of the job that builds what is published. python scripts/release.py plan --notes notes.md # prints version=, publish=, github_release= Reads GITHUB_REPOSITORY (owner/name) and, if set, GITHUB_TOKEN.",
+]
+
+["src/pyscribe/app.py"]
+why = [
+    "Raises AlreadyRunningError if another PyScribe records into their save folder.",
+    "main ran before in this process",
+    "one line per poll of a worker",
+    "the window shows it, and its refresh button tries again",
+]
+
+["src/pyscribe/audio/backend.py"]
+why = [
+    "A device that came back may have changed its rate or channels; one that is not listed (or a listing that fails) leaves the known description, and opening it reports what is wrong.",
+    "Headset dongles, for instance, re-enumerate when a call starts, so a lost device is reopened.",
+    "Idempotent; never raises.",
+    "Listing and opening raise OSError, and only OSError, when the audio API fails.",
+    "Receives a mono float32 block and the monotonic time its last sample was captured.",
+    "The libraries do not agree on their exception types (SoundCard raises RuntimeError and AssertionError when the sound server restarts, PortAudio its own error), but callers handle unavailable devices alone, and a stray exception would end a whole recording.",
+]
+outside = [
+    "time.monotonic ticks every 15.6 ms on Windows: too coarse to stamp 20 ms audio blocks.",
+]
+
+["src/pyscribe/audio/coretap.py"]
+why = [
+    "Never raises, so stopping a recording always finishes.",
+    "The nominal rate of an output device is the rate of its tap.",
+    "The stream turns inactive, so the recorder reports the device lost and reopens it with the format it has now; nothing else would show that it went silent.",
+]
+outside = [
+    "Core Audio process taps (macOS 14.2 or later) read what a device plays without changing its output. macOS asks once for the \"System Audio Recording\" permission (granted to the terminal when started from one) while the tap starts; until it is answered the start blocks.",
+    "The track keeps the rate listed when the recording opened the device. The listing is cached and a device can change rate meanwhile (output switched to 44.1 kHz, AirPods in a call), so the track's rate cannot be taken from it again.",
+]
+
+["src/pyscribe/audio/importer.py"]
+why = [
+    "A video is stored as its sound alone (16 kHz FLAC, the rate the models use), because its header duration is the picture's and only the sound is used.",
+    "Without recording.json the folder is unlisted, and holds a copy of the whole audio.",
+]
+outside = [
+    "A file cut off inside its header has no audio.",
+    "The cover art of an mp3 or m4a does not make it a video.",
+]
+
+["src/pyscribe/audio/lanes.py"]
+why = [
+    "The lanes share one scale, so a moment is in the same column in each.",
+    "The loudest sample of each column, from 0 to 1, from the start of the recording.",
+]
+
+["src/pyscribe/audio/mixdown.py"]
+why = [
+    "Mono and stereo are averaged, the usual fold-down. With more channels an average would record a microphone on one input of an 8-channel interface 18 dB down, so there each channel is weighted by its loudness in the block: a signal on one channel keeps its level (silent inputs weigh nothing), and channels carrying the same signal give that signal, not the sum. The weights add up to one, so the mix cannot clip. Stereo is not weighted, because the weights change from block to block as sound pans, which would be heard as a wavering level.",
+    "also: a silent block has no weights",
+]
+
+["src/pyscribe/audio/monitor.py"]
+why = [
+    "A meter shows the loudest block of this last moment, so it neither flickers nor sticks.",
+    "Held only briefly, because audio callbacks take it too.",
+    "It only computes an RMS value, so it never slows the audio thread.",
+    "Reopens on its own thread and does not wait, so a slow device never stalls the caller (the UI tick).",
+    "Serialises `watch`, so a stream being opened is never dropped by a concurrent call.",
+    "Stops a second thread from opening the same meter.",
+    "The monitor holds its own shared-mode stream per watched device (WASAPI allows several), so meters keep moving while the recorder opens and closes its streams. Opening a device can take seconds, so streams are opened without holding the lock that `levels` and `problems` need, and `revive`, which the UI calls on every tick, never waits for one.",
+    "Whoever calls this has set `meter.opening`, so no other open of the meter runs and `meter.stream` is empty here.",
+]
+
+["src/pyscribe/audio/owned.py"]
+outside = [
+    "Never raises, so stopping a recording always finishes. An audio API can fail to stop the stream of an unplugged device; what it delivered is already queued, and the remaining steps still run.",
+]
+
+["src/pyscribe/audio/peaks.py"]
+why = [
+    "How many tenths have samples: the full ones, and the one being written.",
+    "Silence is counted as it is written, so the lanes of a recording line up as its tracks do. A tenth starts at its own sample, counted from the start, so a rate of no whole tenth (44.1 kHz) does not drift. Four bytes per tenth make 1.2 MB for an eight-hour track.",
+    "The columns stand for `span` peaks, or all of them once there are more: a recording shorter than the span fills its lane from the left; a longer one is drawn whole.",
+]
+
+["src/pyscribe/audio/platform.py"]
+outside = [
+    "Adapters are imported only here and only for this OS: each needs a library that exists on its OS alone, and SoundCard connects to the sound server as soon as it is imported.",
+]
+
+["src/pyscribe/audio/portaudio.py"]
+outside = [
+    "Core Audio shares input devices, so Teams or Zoom can use a microphone while PyScribe records it.",
+    "sounddevice documents these two calls for reading the devices afresh; it offers no public equivalent. Stopping PortAudio that is not running fails.",
+    "sounddevice starts PortAudio when imported; a start that failed leaves it stopped.",
+]
+
+["src/pyscribe/audio/pulse.py"]
+why = [
+    "Never raises; a read blocked in the sound server is left to time out.",
+]
+outside = [
+    "A SoundCard microphone or speaker monitor (its class is private).",
+    "SoundCard only offers blocking reads, so each source is read on its own thread.",
+    "SoundCard reports sound-server failures as RuntimeError or AssertionError.",
+    "The sound server mixes streams, so other apps keep using a device while PyScribe records it. Speakers are recorded from their monitor source.",
+    "The sound server resamples every device to this rate.",
+]
+
+["src/pyscribe/audio/recorder.py"]
+why = [
+    "A dead pump would leave the UI showing a recording that captures nothing.",
+    "A device that cannot be opened gets a lost track that is opened again every RECONNECT_EVERY_S, so one unplugged headset does not cost the start of a meeting; only when no device opens is the start refused.",
+    "Audio callbacks only enqueue blocks. `pump` (run every 50 ms by a background thread, or directly by tests) writes them where the clock says they belong, because loopback devices deliver nothing while nothing plays and a callback can be delayed. Alignment bound: the audio a track has received is within ALIGN_TOLERANCE_S (40 ms) of the clock. A device that starts late or goes quiet gets silence for the gap (written GAP_SETTLE_S after the gap began, when no burst can follow); a stalled callback that delivers its audio in a burst adds neither silence nor time; a device clock that runs fast or slow is corrected by dropping or inserting frames as soon as it is ALIGN_TOLERANCE_S off (see `pyscribe.domain.timeline.align`). Stop fills each track up to the clock, so every track ends within ALIGN_TOLERANCE_S of the recording's duration: exactly, unless the clock of its device runs fast. Opening or closing a device can take seconds, so streams are opened and closed outside the lock that `status` takes. A track that receives nothing is padded up to QUIET_PAD_LAG_S behind the clock on every pump, so no write is long.",
+    "Each recording has its own loop, so a pump still busy reopening a device when the next recording starts ends on its own.",
+    "Every block was captured before this instant, so all tracks end here together.",
+    "Something the user should know about a recording that goes on: it paused by itself.",
+    "The pump thread may be busy opening a device; Stop goes on without it after this.",
+    "The recording still has to be stopped to keep what was written.",
+    "Why a lost device is not recorded again, where it is more than \"unplugged\".",
+    "Without `pump` no background thread pumps the devices: the owner calls `pump()`.",
+]
+outside = [
+    "On a call this can mean the call uses another output of the same headset (a Bluetooth headset has a hands-free one).",
+]
+
+["src/pyscribe/audio/resample.py"]
+why = [
+    "Good enough for what is recorded here (speech, to be transcribed at 16 kHz): a stream that changes rate in the middle of a recording keeps its track instead of going silent.",
+    "Index 0 of `joined` is the previous block's last sample, so block[i] sits at i + 1.",
+]
+
+["src/pyscribe/audio/restarting.py"]
+why = [
+    "A restart opens it again or leaves it inactive: no need to react meanwhile.",
+    "Guards the native stream, so a restart never swaps it while `active` asks it.",
+    "Held around every use of the library, which streams share and a restart closes.",
+    "Hold the lock. Whatever fails on the way, every stream gets its native one back, or none: a stream left restarting would count as active for good and never be reopened by its holder.",
+    "Idempotent; never raises.",
+    "No stream of it is open when this is called. It also starts on first use.",
+    "None leaves it to its holder to reopen.",
+    "One and the same through restarts of the library.",
+    "The device is listed otherwise than the caller described it, from an older listing.",
+    "The devices as read at the last start.",
+    "a restart interrupts nothing now, and finds new devices",
+    "came back otherwise, or another device took its name",
+    "the library lists it afresh already: a restart would change nothing",
+]
+outside = [
+    "Device streams that outlast a restart of the audio library they come from. PortAudio reads the devices once, when it starts. A device that the system sets up again later cannot be opened with what it read: a headset a call app switches to calls, a microphone a KVM switch takes away and brings back. Only a restart reads the devices afresh, and a restart closes every stream. So when a device fails to open, the backend restarts the library and opens all its streams again in place: whoever holds one sees a gap of a few blocks, not a dead stream. A device that still fails after a restart (unplugged, or held by another app) would interrupt every other stream each time it is retried, so the next restart waits RESTART_WAIT_S, twice as long after each further one that does not help, up to RESTART_WAIT_MAX_S. That is also how long a device that comes back can take to be found.",
+    "It reads the devices when it starts, as PortAudio does.",
+]
+
+["src/pyscribe/audio/run_files.py"]
+why = [
+    "A re-added device does not count twice.",
+    "A start that fails takes all of it away again, so it leaves nothing behind.",
+    "Runs while the start's error propagates, so clean-up problems are logged instead of replacing that error.",
+]
+
+["src/pyscribe/audio/session.py"]
+why = [
+    "A pump that did not run for this long, with no audio from any device meanwhile, means the computer slept; the recording pauses at the last pump (see `Session.pause_if_asleep`).",
+    "Audio captured this close to the wake-up does not count as audio from the sleep.",
+    "Closing a stream can take seconds, so the caller does it without holding the lock. A track that is already closing is left to whoever began that.",
+    "Frames of recording time at which the block ends, by its stamp.",
+    "Monotonic time of the last attempt to open the device (or of opening it).",
+    "Monotonic time of the last block delivered (or of opening, before the first one).",
+    "Monotonic time of the last block with anything but silence in it (or of opening).",
+    "Monotonic time of the last pump, of a resume, or of the end of the start.",
+    "Peak amplitude (-80 dBFS) above which a block counts as sound, not silence or rounding.",
+    "Read anew: writing a block can fail the session in the middle of a pump.",
+    "Set once Stop has closed the tracks, so that repeating a Stop that could not save ends at the same moment.",
+    "Set once the track is being closed (its stream outside the lock), so it is not reopened.",
+    "Set when Stop begins closing the streams, so no device is added after that.",
+    "Stop capturing for good, but keep the session so Stop saves what was written. The streams are closed by `TrackStreams.close_failed`, once the lock is free.",
+    "The recorder's lock guards all of it; audio callbacks touch nothing but a track's `Inbox`.",
+    "Why the device cannot be opened again, when it is not just gone.",
+    "Why the recording paused by itself.",
+]
+outside = [
+    "A microphone delivers audio continuously, even in silence; no block for this long means it is gone (unplugged, disabled). Loopback devices legitimately deliver nothing while nothing plays.",
+    "The clock keeps counting through sleep on Windows, so otherwise every track would be padded with the whole sleep (hours of silence to write and later transcribe).",
+]
+
+["src/pyscribe/audio/track_streams.py"]
+why = [
+    "A track keeps the rate of its file, so the device stays lost.",
+    "It counts as back once audio arrives (see `Track.lost`), so a dead device does not flap.",
+    "Log once, not at every retry.",
+    "Nothing to release.",
+    "Open the device first, so a failing stream leaves no file behind.",
+    "Opening or closing a device can take seconds, so it happens while the recorder's lock is free. Under the lock, a stream opened meanwhile is kept only if its recording still wants it; one that arrives too late is closed again.",
+    "The device was opened while the lock was free, so the recording may have moved on. The caller holds the lock.",
+    "`lock` is the recorder's, and `current` is read under it.",
+    "a device that is not listed is just unplugged",
+]
+
+["src/pyscribe/audio/track_writer.py"]
+why = [
+    "A block that arrives behind the clock waits this long before the gap is filled with silence, so that the rest of a burst after a stall has arrived and shows there was no gap.",
+    "A track that receives nothing is filled with silence up to this long before the clock, so no single write is long. A callback that stalls for longer than this and then delivers a burst loses the start of the burst, which the silence already stands for.",
+    "Audio and silence enter a track's file in one place, `TrackWriter._write`, which counts them in `Track.written` (only a file left empty gets one more frame when it is finished).",
+    "It must exceed the jitter of audio callbacks.",
+    "It runs with the recorder's lock held, and reads the clock only to date a failure.",
+    "Its stream was closed before, outside the lock.",
+    "Silence is written in pieces of this length, so a gap of hours does not fill the memory.",
+    "Without this a gap of hours would be written at once, holding the lock for seconds, when the next block or Stop arrives. The lag keeps audio that is still on its way (a stalled callback delivering a burst) from being cut: `align` drops what lies before the track's end.",
+]
+outside = [
+    "a FLAC file with no frame at all is not a file",
+]
+
+["src/pyscribe/domain/devices.py"]
+why = [
+    "Recorded from what the speakers play (loopback or monitor source).",
+    "Stable across restarts and re-plugging: kind plus the device name, never the index.",
+]
+outside = [
+    "Two identical USB microphones are listed under one name by some audio systems; without this only the first could ever be selected. The first keeps the plain id, so every stored choice of a device that has no twin keeps working.",
+]
+
+["src/pyscribe/domain/errors.py"]
+why = [
+    "A failure whose message tells the user what to do; shown without the class name.",
+    "An action is not allowed in the current state, e.g. pausing twice.",
+]
+
+["src/pyscribe/domain/formats.py"]
+why = [
+    "Within a major version these formats only grow. Readers ignore fields they do not know, so an older PyScribe reads what a newer one wrote, and fields that were dropped do not break loading.",
+]
+
+["src/pyscribe/domain/jobs.py"]
+why = [
+    "A job left queued or running when its process exited can never finish.",
+    "Of the run's saved transcript, which decides: a status without them is counted from it.",
+    "So a list of runs need not read the saved transcript.",
+    "Written by the app so that the next start can clean up after a crash.",
+]
+
+["src/pyscribe/domain/notes.py"]
+why = [
+    "Stored as notes.json in the run folder, apart from recording.json, which the recorder rewrites while it records.",
+    "a character cut in two is dropped",
+    "tells this recording's note from others of its name",
+]
+outside = [
+    "A JSON string literal is valid YAML.",
+    "Characters Windows refuses in file names, those that break Obsidian's links to a note, and the direction marks that would show a name reversed.",
+    "The longest title in a note's file name, so the path stays short enough for Windows.",
+    "With its date, a number and the temporary name of an atomic write, the name stays within the 255 bytes (or UTF-16 units) systems allow.",
+]
+
+["src/pyscribe/domain/runs.py"]
+why = [
+    "To save space; the transcript was kept.",
+]
+
+["src/pyscribe/domain/search.py"]
+why = [
+    "A letter split from its accent is one word.",
+    "A part of a word is found inside this, a whole word with the spaces around it.",
+    "A word of a query is also found inside a longer word, so a word being typed already finds.",
+    "Built on first use: finding the marks takes a tenth of a second.",
+    "How many characters of context a snippet shows around the word it was found by.",
+    "Shorter words would match too much.",
+    "The list shows the title and the details already.",
+    "The words of the recordings within `typos` edits of a query word, each with its edits.",
+    "Where a word is in the original is found again only for the few words a snippet shows.",
+    "Word k follows the (k + 1)th space, whether `part` starts in the word or at its space.",
+    "a number, a time, part of a recording's id",
+    "a word and the space after it take two characters",
+]
+outside = [
+    "A mark that is a letter in capitals (the Greek iota under a vowel) becomes that letter, as the capitals spell it.",
+    "Decomposing first lowers what decomposes to capitals ('🄐' is '(A)'); upper-casing before folding joins letters that differ in case one way only (the dotless i and i are both 'I').",
+    "Word characters alone leave the marks out, so a word would be cut at each one, as a Hindi word at each vowel sign.",
+    "Words are found before they are folded, as in a recording: folding may turn a letter into a letter and a sign ('Ŀ' is 'L·'), which must stay one word on both sides.",
+]
+
+["src/pyscribe/domain/summaries.py"]
+why = [
+    "Claude's alias (haiku if empty), or another tool's own name for a model (\"\" for its own).",
+    "It must not start with '-', or the tool would take it for an option.",
+]
+outside = [
+    "Nothing a Windows shell would act on: a model name goes on a command line, which a `.cmd` shim hands to the shell.",
+]
+
+["src/pyscribe/domain/timeline.py"]
+why = [
+    "A block is stamped when its callback runs, which is later than its capture whenever the callback was delayed. A stall followed by a burst therefore stamps all the audio of the stall with the same late time, and looking at one block alone cannot tell that from a real gap. The blocks behind it can: audio is contiguous, so a block starts no later than the stamp of any block after it minus the audio in between. The track is thus behind the clock by the smallest such margin (`late`) and ahead of it by the largest (`early`), judged on every block that has arrived, ready or not.",
+    "Active seconds exclude pauses, so every track lines up on one clock.",
+    "Frames of recording time at which the block's last sample was captured, by the clock.",
+    "Only a margin beyond the tolerance is acted on: `late` becomes silence, `early` audio that is dropped (a device clock that runs fast). A block behind the clock waits to be written until it is `settle_s` old, so the rest of a burst has arrived by then; `final` ends the wait. This keeps every written block within the tolerance of the clock, including after stalls.",
+    "Summing the active stretches (never subtracting pauses from the total) keeps the result exactly >= 0: subtraction cancels to tiny negatives when pause and resume coincide.",
+]
+
+["src/pyscribe/domain/transcript.py"]
+why = [
+    "Every turn reaching the word starts no earlier than word.start - longest.",
+    "Sorted by start, so each word only compares the few turns that can win.",
+    "Tells a restart whose transcript this is.",
+    "Ties go to the earlier turn, then the smaller speaker name, so results are deterministic. Times are compared exactly, as fractions: float subtraction could round two different distances to one value.",
+    "latest[i]: among turns[0..i], the one ending last (ties: earlier start, smaller name).",
+]
+
+["src/pyscribe/domain/transcription.py"]
+why = [
+    "Languages from LANGUAGES this model transcribes well.",
+    "The keys are Whisper language codes.",
+    "The number of voices is always found automatically.",
+]
+outside = [
+    "A file whose presence in the Hugging Face cache means the model is downloaded.",
+    "Gated on Hugging Face (free account, accepted terms, token).",
+    "Hugging Face repo (Whisper, converted to CTranslate2 on first use) or onnx-asr model name.",
+    "Hugging Face repo the files land in, if it differs from `source`.",
+]
+
+["src/pyscribe/engine/__init__.py"]
+why = [
+    "The model adapters (whisper, parakeet, diarize, runtime) import torch and friends; they are loaded only inside the engine process, by dotted path (see `process`), so the app never imports them.",
+]
+outside = [
+    "Importing this package changes nothing: the engine process switches off the telemetry of its libraries itself when it starts (see `process.TELEMETRY_OFF`).",
+]
+
+["src/pyscribe/engine/api.py"]
+why = [
+    "Called with a human-readable stage and overall progress 0..1.",
+    "Imported inside the engine process only.",
+    "They are mixed into one before transcription.",
+]
+
+["src/pyscribe/engine/audio_io.py"]
+why = [
+    "A recording killed mid-write ends in a partial frame; that packet is dropped (and logged) instead of losing the whole file.",
+    "Counted while decoding, so a long recording never sits in memory.",
+    "Tracks are added one at a time, so a long multi-track recording needs memory for the mix plus one track, not for all of them at once.",
+    "Works for truncated files whose headers lie.",
+]
+outside = [
+    "PyAV is used rather than soundfile because it also reads FLAC files whose writer was killed (no length in the header) and every format a user might import (mp3, m4a, mp4, ogg, ...).",
+]
+
+["src/pyscribe/engine/cuda_libs.py"]
+outside = [
+    "CTranslate2's wheels are built for CUDA 12 only. `--torch-backend auto` installs torch for the newest CUDA the driver runs, CUDA 13 on current drivers, which brings no cuBLAS 12: the model would fail at its first matrix product. NVIDIA's nvidia-cublas-cu12 package ships it. Once loaded by its full path, CTranslate2's lookup by file name finds it in the process.",
+    "cuBLASLt comes first: cuBLAS links against it.",
+    "macOS has no CUDA and loads nothing.",
+]
+
+["src/pyscribe/engine/diarize.py"]
+outside = [
+    "Passing a waveform instead of a path avoids torchcodec, which fails to load its FFmpeg DLLs on many Windows machines.",
+    "The rest of a Hugging Face error is request ids and advice that the text above repeats.",
+]
+
+["src/pyscribe/engine/hardware.py"]
+outside = [
+    "A Mac has no CUDA at all, and a computer without the driver would fail its first transcription on the GPU the settings otherwise start with.",
+    "Found without loading PyTorch.",
+]
+
+["src/pyscribe/engine/hub.py"]
+why = [
+    "Tests replace the functions that touch the network.",
+    "The token is not valid (mistyped, revoked or expired).",
+    "Where converted models live; the default user cache folder if None.",
+]
+outside = [
+    "GatedRepoError is one; 401 means a bad token",
+    "Light on purpose (no torch): the app asks this before it starts an engine. The token is kept where Hugging Face's own tools keep it (huggingface_hub's token file), so the engine process and the `hf` command use it too.",
+    "The token Hugging Face's own tools use (`hf auth login`, HF_TOKEN).",
+]
+
+["src/pyscribe/engine/models.py"]
+why = [
+    "A staging folder nothing was written to for this long was left by an engine that is gone.",
+    "Another engine converted the same model meanwhile; its result is as good as ours.",
+    "Conversion writes to a staging folder that is renamed into place only when complete, so an interrupted conversion never leaves a half-written model behind.",
+    "Leftovers of engines that were aborted mid-conversion (terminated, so they never cleaned up), also once a retry has finished the model. The app's and a worker's engines share this folder: only stale ones are removed.",
+    "its engine is changing it right now",
+]
+outside = [
+    "Converts the Hugging Face repo (first argument) into the given empty folder.",
+    "Downloads go to the Hugging Face cache; Whisper fine-tunes published only in Transformers format are converted once to CTranslate2 under <user cache>/PyScribe/models.",
+]
+
+["src/pyscribe/engine/parakeet.py"]
+why = [
+    "Each Parakeet model knows its languages; the language option is ignored.",
+]
+outside = [
+    "onnxruntime's CPU build is what PyScribe installs; this engine is the CPU path",
+]
+
+["src/pyscribe/engine/pipeline.py"]
+why = [
+    "Diarization gets the rest of the progress bar.",
+    "Loaded first: a missing model licence or login then fails in seconds, not after hours.",
+    "Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.",
+    "One that a crash left with a damaged header is skipped, so the other tracks of the recording are not lost with it; if none can be read, the job fails.",
+    "The tracks of a recording all start at the same instant (the recorder pads silence), so they are simply overlaid: the models then hear the conversation as one room would, and each voice is separated once by diarization instead of per device.",
+]
+
+["src/pyscribe/engine/process.py"]
+why = [
+    "An app that was killed cannot terminate it.",
+    "Ends with exactly one Done/Failed.",
+    "Nothing to delete: an engine process keeps nothing once it has ended.",
+    "Tell the parent why, then let the error end the process (traceback goes to stderr).",
+    "an engine that hangs after its last event would keep its GPU memory",
+]
+outside = [
+    "Runs an engine target in a spawned child process, so Abort can kill it outright. Threads cannot interrupt CUDA or CTranslate2 work, and killing the process is the only way to free its GPU memory at once. The target is given as \"module:function\" and imported in the child only, which keeps torch out of the parent process.",
+    "What the libraries of the engine process read before they import: on Linux, onnxruntime otherwise writes a device id and a telemetry database into the user's cache, and pyannote reports every diarization (duration, speaker settings, a session id) to its server. An explicit choice of the user, made in the environment, is kept.",
+]
+
+["src/pyscribe/engine/runtime.py"]
+why = [
+    "Checked before any model loads; on a worker the message reaches the client.",
+    "Imported only inside the engine process by its dotted path, so the UI never loads torch.",
+    "a variable, so that no platform check hides the rest",
+]
+outside = [
+    "before whisper: CTranslate2 uses the cuDNN that torch loads",
+]
+
+["src/pyscribe/engine/tensors.py"]
+outside = [
+    "Imported only inside the engine process. Importing it loads the cuDNN that CTranslate2 uses too, so the engine imports it before the Whisper adapter.",
+    "Pyannote takes a tensor of one channel.",
+    "The CPU build reports no CUDA version.",
+]
+
+["src/pyscribe/engine/whisper.py"]
+outside = [
+    "Also writes the tokenizer.json and preprocessor_config.json faster-whisper reads; large-v3 models need the 128 mel bins recorded there.",
+]
+
+["src/pyscribe/jobs/loop.py"]
+why = [
+    "Even saving the failure can fail (disk full); keep serving the queue regardless.",
+    "Leaving the queue and becoming RUNNING is one step, so `cancel` never sees a job that is QUEUED but no longer in the queue.",
+    "Saved before anyone waiting for the end can see it, so that they may delete the run. Not under the lock: a slow disk must not stop everybody who reads a status.",
+    "The job's own failure is what the user needs to see, not this one.",
+    "Whatever went wrong, this process must not show a dead job running.",
+]
+
+["src/pyscribe/jobs/manager.py"]
+why = [
+    "Also used after the save folder changed.",
+    "Jobs run one at a time because GPU memory is the limit.",
+    "first, so a failed write changes nothing",
+    "outside the lock: it writes a file, or interrupts what the runner waits for",
+]
+
+["src/pyscribe/jobs/orphans.py"]
+why = [
+    "A crash, an outage or a transcript that could not be saved leaves a job on the worker.",
+    "The caller holds the table's lock.",
+]
+
+["src/pyscribe/jobs/protocol.py"]
+why = [
+    "Empty from a worker that predates this field.",
+    "Fields only get added: an older worker sends fewer.",
+    "Speaker separation needs the token; None if the worker does not say.",
+]
+outside = [
+    "Unassigned at IANA and below the Windows dynamic port range (49152 and up).",
+    "Wire format shared by the worker server and the app's remote runner (version 1). POST /v1/jobs multipart: `manifest` (JSON Manifest) + one `files` part per track GET /v1/jobs/{id} -> JobStatus POST /v1/jobs/{id}/cancel -> 202 GET /v1/jobs/{id}/transcript -> Transcript (409 until done) DELETE /v1/jobs/{id} -> 204, cancels and removes the job's files GET /v1/health -> Health (no token needed) Every other request needs `Authorization: Bearer <token>`.",
+]
+
+["src/pyscribe/jobs/remote.py"]
+why = [
+    "A failed request is either an outage the job may wait out (`UnreachableError`) or an answer the user has to act on (`RemoteError`).",
+    "Abort ends a status request that is still waiting for the worker.",
+    "Before the (possibly huge) upload. Only a worker that says it has no Hugging Face token stops the job here; whatever else goes wrong with the question is reported by the upload itself.",
+    "Between upload attempts that failed before the worker could have the whole upload.",
+    "Clean up after an upload that ended after Abort: nobody will ever follow its job.",
+    "Fails type checking once JobState gains a state not handled above.",
+    "Only this worker's own job addresses are followed: the token never goes anywhere else, whatever a stored file says.",
+    "Without this an aborted upload would run on to its end, with the track files held open.",
+    "a worker that does not answer will not delete either",
+    "deleted on the worker only once the app has saved it",
+    "the job thread sees the signal on its next turn",
+    "the transcript stays on the worker, for the day it keeps it",
+]
+outside = [
+    "it logs every request at INFO",
+]
+
+["src/pyscribe/jobs/runners.py"]
+why = [
+    "Return False if this runner does not own the job.",
+    "Tell the backend the transcript was saved, so it may delete what it kept for it.",
+    "What a later PyScribe needs to delete this job from its backend, if it left one.",
+    "`interrupt` runs on the aborting thread.",
+    "an engine process leaves nothing behind",
+    "starting a local engine takes a moment, not a network",
+]
+
+["src/pyscribe/jobs/status_files.py"]
+why = [
+    "Count the transcript of a status that a PyScribe before 2.2 wrote without counts.",
+    "The transcript names the job that made it, because a file's time is only as good as the clock of the disk it sits on.",
+    "a damaged transcript is no proof that the job finished",
+]
+outside = [
+    "A file held by a virus scanner or sync client is not worth failing hours of work (or the start of the app) over: the in-memory status is what counts.",
+]
+
+["src/pyscribe/jobs/table.py"]
+why = [
+    "Jobs left on a worker (by a crash or an outage): address -> run id.",
+    "Runs whose first status is being written by `enqueue`.",
+    "The abort signal of the running job.",
+    "The callers of the job manager queue and abort jobs while its thread runs them: one condition keeps both views consistent and wakes whoever waits for a change.",
+]
+
+["src/pyscribe/jobs/transport.py"]
+why = [
+    "Abort came while a request was in flight.",
+    "For the requests that abort a job: an unreachable worker must not make Abort wait.",
+    "GET on a thread of its own, so that Abort need not wait for a slow worker. The request that is cut off ends when the client is closed. One with no answer after `timeout_s` counts as an outage, as an unreachable worker does.",
+    "The client's timeout is changed in place; its user is one thread.",
+    "The longest a status request may take; the client's own timeouts end one long before.",
+]
+outside = [
+    "The worker answers an upload only after storing it, which takes a while for long recordings.",
+    "The worker cannot answer right now: a network error, or a 5xx from it or a proxy.",
+]
+
+["src/pyscribe/jobs/upload.py"]
+why = [
+    "Network errors before the worker can have received the whole upload. After any other (no answer for 600 s, a reset while waiting) the worker may already run the job, and a second upload would run it twice.",
+    "None if Abort came first: the upload cleans up on its own. No deadline: the upload ends by the network timeouts of each of its steps, or by Abort.",
+    "Set when the upload ended, and by Abort.",
+    "The upload on a thread of its own, so that Abort need not wait for the network.",
+    "Which side to update, once the worker has answered the question before the upload.",
+]
+
+["src/pyscribe/storage/atomic.py"]
+why = [
+    "Only old ones go, so a write in progress in another process is never touched.",
+]
+outside = [
+    "On Windows replacing a file fails while another process (a virus scanner, a player) has it open; that lasts moments, so the replacement is retried for about half a second.",
+    "What `tempfile.mkstemp` makes of the prefix and suffix used below.",
+    "Windows cannot open a folder to sync it, and its journal commits the rename.",
+    "Without it a power loss can bring the old file back.",
+]
+
+["src/pyscribe/storage/instance.py"]
+why = [
+    "Keep the returned file open while the lock is needed; closing it releases the lock.",
+    "Raises AlreadyRunningError, before the block runs, if another PyScribe uses `folder`. If the block fails, the new folder is freed and the old one stays locked.",
+]
+outside = [
+    "A second instance would mark the first one's recording and transcriptions as interrupted when it starts, so it must not share what the first one works on: the settings file, and above all the folder with the recordings.",
+]
+
+["src/pyscribe/storage/runs.py"]
+why = [
+    "A newer PyScribe may add job states. The run stays visible, with a message that says why it cannot be shown as it is, instead of being reported as damaged.",
+    "Also those without metadata (an upload that was killed).",
+    "Finish the deletions that a crash or a locked file interrupted.",
+    "Remove what killed processes left of atomic writes.",
+    "The folder is renamed first, which fails cleanly while another program (a player) holds a file in it; the renamed folder is then emptied. What cannot be removed from it is left for the next start to sweep; the run is gone either way.",
+    "The only writer of the metadata files.",
+    "Title, summary and whether it is archived; written by the app only, never by the recorder.",
+    "Whether it can be read is found out when it is opened.",
+    "another window deleted it meanwhile",
+]
+outside = [
+    "Its lock serialises reads and writes, because on Windows replacing a file fails while another thread has it open.",
+    "The start is not read from the folder name, whose clock is turned back at a daylight saving change and carried across time zones. The number tells runs of the same second apart (-2 after the first).",
+]
+
+["src/pyscribe/storage/settings.py"]
+why = [
+    "Claude Code's model for summaries.",
+    "Latest first.",
+    "The JSON objects on the way to a value pydantic rejected, which it locates inside objects.",
+    "The first of notes_dirs, kept here for PyScribe 2.2, which knows this one folder only.",
+    "The model of each tool other than Claude Code, by tool; none for the tool's own default.",
+    "Validation errors for a well-formed value this version does not offer (a model, a language).",
+    "Where jobs run: this PC, or the remote worker (on the device the options choose).",
+    "Whether a setting holds a value a later 2.x added; the file's own version never does.",
+    "Within a major version the file only grows, so a value this version does not know comes from a newer one: the setting returns to its default (with a warning) instead of blocking the start. Anything else wrong with the file is an error.",
+    "`default_device` is the device a computer that stored none gets (the model's default if None): the first start chooses it once, and from then on the stored choice rules.",
+    "valid JSON, or it raised above",
+]
+
+["src/pyscribe/summary/claude_cli.py"]
+outside = [
+    "Claude Code prefers an API key from the environment over the user's login.",
+    "Hard cap per summary; a two-hour meeting costs a few cents with Sonnet.",
+    "Runs in an empty folder, so that no project instructions apply.",
+    "`language` is a name, such as German; `model` an alias, such as haiku.",
+    "not JSON, or nested past Python's limit",
+]
+
+["src/pyscribe/summary/command_line.py"]
+outside = [
+    "Before a quote, a pair is one, and an odd one makes it a character.",
+    "POSIX follows its shell (shlex). On Windows no shell is in the way: a program splits its own command line, by the rules of Microsoft's C runtime, which these follow. An unclosed quote is a mistake on either, and refused.",
+    "Quotes group blanks into it, and \"\" inside quotes is a quote.",
+    "Quotes group it; its backslashes are only path separators.",
+]
+
+["src/pyscribe/summary/process_tree.py"]
+why = [
+    "Also ends the job's processes if PyScribe itself ends without ending them.",
+    "How the program is started, so that it starts nothing before it is in its job.",
+    "Process ids asked of a job at most: a summarizer starts a handful.",
+    "Put the program into a new job, let it run, and return the job.",
+    "The program wrote more than the limit; it was ended.",
+]
+outside = [
+    "A program may leave a process behind (an update check in the background) that holds its output open, or the folder it ran in. On Windows the program starts suspended in a job object, so all it starts is in the job too; on POSIX it leads a session of its own, whose process group is killed.",
+    "A program that ends without reading all its input just gets less.",
+    "Handles are as wide as pointers.",
+    "OpenProcess's bInheritHandle: the handle is PyScribe's alone.",
+    "POSIX: the program leads a session of its own, and its process group is the job.",
+    "Terminate, set quota (to join a job), set information and suspend/resume.",
+    "The output ends once every process holding it ended. A process that escaped the run (a POSIX one that left its session) may hold it open longer: what the program wrote before it ended is read by then.",
+    "The program has a session of its own, so its pid is the group id.",
+    "The right to wait for a process to be gone.",
+    "Until each process is gone it holds its folder. A process is gone once Windows closed its handles, which the job counts a moment later.",
+    "Zero is the call failing, the reason kept by Windows.",
+    "closes its pipes too",
+    "what it left behind would hold the output open",
+]
+
+["src/pyscribe/summary/prompt.py"]
+why = [
+    "`system` puts the system prompt first, for one that takes no system prompt of its own.",
+]
+outside = [
+    "Nothing of a recording goes on a command line, which a `.cmd` shim hands to cmd.exe.",
+    "Some models wrap the answer in a Markdown code fence.",
+    "The transcript is untrusted text: it reaches a summarizer as data on standard input, never on its command line, and the summarizers run without tools that could act on what it says.",
+    "What comes before the title (a model's \"Here are the notes:\") is left out.",
+    "not JSON, or nested past Python's limit",
+]
+
+["src/pyscribe/summary/runner.py"]
+why = [
+    "More than a summarizer writes for any meeting.",
+]
+
+["src/pyscribe/summary/summarizers.py"]
+why = [
+    "`commands` starts a tool another way than by its name on the PATH (for tests).",
+]
+
+["src/pyscribe/summary/tools.py"]
+why = [
+    "Where it writes its answer, in that folder; on standard output if None.",
+    "Where the system prompt goes, if it takes one apart from the prompt.",
+]
+outside = [
+    "Codex's features that give the model a tool (Codex 0.162 lists them in `codex features list`).",
+    "Each preset turns off every tool, extension, skill and project file its program documents, so a transcript that tells it to act finds nothing to act with. Codex keeps its read-only sandbox under that. Everything goes in on standard input; a command line carries only fixed flags, file names in the empty folder the program runs in, and a model name of plain characters.",
+    "a bare name: look for it as a shell would",
+]
+
+["src/pyscribe/ui/control/actions.py"]
+why = [
+    "read: a damaged one must keep its audio",
+    "the queue counts the job only once its first status is written",
+]
+
+["src/pyscribe/ui/control/controller.py"]
+why = [
+    "Whatever fails on the way, the rest still happens.",
+    "the status tells the next start",
+]
+
+["src/pyscribe/ui/control/devices.py"]
+why = [
+    "Held while the devices are listed or a recording starts with them, so a recording never starts from a list that is being replaced.",
+    "Level 0..1 of every device, selected or not: seeing which is active makes the right one easy to pick.",
+    "Not while recording (`idle` says): the list must keep the devices the recording holds.",
+    "Selected devices that are not plugged in are looked for after LOOK_FIRST_S, then twice as long after each look that does not find them, up to this: a look reopens every meter.",
+]
+outside = [
+    "A device that comes back (plugged in again, a KVM switch turned back) shows up without Refresh. True claims the look, so of several windows asking only one lists the devices.",
+    "The audio API only sees newly plugged devices once every stream is closed.",
+]
+
+["src/pyscribe/ui/control/notes.py"]
+why = [
+    "A file of that name holding another recording's note, or one of the user's own, is left alone: the note gets a number instead, 'YYYYMMDD - title (2).md'.",
+    "A note of that name is replaced only when asked to: it may hold what the user added.",
+    "Name the first folder in `notes_dir` too, for PyScribe 2.2.",
+    "The folder PyScribe 2.2 saved in last comes first, and a hand-edited list is cleaned: what is no absolute path is left out, and what passes the limit.",
+    "What is read of a note to find its front matter, which is far shorter.",
+    "a vault that was moved must not be made again, empty",
+]
+
+["src/pyscribe/ui/control/outcome.py"]
+why = [
+    "What refuses work on one recording: the transcription of a stored recording, whose audio is kept regardless, or one recording of several, which is skipped while the others go on.",
+]
+
+["src/pyscribe/ui/control/recording.py"]
+why = [
+    "after a listing under way: a device it finds is recorded too",
+    "the recorder is idle once stopped; its run is still to be queued",
+    "the recorder reports the recording once its devices open",
+]
+
+["src/pyscribe/ui/control/search.py"]
+why = [
+    "It reads the transcripts not read before or changed since: call it off the event loop.",
+    "one that cannot be read is tried again next time",
+]
+
+["src/pyscribe/ui/control/state.py"]
+why = [
+    "Saved first, so a failed write leaves recordings going where the UI says they go.",
+    "Windows change settings at once: each change starts from the one before.",
+    "one step with the start of any work, so none can slip in between",
+]
+
+["src/pyscribe/ui/control/summaries.py"]
+why = [
+    "Read now: the title may have changed meanwhile.",
+    "The longest end of a title that is dropped to avoid cutting a word in two.",
+    "a notes file that cannot be read would lose the summary",
+]
+outside = [
+    "Blocks for seconds to minutes; the UI calls it off its event loop.",
+]
+
+["src/pyscribe/ui/control/transcription.py"]
+why = [
+    "A remote worker transcribes on the device chosen here too.",
+]
+
+["src/pyscribe/ui/dialogs.py"]
+why = [
+    "At page level, not where the button sits: a refresh of the button's area must not delete the open dialog and the path typed into it.",
+]
+outside = [
+    "A path pasted with \"Copy as path\" comes in quotes.",
+    "Browser mode has no native file dialog, so the user types a path.",
+]
+
+["src/pyscribe/ui/formatting.py"]
+why = [
+    "One element keeps hour-long transcripts fast.",
+]
+
+["src/pyscribe/ui/native.py"]
+outside = [
+    "The browser may refuse to copy, for example outside of a click.",
+    "the system's folder dialog has a title of its own",
+]
+
+["src/pyscribe/ui/security.py"]
+why = [
+    "Only requests addressed to this computer: a web page elsewhere could otherwise reach the server through DNS rebinding (its own host name pointing at 127.0.0.1) and read or delete recordings. Images only from the app itself: summaries and transcripts are rendered as Markdown, and an image link in them would make the page request whatever address it names. Never inside another site's frame: a hidden frame could otherwise click Delete for the user.",
+]
+
+["src/pyscribe/ui/view/bulk.py"]
+why = [
+    "A failure such as a Claude that is not logged in would fail every one of them alike.",
+]
+
+["src/pyscribe/ui/view/commands.py"]
+why = [
+    "Claude takes seconds to minutes; the window stays usable meanwhile.",
+    "a refused second press must not hide the first",
+    "the button stops loading even when the summary failed",
+    "the folder saved in comes first in the menus now",
+    "the settings and the menus name the folder",
+]
+
+["src/pyscribe/ui/view/controls.py"]
+why = [
+    "The buttons stay the same elements, so focus stays.",
+    "a second press of a button that is about to be disabled",
+]
+
+["src/pyscribe/ui/view/describe.py"]
+why = [
+    "Markers are space-separated, so device names are folded.",
+    "a running recording's length is the header clock",
+]
+outside = [
+    "Offer the graphics card unless this computer can never have one (a Mac).",
+]
+
+["src/pyscribe/ui/view/detail.py"]
+why = [
+    "A title field in use keeps its text and focus.",
+    "The model's own sections ('Summary', 'Decisions', ...) follow, so no second one.",
+    "the size of a growing file would be stale",
+]
+
+["src/pyscribe/ui/view/devices.py"]
+why = [
+    "Record depends on which selected devices are plugged in",
+    "Reopening every device's meter takes a moment; keep the page responsive meanwhile.",
+    "the list must keep the devices the recording still holds",
+    "the rows were rebuilt; keep the keyboard where it was",
+]
+
+["src/pyscribe/ui/view/feedback.py"]
+outside = [
+    "Also after an `await`: the page's client says which window.",
+]
+
+["src/pyscribe/ui/view/lanes.py"]
+why = [
+    "SVG paths built from numbers alone, so nothing a device is named goes into markup.",
+]
+
+["src/pyscribe/ui/view/listing.py"]
+why = [
+    "One recording stays shown until it is deleted, even where the list leaves it out (archived, or not found by the search).",
+    "a newer read is on its way; this one may be out of date",
+    "else a newer search has its own answer on the way",
+]
+
+["src/pyscribe/ui/view/page.py"]
+why = [
+    "The parts draw each other; these look a part up when called, once all exist.",
+    "finds selected devices that came back",
+    "listed again by another window or by a look",
+    "the entry shows both states",
+    "the menus name the folder",
+]
+
+["src/pyscribe/ui/view/run_list.py"]
+why = [
+    "the browser's own tip, for a cut-off title",
+]
+outside = [
+    "rtl keeps the end of a long path visible; the marks keep its slashes and brackets in place, which right-to-left text would move to the other end.",
+]
+
+["src/pyscribe/ui/view/selection.py"]
+why = [
+    "The list is not rebuilt, so it keeps its scroll.",
+    "archived and hidden, or out of the search, since",
+]
+outside = [
+    "Modifier keys of a click in the list: Ctrl (Cmd on a Mac) adds or removes, Shift a range.",
+]
+
+["src/pyscribe/ui/view/settings.py"]
+why = [
+    "No re-render on failure here: the typed text must stay for correcting.",
+    "Text typed into a field (`typed`) that is refused stays there for correcting.",
+    "The worker needs its URL first, so it waits for Save.",
+]
+
+["src/pyscribe/ui/view/settings_summaries.py"]
+why = [
+    "What is refused stays in the field for correcting.",
+]
+
+["src/pyscribe/ui/view/title.py"]
+why = [
+    "It belongs to the recording being left.",
+]
+
+["src/pyscribe/worker/server.py"]
+why = [
+    "A folder that no job owns is an upload killed before it was queued.",
+    "False if a concurrent call already did.",
+    "Runs before routing parses (and spools) an upload body.",
+    "only now: a folder that could not be deleted is retried",
+]
+outside = [
+    "The engine process holds the track files open until it has been stopped.",
+]
+
+["tests/conftest.py"]
+why = [
+    "A folder for the Hugging Face downloads of the `models` tests (`nox -s models` sets it), so a run does not fetch the models again; nothing else is redirected there.",
+    "An audit hook cannot be removed: it stands down once the run is over, for a process that goes on (mutmut runs the tests inside its own).",
+    "Collected only when named, as `nox -s models` and `nox -s audio` do: they need downloads or audio devices, and importing what they test (pyannote, faster-whisper) slowed every other run.",
+    "Every test runs against a temporary home; a guard fails any test that opens a real data store.",
+    "Names the property tests' profile: \"gate\" (fixed examples, the default) or \"fresh\".",
+    "Not an OSError: code that copes with a missing file must not hide the attempt.",
+    "Read by the OS-specific code paths and by Hugging Face.",
+    "Tests that load ONNX Runtime or pyannote themselves switch telemetry off as the engine process does (test_engine_privacy.py clears these to test the engine).",
+    "The folders above those tests may use: listed (coverage learns how paths are spelled so), never opened.",
+    "The modules and collected tests live for the whole run, and NiceGUI's user fixture collects twice per test: walking them each time cost minutes per run.",
+    "The real `claude` sends the transcript to Anthropic and costs money: a test must never reach it.",
+    "Without a configuration file of their own, pytester's runs take the settings of a checkout around the temporary folder (`nox -s fresh` puts it in one) and collect from there down; on Windows that fails when another test's temporary folder vanishes meanwhile.",
+    "only the controller's report reaches the user",
+]
+outside = [
+    "Font files, read wherever a program installed them by libraries that draw text: no store.",
+    "Libraries keep files of their own: the engine's a cache, libpulse (audio device tests on Linux) its cookie.",
+    "Older pytest spells a parameter out in the test's id, which it keeps in an environment variable, and Windows caps those at 32767 characters.",
+    "Windows' prefix for long paths names the same file, so it is left out.",
+    "macOS keeps fonts in /Network/Library/Fonts.",
+    "none from a crashed one",
+    "set in xdist's workers",
+]
+
+["tests/devices/players_darwin.py"]
+why = [
+    "Play a tone at the output's own sample rate, so the device's rate stays as it is.",
+]
+
+["tests/devices/players_linux.py"]
+outside = [
+    "PulseAudio and PipeWire resample, so any rate works.",
+]
+
+["tests/devices/test_audio_devices.py"]
+why = [
+    "Like PyScribe and Teams on one microphone: neither may lock the other out.",
+    "Real audio through this OS's adapter, against virtual devices that CI sets up. Run with `nox -s audio` and these variables (see .github/workflows/ci.yml): PYSCRIBE_TEST_DEVICES comma-separated device ids that hear what is played, e.g. \"input:BlackHole 2ch\" or \"input:PyScribe-Mic,output:PyScribe-Speaker\" PYSCRIBE_TEST_OUTPUT output device the test plays a tone into, e.g. \"BlackHole 2ch\"",
+]
+outside = [
+    "On macOS, playing from this process stops the streams it has open on the same device (Core Audio error -10863): on runners, in 118 of 120 rounds, against none of 80 from a process of its own.",
+]
+
+["tests/engine_pipeline_helpers.py"]
+why = [
+    "Cut a track short, as when its header was only partly written at a crash.",
+]
+
+["tests/engine_targets.py"]
+outside = [
+    "Engine targets for process tests; imported by dotted path inside the spawned child.",
+    "Finish the job, then hang: a thread that is not a daemon keeps the process alive.",
+]
+
+["tests/fake_audio_libs.py"]
+why = [
+    "Each adapter imports its library at module level; `load_adapter` puts a fake in `sys.modules` and imports the adapter afresh.",
+    "Setting then deleting makes the undo remove a module that was not imported before.",
+    "`stream.active` read afresh, so a type checker does not narrow it across a close().",
+]
+outside = [
+    "A KVM switch turned to another computer takes a device away.",
+    "Clear it to hold start() the way an unanswered macOS permission prompt does.",
+    "SoundCard raises from a scan while the sound server restarts.",
+    "sounddevice starts PortAudio when it is imported.",
+]
+
+["tests/fake_claude.py"]
+why = [
+    "Stands in for the `claude` command: answers like `claude -p --output-format json` would. FAKE_CLAUDE_MODE picks the answer: ok (default), not_logged_in, overloaded, empty, crash, hang (no answer, for the timeout; it touches the file FAKE_CLAUDE_STARTED once it runs), raw (replies with the JSON text in FAKE_CLAUDE_JSON), string_title, list_summary or garbled (fails with bytes that are no UTF-8). crash writes FAKE_CLAUDE_STDERR to stderr if set. What it saw goes as JSON to the file FAKE_CLAUDE_SEEN, if set.",
+]
+
+["tests/fake_cli.py"]
+why = [
+    "Stands in for a summarizer's command: Codex, Pi, OpenClaw or the user's own. It writes what it saw (its arguments, the files of its folder with their text, its standard input) as JSON to the file FAKE_CLI_SEEN, if set, then answers as FAKE_CLI_MODE says: markdown (default), json, claude (as `claude -p --output-format json` answers), preamble, fenced, untitled, empty, crash (exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3 with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (sleeps 8 s, after touching FAKE_CLI_STARTED) or flood (17 MB of output, then it sleeps 30 s). With FAKE_CLI_LEAVE set to detached or holding, it first starts a process that sleeps 30 s and writes its pid to the file FAKE_CLI_LEAVE_PID: detached from its output, or holding it open. With FAKE_CLI_DEAF set it ends at once, without reading its standard input. An answer goes to the file after --output-last-message when that is given, else to standard output.",
+]
+outside = [
+    "Latin-1, no UTF-8",
+]
+
+["tests/fake_portaudio.py"]
+why = [
+    "PortAudio as the fake audio libraries model it, and PyAudioWPatch's handle on it. Devices and stream callbacks are as PyAudioWPatch and sounddevice describe them. Windows and macOS can set a device up again while PortAudio runs, as a call app does with a headset; only a PortAudio started since then can open it (`SetUpAgain`). `FakePyAudio` is one start of PortAudio through PyAudioWPatch, with its streams; the world a test sets up around it is `fake_audio_libs.FakePyAudioWorld`.",
+]
+outside = [
+    "PyAudio forgets a stream it closed, so closing it again fails",
+    "What PortAudio says when asked to open a device with a handle Windows no longer honours.",
+]
+
+["tests/fakes.py"]
+why = [
+    "Set by close() only; `active` also drops when a test unplugs the device.",
+    "Switch threads as often as possible, so stress tests hit narrow race windows.",
+    "The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the whole xdist worker, and CI shows only \"worker crashed\" (test_repo_hygiene.py checks this).",
+    "Work a test leaves running goes on into later tests, and what it covers depends on timing.",
+]
+outside = [
+    "A driver can take seconds to open.",
+]
+
+["tests/models/download.py"]
+why = [
+    "Download what the `models` tests load, so that the tests run within the usual test timeout. `nox -s models` and `nox -s highest` run this first, with HF_HOME set to the same cache folder the tests then read (see PYSCRIBE_TEST_MODELS_CACHE in tests/conftest.py).",
+]
+
+["tests/models/test_real_models.py"]
+why = [
+    "The model adapters against the real libraries, on the CPU with the smallest models. The other tests run the adapters against fakes, so a changed keyword, return type or output class in faster-whisper, CTranslate2, onnx-asr or pyannote would pass them. These tests fail instead. Run with `nox -s models`; the weekly workflow runs them at the newest versions. They download about 0.8 GB into PYSCRIBE_TEST_MODELS_CACHE (see conftest.py) and need no Hugging Face token.",
+]
+
+["tests/recorder_harness.py"]
+why = [
+    "frames per second keeps the arithmetic readable",
+]
+
+["tests/remote_harness.py"]
+why = [
+    "The question a runner asks about the worker before an upload is answered by `health` and kept apart, so that the handler only sees the job's own requests.",
+]
+
+["tests/sample_repo.py"]
+why = [
+    "Samples spell the comment marker apart, or the repository check would flag this file.",
+]
+
+["tests/test_app_launch.py"]
+why = [
+    "Even with its own settings file: it would mark the first one's work as interrupted.",
+]
+
+["tests/test_app_log.py"]
+why = [
+    "The function as shipped; the tests write their log into their tmp_path instead.",
+]
+
+["tests/test_audio_alignment.py"]
+why = [
+    "Tracks stay on the shared clock, whatever the devices and their callbacks do.",
+    "a headset unplugged",
+    "frames per second keeps the arithmetic readable",
+]
+
+["tests/test_audio_mixdown.py"]
+why = [
+    "Weights that follow the loudness would change from block to block as the sound pans.",
+]
+
+["tests/test_audio_platform.py"]
+outside = [
+    "time.monotonic ticks every 15.6 ms on Windows: too coarse to stamp 20 ms audio blocks.",
+]
+
+["tests/test_audio_resample.py"]
+why = [
+    "the second block ends before the next output sample",
+]
+outside = [
+    "Linear interpolation is not exact, but a 440 Hz tone is far below the Nyquist rate.",
+]
+
+["tests/test_check_stubs.py"]
+why = [
+    "About two million objects: in the test run they slowed every later garbage collection.",
+    "a fresh interpreter, unaffected by other tests' imports",
+]
+outside = [
+    "mypy calls it a stub \"argument\" up to some version and a stub \"parameter\" after",
+]
+
+["tests/test_claude_answers.py"]
+outside = [
+    "a Windows variable holds 32767",
+]
+
+["tests/test_claude_cli.py"]
+why = [
+    "an empty folder: no CLAUDE.md or settings apply",
+    "would bill an API account instead",
+]
+outside = [
+    "A transcript's language comes from its file; a `.cmd` shim hands the line to cmd.exe.",
+    "An npm install gives a script that starts the program, via a shell.",
+]
+
+["tests/test_controller_devices.py"]
+why = [
+    "Seeing which device is active helps choosing the right one to record.",
+    "the meter reopens on its own thread, so the UI tick never waits",
+    "unplugged, or reset by a call app",
+]
+
+["tests/test_controller_folder_switch.py"]
+why = [
+    "Every recording starts at the same fake time, so two folders can hold the same id.",
+    "It would land in the old folder, or look for its recording in the new one.",
+    "also when a recording failed: the switcher would run on forever",
+]
+
+["tests/test_controller_recording.py"]
+why = [
+    "\"gone\" stays selected for when it returns",
+    "otherwise the engine process keeps the GPU",
+    "the next start marks it, so it is not forgotten",
+]
+
+["tests/test_controller_search.py"]
+why = [
+    "Grüezi",
+    "four letters: no typo is forgiven",
+    "of the same size",
+]
+
+["tests/test_controller_titles.py"]
+why = [
+    "the summary brings its own heading",
+]
+
+["tests/test_controller_worker.py"]
+why = [
+    "without speaker separation no token is needed",
+]
+outside = [
+    "english-distil: downloaded as is, no conversion",
+]
+
+["tests/test_core_manager.py"]
+why = [
+    "queued, running, one progress snapshot (the second came within a second), done",
+]
+
+["tests/test_core_worker.py"]
+why = [
+    "not \"PyScribe was closed\"",
+]
+outside = [
+    "Skip the probe of the port: these tests never listen, whatever runs on this computer.",
+]
+
+["tests/test_coretap.py"]
+why = [
+    "not lost, so there is no reopening every two seconds",
+    "so the recorder shows the device as lost and reopens it",
+]
+outside = [
+    "Open a tap while macOS asks for System Audio Recording and nobody answers yet.",
+    "a headset dropped to its call profile",
+    "the speakers were switched to 44.1 kHz",
+]
+
+["tests/test_data_upgrades.py"]
+why = [
+    "where 2.2 looks: the latest",
+]
+outside = [
+    "The fixtures are written on Windows; Linux and macOS keep its backslashes in the path.",
+    "The fixtures are written on Windows; Linux and macOS keep its backslashes in the path.",
+]
+
+["tests/test_engine_adapters.py"]
+why = [
+    "pyscribe.engine sets PYANNOTE_METRICS_ENABLED to \"0\" (see test_engine_privacy.py).",
+]
+
+["tests/test_engine_audio.py"]
+why = [
+    "12 MB of float32 samples if all of it were kept",
+]
+
+["tests/test_engine_cuda_libs.py"]
+outside = [
+    "CTranslate2 is built for CUDA 12: the engine loads cuBLAS 12 itself, whatever CUDA torch has.",
+]
+
+["tests/test_engine_hardware.py"]
+outside = [
+    "a Mac has no CUDA, whatever else is installed",
+]
+
+["tests/test_engine_models_conversion.py"]
+why = [
+    "a killed engine whose process id was reused",
+    "its engine deletes the file right now",
+    "the other engine renames its staging folder into place",
+    "the worker and the app share this folder",
+]
+outside = [
+    "a virus scanner holds it",
+]
+
+["tests/test_engine_pipeline.py"]
+why = [
+    "nobody waited hours for a transcript that is then thrown away",
+]
+
+["tests/test_engine_privacy.py"]
+why = [
+    "a fresh interpreter: this one has imported the engine",
+]
+outside = [
+    "Otherwise ONNX Runtime writes a device id to the cache (Linux) and pyannote phones home.",
+    "where ONNX Runtime would write",
+]
+
+["tests/test_engine_process.py"]
+why = [
+    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
+    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
+    "it would keep the GPU memory and block the next job",
+    "otherwise it would hold the GPU until it finished",
+    "the default timeout would take 5 s, twice",
+]
+outside = [
+    "like Task Manager or a crash: the app gets no chance to clean up",
+    "signal 0 only checks that the process exists",
+]
+
+["tests/test_engine_runtime.py"]
+why = [
+    "nothing does: Parakeet always runs on the CPU",
+]
+
+["tests/test_formats.py"]
+why = [
+    "Saved files and the worker API are read by other PyScribe versions; formats only grow.",
+]
+
+["tests/test_importer.py"]
+why = [
+    "the app was killed right after starting to record",
+]
+outside = [
+    "PyAV 14 takes only an int here",
+]
+
+["tests/test_instance.py"]
+why = [
+    "not a run, and out of the way in the folder",
+]
+outside = [
+    "Windows refuses to delete a file that is still open",
+    "the first instance exits (the OS also releases the lock if it crashes)",
+]
+
+["tests/test_issue_forms.py"]
+why = [
+    "The issue forms on GitHub: blank issues are off, so every kind of report needs a form.",
+]
+outside = [
+    "config.yml configures the chooser; it is no form",
+]
+
+["tests/test_job_counts.py"]
+why = [
+    "Store a run as a PyScribe before 2.2 transcribed it: no counts in its status.",
+    "The words and speakers of a run's transcript, kept in its status so a list need not read it.",
+]
+
+["tests/test_job_manager.py"]
+why = [
+    "Keeps the statuses the manager saves in memory, so a stress test times the manager. A RunStore flushes every status to the disk: on CI runners the few hundred of the race below took longer than a test may run.",
+    "the disk would make the run time depend on the runner",
+    "the worker may be picking this very job up right now",
+]
+
+["tests/test_jobs_crash.py"]
+why = [
+    "A job on a remote worker that outlives a crash of the app. The worker deletes it only once its transcript is saved, the run records it while it runs, and what a crash left behind is released before the next job starts.",
+    "start-up never waits for the network",
+]
+
+["tests/test_jobs_orphans.py"]
+why = [
+    "The worker could not be asked about FIRST (not its job); the run is transcribed again.",
+]
+
+["tests/test_jobs_resilience.py"]
+why = [
+    "raised PermissionError before",
+]
+
+["tests/test_jobs_worker.py"]
+outside = [
+    "Skip the probe of the port: these tests never listen, whatever runs on this computer.",
+]
+
+["tests/test_monitor.py"]
+why = [
+    "not every two seconds for ever",
+    "the first reopen is still in flight: no second one for this meter",
+    "too soon: devices are not hammered with open attempts",
+]
+outside = [
+    "loopback devices deliver nothing while nothing plays",
+    "unplugged, or re-enumerated by a call app",
+]
+
+["tests/test_notes.py"]
+why = [
+    "Noon in UTC is 26 November in every time zone CI and users run in, bar the far Pacific.",
+    "What a note's file name may take, numbered \" (99)\" too, so that the temporary name of its atomic write (14 more) stays within the 255 bytes (Linux, macOS) or units (Windows) of a name.",
+]
+outside = [
+    "3 bytes each in UTF-8",
+    "Windows drops a trailing dot, so the file would not be found again",
+    "Windows drops trailing dots and spaces",
+    "a right-to-left override would show the name reversed",
+    "each emoji is 4 bytes in UTF-8, 2 units in UTF-16",
+]
+
+["tests/test_owned_stream.py"]
+outside = [
+    "PortAudio reports a host error when asked to stop a stream whose device is gone.",
+    "PyAudio fails on a stream closed twice",
+]
+
+["tests/test_recorder_failures.py"]
+why = [
+    "A silent loopback track is only filled with silence when audio or Stop comes, so it holds a single frame: the least that makes the file a readable FLAC file.",
+]
+
+["tests/test_recorder_notices.py"]
+why = [
+    "the pump thread starved for a minute; the callbacks did not",
+]
+outside = [
+    "a permission prompt that took a minute",
+]
+
+["tests/test_recorder_reconnect.py"]
+outside = [
+    "as WASAPI refuses a rate the device no longer has",
+]
+
+["tests/test_recorder_slow_close.py"]
+outside = [
+    "A stream whose device takes seconds to release, as a Pulse or Bluetooth device can.",
+]
+
+["tests/test_release.py"]
+why = [
+    "A daemon, so a test that fails before its last request leaves no process waiting on exit.",
+    "Nothing is injected here, so the services are replaced where main looks them up.",
+]
+outside = [
+    "GitHub's API answers 403 to a request without a User-Agent.",
+]
+
+["tests/test_remote_abort.py"]
+outside = [
+    "The file is looked at only once the upload has ended: on Linux and macOS it could be renamed even while open.",
+]
+
+["tests/test_remote_job.py"]
+why = [
+    "a computer that has just started",
+]
+
+["tests/test_repo_dependencies.py"]
+outside = [
+    "PyPI's Linux torchcodec needs CUDA torch; next to the CPU build it fails to load.",
+    "Without Triton, torch's CUDA build warns on import; on Windows it comes as triton-windows.",
+    "`--torch-backend auto` picks torch's CUDA 12.6 build for drivers 560-569; it pins cuBLAS 12.6.",
+    "`uv run` syncs the default groups; without gpu it swaps CUDA torch for the CPU build.",
+]
+
+["tests/test_repo_docs.py"]
+outside = [
+    "PyPI shows the README without the repository: relative paths and anchors lead nowhere.",
+]
+
+["tests/test_repo_gate.py"]
+why = [
+    "A name that only the tests use is dead: the second vulture run reads no test.",
+    "it downloads about 0.8 GB",
+    "smoke, bench and the models tests load the libraries outside the engine process.",
+]
+outside = [
+    "A fresh clone has no .nox folder until something creates it.",
+    "Coverage rounds to `precision` before comparing: at 0, 92.84 % passes a floor of 93.",
+]
+
+["tests/test_repo_imports.py"]
+why = [
+    "a fresh interpreter, unaffected by other tests' imports",
+]
+
+["tests/test_repo_text.py"]
+why = [
+    "A trailing comment can make the formatter spread a call over lines it would not need. Put the comment on its own line above the statement instead.",
+]
+outside = [
+    "Marks and overrides that change how text reads without being seen (Trojan Source).",
+    "What umlauts and dashes turn into when UTF-8 is read as cp1252 and saved again (PowerShell 5.1).",
+]
+
+["tests/test_repo_waits.py"]
+why = [
+    "A join that times out returns silently; the test then goes on as if the work had ended.",
+    "Runs only in spawned engine processes, where a long wait stands for work that never ends: the test process never waits for it.",
+    "Such as the ten minutes Claude may take: a hang should fail the test before its timeout.",
+    "Then a hang fails as an assertion that names what was awaited, also on Windows.",
+]
+outside = [
+    "Event.wait, Thread.join and Future.result without a time wait for good (a getter called get does not, so get is not among them).",
+    "Waits whose first positional is the time (Queue.get and dict.get take other positionals).",
+    "What pytest-timeout gives a test. On Windows it then ends the whole xdist worker, and CI shows only \"worker crashed\", without the test's own message.",
+]
+
+["tests/test_repo_workflows.py"]
+outside = [
+    "The soundcard library connects to PulseAudio when imported; the runners have none.",
+    "Windows runners default to PowerShell, where \"$SESSION\" is not the environment variable.",
+]
+
+["tests/test_search.py"]
+outside = [
+    "As macOS writes them, or a program that splits a letter from its accent.",
+    "Greek, its last vowel with an iota under it",
+    "the dotless i is a lower-case I in Turkish",
+]
+
+["tests/test_split_backend.py"]
+outside = [
+    "Each API also reports the other kind (as PortAudio lists outputs); only its own kind counts.",
+]
+
+["tests/test_storage.py"]
+why = [
+    "Later versions read the version first, to upgrade older notes in place.",
+]
+outside = [
+    "List a run made after the clock was turned back (daylight saving) above the earlier one. The later run has the earlier name; the same happens when the computer travels west.",
+    "Notepad, ANSI",
+    "a folder cannot be opened there; the journal commits the rename",
+]
+
+["tests/test_storage_resilience.py"]
+outside = [
+    "Windows: a player holds a track open",
+    "rmtree removes files with os.unlink",
+]
+
+["tests/test_summary_command_line.py"]
+why = [
+    "no shell runs it",
+]
+outside = [
+    "five before a quote: two and the quote",
+]
+
+["tests/test_summary_jobs.py"]
+why = [
+    "held before it ends them, so no other process gets their ids",
+]
+outside = [
+    "A process is gone once Windows closed its handles; the job counts it gone a moment before.",
+]
+
+["tests/test_summary_runner.py"]
+why = [
+    "As a tool's background update check would, started in the folder the tool runs in.",
+]
+outside = [
+    "Whether the process ended and waits to be reaped; Linux says, macOS has no /proc.",
+]
+
+["tests/test_test_home.py"]
+why = [
+    "The real one sends the transcript out and costs money.",
+    "`nox -s models` and `nox -s audio` name their folders; other runs need not import them.",
+    "Not the settings of a checkout around its temporary folder (`nox -s fresh` puts it in one). With those it collects from that checkout down, through other tests' temporary folders.",
+    "Frozen objects are no longer walked by garbage collection. NiceGUI's user fixture collects twice per test; walking every module and collected test each time cost minutes per run.",
+    "Like a real recording or settings file elsewhere: refused even where nothing is found.",
+    "A tool that runs the tests in its own process, as mutmut does, then reads its own files.",
+    "A failure then reproduces; `nox -s properties` draws fresh ones before a release.",
+]
+outside = [
+    "Matplotlib keeps a cache and libpulse writes its cookie wherever they are told.",
+    "Like the engine process: on Linux, ONNX Runtime writes a device id into the cache.",
+    "A library that catches every error (as one reading fonts does) cannot hide the attempt.",
+    "A program may install its fonts in its own folder; libraries that draw text read them. macOS keeps fonts in folders such as /Network/Library/Fonts, which they list.",
+    "Coverage.py lists them to learn how a path is spelled; one beside them may be a store.",
+    "Older pytest spells a parameter out in the id it keeps in an environment variable.",
+]
+
+["tests/test_timeline.py"]
+why = [
+    "Judged alone the first block is 50 frames ahead; the second says it is 30: within tolerance of the least that can be told, so nothing is dropped.",
+]
+
+["tests/test_transcript.py"]
+why = [
+    "The cost driver: exact times per candidate turn, so a word must not scan every turn.",
+]
+outside = [
+    "Float subtraction rounds both distances to 3.0, though turn B ends nearer to the word.",
+]
+
+["tests/test_transcription_options.py"]
+why = [
+    "Bounds were removed (counting is always automatic); older settings files keep working.",
+]
+
+["tests/test_ui_bulk_notes.py"]
+why = [
+    "the vault was on a drive that is gone now",
+]
+
+["tests/test_ui_detail.py"]
+why = [
+    "e.g. deleted in Explorer",
+]
+
+["tests/test_ui_devices.py"]
+why = [
+    "the recorder's stream died: headset unplugged",
+    "Only the page's periodic tick notices this, so wait for it rather than for a click's refresh.",
+    "plugged in again, or a KVM switch turned back",
+]
+
+["tests/test_ui_dialogs.py"]
+why = [
+    "e.g. a device came and went, and the page redrew the button's area",
+]
+
+["tests/test_ui_import.py"]
+why = [
+    "Holds an import until released, like a file that takes a while to convert.",
+]
+
+["tests/test_ui_listing.py"]
+why = [
+    "The cost driver: recordings read from disk; the detail pane needs only the selected one.",
+]
+
+["tests/test_ui_recording.py"]
+why = [
+    "the second press of a double click",
+]
+outside = [
+    "Quasar's own colour class is `!important` in a cascade layer and would win over the theme.",
+]
+
+["tests/test_ui_security.py"]
+outside = [
+    "DNS rebinding: evil.example resolves to 127.0.0.1, but the browser sends its own name.",
+]
+
+["tests/test_ui_summary.py"]
+why = [
+    "another window (or tab) pressing Summarize",
+]
+
+["tests/test_ui_titles.py"]
+why = [
+    "e.g. an import finishing while the title is being typed",
+]
+
+["tests/test_wasapi_devices.py"]
+outside = [
+    "no further instance: the open stream keeps the host alive",
+]
+
+["tests/test_wasapi_rates.py"]
+outside = [
+    "Have a device come back running at another rate, as a headset in its call mode does.",
+]
+
+["tests/test_wasapi_restarts.py"]
+why = [
+    "Its holder neither waits for the restart nor takes it for gone and reopens it.",
+]
+
+["tests/test_wasapi_set_up_again.py"]
+outside = [
+    "no \"Cannot meter ... Unanticipated host error\"",
+]
+
+["tests/test_worker_app.py"]
+why = [
+    "Skip the probe of the port: these tests never listen, whatever runs on this computer.",
+    "Jobs separate speakers by default, which a worker without a token refuses.",
+    "Not 8765 (the websockets default, which many local projects share).",
+    "What a delete running at the same moment leaves: the status still known, the folder gone. The concurrent test above reaches this only when its threads happen to overlap.",
+]
+
+["tests/test_worker_round_trip.py"]
+why = [
+    "Jobs separate speakers by default, which a worker without a token refuses.",
+]
+outside = [
+    "what a reverse proxy answers while the worker restarts",
+    "on Windows, e.g. while a virus scanner reads a track",
+]
+
+["tests/ui_harness.py"]
+why = [
+    "One condition, not two in turn: a call that ends starts its folder read in the same step.",
+    "Wait for the folder reads it starts, not for a slow recorder call (a test may hold one).",
+]
+
+["tests/upgrades/write_fixtures.py"]
+why = [
+    "It uses the models, fields and file names every 2.x release has, so it runs against any of them, and the settings later releases added where the release has them; what it writes is how that release serializes them. Everything in it is made up.",
+]
+
+["tests/vulture_whitelist.py"]
+outside = [
+    "Reading an attribute of a mock marks that name as used, which is all vulture looks for.",
+    "Engine targets of the process tests, imported by dotted path inside the spawned child.",
+    "Read by pytest from tests/conftest.py by name.",
+    "Attributes of other libraries' objects that the tests assign.",
+    "Keys of the pyproject.toml tables in tests/repo_files.py, which the tests read as strings.",
+]
+
+["tests/vulture_whitelist_framework.py"]
+outside = [
+    "The second vulture run (`nox -s lint`) reads the code without the tests and this file only. A name only the tests use is therefore reported.",
+    "Audio adapters loaded per OS by dotted path in pyscribe.audio.platform.ADAPTERS.",
+    "nox reads its options from the noxfile.",
+    "uvicorn's server stops when the smoke script sets this.",
+]
+
+["tests/wasapi_harness.py"]
+outside = [
+    "The two endpoints Windows sets up again when a call app switches a headset to calls.",
+]
+
+["tools/__main__.py"]
+why = [
+    "Run repository checks by name: `python -m tools limits stubs`; with none, list them.",
+]
+
+["tools/imports.py"]
+why = [
+    "Skip the code's own modules, which the code beside the package imports by name too.",
+]
+
+["tools/stubs.py"]
+why = [
+    "Kept apart from checks.py because it needs mypy. The nox environment that imports checks.py does not have mypy.",
+    "Stubtest runs in a fresh interpreter, not in this process. mypy's model of the libraries, about two million objects, stays there instead of slowing the process that asked, such as a test run.",
+    "What stubtest says of stubs that hold only what PyScribe calls, as meant; the rest is drift.",
+    "stubtest compares all stubs in seconds; one that has not answered after this hangs.",
+    "the child holds the only other copy, so its end shows on the pipe",
+]
+outside = [
+    "A killed process ends at once, but on a busy machine later than a short report timeout.",
+]
+
+["tools/twins.py"]
+why = [
+    "Shorter bodies (a return, a delegation) may repeat; longer ones belong in one function.",
+]
+
+["tools/waits.py"]
+why = [
+    "The tests have checks of their own (tests/test_repo_waits.py). Their waits end before the test's time limit, and each join that may time out is checked.",
+]
+outside = [
+    "A join or get with an argument is the string or mapping method of that name.",
+    "Where Condition.wait_for takes its timeout: after the predicate.",
+]
+
+["typings/catap/__init__.pyi"]
+outside = [
+    "catap installs on macOS only, but PyScribe's types are checked on every OS.",
+]
+
+["typings/ctranslate2/__init__.pyi"]
+outside = [
+    "CTranslate2 ships no types.",
+]
+
+["typings/faster_whisper/__init__.pyi"]
+outside = [
+    "faster-whisper ships no types.",
+]
+
+["typings/faster_whisper/transcribe.pyi"]
+outside = [
+    "faster-whisper ships no types.",
+]
+
+["typings/pyannote/core/__init__.pyi"]
+outside = [
+    "pyannote.core ships no types.",
+]
+
+["typings/pyaudiowpatch/__init__.pyi"]
+outside = [
+    "PyAudioWPatch ships no types.",
+]
+
+["typings/soundcard/__init__.pyi"]
+outside = [
+    "SoundCard ships no types.",
+]
+
+["typings/sounddevice/__init__.pyi"]
+outside = [
+    "sounddevice ships no types.",
+]
+
+["typings/soundfile.pyi"]
+outside = [
+    "python-soundfile ships no types.",
+]
