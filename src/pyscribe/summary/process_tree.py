@@ -28,8 +28,8 @@ _PROCESS_ID_LIST = 3
 _MOST_PROCESSES = 256
 """Process ids asked of a job at most: a summarizer starts a handful."""
 _SYNCHRONIZE = 0x00100000
-_QUERY_LIMITED_INFORMATION = 0x1000
 """The right to wait for a process to be gone."""
+_QUERY_LIMITED_INFORMATION = 0x1000
 _PROCESS_RIGHTS = 0x0001 | 0x0100 | 0x0200 | 0x0800
 """Terminate, set quota (to join a job), set information and suspend/resume."""
 _NOT_INHERITED = 0
