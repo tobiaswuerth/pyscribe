@@ -3,6 +3,7 @@
 
 
 import logging
+from contextlib import closing
 
 import numpy as np
 
@@ -59,9 +60,9 @@ class TrackWriter:
         self._pad_to(session, track, at=at)
         track.open = False
         try:
-            if not track.written:  # a FLAC file with no frame at all is not a file
-                track.writer.write(np.zeros(1, dtype=np.float32))
-            track.writer.close()
+            with closing(track.writer):
+                if not track.written:  # a FLAC file with no frame at all is not a file
+                    track.writer.write(np.zeros(1, dtype=np.float32))
         except Exception as error:
             logger.exception("Cannot finish %s", session.path / track.info.file)
             session.fail(_write_failure(error), at=self._clock.now())

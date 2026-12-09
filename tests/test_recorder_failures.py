@@ -1,14 +1,18 @@
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import override
 
 import pytest
-from fakes import FakeBackend, FakeClock, FullDiskWriter, make_device
+from fakes import FakeBackend, FakeClock, FakeStream, FullDiskWriter, make_device
 from recorder_harness import RATE, recorder_env, track_audio
 
 from pyscribe.audio.recorder import Recorder
-from pyscribe.audio.track_writer import GAP_SETTLE_S
+from pyscribe.audio.session import Inbox, Session, Track
+from pyscribe.audio.track_writer import GAP_SETTLE_S, TrackWriter
 from pyscribe.domain.devices import DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.runs import RecordingState
+from pyscribe.domain.runs import RecordingState, TrackInfo, TrackKind
+from pyscribe.domain.timeline import Timeline
 from pyscribe.storage.runs import RunStore
 
 
@@ -94,3 +98,34 @@ def test_a_track_that_cannot_be_finished_marks_the_recording_interrupted(
 
     assert info.state is RecordingState.INTERRUPTED
     assert store.load_info(run_id).state is RecordingState.INTERRUPTED
+
+
+NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
+
+
+class _FailingLastFrame(FullDiskWriter):
+    def __init__(self) -> None:
+        self.closed = False
+
+    @override
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_track_whose_last_frame_cannot_be_written_still_lets_go_of_its_file(
+    tmp_path: Path,
+) -> None:
+    clock = FakeClock()
+    mic = make_device("Mic")
+    info = TrackInfo(
+        file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=1000
+    )
+    writer = _FailingLastFrame()
+    track = Track(mic, info, writer, Inbox(), FakeStream(mic, lambda *_: None), clock.now())
+    session = Session("run", tmp_path, NOW, Timeline(started_at=clock.now()), tracks=[track])
+
+    TrackWriter(clock).close_track(session, track, at=clock.now())
+
+    assert writer.closed
+    assert session.failure is not None
+    assert "cannot write the audio files (No space left on device)" in session.failure
