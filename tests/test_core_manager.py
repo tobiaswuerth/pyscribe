@@ -4,7 +4,7 @@ from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner
-from fakes import WAIT_S, wait_until
+from hang_guards import WAIT_S, wait_until
 from jobs_harness import wait_idle
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -73,8 +73,8 @@ def test_runs_that_were_never_transcribed_have_no_status(tmp_path: Path) -> None
 def test_waiting_for_a_running_job_gives_up_at_the_timeout(tmp_path: Path) -> None:
     manager, _, run_id, _ = _running(tmp_path)
     try:
-        finished = manager.watch.wait_finished(run_id, timeout=0.05)
-        idle = wait_idle(manager, timeout=0.05)
+        finished = manager.watch.wait_finished(run_id, timeout=0)
+        idle = not manager.watch.busy
         manager.cancel(run_id)
         finished_after_cancel = manager.watch.wait_finished(run_id, timeout=WAIT_S)
     finally:
@@ -92,7 +92,7 @@ def test_a_running_job_cannot_be_forgotten_but_a_finished_one_can(tmp_path: Path
         ):
             manager.forget(run_id)
         manager.cancel(run_id)
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
         manager.forget(run_id)
     finally:
         manager.shutdown()
@@ -123,7 +123,7 @@ def test_progress_is_saved_at_most_once_a_second(tmp_path: Path) -> None:
     ]
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
-        assert wait_idle(manager, timeout=WAIT_S)
+        assert wait_idle(manager)
     finally:
         manager.shutdown()
 

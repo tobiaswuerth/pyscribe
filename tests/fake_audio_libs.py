@@ -12,7 +12,8 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 from fake_portaudio import DeviceInfo, FakePaStream, FakePyAudio, SdCallback, SetUpAgain
-from fakes import WAIT_S, make_device
+from fakes import make_device
+from hang_guards import WAIT_S
 
 from pyscribe.audio.backend import AudioBackend, InputStream
 
@@ -242,7 +243,7 @@ class FakeTapSession:
         self._world = world
 
     def start(self) -> None:
-        assert self._world.start_gate.wait(10), "the test never let start() finish"
+        assert self._world.start_gate.wait(WAIT_S), "the test never let start() finish"
         if self._world.fail_start:
             msg = "permission denied"
             raise RuntimeError(msg)
@@ -306,7 +307,6 @@ class FakeRecorder:
             msg = "pulse connection lost"
             raise RuntimeError(msg)
         self._source.record_calls.append(numframes)
-        threading.Event().wait(0.001)
         hot = self._source.hot_channel
         if hot is None:
             return np.full((numframes, self._channels), self._source.level, dtype=np.float32)

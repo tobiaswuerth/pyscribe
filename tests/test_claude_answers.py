@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 
 from pyscribe.summary.claude_cli import ClaudeCli
 from pyscribe.summary.prompt import SummaryError

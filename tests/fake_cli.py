@@ -4,9 +4,10 @@ It writes what it saw (its arguments, the files of its folder with their text, i
 as JSON to the file FAKE_CLI_SEEN, if set, then answers as FAKE_CLI_MODE says: markdown (default),
 json, claude (as `claude -p --output-format json` answers), preamble, fenced, untitled, empty, crash
 (exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3
-with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (sleeps 8 s, after
-touching FAKE_CLI_STARTED) or flood (17 MB of output, then it sleeps 30 s). With FAKE_CLI_LEAVE set
-to detached or holding, it first starts a process that sleeps 30 s and writes its pid to the file
+with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (never answers,
+after writing its process id to FAKE_CLI_STARTED) or flood (17 MB of output, then it never ends).
+With FAKE_CLI_LEAVE set to detached or holding, it first starts a process that never ends and
+writes its pid to the file
 FAKE_CLI_LEAVE_PID: detached from its output, or holding it open. With FAKE_CLI_DEAF set it ends at
 once, without reading its standard input. An answer goes to the file after --output-last-message
 when that is given, else to standard output.
@@ -16,8 +17,11 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
+
+from hang_guards import hang
+
+from pyscribe.storage.atomic import write_text_atomic
 
 ANSWERS = {
     "markdown": "# Plan für Q1\n\n## Summary\n\nÜbersicht.\n",
@@ -51,19 +55,22 @@ if "FAKE_CLI_SEEN" in os.environ:
 if leave := os.environ.get("FAKE_CLI_LEAVE"):
     pipe = None if leave == "holding" else subprocess.DEVNULL
     child = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(30)"], stdout=pipe, stderr=pipe
+        [sys.executable, "-c", "from hang_guards import hang; hang()"],
+        stdout=pipe,
+        stderr=pipe,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parent)},
     )
     Path(os.environ["FAKE_CLI_LEAVE_PID"]).write_text(str(child.pid), encoding="utf-8")
 if mode == "flood":
     sys.stdout.buffer.write(b"x" * (17 << 20))
     sys.stdout.flush()
-    time.sleep(30)
+    hang()
 if mode == "crash":
     sys.stderr.write(os.environ.get("FAKE_CLI_STDERR", "fatal: not logged in\n"))
     sys.exit(3)
 if mode == "hang":
-    Path(os.environ["FAKE_CLI_STARTED"]).touch()
-    time.sleep(8)
+    write_text_atomic(Path(os.environ["FAKE_CLI_STARTED"]), str(os.getpid()))
+    hang()
     sys.exit(0)
 if mode == "garbled_crash":
     stream = sys.stdout if os.environ.get("FAKE_CLI_STREAM") == "stdout" else sys.stderr

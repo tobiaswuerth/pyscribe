@@ -11,14 +11,8 @@ from controller_harness import (
     running_controller,
     transcribed_run,
 )
-from fakes import (
-    WAIT_S,
-    FakeBackend,
-    FakeClock,
-    make_device,
-    returns_within,
-    threads_end,
-)
+from fakes import FakeBackend, FakeClock, at_line, make_device
+from hang_guards import WAIT_S, guarded, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState
@@ -63,7 +57,7 @@ def test_a_recording_started_while_devices_are_listed_records_what_was_found(
         start = threading.Thread(target=controller.recording.start)
         start.start()
         try:
-            assert not returns_within(start.join, 0.2)
+            wait_until(lambda: at_line(start, "Recording.start", "with self._devices.listing"))
         finally:
             release.set()
 
@@ -81,7 +75,7 @@ def test_devices_are_not_looked_for_while_a_recording_starts(controller: AppCont
         try:
             assert backend.opening.wait(WAIT_S)
             lists = backend.lists
-            assert returns_within(controller.devices.look_for)
+            guarded(controller.devices.look_for)
             assert backend.lists == lists
         finally:
             release.set()

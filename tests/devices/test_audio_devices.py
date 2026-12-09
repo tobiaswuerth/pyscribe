@@ -29,6 +29,7 @@ from pyscribe.storage.runs import RunStore
 TONE_HZ = 440.0
 TONE_S = 2.0
 PLAYER_TIMEOUT_S = 20.0
+RECORDED_AT = datetime(2026, 12, 9, 8, tzinfo=UTC)
 DEVICES = [d for d in os.environ.get("PYSCRIBE_TEST_DEVICES", "").split(",") if d]
 
 
@@ -61,7 +62,7 @@ def test_a_tone_played_into_the_device_is_recorded(device_id: str, tmp_path: Pat
     backend = default_backend()
     device = _device(backend, device_id)
     store = RunStore(tmp_path / "runs")
-    recorder = Recorder(backend, store, wall_clock=lambda: datetime.now(UTC))
+    recorder = Recorder(backend, store, wall_clock=lambda: RECORDED_AT)
 
     run_id = recorder.start([device])
     try:

@@ -3,7 +3,7 @@ import multiprocessing as mp
 import sys
 from typing import TYPE_CHECKING
 
-from fakes import WAIT_S
+from hang_guards import WAIT_S
 
 if TYPE_CHECKING:
     from multiprocessing.queues import Queue

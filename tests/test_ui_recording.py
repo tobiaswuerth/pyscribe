@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from fakes import FullDiskWriter
+from hang_guards import poll
 from nicegui import ui
 from ui_checks import button_of
 from ui_harness import (
@@ -13,7 +14,6 @@ from ui_harness import (
     echo_play,
     is_enabled,
     page_env,
-    poll,
     settle,
     start_recording,
     until,
@@ -114,7 +114,7 @@ async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
     env.backend.emit(MIC.id, 1.0, at=env.clock.now())
     env.recorder.pump()
 
-    await until(lambda: user.notify.contains("cannot write the audio files"), deadline_s=10)
+    await until(lambda: user.notify.contains("cannot write the audio files"))
     await user.should_see("STOPPED")
     run_id = session.run_id
     user.find(marker="stop").click()
@@ -191,7 +191,7 @@ async def test_pressing_record_does_not_freeze_the_window_while_devices_open(env
     env.backend.slow_open = release
     env.user.find(marker="start").click()
 
-    await poll(env.backend.opening.is_set, deadline_s=5)
+    await poll(env.backend.opening.is_set)
 
     assert not button_of(env, "start").enabled
     assert not button_of(env, "stop").enabled
@@ -231,7 +231,7 @@ async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env
     release = threading.Event()
     env.backend.slow_open = release
     env.user.find(marker="start").click()
-    await poll(env.backend.opening.is_set, deadline_s=5)
+    await poll(env.backend.opening.is_set)
 
     await env.page.controls.start()  # the second press of a double click
     await env.page.controls.pause_or_resume()

@@ -1,6 +1,5 @@
 import logging
 import threading
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,7 +14,8 @@ from fake_audio_libs import (
     load_adapter,
     soundcard_module,
 )
-from fakes import WAIT_S, FakeClock, make_device, wait_until
+from fakes import FakeClock, make_device
+from hang_guards import WAIT_S, guarded, wait_until
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend, InputStream
 from pyscribe.audio.recorder import Recorder
@@ -80,7 +80,7 @@ def test_a_stream_delivers_mono_blocks_until_it_is_closed(monkeypatch: pytest.Mo
         got.set()
 
     stream = backend.open_stream(backend.list_devices()[1], on_block)
-    assert got.wait(5)
+    assert got.wait(WAIT_S)
     assert is_active(stream)
     stream.close()
 
@@ -110,9 +110,9 @@ def test_a_stream_can_be_closed_from_its_own_block_callback(
     streams.append(backend.open_stream(backend.list_devices()[0], on_block))
     registered.set()
 
-    assert closed.wait(5)
+    assert closed.wait(WAIT_S)
     assert active_after_close == [False]
-    assert sources[0].left.wait(5)
+    assert sources[0].left.wait(WAIT_S)
     wait_until(lambda: not streams[0].active)
 
 
@@ -142,17 +142,16 @@ def test_a_device_that_never_opens_times_out_and_is_stopped(
     sources = _sources()
     sources[0].gate.clear()
     pulse = load_adapter(monkeypatch, "pulse", {"soundcard": soundcard_module(sources)})
-    backend = pulse.PulseBackend(timeouts=pulse.PulseTimeouts(open_s=0.05, close_s=0.05))
-    started = time.monotonic()
+    backend = pulse.PulseBackend(timeouts=pulse.PulseTimeouts(open_s=0, close_s=0))
+    device = backend.list_devices()[0]
 
     try:
         with pytest.raises(OSError, match=r"Example Mic did not start within 0 s\."):
-            backend.open_stream(backend.list_devices()[0], lambda *_: None)
-        assert time.monotonic() - started < 2
+            guarded(lambda: backend.open_stream(device, lambda *_: None), raising=OSError)
     finally:
         sources[0].gate.set()
 
-    assert sources[0].left.wait(5)
+    assert sources[0].left.wait(WAIT_S)
     assert sources[0].record_calls == []
 
 
@@ -170,7 +169,7 @@ def test_a_microphone_on_one_input_of_an_interface_is_not_recorded_quieter(
         got.set()
 
     stream = backend.open_stream(backend.list_devices()[0], on_block)
-    assert got.wait(5)
+    assert got.wait(WAIT_S)
     stream.close()
 
     assert levels[0] == pytest.approx(0.5)

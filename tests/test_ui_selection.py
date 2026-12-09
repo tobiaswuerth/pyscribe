@@ -41,7 +41,7 @@ async def test_search_narrows_the_list(env: Env) -> None:
     await settle()
 
     user.find(marker="search").type("budget")
-    await until(lambda: is_listed(user, first) is False, deadline_s=5)
+    await until(lambda: is_listed(user, first) is False)
 
     await user.should_see(marker=f"run:{second}")
 
@@ -96,10 +96,10 @@ async def test_the_no_match_message_comes_and_goes_with_the_search(env: Env) -> 
     assert NO_MATCH not in label_texts(user)
 
     user.find(marker="search").type("zzz")
-    await until(lambda: NO_MATCH in label_texts(user), deadline_s=5)
+    await until(lambda: NO_MATCH in label_texts(user))
 
     user.find(marker="search").clear()
-    await until(lambda: NO_MATCH not in label_texts(user), deadline_s=5)
+    await until(lambda: NO_MATCH not in label_texts(user))
 
 
 async def test_a_search_matches_the_date_and_the_id_not_only_the_title(env: Env) -> None:
@@ -110,12 +110,12 @@ async def test_a_search_matches_the_date_and_the_id_not_only_the_title(env: Env)
     await settle()
 
     user.find(marker="search").type(format_created(second.created))
-    await until(lambda: not is_listed(user, first.id), deadline_s=5)
+    await until(lambda: not is_listed(user, first.id))
     assert is_listed(user, second.id)
 
     user.find(marker="search").clear()
     user.find(marker="search").type(first.id)
-    await until(lambda: not is_listed(user, second.id), deadline_s=5)
+    await until(lambda: not is_listed(user, second.id))
     assert is_listed(user, first.id)
 
 
@@ -145,7 +145,7 @@ async def test_the_subtitles_of_a_running_recording_have_no_duration(env: Env) -
     env.clock.advance(5.0)
 
     created = format_created(NOW)
-    await until(lambda: f"{created} · Mic" in label_texts(user), deadline_s=5)
+    await until(lambda: f"{created} · Mic" in label_texts(user))
     assert [label for label in label_texts(user) if " · " in label] == [f"{created} · Mic"]
     user.find(marker="stop").click()
     await settle()
@@ -158,7 +158,7 @@ async def test_searching_keeps_the_search_field_and_its_focus(env: Env) -> None:
     field = element_of(env.user, "search", ui.input)
 
     env.user.find(marker="search").type("zzz")
-    await until(lambda: NO_MATCH in label_texts(env.user), deadline_s=5)
+    await until(lambda: NO_MATCH in label_texts(env.user))
 
     assert element_of(env.user, "search", ui.input) is field
 

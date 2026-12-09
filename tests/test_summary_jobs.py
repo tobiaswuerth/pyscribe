@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Protocol, override
 
 import pytest
-from fakes import WAIT_S, FakeJobs, threads_end
+from fakes import FakeClock, FakeJobs
+from hang_guards import WAIT_S, threads_end
 
 from pyscribe.summary.process_tree import (
     CREATE_SUSPENDED,
@@ -292,6 +293,7 @@ def test_ending_a_program_again_returns_only_once_its_processes_are_gone(tmp_pat
     )
     first.start()
     assert jobs.ending.wait(WAIT_S)
+    assert tree._lock.locked()
     again = threading.Event()
 
     def end_again() -> None:
@@ -300,8 +302,6 @@ def test_ending_a_program_again_returns_only_once_its_processes_are_gone(tmp_pat
 
     second = threading.Thread(target=end_again)
     second.start()
-
-    assert not again.wait(0.2)
     jobs.release.set()
     first.join(WAIT_S)
     assert not first.is_alive()
@@ -327,11 +327,11 @@ def test_a_job_whose_processes_do_not_end_is_waited_for_no_longer_than_its_wait(
         QueryInformationJobObject=[[11]], OpenProcess=[111], WaitForSingleObject=[258]
     )
 
-    Win32Jobs(kernel32, FakeLibrary({}), reap_s=1.0).end(JOB)
+    Win32Jobs(kernel32, FakeLibrary({}), reap_s=30.0, clock=FakeClock().now).end(JOB)
 
     [(handle, waited_ms)] = kernel32.named("WaitForSingleObject")
     assert handle == 111
-    assert 900 < int(str(waited_ms)) <= 1000
+    assert int(str(waited_ms)) == 30_000
     assert kernel32.named("CloseHandle") == [(JOB,), (111,)]
 
 

@@ -74,7 +74,7 @@ def test_a_second_worker_on_the_same_data_folder_exits_and_leaves_the_first_ones
 ) -> None:
     store = RunStore(tmp_path)
     run = "2026-11-26_10-00-00"
-    finished = JobStatus(state=JobState.DONE, finished_at=datetime.now(UTC))
+    finished = JobStatus(state=JobState.DONE, finished_at=NOW)
     _folder(tmp_path, run, timedelta(0), status=finished)
     exits: list[SystemExit] = []
 
@@ -88,7 +88,9 @@ def test_a_second_worker_on_the_same_data_folder_exits_and_leaves_the_first_ones
 
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
 
-    main_without_port_check(["--data-dir", str(tmp_path)], serve_while_a_second_worker_starts)
+    main_without_port_check(
+        ["--data-dir", str(tmp_path)], serve_while_a_second_worker_starts, Outside(now=lambda: NOW)
+    )
 
     [stopped] = exits
     assert stopped.code == 1

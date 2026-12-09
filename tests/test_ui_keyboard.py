@@ -1,9 +1,10 @@
-import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from fake_services import Hold
 from fakes import FakeHub
+from hang_guards import poll
 from nicegui import ui
 from ui_checks import button_of, choose_remote, old_runs
 from ui_harness import (
@@ -77,9 +78,12 @@ async def test_a_device_is_ticked_with_the_keyboard_and_keeps_the_focus(
             focused.append(self)
 
     monkeypatch.setattr(ui.element, "run_method", record)
-    env.store.switches.after_listing = lambda: time.sleep(0.3)
+    hold = Hold()
+    env.store.switches.after_listing = hold.block
 
     env.user.find(marker=device_marker(MIC.id)).trigger(key)
+    await poll(hold.started.is_set)
+    hold.release.set()
     await settle()
 
     assert env.controller.devices.selected == {MIC.id}

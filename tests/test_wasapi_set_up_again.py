@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 from fake_audio_libs import STEREO, is_active
-from fakes import FakeClock, threads_end
+from fakes import FakeClock
+from hang_guards import threads_end
 from wasapi_harness import LOOPBACK, MIC, headset, wasapi_backend
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend, InputStream

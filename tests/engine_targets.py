@@ -5,6 +5,8 @@ import os
 import threading
 from typing import TYPE_CHECKING
 
+from hang_guards import WAIT_S
+
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.domain.transcription import TranscriptionOptions
@@ -75,7 +77,7 @@ def die(request: EngineRequest, report: Report) -> Transcript:
 def app_running_a_hanging_job(engine_pids: "Queue[int]") -> None:
     request = EngineRequest(tracks=("never-read.flac",), options=TranscriptionOptions())
     job = EngineJob(request, "engine_targets:hang")
-    while not isinstance(job.poll(1.0), Progress):
+    while not isinstance(job.poll(WAIT_S), Progress):
         pass
     engine_pids.put(job._process.pid or 0)
     threading.Event().wait(600)

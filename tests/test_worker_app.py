@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from fake_core import stored_run
-from fakes import WAIT_S, wait_until
+from hang_guards import wait_until
 from starlette.types import Message
 from worker_harness import AUTH, NOW, Worker, echo_worker
 from worker_main import main_without_port_check
@@ -155,7 +155,7 @@ def test_concurrent_deletes_of_a_finished_job_get_204_once_and_404_otherwise(
 ) -> None:
     created = _upload(worker, "a.flac")
     run_id = created.json()["id"]
-    wait_until(lambda: _finished(worker, run_id), WAIT_S)
+    wait_until(lambda: _finished(worker, run_id))
 
     def delete(_: int) -> int:
         return worker.client().delete(f"/v1/jobs/{run_id}", headers=HEADERS).status_code
@@ -172,7 +172,7 @@ def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) ->
     The concurrent test above reaches this only when its threads happen to overlap.
     """
     run_id = _upload(worker, "a.flac").json()["id"]
-    wait_until(lambda: _finished(worker, run_id), WAIT_S)
+    wait_until(lambda: _finished(worker, run_id))
     shutil.rmtree(worker.store.folders.run_dir(run_id))
 
     response = worker.client().delete(f"/v1/jobs/{run_id}", headers=HEADERS)

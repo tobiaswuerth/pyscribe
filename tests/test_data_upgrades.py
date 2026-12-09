@@ -19,6 +19,7 @@ from pyscribe.storage.settings import SettingsStore
 UPGRADES = ROOT / "tests" / "upgrades"
 RELEASES = sorted(p.name for p in UPGRADES.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+", p.name))
 RUN_ID = "2026-11-26_09-30-00"
+STARTED = datetime(2026, 12, 9, 8, tzinfo=UTC)
 
 
 def _version(release: str) -> tuple[int, ...]:
@@ -58,7 +59,7 @@ def test_the_transcription_status_of_an_earlier_release_survives_a_start(
     release: str, tmp_path: Path
 ) -> None:
     shutil.copytree(UPGRADES / release / "runs", tmp_path / "runs")
-    manager = JobManager(RunStore(tmp_path / "runs"), now=lambda: datetime.now(UTC))
+    manager = JobManager(RunStore(tmp_path / "runs"), now=lambda: STARTED)
 
     manager.load_existing()
 

@@ -1,11 +1,11 @@
 import json
 import logging
 import os
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fakes import make_old
 from pydantic import ValidationError
 
 from pyscribe.domain.jobs import JobState
@@ -37,11 +37,6 @@ def _run(store: RunStore) -> str:
     )
     (path / "01-mic.flac").write_bytes(b"audio")
     return run_id
-
-
-def _age(path: Path, seconds: float) -> None:
-    then = time.time() - seconds
-    os.utime(path, (then, then))
 
 
 def _refuse_for(monkeypatch: pytest.MonkeyPatch, method: str, name: str) -> list[Path]:
@@ -108,7 +103,7 @@ def test_old_temp_files_of_killed_writes_are_swept_when_runs_are_listed(tmp_path
     (folder / STALE_TEMP).write_text("{", encoding="utf-8")
     (folder / FRESH_TEMP).write_text("{", encoding="utf-8")
     (folder / ".keep.tmp").write_text("not ours", encoding="utf-8")
-    _age(folder / STALE_TEMP, 2 * 3600)
+    make_old(folder / STALE_TEMP)
 
     RunStore(tmp_path).listing.runs()
 
@@ -123,7 +118,7 @@ def test_old_temp_files_are_swept_when_a_run_is_written(tmp_path: Path) -> None:
     run_id = _run(store)
     folder = store.folders.run_dir(run_id)
     (folder / STALE_TEMP).write_text("{", encoding="utf-8")
-    _age(folder / STALE_TEMP, 2 * 3600)
+    make_old(folder / STALE_TEMP)
 
     RunStore(tmp_path).save_notes(run_id, store.load_notes(run_id))
 
@@ -137,7 +132,7 @@ def test_a_temp_file_that_cannot_be_removed_is_logged_and_does_not_stop_listing(
     run_id = _run(store)
     stuck = store.folders.run_dir(run_id) / STALE_TEMP
     stuck.write_text("{", encoding="utf-8")
-    _age(stuck, 2 * 3600)
+    make_old(stuck)
     _refuse_for(monkeypatch, "unlink", STALE_TEMP)
 
     with caplog.at_level(logging.WARNING):

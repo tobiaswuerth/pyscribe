@@ -2,7 +2,8 @@ import threading
 from pathlib import Path
 
 import pytest
-from fakes import FakeBackend, FakeClock, returns_within, wait_until
+from fakes import FakeBackend, FakeClock
+from hang_guards import WAIT_S, guarded, wait_until
 from recorder_harness import recorder_env
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
@@ -28,7 +29,7 @@ def _reopen_in_flight(
     backend.slow_open = release = threading.Event()
     pump = threading.Thread(target=recorder.pump, daemon=True)
     pump.start()
-    assert backend.opening.wait(5)
+    assert backend.opening.wait(WAIT_S)
     return recorder, backend, pump, release
 
 
@@ -39,11 +40,11 @@ def test_status_does_not_wait_for_a_device_that_is_being_reopened(
     mic = backend.devices[0]
     unplugged = backend.streams[mic.id]
     try:
-        assert returns_within(recorder.status)
+        guarded(recorder.status)
         assert recorder.status().lost == {mic.id}
     finally:
         release.set()
-        pump.join(5)
+        pump.join(WAIT_S)
         assert not pump.is_alive()
 
     assert backend.streams[mic.id] is not unplugged
@@ -60,12 +61,12 @@ def test_a_device_reopened_while_the_recording_stops_is_closed_again(
         done: list[object] = []
         stopper = threading.Thread(target=lambda: done.append(recorder.stop()), daemon=True)
         stopper.start()
-        stopper.join(2)
+        stopper.join(WAIT_S)
         assert not stopper.is_alive()
         assert done
     finally:
         release.set()
-        pump.join(5)
+        pump.join(WAIT_S)
         assert not pump.is_alive()
 
     assert not any(s.active for s in backend.opened)
@@ -81,13 +82,13 @@ def test_status_does_not_wait_for_a_device_that_is_being_added(
     adder = threading.Thread(target=lambda: recorder.add_device(out), daemon=True)
     adder.start()
     try:
-        assert backend.opening.wait(5)
+        assert backend.opening.wait(WAIT_S)
 
-        assert returns_within(recorder.status)
+        guarded(recorder.status)
         assert recorder.status().devices == {mic.id}
     finally:
         release.set()
-        adder.join(5)
+        adder.join(WAIT_S)
         assert not adder.is_alive()
 
     assert recorder.status().devices == {mic.id, out.id}
@@ -112,11 +113,11 @@ def test_a_device_added_while_the_recording_stops_is_closed_again(
     adder = threading.Thread(target=add, daemon=True)
     adder.start()
     try:
-        assert backend.opening.wait(5)
+        assert backend.opening.wait(WAIT_S)
         recorder.stop()
     finally:
         release.set()
-        adder.join(5)
+        adder.join(WAIT_S)
         assert not adder.is_alive()
 
     assert len(errors) == 1
@@ -138,7 +139,7 @@ def test_the_same_device_added_twice_at_once_is_recorded_once(
     finally:
         release.set()
         for adder in adders:
-            adder.join(5)
+            adder.join(WAIT_S)
             assert not adder.is_alive()
 
     info = recorder.stop()
@@ -155,9 +156,9 @@ def test_status_does_not_wait_for_a_recording_that_is_starting(
     starter = threading.Thread(target=lambda: recorder.start([mic]), daemon=True)
     starter.start()
     try:
-        assert backend.opening.wait(5)
+        assert backend.opening.wait(WAIT_S)
 
-        assert returns_within(recorder.status)
+        guarded(recorder.status)
         assert recorder.status().state is RecorderState.IDLE
         with pytest.raises(InvalidTransitionError, match="already running"):
             recorder.start([mic])
@@ -165,7 +166,7 @@ def test_status_does_not_wait_for_a_recording_that_is_starting(
             recorder.stop()
     finally:
         release.set()
-        starter.join(5)
+        starter.join(WAIT_S)
         assert not starter.is_alive()
 
     assert recorder.status().state is RecorderState.RECORDING
@@ -178,7 +179,7 @@ def test_a_device_reopened_after_it_was_removed_is_closed_again(
     recorder, backend, pump, release = _reopen_in_flight(env)
     recorder.remove_device(backend.devices[0].id)
     release.set()
-    pump.join(5)
+    pump.join(WAIT_S)
     assert not pump.is_alive()
 
     assert not any(s.active for s in backend.opened)
@@ -194,7 +195,7 @@ def test_a_device_reopened_after_the_recording_failed_is_closed_again(
     with recorder._lock:
         session.fail("No space left on device", at=recorder._clock.now())
     release.set()
-    pump.join(5)
+    pump.join(WAIT_S)
     assert not pump.is_alive()
 
     assert not any(s.active for s in backend.opened)

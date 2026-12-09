@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 from controller_harness import notes_folder, rebuilt, running_controller, transcribed_run
-from fakes import WAIT_S, FakeClock
+from fakes import FakeClock
+from hang_guards import WAIT_S
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.storage.settings import SettingsStore

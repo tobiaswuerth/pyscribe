@@ -13,7 +13,8 @@ from fake_audio_libs import (
     one_hot,
 )
 from fake_portaudio import sd_device
-from fakes import FakeClock, make_device, wait_until
+from fakes import FakeClock, make_device
+from hang_guards import wait_until
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.domain.devices import DeviceKind
@@ -191,7 +192,7 @@ def test_closing_a_tap_twice_destroys_it_once_and_never_raises(
 def _waiting_for_permission(monkeypatch: pytest.MonkeyPatch, tap: FakeCatapWorld) -> None:
     """Open a tap while macOS asks for System Audio Recording and nobody answers yet."""
     tap.start_gate.clear()
-    backend = _backend(monkeypatch, tap, FakeClock(), start_timeout_s=0.2)
+    backend = _backend(monkeypatch, tap, FakeClock(), start_timeout_s=0)
 
     with pytest.raises(OSError, match=r"Fixture Speaker.*Screen & System Audio Recording"):
         backend.open_stream(backend.list_devices()[0], lambda *_: None)

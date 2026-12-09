@@ -27,7 +27,13 @@ def whisper_model_path(preset: ModelPreset, *, root: Path | None = None) -> str:
     return str((root or models_dir()) / "ct2" / preset.source.replace("/", "--"))
 
 
-def ensure_converted(preset: ModelPreset, convert: Converter, *, root: Path | None = None) -> str:
+def ensure_converted(
+    preset: ModelPreset,
+    convert: Converter,
+    *,
+    root: Path | None = None,
+    now: Callable[[], float] = time.time,
+) -> str:
     # Conversion writes to a staging folder that is renamed into place only when complete, so an
     # interrupted conversion never leaves a half-written model behind.
     path = whisper_model_path(preset, root=root)
@@ -39,7 +45,7 @@ def ensure_converted(preset: ModelPreset, convert: Converter, *, root: Path | No
     # up), also once a retry has finished the model. The app's and a worker's engines share this
     # folder: only stale ones are removed.
     for leftover in target.parent.glob(f"{target.name}.partial-*"):
-        if leftover == staging or _is_stale(leftover):
+        if leftover == staging or _is_stale(leftover, now()):
             shutil.rmtree(leftover, ignore_errors=True)
     if (target / "model.bin").exists():
         return path
@@ -52,12 +58,12 @@ def ensure_converted(preset: ModelPreset, convert: Converter, *, root: Path | No
     return path
 
 
-def _is_stale(folder: Path) -> bool:
+def _is_stale(folder: Path, now: float) -> bool:
     try:
         newest = max(entry.stat().st_mtime for entry in (folder, *folder.rglob("*")))
     except OSError:
         return False  # its engine is changing it right now
-    return time.time() - newest > STALE_PARTIAL_S
+    return now - newest > STALE_PARTIAL_S
 
 
 def _move_into_place(staging: Path, target: Path) -> None:
