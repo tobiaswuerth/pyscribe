@@ -8,7 +8,7 @@ from typing import Unpack
 
 import platformdirs
 import pytest
-from fakes import FakeBackend, make_device
+from fakes import FakeBackend, FakeClock, make_device
 from starlette.applications import Starlette
 
 from pyscribe.app import Outside, Rendering, Root, UiOptions, main
@@ -73,6 +73,7 @@ class Launch:
             run=run,
             on_shutdown=self.shutdown_handlers.append,
             protect=lambda: protect(self.web),
+            clock=FakeClock,
         )
 
 

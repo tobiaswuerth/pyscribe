@@ -54,6 +54,11 @@ tiny models by `uv run nox -s models` (it downloads about 0.8 GB) and the weekly
   reason the code cannot show; the prose check lists each one.
 - Tests use fake audio libraries and temporary folders; never point them at your real recordings
   or settings, and never put real recordings, transcripts or tokens in a commit or an issue.
+- Tests wait for events, never for time. Only `tests/hang_guards.py` reads the clock: its guards
+  give up on a wait that should have ended long before. The gate refuses a sleep, a clock read or
+  a short real timeout anywhere else in the tests, and a test fails if PyScribe's own code reads
+  the real clock in it: pass that code a `FakeClock`. `tests/conftest.py` lists the reads that
+  only bound a wait.
 - Add a line to the top `CHANGELOG.md` section for anything a user would notice.
 
 Open a pull request against `main` with the checklist from the template.

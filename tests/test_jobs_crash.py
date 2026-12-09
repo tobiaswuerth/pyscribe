@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
+from fakes import FakeClock
 from hang_guards import wait_until
 from jobs_harness import LOCKED, state_of, wait_idle
 
@@ -169,7 +170,7 @@ def test_a_worker_job_left_by_a_crashed_app_is_released_before_the_next_job_star
     store, crashed = _crashed_with_a_job_on_the_worker(tmp_path, reference)
     _, next_run = stored_run(tmp_path, NOW + timedelta(seconds=5))
     runner = _Releasing(ScriptedJob([Done(TRANSCRIPT)]), {reference: True})
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     manager.load_existing()
     assert runner.asked == []  # start-up never waits for the network
@@ -201,7 +202,7 @@ def test_an_orphan_that_could_not_be_released_is_kept_for_the_next_time(
         ScriptedJob([Done(TRANSCRIPT)]),
         {broken: ConnectionError("worker offline"), foreign: False},
     )
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     manager.start()
     try:
@@ -240,7 +241,7 @@ def test_abort_is_not_held_up_by_releasing_orphans(tmp_path: Path) -> None:
             other, JobStatus(state=JobState.RUNNING, started_at=NOW, remote_job=reference)
         )
     _, next_run = stored_run(tmp_path, NOW + timedelta(seconds=10))
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     manager.start()
     runner = _AbortedWhileReleasing(ScriptedJob(), dict.fromkeys(references, True))
@@ -260,7 +261,7 @@ def test_an_orphan_of_a_run_that_is_gone_is_still_released(tmp_path: Path) -> No
     store, crashed = _crashed_with_a_job_on_the_worker(tmp_path, reference)
     _, next_run = stored_run(tmp_path, NOW + timedelta(seconds=5))
     runner = _Releasing(ScriptedJob([Done(TRANSCRIPT)]), {reference: True})
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     manager.forget(crashed)
     manager.start()

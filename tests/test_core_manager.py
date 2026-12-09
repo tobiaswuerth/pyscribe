@@ -1,9 +1,13 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
+from itertools import count
 from pathlib import Path
 from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner
+from fakes import FakeClock
 from hang_guards import WAIT_S, wait_until
 from jobs_harness import wait_idle
 
@@ -36,7 +40,7 @@ def _run(store: RunStore) -> str:
 def _running(tmp_path: Path) -> tuple[JobManager, RunStore, str, ScriptedJob]:
     store = RunStore(tmp_path)
     run_id = _run(store)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.start()
     job = ScriptedJob()
     manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
@@ -63,7 +67,7 @@ def test_statuses_cannot_be_reloaded_while_a_job_is_running(tmp_path: Path) -> N
 def test_runs_that_were_never_transcribed_have_no_status(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     _run(store)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     manager.load_existing()
 
@@ -111,10 +115,10 @@ class _CountingStore(RunStore):
         super().save_status(run_id, status)
 
 
-def test_progress_is_saved_at_most_once_a_second(tmp_path: Path) -> None:
+def _saved_progress(tmp_path: Path, clock: Callable[[], float]) -> list[float]:
     store = _CountingStore(tmp_path)
     run_id = _run(store)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=clock)
     manager.start()
     events: list[EngineEvent] = [
         Progress("Mic", 0.25),
@@ -130,13 +134,27 @@ def test_progress_is_saved_at_most_once_a_second(tmp_path: Path) -> None:
     status = manager.watch.status(run_id)
     assert status is not None
     assert status.state is JobState.DONE
-    # queued, running, one progress snapshot (the second came within a second), done
-    assert len(store.saved_progress) == 4
-    assert store.saved_progress[2] == pytest.approx(0.25)
+    return store.saved_progress
+
+
+@pytest.mark.parametrize("start", [0.0, 1000.0])
+def test_progress_within_a_second_of_the_last_saved_is_not_saved(
+    tmp_path: Path, start: float
+) -> None:
+    saved = _saved_progress(tmp_path, FakeClock(start).now)
+
+    # queued, running, the first progress, done
+    assert saved == [0.0, 0.0, pytest.approx(0.25), 1.0]
+
+
+def test_progress_a_second_after_the_last_saved_is_saved(tmp_path: Path) -> None:
+    saved = _saved_progress(tmp_path, partial(next, count(0.0, 1.0)))
+
+    assert saved == [0.0, 0.0, pytest.approx(0.25), pytest.approx(0.5), 1.0]
 
 
 def test_shutting_down_a_manager_that_never_started_does_nothing(tmp_path: Path) -> None:
-    manager = JobManager(RunStore(tmp_path), now=lambda: NOW)
+    manager = JobManager(RunStore(tmp_path), now=lambda: NOW, clock=FakeClock().now)
 
     manager.shutdown()
 
@@ -148,7 +166,7 @@ def test_cancelling_an_unknown_or_finished_run_changes_nothing(tmp_path: Path) -
     run_id = _run(store)
     finished = JobStatus(state=JobState.DONE, finished_at=NOW)
     store.save_status(run_id, finished)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
 
     manager.cancel("2026-01-01_00-00-00")

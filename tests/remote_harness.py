@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
+from fakes import FakeClock
 
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
@@ -14,7 +15,7 @@ from pyscribe.jobs.runners import CancelSignal
 URL = "http://worker.example"
 JOB_URL = f"{URL}/v1/jobs/run-1"
 Handler = Callable[[httpx2.Request], httpx2.Response]
-FAST = RemoteTiming(status_every_s=0.0, retry_delay_s=0.0)
+FAST = RemoteTiming(status_every_s=0.0, retry_delay_s=0.0, clock=FakeClock().now)
 CREATED = httpx2.Response(201, content=Created(id="run-1").model_dump_json())
 
 

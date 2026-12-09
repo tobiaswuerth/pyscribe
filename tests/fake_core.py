@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import override
 
-from fakes import FakeBackend, FakeStream
+from fakes import FakeBackend, FakeClock, FakeStream
 from hang_guards import WAIT_S
 
 from pyscribe.audio.backend import BlockCallback
@@ -122,6 +122,6 @@ def stored_run(root: Path, created: datetime) -> tuple[RunStore, str]:
 
 
 def started_manager(store: RunStore, now: datetime) -> JobManager:
-    manager = JobManager(store, now=lambda: now)
+    manager = JobManager(store, now=lambda: now, clock=FakeClock().now)
     manager.start()
     return manager

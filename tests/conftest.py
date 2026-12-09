@@ -1,12 +1,14 @@
 """Every test runs against a temporary home; a guard fails any test that opens a real data store."""
 
 import gc
+import inspect
 import os
 import shutil
 import sys
 import sysconfig
 import tempfile
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Protocol
 
@@ -35,6 +37,17 @@ _FONTS = frozenset({".ttf", ".ttc", ".otf", ".fon", ".afm", ".pfb"})
 _FONT_FOLDER = "fonts"
 """macOS keeps fonts in /Network/Library/Fonts."""
 _REFUSED = "store_guard_refused"
+_CLOCKS = ("monotonic", "monotonic_ns", "perf_counter", "perf_counter_ns", "time", "time_ns")
+CLOCK_READS_THAT_BOUND_A_WAIT = {
+    "pyscribe.storage.atomic.sweep_stale_temps": "compares file times with an hour ago",
+    "pyscribe.jobs.table.JobTable.wait_while": "bounds a wait for the job queue",
+    "pyscribe.summary.process_tree.Win32Jobs.end": "bounds the wait for a job's processes",
+    "pyscribe.audio.importer._has_picture": "PyAV reads it inside av.open",
+    "pyscribe.engine.audio_io.probe": "PyAV reads it inside av.open",
+    "pyscribe.engine.audio_io._decoded_chunks": "PyAV reads it inside av.open and demux",
+}
+clock_reads: set[str] = set()
+GUARDED_CLOCKS: set[Callable[[], object]] = set()
 _LONGEST_PARAMETER = 1000
 """Older pytest spells a parameter out in the test's id, which it keeps in an environment
 variable, and Windows caps those at 32767 characters."""
@@ -182,6 +195,35 @@ def _claude_guard(folder: Path) -> Path:
     script.write_bytes(f"#!/bin/sh\necho {message} >&2\nexit 97\n".encode("ascii"))
     script.chmod(0o755)
     return folder
+
+
+def _guarded(real: Callable[[], object]) -> Callable[[], object]:
+    def read_clock() -> object:
+        frame = inspect.currentframe()
+        caller = frame.f_back if frame is not None else None
+        if caller is not None:
+            module = str(caller.f_globals.get("__name__", ""))
+            site = f"{module}.{caller.f_code.co_qualname}"
+            if module.startswith("pyscribe.") and site not in CLOCK_READS_THAT_BOUND_A_WAIT:
+                clock_reads.add(f"{site} ({caller.f_code.co_filename}:{caller.f_lineno})")
+        return real()
+
+    GUARDED_CLOCKS.add(read_clock)
+    return read_clock
+
+
+for _clock in _CLOCKS:
+    setattr(time, _clock, _guarded(getattr(time, _clock)))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_clock_decides() -> Iterator[None]:
+    clock_reads.clear()
+    yield
+    assert not clock_reads, (
+        "PyScribe's code read the real clock in this test: pass it a fake clock (a FakeClock, a "
+        f"fixed time), or list a read that only bounds a wait in conftest.py: {sorted(clock_reads)}"
+    )
 
 
 def pytest_configure(config: pytest.Config) -> None:

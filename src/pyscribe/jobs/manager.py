@@ -4,6 +4,7 @@ import threading
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial
+from time import monotonic
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED, RESTARTED_BY_APP, JobState, JobStatus, transition
@@ -23,12 +24,13 @@ class JobManager:
         *,
         now: Callable[[], datetime],
         restart_message: str = RESTARTED_BY_APP,
+        clock: Callable[[], float] = monotonic,
     ) -> None:
         self._store = store
         self._now = now
         self._recovery = StatusRecovery(store, now, restart_message)
         self._table = JobTable()
-        self._loop = JobLoop(self._table, store, now)
+        self._loop = JobLoop(self._table, store, now, clock)
         self._thread: threading.Thread | None = None
         self.watch = JobWatch(self._table)
 

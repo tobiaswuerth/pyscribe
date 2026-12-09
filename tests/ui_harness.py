@@ -113,7 +113,7 @@ async def page_env(
     backend = FakeBackend(devices=[MIC, SPEAKERS])
     clock = FakeClock()
     recorder = SwitchRecorder(backend, store, clock=clock, wall_clock=lambda: NOW, pump=None)
-    jobs = SwitchJobs(store, now=lambda: NOW)
+    jobs = SwitchJobs(store, now=lambda: NOW, clock=clock.now)
     summarizer = FakeSummarizer()
     folder_lock = SwitchFolderLock(tmp_path / "runs")
 

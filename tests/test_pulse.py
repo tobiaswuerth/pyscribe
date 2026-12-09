@@ -35,9 +35,7 @@ def _backend(
     monkeypatch: pytest.MonkeyPatch, sources: list[FakeSource], clock: FakeClock | None = None
 ) -> AudioBackend:
     libraries = {"soundcard": soundcard_module(sources)}
-    return build_backend(
-        monkeypatch, "pulse", "PulseBackend", libraries, *([clock] if clock else [])
-    )
+    return build_backend(monkeypatch, "pulse", "PulseBackend", libraries, clock or FakeClock())
 
 
 def test_microphones_and_monitors_are_listed_at_the_server_rate(
@@ -142,7 +140,7 @@ def test_a_device_that_never_opens_times_out_and_is_stopped(
     sources = _sources()
     sources[0].gate.clear()
     pulse = load_adapter(monkeypatch, "pulse", {"soundcard": soundcard_module(sources)})
-    backend = pulse.PulseBackend(timeouts=pulse.PulseTimeouts(open_s=0, close_s=0))
+    backend = pulse.PulseBackend(FakeClock(), timeouts=pulse.PulseTimeouts(open_s=0, close_s=0))
     device = backend.list_devices()[0]
 
     try:
@@ -182,7 +180,9 @@ def test_a_sound_server_that_restarts_makes_listing_and_opening_fail_as_os_error
     monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
     server = SoundServer(_sources())
-    backend = build_backend(monkeypatch, "pulse", "PulseBackend", {"soundcard": server.module})
+    backend = build_backend(
+        monkeypatch, "pulse", "PulseBackend", {"soundcard": server.module}, FakeClock()
+    )
     device = backend.list_devices()[0]
     server.error = error
 

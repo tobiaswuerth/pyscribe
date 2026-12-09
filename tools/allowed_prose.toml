@@ -1213,7 +1213,7 @@ outside = [
 
 ["tests/test_core_manager.py"]
 why = [
-    "queued, running, one progress snapshot (the second came within a second), done",
+    "queued, running, the first progress, done",
 ]
 
 ["tests/test_core_worker.py"]
@@ -1537,6 +1537,9 @@ outside = [
 why = [
     "As a tool's background update check would, started in the folder the tool runs in.",
 ]
+
+["tests/test_test_clock.py"]
+why = ["Coverage measures a module named like PyScribe's: each sample runs whole."]
 
 ["tests/test_test_home.py"]
 why = [

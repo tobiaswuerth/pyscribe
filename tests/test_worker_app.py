@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from fake_core import stored_run
+from fakes import FakeClock
 from hang_guards import wait_until
 from starlette.types import Message
 from worker_harness import AUTH, NOW, Worker, echo_worker
@@ -214,7 +215,7 @@ def test_the_worker_deletes_jobs_that_finished_long_ago_when_it_starts(tmp_path:
     root = tmp_path / "worker"
     old = _finished_job_on_disk(root)
     store = RunStore(root)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
 
     create_app(
@@ -232,7 +233,7 @@ def test_the_worker_keeps_recently_finished_jobs_when_it_starts(tmp_path: Path) 
     root = tmp_path / "worker"
     recent = _finished_job_on_disk(root)
     store = RunStore(root)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
 
     create_app(

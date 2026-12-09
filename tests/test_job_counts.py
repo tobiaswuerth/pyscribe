@@ -6,6 +6,7 @@ from typing import override
 
 import pytest
 from fake_core import PlayingRunner, started_manager, stored_run
+from fakes import FakeClock
 from hang_guards import WAIT_S
 
 from pyscribe.domain.jobs import JobState, JobStatus, TranscriptCounts
@@ -104,10 +105,10 @@ def test_a_status_written_before_the_counts_gets_them_from_its_transcript_once(
     _, run_id = _done_before_counts(tmp_path)
     store = _CountingStore(tmp_path)
 
-    JobManager(store, now=lambda: NOW).load_existing()
+    JobManager(store, now=lambda: NOW, clock=FakeClock().now).load_existing()
     status = store.load_status(run_id)
     read_first = store.transcripts_read
-    JobManager(store, now=lambda: NOW).load_existing()
+    JobManager(store, now=lambda: NOW, clock=FakeClock().now).load_existing()
 
     assert status is not None
     assert (status.state, status.counts) == (JobState.DONE, TranscriptCounts(words=10, speakers=2))
@@ -118,7 +119,7 @@ def test_a_status_written_before_the_counts_gets_them_from_its_transcript_once(
 def test_a_run_that_was_never_transcribed_has_no_counts(tmp_path: Path) -> None:
     store, run_id = stored_run(tmp_path, NOW)
     store.save_status(run_id, JobStatus(state=JobState.FAILED, error="No worker", finished_at=NOW))
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     manager.load_existing()
 
@@ -132,7 +133,7 @@ def test_a_transcript_that_cannot_be_read_leaves_the_counts_unknown(
 ) -> None:
     store, run_id = _done_before_counts(tmp_path)
     (store.folders.run_dir(run_id) / TRANSCRIPT_JSON).write_text("{broken", encoding="utf-8")
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     manager.load_existing()
 
