@@ -82,6 +82,8 @@ def test_the_pins_describe_the_real_configuration() -> None:
         (("ruff", "lint", "select"), ["E", "F"]),
         (("pytest", "ini_options", "timeout"), 0),
         (("pytest", "ini_options", "timeout"), 600),
+        (("pytest", "ini_options", "faulthandler_timeout"), 0),
+        (("pytest", "ini_options", "faulthandler_timeout"), 30),
         (("pytest", "ini_options", "addopts"), "-q --deselect tests/test_a.py"),
         (("pytest", "ini_options", "strict"), False),
     ],
