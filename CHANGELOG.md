@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.1 - unreleased
+## 2.3.1 - 2026-12-09
 
 - The README gives the install command for a computer without an NVIDIA GPU: there
   `--torch-backend auto` picks Intel's XPU build of PyTorch on Intel graphics, for which
