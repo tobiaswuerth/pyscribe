@@ -271,9 +271,9 @@ class Tree:
             if self._ended:
                 return
             self._ended = True
-        self._end_all()
-        with suppress(subprocess.TimeoutExpired):
-            self._process.wait(timeout=_REAP_S)
+            self._end_all()
+            with suppress(subprocess.TimeoutExpired):
+                self._process.wait(timeout=_REAP_S)
 
 
 def _feed(stdin: IO[bytes], data: bytes) -> None:
