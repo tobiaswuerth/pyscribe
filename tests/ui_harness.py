@@ -28,8 +28,10 @@ from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress
 from pyscribe.jobs.runners import Runner
+from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
+from pyscribe.ui.control.search import RunSearch
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.view.describe import device_marker
 from pyscribe.ui.view.page import Page
@@ -99,7 +101,12 @@ def echo_play(request: EngineRequest) -> list[EngineEvent]:
     return [*events, Done(transcript)]
 
 
-async def page_env(tmp_path: Path, play: Play, hub: FakeHub | None = None) -> AsyncIterator[Env]:
+async def page_env(
+    tmp_path: Path,
+    play: Play,
+    hub: FakeHub | None = None,
+    search: Callable[[RunStore], RunSearch] = RunSearch,
+) -> AsyncIterator[Env]:
     settings_store = SwitchSettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs"))
     store = SwitchStore(tmp_path / "runs")
@@ -127,6 +134,7 @@ async def page_env(tmp_path: Path, play: Play, hub: FakeHub | None = None) -> As
         hub=(hub or FakeHub()).hub(tmp_path / "models"),
         folder_lock=folder_lock,
         clock=clock.now,
+        search=search,
     )
     controller = AppController(services, settings_store.load())
     controller.devices.refresh()
@@ -234,14 +242,6 @@ def shows(user: User, target: str | None = None, *, marker: str | None = None) -
     return True
 
 
-def is_enabled(user: User, marker: str) -> bool:
-    return bool(element_of(user, marker, ui.button).enabled)
-
-
-def long_transcript() -> Transcript:
-    long = Utterance(start=0, end=1, speaker="Speaker 1", text=" ".join(["wort"] * 1200))
-    short = Utterance(start=1, end=2, speaker="Speaker 2", text="delta epsilon")
-    return Transcript(utterances=(long, short), model="m", language="de")
 def has_marker(user: User, marker: str) -> bool:
     return shows(user, marker=marker)
 
@@ -254,6 +254,14 @@ async def hides(user: User, target: str | None = None, *, marker: str | None = N
     await poll(lambda: not shows(user, target, marker=marker), what=f"{target or marker} shown")
 
 
+def is_enabled(user: User, marker: str) -> bool:
+    return bool(element_of(user, marker, ui.button).enabled)
+
+
+def long_transcript() -> Transcript:
+    long = Utterance(start=0, end=1, speaker="Speaker 1", text=" ".join(["wort"] * 1200))
+    short = Utterance(start=1, end=2, speaker="Speaker 2", text="delta epsilon")
+    return Transcript(utterances=(long, short), model="m", language="de")
 
 
 def done_status(model: str = "german-turbo") -> JobStatus:

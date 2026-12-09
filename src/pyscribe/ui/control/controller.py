@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+from typing import Final
 
 from pyscribe.domain.devices import RecorderState
 from pyscribe.storage.settings import Settings
@@ -7,7 +8,6 @@ from pyscribe.ui.control.devices import Devices
 from pyscribe.ui.control.notes import NoteFiles
 from pyscribe.ui.control.recording import Recording
 from pyscribe.ui.control.runs import RunReader
-from pyscribe.ui.control.search import RunSearch
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.control.state import SaveFolder, SettingsKeeper, WorkGuard
 from pyscribe.ui.control.summaries import Summaries
@@ -16,20 +16,24 @@ from pyscribe.ui.control.transcription import SpeakerSetup, TranscriptionChoices
 
 class AppController:
     def __init__(self, services: Services, settings: Settings) -> None:
-        self._s = services
-        self._settings = SettingsKeeper(services.settings_store, settings)
-        self.guard = WorkGuard(services)
-        self.folder = SaveFolder(services, self._settings, self.guard)
-        self.devices = Devices(services, self._settings)
-        self.transcription = TranscriptionChoices(self._settings)
-        self.speakers = SpeakerSetup(services.hub, self._settings)
-        self.runs = RunReader(services)
-        self.search = RunSearch(services.store)
-        self.actions = RunActions(services, self.runs, self.guard, self._settings, self.speakers)
-        self.several = SeveralRuns(services, self.runs, self.guard, self.actions)
-        self.recording = Recording(services.recorder, self.devices, self.guard, self.actions.queued)
-        self.summaries = Summaries(services, self.runs, self.guard, self._settings)
-        self.notes = NoteFiles(services, self.runs, self._settings)
+        self._s: Final = services
+        self._settings: Final = SettingsKeeper(services.settings_store, settings)
+        self.guard: Final = WorkGuard(services)
+        self.folder: Final = SaveFolder(services, self._settings, self.guard)
+        self.devices: Final = Devices(services, self._settings)
+        self.transcription: Final = TranscriptionChoices(self._settings)
+        self.speakers: Final = SpeakerSetup(services.hub, self._settings)
+        self.runs: Final = RunReader(services)
+        self.search: Final = services.search(services.store)
+        self.actions: Final = RunActions(
+            services, self.runs, self.guard, self._settings, self.speakers
+        )
+        self.several: Final = SeveralRuns(services, self.runs, self.guard, self.actions)
+        self.recording: Final = Recording(
+            services.recorder, self.devices, self.guard, self.actions.queued
+        )
+        self.summaries: Final = Summaries(services, self.runs, self.guard, self._settings)
+        self.notes: Final = NoteFiles(services, self.runs, self._settings)
 
     @property
     def settings(self) -> Settings:

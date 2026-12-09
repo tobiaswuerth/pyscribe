@@ -123,15 +123,20 @@ class _HeldSearch(RunSearch):
         return [Hit(query, 0, 0, None)]
 
 
-async def test_a_search_answered_late_leaves_the_newer_ones_hits(env: Env) -> None:
-    held = _HeldSearch(env.store)
-    env.controller.search = held
-    listing, state = env.page.listing, env.page.w.state
+async def test_a_search_answered_late_leaves_the_newer_ones_hits(tmp_path: Path) -> None:
+    searches: list[_HeldSearch] = []
 
-    older = asyncio.create_task(listing.search("older"))
-    await until(lambda: held.asked == ["older"])
-    await listing.search("newer")
-    held.release.set()
-    await older
+    def held_search(store: RunStore) -> RunSearch:
+        searches.append(_HeldSearch(store))
+        return searches[-1]
 
-    assert state.hits == [Hit("newer", 0, 0, None)]
+    async for env in page_env(tmp_path, echo_play, search=held_search):
+        listing, state = env.page.listing, env.page.w.state
+
+        older = asyncio.create_task(listing.search("older"))
+        await until(lambda: [search.asked for search in searches] == [["older"]])
+        await listing.search("newer")
+        searches[0].release.set()
+        await older
+
+        assert state.hits == [Hit("newer", 0, 0, None)]

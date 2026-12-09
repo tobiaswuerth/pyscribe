@@ -15,6 +15,7 @@ from pyscribe.storage.instance import FolderLock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import SettingsStore
 from pyscribe.summary.prompt import Notes
+from pyscribe.ui.control.search import RunSearch
 
 
 class Summarizer(Protocol):
@@ -36,3 +37,4 @@ class Services:
     local_runner: Callable[[], Runner] = LocalRunner
     hub: HuggingFace = field(default_factory=HuggingFace)
     clock: Callable[[], float] = time.monotonic
+    search: Callable[[RunStore], RunSearch] = RunSearch
