@@ -47,6 +47,8 @@ CLOCK_READS_THAT_BOUND_A_WAIT = {
     "pyscribe.engine.audio_io._decoded_chunks": "PyAV reads it inside av.open and demux",
 }
 clock_reads: set[str] = set()
+_REAL_DEVICES = Path(__file__).parent / "devices"
+"""Real audio devices deliver their blocks by the real clock."""
 GUARDED_CLOCKS: set[Callable[[], object]] = set()
 _LONGEST_PARAMETER = 1000
 """Older pytest spells a parameter out in the test's id, which it keeps in an environment
@@ -217,9 +219,11 @@ for _clock in _CLOCKS:
 
 
 @pytest.fixture(autouse=True)
-def _no_real_clock_decides() -> Iterator[None]:
+def _no_real_clock_decides(request: pytest.FixtureRequest) -> Iterator[None]:
     clock_reads.clear()
     yield
+    if request.path.parent == _REAL_DEVICES:
+        return
     assert not clock_reads, (
         "PyScribe's code read the real clock in this test: pass it a fake clock (a FakeClock, a "
         f"fixed time), or list a read that only bounds a wait in conftest.py: {sorted(clock_reads)}"

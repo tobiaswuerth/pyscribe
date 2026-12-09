@@ -100,3 +100,23 @@ def test_a_test_in_which_pyscribe_s_code_reads_the_real_clock_fails(
 
     result.assert_outcomes(passed=1, errors=1)
     result.stdout.fnmatch_lines(["*PyScribe's code read the real clock*pyscribe.late.late*"])
+
+
+def test_a_test_of_real_audio_devices_may_read_the_real_clock(pytester: pytest.Pytester) -> None:
+    pytester.makeconftest(CONFTEST)
+    devices = pytester.mkdir("devices")
+    (devices / "test_device.py").write_text(
+        "import importlib.util\n\n\n"
+        "def test_records_in_real_time(tmp_path):\n"
+        "    source = tmp_path / 'live.py'\n"
+        "    source.write_text('import time\\ndef live():\\n    return time.monotonic()\\n')\n"
+        "    spec = importlib.util.spec_from_file_location('pyscribe.live', source)\n"
+        "    module = importlib.util.module_from_spec(spec)\n"
+        "    spec.loader.exec_module(module)\n"
+        "    module.live()\n",
+        encoding="utf-8",
+    )
+
+    result = pytester.runpytest_subprocess("devices", timeout=WAIT_S)
+
+    result.assert_outcomes(passed=1)

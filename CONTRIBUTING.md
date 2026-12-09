@@ -58,7 +58,7 @@ tiny models by `uv run nox -s models` (it downloads about 0.8 GB) and the weekly
   give up on a wait that should have ended long before. The gate refuses a sleep, a clock read or
   a short real timeout anywhere else in the tests, and a test fails if PyScribe's own code reads
   the real clock in it: pass that code a `FakeClock`. `tests/conftest.py` lists the reads that
-  only bound a wait.
+  only bound a wait; the tests of real audio devices (`tests/devices`) are left out.
 - Add a line to the top `CHANGELOG.md` section for anything a user would notice.
 
 Open a pull request against `main` with the checklist from the template.

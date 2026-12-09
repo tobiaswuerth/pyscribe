@@ -18,8 +18,9 @@
   up on a wait that should have ended long before (20 s). The gate refuses a sleep, a clock read,
   a real timeout shorter than that, NiceGUI's own clocked waits (`should_see`) and an inner pytest
   run without a time limit anywhere else in the tests, and a test fails if PyScribe's own code
-  reads the real clock in it, unless the read only bounds a wait. The job queue, the app's
-  services and the remote client take their clock from outside for this.
+  reads the real clock in it, unless the read only bounds a wait or the test records real audio
+  devices. The job queue, the app's services and the remote client take their clock from outside
+  for this.
 - A wait that gives up names what it waited for and shows what every thread was doing.
 - The tests pass fakes through PyScribe's interfaces; a check refuses monkeypatching PyScribe's
   own code, and the controller's parts cannot be swapped after it is built.
