@@ -7,6 +7,7 @@ import pytest
 import webview
 from nicegui import app, ui
 from nicegui.testing.user_simulation import user_simulation
+from ui_harness import hides, sees
 
 from pyscribe.ui.dialogs import TypedPathDialogs, typed_path
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
@@ -32,13 +33,13 @@ async def test_the_typed_path_is_returned(ask: str) -> None:
     async with user_simulation(page) as user:
         await user.open("/")
         user.find(marker=ask).click()
-        await user.should_see(marker="path-input")
+        await sees(user, marker="path-input")
         [field] = user.find(marker="path-input").elements
         assert isinstance(field, ui.input)
         assert field.value == (str(START) if ask == "folder" else "")
         field.value = "typed path"
         user.find(marker="path-ok").click()
-        await user.should_not_see(marker="path-input")
+        await hides(user, marker="path-input")
 
     assert answers == [Path("typed path")]
 
@@ -64,7 +65,7 @@ async def test_the_dialog_names_what_is_asked_for_and_is_ready_for_typing(
         await user.open("/")
         user.find(marker=ask).click()
 
-        await user.should_see(title)
+        await sees(user, title)
         [field] = user.find(marker="path-input").elements
         assert "autofocus" in field.props
         [ok] = user.find(marker="path-ok").elements
@@ -86,12 +87,12 @@ async def test_a_blank_path_counts_as_no_answer(typed: str) -> None:
     async with user_simulation(page) as user:
         await user.open("/")
         user.find(marker="audio").click()
-        await user.should_see(marker="path-input")
+        await sees(user, marker="path-input")
         [field] = user.find(marker="path-input").elements
         assert isinstance(field, ui.input)
         field.value = typed
         user.find(marker="path-ok").click()
-        await user.should_not_see(marker="path-input")
+        await hides(user, marker="path-input")
 
     assert answers == [None]
 
@@ -108,9 +109,9 @@ async def test_cancelling_the_dialog_gives_no_path() -> None:
     async with user_simulation(page) as user:
         await user.open("/")
         user.find(marker="folder").click()
-        await user.should_see(marker="path-input")
+        await sees(user, marker="path-input")
         user.find("Cancel").click()
-        await user.should_not_see(marker="path-input")
+        await hides(user, marker="path-input")
 
     assert answers == [None]
 
@@ -226,10 +227,10 @@ async def test_a_quoted_path_typed_into_the_dialog_is_cleaned() -> None:
     async with user_simulation(page) as user:
         await user.open("/")
         user.find(marker="audio").click()
-        await user.should_see(marker="path-input")
+        await sees(user, marker="path-input")
         user.find(marker="path-input").type('"~/Meeting notes.flac"')
         user.find(marker="path-ok").click()
-        await user.should_not_see(marker="path-input")
+        await hides(user, marker="path-input")
 
     assert answers == [Path.home() / "Meeting notes.flac"]
 
@@ -246,9 +247,9 @@ async def test_enter_in_the_path_field_submits_it() -> None:
     async with user_simulation(page) as user:
         await user.open("/")
         user.find(marker="folder").click()
-        await user.should_see(marker="path-input")
+        await sees(user, marker="path-input")
         user.find(marker="path-input").clear().type("elsewhere").trigger("keydown.enter")
-        await user.should_not_see(marker="path-input")
+        await hides(user, marker="path-input")
 
     assert answers == [Path("elsewhere")]
 
@@ -273,7 +274,7 @@ async def test_the_dialog_and_the_typed_path_survive_a_refresh_of_the_area_it_wa
     async with user_simulation(page) as user:
         await user.open("/")
         user.find(marker="audio").click()
-        await user.should_see(marker="path-input")
+        await sees(user, marker="path-input")
         [field] = user.find(marker="path-input").elements
         assert isinstance(field, ui.input)
         field.value = "typed path"
@@ -286,7 +287,7 @@ async def test_the_dialog_and_the_typed_path_survive_a_refresh_of_the_area_it_wa
         assert same is field
         assert field.value == "typed path"
         user.find(marker="path-ok").click()
-        await user.should_not_see(marker="path-input")
+        await hides(user, marker="path-input")
 
     assert answers == [Path("typed path")]
 

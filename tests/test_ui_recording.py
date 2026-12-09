@@ -12,8 +12,10 @@ from ui_harness import (
     SPEAKERS,
     Env,
     echo_play,
+    hides,
     is_enabled,
     page_env,
+    sees,
     settle,
     start_recording,
     until,
@@ -43,7 +45,7 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
 
     user.find(marker="start").click()
     await settle()
-    await user.should_see("REC")
+    await sees(user, "REC")
     run_id = env.controller.recording.status().run_id
     assert run_id is not None
     env.clock.advance(3.0)
@@ -54,11 +56,11 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
     await until(
         lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
     )
-    await user.should_see("Transcribed")
+    await sees(user, "Transcribed")
     info = env.store.load_info(run_id)
     assert [t.label for t in info.tracks] == ["Mic", "System"]
 
-    await user.should_see(marker=f"copy:{run_id}")
+    await sees(user, marker=f"copy:{run_id}")
     user.find(marker=f"copy:{run_id}").click()
     await settle()
     assert len(env.clipboard.texts) == 1
@@ -70,18 +72,18 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
 async def test_pause_and_resume(env: Env) -> None:
     user = env.user
     await start_recording(env)
-    await user.should_see("REC")
+    await sees(user, "REC")
 
     user.find(marker="pause").click()
     await settle()
-    await user.should_see("PAUSED")
-    await user.should_see("Resume")
+    await sees(user, "PAUSED")
+    await sees(user, "Resume")
     user.find(marker="pause").click()
     await settle()
-    await user.should_see("Pause")
+    await sees(user, "Pause")
     user.find(marker="stop").click()
     await settle()
-    await user.should_not_see("PAUSED")
+    await hides(user, "PAUSED")
 
 
 async def test_the_entry_of_a_paused_recording_says_paused(env: Env) -> None:
@@ -115,11 +117,11 @@ async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
     env.recorder.pump()
 
     await until(lambda: user.notify.contains("cannot write the audio files"))
-    await user.should_see("STOPPED")
+    await sees(user, "STOPPED")
     run_id = session.run_id
     user.find(marker="stop").click()
     await settle()
-    await user.should_not_see("STOPPED")
+    await hides(user, "STOPPED")
     assert env.store.load_info(run_id).state is RecordingState.INTERRUPTED
 
 
@@ -129,8 +131,8 @@ async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
     env.clock.advance(5.0)
     await settle()
 
-    await user.should_see("REC")
-    await user.should_not_see("0:00 · Mic")
+    await sees(user, "REC")
+    await hides(user, "0:00 · Mic")
     user.find(marker="stop").click()
     await settle()
 

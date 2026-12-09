@@ -12,7 +12,9 @@ from ui_harness import (
     echo_play,
     element_of,
     has_marker,
+    hides,
     page_env,
+    sees,
     settle,
     start_recording,
     until,
@@ -32,12 +34,12 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 
 async def test_shows_inputs_and_outputs(env: Env) -> None:
-    await env.user.should_see("Microphones")
-    await env.user.should_see("Speakers (system audio)")
-    await env.user.should_see("Mic A")
-    await env.user.should_see("Speakers B")
-    await env.user.should_see("Nothing recorded yet")
-    await env.user.should_see("Ready to record")
+    await sees(env.user, "Microphones")
+    await sees(env.user, "Speakers (system audio)")
+    await sees(env.user, "Mic A")
+    await sees(env.user, "Speakers B")
+    await sees(env.user, "Nothing recorded yet")
+    await sees(env.user, "Ready to record")
 
 
 async def test_level_meters_move_without_recording(env: Env) -> None:
@@ -58,7 +60,7 @@ async def test_level_meters_move_without_recording(env: Env) -> None:
 async def test_device_can_be_added_while_recording(env: Env) -> None:
     user = env.user
     await start_recording(env)
-    await user.should_see("REC")
+    await sees(user, "REC")
 
     user.find(marker=device_marker(SPEAKERS.id)).click()
     await settle()
@@ -76,7 +78,7 @@ async def test_device_failure_is_reported(env: Env) -> None:
     env.user.find(marker="start").click()
     await settle()
 
-    await env.user.should_see("busy")
+    await sees(env.user, "busy")
     assert env.controller.recording.status().run_id is None
 
 
@@ -93,7 +95,7 @@ async def test_device_that_fails_to_open_mid_recording_is_not_shown_as_recording
     user.find(marker=device_marker(MIC.id)).click()
     await settle()
 
-    await user.should_see("busy")
+    await sees(user, "busy")
     assert env.controller.recording.status().devices == {SPEAKERS.id}
     assert MIC.id not in env.controller.devices.selected
     user.find(marker="stop").click()
@@ -103,14 +105,14 @@ async def test_device_that_fails_to_open_mid_recording_is_not_shown_as_recording
 async def test_disconnected_device_is_flagged(env: Env) -> None:
     user = env.user
     await start_recording(env)
-    await user.should_see("REC")
+    await sees(user, "REC")
 
     env.backend.streams[MIC.id].active = False  # the recorder's stream died: headset unplugged
 
     # Only the page's periodic tick notices this, so wait for it rather than for a click's refresh.
     await until(lambda: user.notify.contains("Mic A disconnected"))
     await settle()
-    await user.should_see("DISCONNECTED")
+    await sees(user, "DISCONNECTED")
 
     env.clock.advance(RECONNECT_EVERY_S)
     env.recorder.pump()
@@ -118,7 +120,7 @@ async def test_disconnected_device_is_flagged(env: Env) -> None:
     env.recorder.pump()
     await until(lambda: user.notify.contains("Mic A is back"))
     await settle()
-    await user.should_not_see("DISCONNECTED")
+    await hides(user, "DISCONNECTED")
     user.find(marker="stop").click()
     await settle()
 
@@ -129,8 +131,8 @@ async def test_missing_devices_are_said_to_be_missing(env: Env) -> None:
     env.user.find(marker="refresh-devices").click()
     await settle()
 
-    await env.user.should_see("No devices found.")
-    await env.user.should_not_see("Mic A")
+    await sees(env.user, "No devices found.")
+    await hides(env.user, "Mic A")
 
 
 async def test_a_device_that_cannot_be_metered_shows_why(env: Env) -> None:
@@ -139,7 +141,7 @@ async def test_a_device_that_cannot_be_metered_shows_why(env: Env) -> None:
     env.user.find(marker="refresh-devices").click()
     await settle()
 
-    await env.user.should_see("No level: Device Mic A is busy")
+    await sees(env.user, "No level: Device Mic A is busy")
 
 
 async def test_new_devices_wait_for_the_end_of_a_recording(env: Env) -> None:
@@ -202,7 +204,7 @@ async def test_a_device_problem_goes_when_the_devices_can_be_listed_again(env: E
     env.user.find(marker="refresh-devices").click()
 
     await until(lambda: not has_marker(env.user, "device-error"))
-    await env.user.should_see("Mic A")
+    await sees(env.user, "Mic A")
 
 
 async def test_the_last_recording_device_cannot_be_unticked(env: Env) -> None:
@@ -211,7 +213,7 @@ async def test_the_last_recording_device_cannot_be_unticked(env: Env) -> None:
 
     user.find(marker=device_marker(MIC.id)).click()
     await settle()
-    await user.should_see("Stop recording 'Mic A'?")
+    await sees(user, "Stop recording 'Mic A'?")
     user.find(marker="confirm").click()
     await settle()
 
@@ -264,7 +266,7 @@ async def test_the_devices_list_keeps_a_device_the_recording_still_holds(env: En
     env.user.find(marker="refresh-devices").click()
     await settle()
 
-    await env.user.should_see(marker=device_marker(MIC.id))
+    await sees(env.user, marker=device_marker(MIC.id))
     env.user.find(marker="stop").click()
     await settle()
 
@@ -279,7 +281,7 @@ async def test_a_mis_click_on_a_live_device_asks_before_it_leaves_the_recording(
 
     env.user.find(marker=device_marker(SPEAKERS.id)).click()
     await settle()
-    await env.user.should_see("Stop recording 'Speakers B'?")
+    await sees(env.user, "Stop recording 'Speakers B'?")
     assert env.controller.recording.status().devices == {MIC.id, SPEAKERS.id}
     assert button_of(env, "confirm").text == "Remove"
     env.user.find(marker="confirm").click()
@@ -298,7 +300,7 @@ async def test_a_selected_device_that_is_unplugged_is_named(env: Env) -> None:
     env.user.find(marker="refresh-devices").click()
     await settle()
 
-    await env.user.should_see("Selected but not connected: Mic A")
+    await sees(env.user, "Selected but not connected: Mic A")
     assert not button_of(env, "start").enabled
 
 
@@ -314,13 +316,13 @@ async def _unplug_selected(env: Env, *devices: AudioDevice) -> None:
 
 async def test_a_selected_device_that_comes_back_shows_up_without_a_refresh(env: Env) -> None:
     await _unplug_selected(env, MIC)
-    await env.user.should_see("Selected but not connected: Mic A")
+    await sees(env.user, "Selected but not connected: Mic A")
 
     env.backend.devices.insert(0, MIC)  # plugged in again, or a KVM switch turned back
     env.clock.advance(LOOK_FIRST_S)
     await until(lambda: MIC in env.controller.devices.listed)
 
-    await env.user.should_not_see("Selected but not connected")
+    await hides(env.user, "Selected but not connected")
     env.user.find(marker=device_marker(MIC.id))
     assert button_of(env, "start").enabled
 
@@ -332,10 +334,10 @@ async def test_the_missing_devices_hint_can_be_hidden_until_another_goes_missing
 
     env.user.find(marker="hide-missing-devices").click()
     await settle()
-    await env.user.should_not_see("Selected but not connected")
+    await hides(env.user, "Selected but not connected")
 
     await _unplug_selected(env, SPEAKERS)
-    await env.user.should_see("Selected but not connected: Mic A, Speakers B")
+    await sees(env.user, "Selected but not connected: Mic A, Speakers B")
 
 
 async def test_no_devices_found_says_what_to_check(env: Env) -> None:
@@ -344,4 +346,4 @@ async def test_no_devices_found_says_what_to_check(env: Env) -> None:
     env.user.find(marker="refresh-devices").click()
     await settle()
 
-    await env.user.should_see("Microphone and System Audio Recording")
+    await sees(env.user, "Microphone and System Audio Recording")

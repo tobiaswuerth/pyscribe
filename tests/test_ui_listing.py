@@ -18,8 +18,10 @@ from ui_harness import (
     echo_play,
     element_of,
     has_marker,
+    hides,
     is_listed,
     page_env,
+    sees,
     settle,
 )
 
@@ -54,8 +56,8 @@ async def test_an_unreadable_entry_is_listed_with_its_problem(env: Env) -> None:
     user.find(marker=f"run:{run_id}").click()
     await settle()
 
-    await user.should_see(f"{INFO_FILE} in")
-    await user.should_see("cannot be read")
+    await sees(user, f"{INFO_FILE} in")
+    await sees(user, "cannot be read")
     labels = [e for e in user.find(run_id).elements if type(e) is ui.label and e.text == run_id]
     assert len(labels) == 3
 
@@ -67,7 +69,7 @@ async def test_a_folder_that_cannot_be_listed_is_explained(env: Env) -> None:
     await settle()
 
     assert env.user.notify.contains("folder unreadable")
-    await env.user.should_not_see("Nothing recorded yet")
+    await hides(env.user, "Nothing recorded yet")
 
 
 async def test_selecting_a_recording_reads_the_folder_once(env: Env) -> None:
@@ -179,7 +181,7 @@ async def test_a_folder_that_cannot_be_listed_says_so_in_the_list(env: Env) -> N
     env.user.find(marker="refresh-runs").click()
     await settle()
 
-    await env.user.should_see("The recordings could not be listed. Check the folder")
+    await sees(env.user, "The recordings could not be listed. Check the folder")
 
 
 async def test_the_folder_is_shown_with_its_slashes_in_place(env: Env) -> None:

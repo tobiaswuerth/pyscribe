@@ -8,16 +8,7 @@ import pytest
 from hang_guards import WAIT_S
 from nicegui import ui
 from ui_bulk_checks import SUMMARY
-from ui_harness import (
-    Env,
-    add_run,
-    echo_play,
-    has_marker,
-    is_listed,
-    page_env,
-    settle,
-    until,
-)
+from ui_harness import Env, add_run, echo_play, has_marker, is_listed, page_env, sees, settle, until
 
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.search import Hit
@@ -62,7 +53,7 @@ async def test_a_word_of_a_transcript_finds_its_recording_and_shows_where(env: E
     await until(lambda: not is_listed(env.user, other.id))
 
     assert is_listed(env.user, spoken.id)
-    await env.user.should_see(marker=f"snippet:{spoken.id}")
+    await sees(env.user, marker=f"snippet:{spoken.id}")
     marked = [
         str(label.text)
         for label in env.user.find(marker=f"snippet-mark:{spoken.id}").elements
@@ -110,7 +101,7 @@ async def test_clearing_the_search_lists_every_recording_newest_first(env: Env) 
     first, second = add_run(env, 1), add_run(env, 2)
     await _reload(env)
     await _search(env, "zzz")
-    await env.user.should_see("No recording matches.")
+    await sees(env.user, "No recording matches.")
 
     env.user.find(marker="search").clear()
     await settle()

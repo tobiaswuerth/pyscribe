@@ -206,7 +206,7 @@ async def transcribed_recording(env: Env) -> str:
     await until(
         lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
     )
-    await user.should_see("Transcribed")
+    await sees(user, "Transcribed")
     return run_id
 
 
@@ -224,9 +224,11 @@ def element_of[T: ui.element](user: User, marker: str, kind: type[T]) -> T:
     return element
 
 
-def has_marker(user: User, marker: str) -> bool:
+def shows(user: User, target: str | None = None, *, marker: str | None = None) -> bool:
+    if target is not None and user.notify.contains(target):
+        return True
     try:
-        user.find(marker=marker)
+        _ = user.find(target) if target is not None else user.find(marker=marker)
     except AssertionError:
         return False
     return True
@@ -240,6 +242,18 @@ def long_transcript() -> Transcript:
     long = Utterance(start=0, end=1, speaker="Speaker 1", text=" ".join(["wort"] * 1200))
     short = Utterance(start=1, end=2, speaker="Speaker 2", text="delta epsilon")
     return Transcript(utterances=(long, short), model="m", language="de")
+def has_marker(user: User, marker: str) -> bool:
+    return shows(user, marker=marker)
+
+
+async def sees(user: User, target: str | None = None, *, marker: str | None = None) -> None:
+    await poll(lambda: shows(user, target, marker=marker), what=f"{target or marker} not shown")
+
+
+async def hides(user: User, target: str | None = None, *, marker: str | None = None) -> None:
+    await poll(lambda: not shows(user, target, marker=marker), what=f"{target or marker} shown")
+
+
 
 
 def done_status(model: str = "german-turbo") -> JobStatus:

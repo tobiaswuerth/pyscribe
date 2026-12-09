@@ -15,6 +15,7 @@ from ui_harness import (
     has_marker,
     long_transcript,
     page_env,
+    sees,
     settle,
     start_recording,
     until,
@@ -127,7 +128,7 @@ async def test_deleting_the_audio_of_several_asks_first(env: Env) -> None:
     assert button(env, "bulk-delete-audio").text == "Delete audio (2)"
 
     await press(env, "bulk-delete-audio")
-    await env.user.should_see("Delete the audio files of 2 recordings?")
+    await sees(env.user, "Delete the audio files of 2 recordings?")
     await confirm(env)
 
     assert env.store.load_info(first).audio_deleted
@@ -141,7 +142,7 @@ async def test_deleting_several_asks_first(env: Env) -> None:
     await select_all(env, [first, second])
 
     await press(env, "bulk-delete")
-    await env.user.should_see("Delete 2 recordings with their audio and transcripts?")
+    await sees(env.user, "Delete 2 recordings with their audio and transcripts?")
     await confirm(env)
 
     assert not env.store.folders.run_dir(first).exists()

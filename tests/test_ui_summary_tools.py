@@ -5,7 +5,7 @@ import pytest
 from nicegui import ui
 from ui_bulk_checks import select_all, transcribed
 from ui_checks import hint, open_settings
-from ui_harness import Env, echo_play, element_of, has_marker, page_env, settle
+from ui_harness import Env, echo_play, element_of, has_marker, page_env, sees, settle
 
 from pyscribe.domain.summaries import SummaryChoice, SummaryTool
 
@@ -33,7 +33,7 @@ async def test_claude_code_is_chosen_with_its_model_and_says_so(env: Env) -> Non
     assert element_of(env.user, "summary-tool", ui.select).value == "claude"
     assert has_marker(env.user, "summary-model")
     assert not has_marker(env.user, "summary-tool-model")
-    await env.user.should_see("every tool off")
+    await sees(env.user, "every tool off")
 
 
 async def test_another_tool_and_its_model_are_chosen_and_kept(env: Env) -> None:
@@ -45,7 +45,7 @@ async def test_another_tool_and_its_model_are_chosen_and_kept(env: Env) -> None:
 
     assert env.controller.summaries.choice == SummaryChoice(tool="pi", model="anthropic/sonnet")
     assert env.settings_store.load().summary_tool == "pi"
-    await env.user.should_see("every tool, extension, skill and context file off")
+    await sees(env.user, "every tool, extension, skill and context file off")
 
 
 async def test_codex_is_flagged_as_running_in_its_read_only_sandbox(env: Env) -> None:
@@ -53,7 +53,7 @@ async def test_codex_is_flagged_as_running_in_its_read_only_sandbox(env: Env) ->
 
     await _choose_tool(env, "codex")
 
-    await env.user.should_see("read-only sandbox")
+    await sees(env.user, "read-only sandbox")
 
 
 async def test_a_model_name_with_other_characters_is_refused_and_not_kept(env: Env) -> None:
@@ -71,8 +71,8 @@ async def test_the_users_own_command_is_entered_with_its_warning(env: Env) -> No
     await open_settings(env)
 
     await _choose_tool(env, "custom")
-    await env.user.should_see("standard input")
-    await env.user.should_see("cannot use tools")
+    await sees(env.user, "standard input")
+    await sees(env.user, "cannot use tools")
     await _enter(env, "summary-command", "my-summarizer --fast")
 
     assert env.controller.summaries.choice == SummaryChoice(

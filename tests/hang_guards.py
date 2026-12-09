@@ -65,11 +65,12 @@ async def poll(
     between: Callable[[], Awaitable[None]] | None = None,
     *,
     clock: Clock = time.monotonic,
+    what: str = "condition not met",
 ) -> None:
     deadline = clock() + WAIT_S
     while not predicate():
         if clock() >= deadline:
-            _give_up("condition not met")
+            _give_up(what)
         await asyncio.sleep(PAGE_POLL_S)
         if between is not None:
             await between()

@@ -10,8 +10,10 @@ from ui_harness import (
     done_status,
     echo_play,
     has_marker,
+    hides,
     long_transcript,
     page_env,
+    sees,
     select_run,
     settle,
     start_recording,
@@ -33,22 +35,22 @@ async def test_audio_and_then_the_whole_entry_can_be_deleted(env: Env) -> None:
 
     user.find(marker=f"delete-audio:{run_id}").click()
     await settle()
-    await user.should_see("cannot be transcribed again")
+    await sees(user, "cannot be transcribed again")
     user.find(marker="confirm").click()
     await settle()
 
     assert env.store.load_info(run_id).audio_deleted
-    await user.should_see("audio deleted")
-    await user.should_not_see(marker=f"transcribe:{run_id}")
+    await sees(user, "audio deleted")
+    await hides(user, marker=f"transcribe:{run_id}")
 
     user.find(marker=f"delete:{run_id}").click()
     await settle()
-    await user.should_see("with its audio and transcript")
+    await sees(user, "with its audio and transcript")
     user.find(marker="confirm").click()
     await settle()
 
     assert not env.store.folders.run_dir(run_id).exists()
-    await user.should_not_see(marker=f"run:{run_id}")
+    await hides(user, marker=f"run:{run_id}")
 
 
 async def test_confirming_with_nothing_pending_deletes_nothing(env: Env) -> None:
@@ -87,13 +89,13 @@ async def test_an_unreadable_recording_can_be_deleted(env: Env) -> None:
 
     user.find(marker=f"delete:{run_id}").click()
     await settle()
-    await user.should_see("with its audio and transcript")
+    await sees(user, "with its audio and transcript")
     assert not has_marker(user, f"transcribe:{run_id}")
     user.find(marker="confirm").click()
     await settle()
 
     assert not path.exists()
-    await user.should_not_see(marker=f"run:{run_id}")
+    await hides(user, marker=f"run:{run_id}")
 
 
 async def test_a_recording_that_cannot_be_stopped_is_reported_and_keeps_running(
@@ -124,11 +126,11 @@ async def test_deleting_the_shown_recording_shows_the_next_older_one(env: Env) -
 
     env.user.find(marker=f"delete:{middle}").click()
     await settle()
-    await env.user.should_see("This cannot be undone")
+    await sees(env.user, "This cannot be undone")
     env.user.find(marker="confirm").click()
     await settle()
 
-    await env.user.should_see(marker=f"title:{oldest}")
+    await sees(env.user, marker=f"title:{oldest}")
     assert env.page.w.state.selected == oldest
 
 
@@ -141,8 +143,8 @@ async def test_deleting_the_oldest_shown_recording_shows_the_newer_one(env: Env)
 
     env.user.find(marker=f"delete:{oldest}").click()
     await settle()
-    await env.user.should_see("This cannot be undone")
+    await sees(env.user, "This cannot be undone")
     env.user.find(marker="confirm").click()
     await settle()
 
-    await env.user.should_see(marker=f"title:{newest}")
+    await sees(env.user, marker=f"title:{newest}")

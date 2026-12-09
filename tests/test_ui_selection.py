@@ -12,10 +12,12 @@ from ui_harness import (
     echo_play,
     element_of,
     has_marker,
+    hides,
     is_listed,
     label_texts,
     long_transcript,
     page_env,
+    sees,
     select_run,
     settle,
     start_recording,
@@ -43,7 +45,7 @@ async def test_search_narrows_the_list(env: Env) -> None:
     user.find(marker="search").type("budget")
     await until(lambda: is_listed(user, first) is False)
 
-    await user.should_see(marker=f"run:{second}")
+    await sees(user, marker=f"run:{second}")
 
 
 async def test_a_search_without_a_hit_says_so(env: Env) -> None:
@@ -53,7 +55,7 @@ async def test_a_search_without_a_hit_says_so(env: Env) -> None:
 
     env.user.find(marker="search").type("zzz")
 
-    await env.user.should_see("No recording matches.")
+    await sees(env.user, "No recording matches.")
 
 
 NO_MATCH = "No recording matches."
@@ -65,10 +67,10 @@ async def test_on_open_the_newest_recording_is_selected_and_highlighted(env: Env
 
     await user.open("/")
 
-    await user.should_see(marker=f"title:{newest}")
+    await sees(user, marker=f"title:{newest}")
     assert not has_marker(user, f"title:{middle}")
     assert not has_marker(user, f"title:{oldest}")
-    await user.should_not_see("Ready to record")
+    await hides(user, "Ready to record")
     assert "selected" in element_of(user, f"run:{newest}", ui.element).classes
     assert "selected" not in element_of(user, f"run:{middle}", ui.element).classes
     assert "selected" not in element_of(user, f"run:{oldest}", ui.element).classes
