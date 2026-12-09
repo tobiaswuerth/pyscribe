@@ -8,6 +8,9 @@
 - Ending a summary on Windows could wait up to 10 s for an unrelated program that had been given
   the process id of one of the summarizer's ended processes; it waits only for the summarizer's
   own processes now.
+- The transcription engine's process reports to PyScribe through a pipe instead of a queue. On
+  Linux and macOS, Python's garbage collector released the queue's semaphores at moments that
+  could break multiprocessing's resource tracker, which then warned that a semaphore might leak.
 - Notes folders of the same name are told apart under Save as note by as much of their paths as
   it takes. Folders at the roots of drives (`C:\` and `D:\`) were both offered as `/`, `C:\Notes`
   and `D:\Notes` both as `/Notes`, and `C:\a\x\Notes` and `D:\b\x\Notes` both as `x/Notes`.

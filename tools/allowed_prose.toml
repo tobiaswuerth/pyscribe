@@ -489,6 +489,9 @@ why = [
 
 ["src/pyscribe/engine/process.py"]
 why = [
+    "the engine then holds the only writing end: the pipe ends when it does",
+    "the engine has closed its end: it is ending",
+    "A pipe, not a queue: Python's garbage collector releases a queue's semaphores at a moment of its own, which can break multiprocessing's resource tracker and leak them.",
     "An app that was killed cannot terminate it.",
     "Ends with exactly one Done/Failed.",
     "Nothing to delete: an engine process keeps nothing once it has ended.",
@@ -1292,6 +1295,7 @@ outside = [
     "like Task Manager or a crash: the app gets no chance to clean up",
 ]
 why = [
+    "Python's garbage collector releases a semaphore, at a moment that can break the tracker.",
     "it would keep the GPU memory and block the next job",
     "otherwise it would hold the GPU until it finished",
 ]
