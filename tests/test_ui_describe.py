@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pyscribe.domain.search import Snippet, Where
@@ -26,6 +27,12 @@ def test_a_folder_without_a_name_is_named_by_its_path() -> None:
     root = Path(Path.cwd().anchor)
 
     assert folder_labels([root, Path("/vaults/Notes")]) == [str(root), "Notes"]
+
+
+def test_two_folders_without_a_name_are_each_named_by_their_path() -> None:
+    roots = [Path("C:/"), Path("D:/")] if os.name == "nt" else [Path("/"), Path("//")]
+
+    assert folder_labels(roots) == [str(root) for root in roots]
 
 
 def test_a_summary_names_claudes_model_and_any_other_tool_as_it_is() -> None:

@@ -79,12 +79,13 @@ def device_marker(device_id: str) -> str:
 
 def folder_labels(folders: Sequence[Path]) -> list[str]:
     names = Counter(folder.name for folder in folders)
-    return [
-        f"{folder.parent.name}/{folder.name}"
-        if names[folder.name] > 1
-        else folder.name or str(folder)
-        for folder in folders
-    ]
+    return [_folder_label(folder, shared=names[folder.name] > 1) for folder in folders]
+
+
+def _folder_label(folder: Path, *, shared: bool) -> str:
+    if not folder.name:
+        return str(folder)
+    return f"{folder.parent.name}/{folder.name}" if shared else folder.name
 
 
 def credited(credit: str) -> str:
