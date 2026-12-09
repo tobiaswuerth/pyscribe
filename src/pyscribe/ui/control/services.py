@@ -1,5 +1,3 @@
-"""What the controller drives: audio, recordings, jobs, settings, summaries and the clock."""
-
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -34,10 +32,7 @@ class Services:
     now: Callable[[], datetime]
     summarizer: Summarizer
     stop_summaries: Callable[[], None]
-    """Ends the summaries that are running, so the app can close without waiting for them."""
     folder_lock: FolderLock
-    """Holds the save folder, so that no other PyScribe records into it."""
     local_runner: Callable[[], Runner] = LocalRunner
     hub: HuggingFace = field(default_factory=HuggingFace)
     clock: Callable[[], float] = time.monotonic
-    """Seconds for timing what the controller does on its own, such as looking for devices."""

@@ -1,5 +1,3 @@
-"""Transcription job states and the transitions between them."""
-
 from datetime import datetime
 from enum import StrEnum
 
@@ -19,7 +17,7 @@ class JobState(StrEnum):
 
 
 class TranscriptCounts(BaseModel):
-    """Words and speakers of a run's saved transcript, so a list of runs need not read it."""
+    """So a list of runs need not read the saved transcript."""
 
     model_config = STORED
 
@@ -50,8 +48,7 @@ class JobStatus(BaseModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     remote_job: str | None = None
-    """Where the job runs on a remote worker while it has not been deleted there; written by the
-    app so that the next start can clean up after a crash."""
+    """Written by the app so that the next start can clean up after a crash."""
     counts: TranscriptCounts | None = None
     """Of the run's saved transcript, which decides: a status without them is counted from it."""
 
@@ -59,7 +56,6 @@ class JobStatus(BaseModel):
         return self.model_copy(update={"stage": stage, "progress": min(max(fraction, 0.0), 1.0)})
 
     def counting(self, transcript: Transcript) -> "JobStatus":
-        """Take the counts of a newly saved transcript."""
         counts = TranscriptCounts(words=word_count(transcript), speakers=speaker_count(transcript))
         return self.model_copy(update={"counts": counts})
 
@@ -88,7 +84,7 @@ RESTARTED_BY_APP = "PyScribe was closed before this job finished. Start it again
 def recover_after_restart(
     status: JobStatus, *, at: datetime, message: str = RESTARTED_BY_APP
 ) -> JobStatus:
-    """Fail a job left queued or running when its process exited; it can never finish."""
+    # A job left queued or running when its process exited can never finish.
     if status.state in FINISHED:
         return status
     return status.model_copy(

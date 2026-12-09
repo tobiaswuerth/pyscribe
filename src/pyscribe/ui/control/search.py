@@ -1,8 +1,3 @@
-"""The search over the recordings: each one's words read once and kept until they change.
-
-The one module that imports rapidfuzz, which finds the words a misspelled query word may mean.
-"""
-
 import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -21,25 +16,18 @@ _UNREADABLE = (OSError, UnicodeDecodeError)
 @dataclass(frozen=True, slots=True)
 class _Indexed:
     key: tuple[object, ...]
-    """What the fields were made of: the title, the details, the summary, the transcript's stamp."""
     fields: dict[Where, Text]
 
 
 class RunSearch:
-    """Finds recordings by what they hold, for every window; reads a transcript once it changed."""
-
     def __init__(self, store: RunStore) -> None:
         self._store = store
         self._lock = threading.Lock()
         self._indexed: dict[str, _Indexed] = {}
         self._vocabulary: list[str] | None = None
-        """Every word of the recordings, for looking up misspellings; None until it is needed."""
 
     def find(self, query: str, views: Sequence[RunView]) -> list[Hit]:
-        """Return the recordings that hold every word of the query, best first, else in order.
-
-        It reads the transcripts not read before or changed since: call it off the event loop.
-        """
+        # It reads the transcripts not read before or changed since: call it off the event loop.
         with self._lock:
             documents = [(view.id, self._fields(view)) for view in views]
             listed = {view.id for view in views}

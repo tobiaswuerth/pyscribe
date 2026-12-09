@@ -1,5 +1,3 @@
-"""Summaries on the page: asking for one, its loading state and its failures."""
-
 import asyncio
 import threading
 from collections.abc import AsyncIterator
@@ -42,7 +40,7 @@ async def test_a_summary_names_the_entry_and_can_be_copied(env: Env) -> None:
 
     await until(lambda: user.notify.contains("Summary of 'Plan für Q1' ready"), deadline_s=10)
     await settle()
-    await user.should_see("Plan für Q1")  # the title, in the list and the heading
+    await user.should_see("Plan für Q1")
     await user.should_see("Summarize again")
     await user.should_see(marker=f"summary:{run_id}")
     user.find(marker=f"copy-summary:{run_id}").click()
@@ -130,7 +128,7 @@ async def test_a_summary_shows_loading_and_a_refused_second_press_keeps_it(env: 
     await poll(slow.started.is_set, deadline_s=10)
     assert loading()
 
-    await env.page.commands.summarize(run_id)  # refused: one summary is running already
+    await env.page.commands.summarize(run_id)
     await settle()
 
     assert loading()

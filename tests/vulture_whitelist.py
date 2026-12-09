@@ -1,8 +1,4 @@
-"""Names vulture cannot see used, each with the place that uses them by reference.
-
-Reading an attribute of a mock marks that name as used, which is all vulture looks for. A new
-entry needs a reason here; dead code under any other name is still reported.
-"""
+"""Reading an attribute of a mock marks that name as used, which is all vulture looks for."""
 
 from unittest.mock import MagicMock
 

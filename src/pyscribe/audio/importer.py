@@ -1,5 +1,3 @@
-"""Bringing existing audio files in as runs, and repairing runs a crash left mid-recording."""
-
 import logging
 import shutil
 from datetime import datetime
@@ -23,11 +21,8 @@ logger = logging.getLogger(__name__)
 
 
 def import_audio(store: RunStore, source: Path, created: datetime) -> RunInfo:
-    """Bring `source` into a new run folder. Raises AudioDecodeError for files without audio.
-
-    An audio file is copied as it is. A video is stored as its sound alone (16 kHz FLAC, the rate
-    the models use), because its header duration is the picture's and only the sound is used.
-    """
+    # A video is stored as its sound alone (16 kHz FLAC, the rate the models use), because its
+    # header duration is the picture's and only the sound is used.
     video = _has_picture(source)
     audio = decode_mono_16k(source) if video else None
     duration, rate = (len(audio) / SAMPLE_RATE, SAMPLE_RATE) if audio is not None else probe(source)
@@ -68,7 +63,7 @@ def import_audio(store: RunStore, source: Path, created: datetime) -> RunInfo:
 
 
 def _has_picture(path: Path) -> bool:
-    """Whether the file is a video; the cover art of an mp3 or m4a does not make it one."""
+    # The cover art of an mp3 or m4a does not make it a video.
     try:
         with av.open(str(path)) as container:
             return any(
@@ -81,7 +76,6 @@ def _has_picture(path: Path) -> bool:
 
 
 def recover_interrupted(store: RunStore) -> list[str]:
-    """Mark runs a crash left "recording" as interrupted, with the duration actually written."""
     recovered = []
     for entry in store.listing.runs():
         info = entry.info
@@ -104,7 +98,7 @@ def recover_interrupted(store: RunStore) -> list[str]:
 
 
 def _playable_seconds(path: Path) -> float:
-    """Seconds of audio that can be decoded; a file cut off inside its header has none."""
+    # A file cut off inside its header has no audio.
     try:
         return decoded_duration(path)
     except AudioDecodeError as error:

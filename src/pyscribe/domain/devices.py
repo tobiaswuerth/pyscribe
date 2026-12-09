@@ -1,5 +1,3 @@
-"""Audio devices as the UI and recorder see them."""
-
 import math
 from collections.abc import Sequence
 from enum import StrEnum
@@ -9,9 +7,8 @@ from pydantic import BaseModel, ConfigDict
 
 class DeviceKind(StrEnum):
     INPUT = "input"
-    """Microphones and line inputs."""
     OUTPUT = "output"
-    """Speakers and headphones, recorded from what they play (loopback or monitor source)."""
+    """Recorded from what the speakers play (loopback or monitor source)."""
 
 
 class RecorderState(StrEnum):
@@ -36,12 +33,9 @@ def device_id(kind: DeviceKind, name: str) -> str:
 
 
 def distinct_ids[T](found: Sequence[tuple[AudioDevice, T]]) -> list[tuple[AudioDevice, T]]:
-    """Give devices that share a kind and a name distinct ids, by numbering the later ones.
-
-    Two identical USB microphones are listed under one name by some audio systems; without this
-    only the first could ever be selected. The first keeps the plain id, so every stored choice
-    of a device that has no twin keeps working.
-    """
+    # Two identical USB microphones are listed under one name by some audio systems; without this
+    # only the first could ever be selected. The first keeps the plain id, so every stored choice of
+    # a device that has no twin keeps working.
     taken: set[str] = set()
     result: list[tuple[AudioDevice, T]] = []
     for device, handle in found:
@@ -56,7 +50,6 @@ def distinct_ids[T](found: Sequence[tuple[AudioDevice, T]]) -> list[tuple[AudioD
 
 
 def meter_level(rms: float, *, floor_db: float = -60.0) -> float:
-    """Map an RMS amplitude to 0..1 on a dB scale, as level meters show it."""
     if rms <= 0.0:
         return 0.0
     db = 20.0 * math.log10(rms)

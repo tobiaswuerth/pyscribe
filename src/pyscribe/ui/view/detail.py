@@ -1,5 +1,3 @@
-"""The middle of the window: the recording shown, or the actions on several selected."""
-
 from collections.abc import Awaitable, Callable
 
 from nicegui import ui
@@ -92,8 +90,6 @@ def transcript_section(run_id: str, details: RunDetails | None) -> None:
 
 
 class Detail:
-    """Draws the selected recording, and its job's progress as the job reports it."""
-
     def __init__(
         self,
         w: Window,
@@ -102,7 +98,6 @@ class Detail:
         bulk: BulkView,
         copy: Callable[[str, str], Awaitable[None]],
     ) -> None:
-        """`copy` copies a text (the summary) to the clipboard and says so."""
         self._w = w
         self._title = title
         self._buttons = buttons
@@ -148,7 +143,6 @@ class Detail:
             transcript_section(view.id, details)
 
     def update_progress(self, statuses: dict[str, JobStatus]) -> None:
-        """Move the progress bar of the job shown, without drawing the recording again."""
         if self._progress is not None:
             run_id, bar, stage = self._progress
             current = statuses.get(run_id)
@@ -163,13 +157,10 @@ class Detail:
         return self._w.feedback.guard(lambda: self._w.c.runs.view(selected))
 
     def show_run(self, *, force: bool = False) -> None:
-        """Redraw the selected recording; a title field in use keeps its text and focus.
-
-        With several selected, their actions are redrawn, for the states the list now shows.
-        """
+        # A title field in use keeps its text and focus.
         state = self._w.state
         view = self.read_selected()
-        unchanged = view is not None and view == state.shown  # nothing shown: the welcome
+        unchanged = view is not None and view == state.shown
         if unchanged and not force and not state.several():
             return
         state.shown = view

@@ -1,5 +1,3 @@
-"""Notes saved as files from the page: the folder, replacing, numbering and refusing."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 

@@ -1,5 +1,3 @@
-"""How the remote client talks HTTP to the worker: timeouts, and requests that Abort cuts short."""
-
 import logging
 import queue
 import threading
@@ -30,7 +28,6 @@ class AbortedError(Exception):
 
 
 def detail(response: httpx2.Response) -> str:
-    """Return what the answer says, short: the worker's `detail` text, else the body's start."""
     try:
         said = response.json()["detail"]
     except (ValueError, KeyError, TypeError):
@@ -42,7 +39,7 @@ def detail(response: httpx2.Response) -> str:
 
 @contextmanager
 def use_timeout(client: httpx2.Client, timeout: httpx2.Timeout) -> Iterator[None]:
-    """Use another timeout for what the client sends inside the block (its user is one thread)."""
+    # The client's timeout is changed in place; its user is one thread.
     normal, client.timeout = client.timeout, timeout
     try:
         yield

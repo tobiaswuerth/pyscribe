@@ -1,5 +1,3 @@
-"""Waits outside the tests have a timeout: none of them can hang for good."""
-
 from pathlib import Path
 
 from sample_repo import write_repo
@@ -34,7 +32,6 @@ BOUNDED = (
     "    {}.get('key')\n"
     "    wait()\n"
 )
-"""A plain function named like a blocking method (`wait()`) is not one."""
 
 
 def test_a_wait_without_a_timeout_is_found_and_one_with_a_timeout_is_not() -> None:

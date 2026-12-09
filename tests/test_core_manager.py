@@ -34,7 +34,6 @@ def _run(store: RunStore) -> str:
 
 
 def _running(tmp_path: Path) -> tuple[JobManager, RunStore, str, ScriptedJob]:
-    """Start a manager whose one job is running and stays so until it is cancelled."""
     store = RunStore(tmp_path)
     run_id = _run(store)
     manager = JobManager(store, now=lambda: NOW)
@@ -102,8 +101,6 @@ def test_a_running_job_cannot_be_forgotten_but_a_finished_one_can(tmp_path: Path
 
 
 class _CountingStore(RunStore):
-    """Remembers the progress of every status saved while a job was running."""
-
     def __init__(self, root: Path) -> None:
         super().__init__(root)
         self.saved_progress: list[float] = []

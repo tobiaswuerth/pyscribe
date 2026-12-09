@@ -1,5 +1,3 @@
-"""Summaries with Codex, Pi, OpenClaw or the user's own command, each with its tools off."""
-
 import json
 import os
 import sys
@@ -64,7 +62,7 @@ def test_codex_runs_read_only_with_every_tool_off(
         "computer_use",
     } <= disabled
     assert argv[argv.index("-c") + 1] == 'web_search="disabled"'
-    assert argv[-1] == "-"  # the prompt comes on standard input
+    assert argv[-1] == "-"
     files = cast("dict[str, str]", _read(seen)["files"])
     assert json.loads(files[argv[argv.index("--output-schema") + 1]]) == SCHEMA
     assert "--model" not in argv
@@ -128,7 +126,7 @@ def test_the_transcript_and_instructions_go_in_on_stdin_alone(
     stdin = cast("str", _read(seen)["stdin"])
     assert TRANSCRIPT in stdin
     assert "Write notes in German" in stdin
-    assert "# " in stdin  # how to answer
+    assert "# " in stdin
     assert not any("Grüezi" in part for part in _argv(seen))
 
 
@@ -312,7 +310,7 @@ def test_a_tool_without_a_system_prompt_of_its_own_gets_it_first(
     assert cast("str", _read(seen)["stdin"]).startswith(SYSTEM_PROMPT)
     CommandTool(Runner(timeout_s=WAIT_S), PI, FAKE).summarize(TRANSCRIPT, "", language="German")
     stdin = cast("str", _read(seen)["stdin"])
-    assert SYSTEM_PROMPT not in stdin  # Pi takes it as its own, from a file
+    assert SYSTEM_PROMPT not in stdin
     assert stdin.startswith("Answer with the notes alone")
     assert "for the transcript below" in stdin
 

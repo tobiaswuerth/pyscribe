@@ -1,18 +1,6 @@
-"""Write what a PyScribe release stores, as the fixtures its successor's upgrade tests read.
-
-Run it with the release installed instead of this checkout (without its dependencies, which
-these files need none of but pydantic and platformdirs); it writes a folder named by the
-release's version:
-
-    uv venv --python 3.12 .nox/fixtures
-    uv pip install --python .nox/fixtures --no-deps pyscribe-app==2.3.0
-    uv pip install --python .nox/fixtures pydantic platformdirs
-    .nox/fixtures/Scripts/python tests/upgrades/write_fixtures.py  # bin/python elsewhere
-
-It uses the models, fields and file names every 2.x release has, so it runs against any of them,
-and the settings later releases added where the release has them; what it writes is how that
-release serializes them. Everything in it is made up.
-"""
+# It uses the models, fields and file names every 2.x release has, so it runs against any of
+# them, and the settings later releases added where the release has them; what it writes is how
+# that release serializes them. Everything in it is made up.
 
 import sys
 from datetime import UTC, datetime
@@ -30,14 +18,12 @@ from pyscribe.storage.settings import Settings, TranscriptionSettings
 RUN_ID = "2026-11-26_09-30-00"
 CREATED = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
 WORKER_ACCESS = "fixture-token"
-"""A made-up worker token."""
 ADDED_SETTINGS: dict[str, object] = {
     "notes_dirs": (Path("/srv/vault"), Path("/srv/vault-2")),
     "summary_tool": "pi",
     "summary_tool_models": {"pi": "anthropic/sonnet"},
     "summary_command": "my-summarizer --fast",
 }
-"""Settings of 2.3 on, written by a release that has them."""
 OPTIONS = TranscriptionOptions(
     model="german-turbo", device=ComputeDevice.CPU, language="de", diarize=True
 )
@@ -55,7 +41,6 @@ def _transcript() -> Transcript:
 
 
 def _run_files() -> dict[str, str]:
-    """Return the files of one transcribed, summarized and archived recording, by name."""
     track = TrackInfo(
         file="01-mic-example-headset.flac",
         label="Mic",
@@ -107,7 +92,6 @@ def _settings() -> str:
 
 
 def main(fixtures: Path) -> Path:
-    """Write the release's files into `fixtures`/<its version>, and return that folder."""
     target = fixtures / pyscribe.__version__
     files = {f"runs/{RUN_ID}/{name}": text for name, text in _run_files().items()}
     files["settings.json"] = _settings()

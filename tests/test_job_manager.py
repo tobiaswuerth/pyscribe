@@ -278,7 +278,7 @@ def test_cancel_racing_the_worker_never_errors(tmp_path: Path) -> None:
         manager.shutdown()
 
     assert all((s := manager.watch.status(r)) is not None and s.state in FINISHED for r in run_ids)
-    assert store.saved == manager.watch.statuses()  # the last status saved is the one reported
+    assert store.saved == manager.watch.statuses()
     assert not store.folders.root.exists()  # the disk would make the run time depend on the runner
 
 

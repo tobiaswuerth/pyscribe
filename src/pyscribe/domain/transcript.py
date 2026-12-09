@@ -1,5 +1,3 @@
-"""Transcript model and the merge of recognised words with diarization turns."""
-
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from datetime import datetime
@@ -38,7 +36,7 @@ class Transcript(_Frozen):
     model: str
     language: str
     job_started_at: datetime | None = None
-    """When the job that made this began; tells a restart whose transcript this is."""
+    """Tells a restart whose transcript this is."""
 
 
 def word_count(transcript: Transcript) -> int:
@@ -50,12 +48,9 @@ def speaker_count(transcript: Transcript) -> int:
 
 
 def assign_speakers(words: Sequence[Word], turns: Sequence[SpeakerTurn]) -> list[str | None]:
-    """Give each word the speaker whose turn overlaps it most, else the nearest turn.
-
-    Ties go to the earlier turn, then the smaller speaker name, so results are deterministic.
-    Times are compared exactly, as fractions: float subtraction could round two different
-    distances to one value.
-    """
+    # Ties go to the earlier turn, then the smaller speaker name, so results are deterministic.
+    # Times are compared exactly, as fractions: float subtraction could round two different
+    # distances to one value.
     if not turns:
         return [None] * len(words)
     index = _TurnIndex(turns)
@@ -63,7 +58,7 @@ def assign_speakers(words: Sequence[Word], turns: Sequence[SpeakerTurn]) -> list
 
 
 class _TurnIndex:
-    """Turns sorted by start, so each word only compares the few turns that can win."""
+    """Sorted by start, so each word only compares the few turns that can win."""
 
     def __init__(self, turns: Sequence[SpeakerTurn]) -> None:
         self.turns = sorted(turns, key=lambda t: (t.start, t.end, t.speaker))
@@ -105,7 +100,6 @@ class _TurnIndex:
 def build_utterances(
     words: Sequence[Word], speakers: Sequence[str | None], *, max_gap: float = 1.5
 ) -> list[Utterance]:
-    """Group consecutive words into utterances per speaker."""
     labels = _speaker_labels(speakers)
     utterances: list[Utterance] = []
     current: list[Word] = []
@@ -126,7 +120,6 @@ def build_utterances(
 
 
 def _speaker_labels(speakers: Iterable[str | None]) -> dict[str | None, str]:
-    """Speaker 1, 2, ... in order of first appearance; without diarization everyone is Speaker 1."""
     order = list(dict.fromkeys(s for s in speakers if s is not None))
     labels: dict[str | None, str] = {None: "Speaker 1"}
     labels.update({s: f"Speaker {i}" for i, s in enumerate(order, start=1)})

@@ -44,7 +44,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     for preset_id in presets:
         recognizer = load_recognizer(preset(preset_id), device, lambda _s, _f: None)
-        recognizer.transcribe(data[0][0], language, lambda _f: None)  # warm-up
+        recognizer.transcribe(data[0][0], language, lambda _f: None)
         started = time.perf_counter()
         hyps = [
             " ".join(w.text for w in recognizer.transcribe(a, language, lambda _f: None))

@@ -1,5 +1,3 @@
-"""Settings that would loosen the gate are found."""
-
 import copy
 from pathlib import Path
 
@@ -19,7 +17,6 @@ Config = dict[str, object]
 
 
 def _table(config: Config, path: tuple[str, ...]) -> Config:
-    """Return the table at the path of keys, adding the tables that are missing."""
     table = config
     for key in path:
         inner = table.setdefault(key, {})
@@ -33,7 +30,6 @@ def _set(tool: Config, path: tuple[str, ...], value: object) -> None:
 
 
 def _gate() -> Config:
-    """Build a configuration that keeps every pinned setting, from the pins themselves."""
     tool: Config = {}
     for path, wanted in REQUIRED_SETTINGS.items():
         _set(tool, path, copy.deepcopy(wanted))

@@ -1,5 +1,3 @@
-"""Turning sub-word tokens with start times into words (Parakeet emits tokens, not words)."""
-
 from collections.abc import Sequence
 
 from pyscribe.domain.transcript import Word
@@ -8,7 +6,6 @@ from pyscribe.domain.transcript import Word
 def words_from_tokens(
     tokens: Sequence[str], starts: Sequence[float], segment_start: float, segment_end: float
 ) -> list[Word]:
-    """Join tokens into words: a leading space starts a word, which ends where the next starts."""
     groups: list[tuple[float, str]] = []
     for token, start in zip(tokens, starts, strict=True):
         if not groups or token.startswith(" "):

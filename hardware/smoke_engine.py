@@ -1,5 +1,3 @@
-"""Smoke steps for the devices, the recording and the transcription on GPU, CPU and a worker."""
-
 import secrets
 import threading
 
@@ -45,7 +43,6 @@ def step_devices(smoke: Smoke) -> None:
 
 
 def step_recording(smoke: Smoke) -> None:
-    """Record one microphone (if any is connected) and one speaker together."""
     backend = default_backend()
     devices = backend.list_devices()
     chosen = [

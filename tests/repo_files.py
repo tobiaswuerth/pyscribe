@@ -1,5 +1,3 @@
-"""Paths and readers of the repository files that the repository tests share."""
-
 import tomllib
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -78,7 +76,6 @@ Pyproject = TypedDict(
         "tool": Tool,
     },
 )
-"""pyproject.toml as far as the tests read it; add a key here before a test reads it."""
 
 
 def read_pyproject() -> Pyproject:

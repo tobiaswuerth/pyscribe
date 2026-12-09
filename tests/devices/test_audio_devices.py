@@ -39,12 +39,9 @@ def _device(backend: AudioBackend, device_id: str) -> AudioDevice:
 
 
 def _play_tone() -> None:
-    """Play the tone from another process, as another program would.
-
-    On macOS, playing from this process stops the streams it has open on the same device (Core
-    Audio error -10863): on runners, in 118 of 120 rounds, against none of 80 from a process of
-    its own.
-    """
+    # On macOS, playing from this process stops the streams it has open on the same device (Core
+    # Audio error -10863): on runners, in 118 of 120 rounds, against none of 80 from a process of
+    # its own.
     player = importlib.import_module(f"players_{sys.platform}")
     arguments = (os.environ["PYSCRIBE_TEST_OUTPUT"], TONE_HZ, TONE_S)
     process = mp.get_context("spawn").Process(target=player.play, args=arguments)

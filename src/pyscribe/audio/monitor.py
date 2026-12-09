@@ -1,14 +1,8 @@
-"""Live levels for the devices it is told to watch, whether they are being recorded or not.
+# The monitor holds its own shared-mode stream per watched device (WASAPI allows several), so
+# meters keep moving while the recorder opens and closes its streams. Opening a device can take
+# seconds, so streams are opened without holding the lock that `levels` and `problems` need, and
+# `revive`, which the UI calls on every tick, never waits for one.
 
-The monitor holds its own shared-mode stream per watched device (WASAPI allows several), so meters
-keep moving while the recorder opens and closes its streams. Nothing it hears is stored. A device
-that is not watched has no stream: `watch` takes the devices to meter (the ones selected for
-recording, say) and opens and closes streams as that set changes; the list of all devices belongs
-to the caller.
-
-Opening a device can take seconds, so streams are opened without holding the lock that `levels`
-and `problems` need, and `revive`, which the UI calls on every tick, never waits for one.
-"""
 
 import logging
 import threading
@@ -37,11 +31,10 @@ logger = logging.getLogger(__name__)
 @dataclass(slots=True)
 class _Meter:
     device: AudioDevice
-    opened_at: float
-    """Monotonic time of the last attempt to open the device."""
+    last_open_attempt_at: float
     stream: InputStream | None = None
     opening: bool = False
-    """Set while a thread is opening the device, so no second one starts for the same meter."""
+    """Stops a second thread from opening the same meter."""
     problem: str | None = None
     recent: deque[tuple[float, float]] = field(default_factory=lambda: deque(maxlen=64))
 
@@ -51,13 +44,12 @@ class LevelMonitor:
         self._backend = backend
         self._clock = clock or MonotonicClock()
         self._lock = threading.Lock()
-        """Guards the meters; held only briefly, because audio callbacks take it too."""
+        """Held only briefly, because audio callbacks take it too."""
         self._watching = threading.Lock()
         """Serialises `watch`, so a stream being opened is never dropped by a concurrent call."""
         self._meters: dict[str, _Meter] = {}
 
     def watch(self, devices: Sequence[AudioDevice]) -> None:
-        """Meter exactly these devices from now on."""
         wanted = {d.id: d for d in devices}
         with self._watching:
             with self._lock:
@@ -76,11 +68,8 @@ class LevelMonitor:
                 self._open(meter, device)
 
     def revive(self) -> None:
-        """Open again, at most every RECONNECT_EVERY_S, the meters whose stream stopped.
-
-        The reopening runs on its own thread and is not waited for, so a slow device never stalls
-        the caller (the UI tick); a meter being opened is left alone until that is done.
-        """
+        # Reopens on its own thread and does not wait, so a slow device never stalls the caller
+        # (the UI tick).
         now = self._clock.now()
         with self._lock:
             due = [
@@ -88,12 +77,12 @@ class LevelMonitor:
                 for m in self._meters.values()
                 if not m.opening
                 and (m.stream is None or not m.stream.active)
-                and now - m.opened_at >= RECONNECT_EVERY_S
+                and now - m.last_open_attempt_at >= RECONNECT_EVERY_S
             ]
             if not due:
                 return
             for meter in due:
-                meter.opened_at = now
+                meter.last_open_attempt_at = now
                 meter.opening = True
             threading.Thread(
                 target=self._reopen, args=(due,), name="meter-revive", daemon=True
@@ -108,11 +97,8 @@ class LevelMonitor:
             self._open(meter, relisted(self._backend, meter.device))
 
     def _open(self, meter: _Meter, device: AudioDevice) -> None:
-        """Open the device, then hand the stream to the meter, unless it was dropped meanwhile.
-
-        Whoever calls this has set `meter.opening`, so no other open of the meter runs and
-        `meter.stream` is empty here.
-        """
+        # Whoever calls this has set `meter.opening`, so no other open of the meter runs and
+        # `meter.stream` is empty here.
         try:
             stream = self._backend.open_stream(device, _Listener(meter, self._lock))
         except OSError as error:
@@ -150,7 +136,7 @@ class LevelMonitor:
 
 
 class _Listener:
-    """Stream callback: only computes an RMS value, so it never slows the audio thread."""
+    """It only computes an RMS value, so it never slows the audio thread."""
 
     def __init__(self, meter: _Meter, lock: threading.Lock) -> None:
         self._meter = meter

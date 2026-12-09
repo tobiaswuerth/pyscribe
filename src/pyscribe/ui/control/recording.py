@@ -1,5 +1,3 @@
-"""Recording with the selected devices: start, pause or resume, and stop."""
-
 from collections.abc import Callable
 
 from pyscribe.audio.lanes import Lane
@@ -12,8 +10,6 @@ from pyscribe.ui.control.views import Saved
 
 
 class Recording:
-    """The recorder, driven with the selected devices that are plugged in."""
-
     def __init__(
         self,
         recorder: Recorder,
@@ -21,7 +17,6 @@ class Recording:
         guard: WorkGuard,
         queue: Callable[[RunInfo], Saved],
     ) -> None:
-        """`queue` hands a stopped recording on: transcribed automatically or just kept."""
         self._recorder = recorder
         self._devices = devices
         self._guard = guard
@@ -31,11 +26,9 @@ class Recording:
         return self._recorder.status()
 
     def lanes(self, *, width: int, span_s: float) -> list[Lane]:
-        """Return the loudness of each track of the recording under way; none without one."""
         return self._recorder.lanes.now(width=width, span_s=span_s)
 
     def recordable(self) -> list[AudioDevice]:
-        """Return the selected devices that are plugged in; others stay selected for later."""
         return [d for d in self._devices.listed if d.id in self._devices.selected]
 
     def start(self) -> str:

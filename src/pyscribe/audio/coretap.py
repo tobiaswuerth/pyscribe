@@ -1,9 +1,7 @@
-"""macOS speakers through Core Audio process taps (catap; macOS 14.2 or later).
+# Core Audio process taps (macOS 14.2 or later) read what a device plays without changing its
+# output. macOS asks once for the "System Audio Recording" permission (granted to the terminal when
+# started from one) while the tap starts; until it is answered the start blocks.
 
-A tap reads what a device plays without changing its output. macOS asks once for the "System
-Audio Recording" permission (granted to the terminal when started from one) while the tap starts;
-until it is answered the start blocks, so PyScribe gives up after START_TIMEOUT_S with the fix.
-"""
 
 import logging
 import threading
@@ -32,7 +30,6 @@ class TapStream:
     ) -> None:
         self._session = session
         self._unusable = unusable or threading.Event()
-        """Set when the tap delivers a format it cannot be recorded in; it is then reopened."""
         self._closed = False
 
     @property
@@ -45,7 +42,7 @@ class TapStream:
         )
 
     def close(self) -> None:
-        """Destroy the tap. Never raises, so stopping a recording always finishes."""
+        """Never raises, so stopping a recording always finishes."""
         if self._closed:
             return
         self._closed = True
@@ -56,11 +53,10 @@ class TapStream:
 
 
 class _RateAdapter:
-    """Convert what a tap delivers to the rate of the track.
+    """The track keeps the rate listed when the recording opened the device.
 
-    That is the rate listed when the recording opened the device. The listing is cached and a
-    device can change rate meanwhile (output switched to 44.1 kHz, AirPods in a call), so the
-    track's rate cannot be taken from it again.
+    The listing is cached and a device can change rate meanwhile (output switched to 44.1 kHz,
+    AirPods in a call), so the track's rate cannot be taken from it again.
     """
 
     def __init__(self, device: AudioDevice) -> None:
@@ -88,7 +84,7 @@ class CoreAudioTapBackend:
         self._clock = clock or MonotonicClock()
 
     def list_devices(self) -> list[AudioDevice]:
-        """Output devices as Core Audio names them; their nominal rate is the tap's rate."""
+        # The nominal rate of an output device is the rate of its tap.
         found: list[AudioDevice] = []
         with device_errors("Cannot list the audio devices"):
             for info in sd.query_devices():
@@ -136,7 +132,6 @@ class CoreAudioTapBackend:
 
 
 def _start(session: catap.RecordingSession, name: str) -> None:
-    """Start the tap, or give up after START_TIMEOUT_S and close it whenever it does start."""
     done, abandoned, lock = threading.Event(), threading.Event(), threading.Lock()
     failure: list[str] = []
 

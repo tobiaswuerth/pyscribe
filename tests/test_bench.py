@@ -1,5 +1,3 @@
-"""The benchmark script refuses a clip count it cannot work with, before it downloads anything."""
-
 import sys
 
 import bench

@@ -1,5 +1,3 @@
-"""The list of recordings on the left: what each entry shows, archiving, and selecting several."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -52,7 +50,6 @@ def _counts(env: Env, run_id: str) -> str:
 
 
 def _marked(env: Env, *run_ids: str) -> list[str]:
-    """Return those of the recordings that the list shows as selected."""
     return [
         run_id
         for run_id in run_ids
@@ -65,20 +62,15 @@ def _bulk_title(env: Env) -> str:
 
 
 def _shown(env: Env, *run_ids: str) -> list[str]:
-    """Return those of the recordings whose title field the middle shows."""
     return [run_id for run_id in run_ids if has_marker(env.user, f"title:{run_id}")]
 
 
 async def _three(env: Env) -> list[str]:
-    """Store three recordings and list them, newest first; the newest is selected."""
     ids = [add_run(env, day).id for day in (1, 2, 3)]
     await _reload(env)
     env.user.find(marker=f"run:{ids[-1]}").click()
     await settle()
     return ids[::-1]
-
-
-# What an entry shows ----------------------------------------------------------------------------
 
 
 async def test_each_transcribed_recording_shows_its_words_and_speakers(env: Env) -> None:
@@ -93,11 +85,8 @@ async def test_each_transcribed_recording_shows_its_words_and_speakers(env: Env)
 async def test_a_recording_shows_its_counts_once_it_is_transcribed(env: Env) -> None:
     run_id = await transcribed_recording(env)
 
-    await until(lambda: has_marker(env.user, f"counts:{run_id}"))  # the list's next tick
+    await until(lambda: has_marker(env.user, f"counts:{run_id}"))
     assert _counts(env, run_id).endswith(" · 1 speaker")
-
-
-# Archive ----------------------------------------------------------------------------------------
 
 
 async def test_an_archived_recording_leaves_the_list_until_the_archived_are_shown(
@@ -111,7 +100,7 @@ async def test_an_archived_recording_leaves_the_list_until_the_archived_are_show
 
     assert env.store.load_notes(older).archived
     assert not is_listed(env.user, older)
-    assert element_of(env.user, f"archive:{older}", ui.button).text == "Unarchive"  # still shown
+    assert element_of(env.user, f"archive:{older}", ui.button).text == "Unarchive"
     assert element_of(env.user, "show-archived", ui.button).text == "Show 1 archived recording"
     env.user.find(marker="show-archived").click()
     await settle()
@@ -142,9 +131,6 @@ async def test_a_window_opens_on_the_newest_recording_that_is_not_archived(env: 
     await settle()
 
     assert _shown(env, listed, archived) == [listed]
-
-
-# Several selected -------------------------------------------------------------------------------
 
 
 async def test_ctrl_click_selects_several_and_shows_what_can_be_done_to_them(env: Env) -> None:
@@ -191,7 +177,7 @@ async def test_shift_click_after_the_shown_recording_was_archived_selects_just_t
     env: Env,
 ) -> None:
     newest, older, oldest = await _three(env)
-    env.user.find(marker=f"archive:{newest}").click()  # archived, so the list leaves it out
+    env.user.find(marker=f"archive:{newest}").click()
     await settle()
 
     await _click(env, oldest, SHIFT)
@@ -216,7 +202,7 @@ async def test_clearing_after_the_last_clicked_was_taken_out_keeps_the_first(env
     newest, older, oldest = await _three(env)
     await _click(env, older, CTRL)
     await _click(env, oldest, CTRL)
-    await _click(env, oldest, CTRL)  # taken out again: the newest and the older one stay
+    await _click(env, oldest, CTRL)
 
     env.user.find(marker="bulk-clear").click()
     await settle()

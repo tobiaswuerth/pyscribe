@@ -1,5 +1,3 @@
-"""A track's loudness as its lane shows it: the peak of every tenth of a second, in columns."""
-
 import numpy as np
 import pytest
 from hypothesis import given
@@ -9,16 +7,13 @@ from pyscribe.audio.backend import Block
 from pyscribe.audio.peaks import Peaks, columns
 
 RATE = 1000
-"""Samples per second: a peak is taken every 100 of them."""
 
 
 def _values(peaks: Peaks) -> list[float]:
-    """Return every peak: as many columns as peaks, one each."""
     return peaks.columns(width=peaks.count, span=peaks.count)
 
 
 def _ramp(peaks: list[float]) -> Block:
-    """Return 100 samples per value, each block peaking at its value (negative half the time)."""
     blocks = [np.full(100, -p if n % 2 else p, dtype=np.float32) for n, p in enumerate(peaks)]
     return np.concatenate(blocks)
 

@@ -1,5 +1,3 @@
-"""What every part of one window works with: the controller, feedback, the shared state."""
-
 from dataclasses import dataclass
 
 from pyscribe.ui.control.controller import AppController

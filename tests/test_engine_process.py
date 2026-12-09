@@ -84,7 +84,7 @@ if sys.platform == "win32":
         try:
             handle = _winapi.OpenProcess(synchronize | terminate, inherit_handle, pid)
         except OSError:
-            return True  # already gone
+            return True
         try:
             if _winapi.WaitForSingleObject(handle, round(seconds * 1000)) == _winapi.WAIT_OBJECT_0:
                 return True
@@ -155,8 +155,6 @@ def test_a_finished_job_can_be_cancelled_without_effect() -> None:
 
 
 class _StubbornProcess:
-    """Ignores terminate; only kill ends it."""
-
     def __init__(self) -> None:
         self.calls: list[tuple[str, float | None]] = []
         self._alive = True
@@ -192,21 +190,19 @@ def test_cancel_kills_a_process_that_survives_terminate(monkeypatch: pytest.Monk
         ("join", KILL_TIMEOUT_S),
         ("kill", None),
         ("join", KILL_TIMEOUT_S),
-        ("join", KILL_TIMEOUT_S),  # the final reaping of a finished job
+        ("join", KILL_TIMEOUT_S),
     ]
     assert job.finished
 
 
 def test_without_a_parent_process_the_engine_watch_does_nothing() -> None:
-    process._exit_with_parent()  # in the test process there is no parent: returns at once
+    process._exit_with_parent()
 
 
 def test_engine_exits_with_status_1_once_its_parent_is_gone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class Parent:
-        """The app process, which ends while the engine waits for it."""
-
         alive = True
 
         def is_alive(self) -> bool:

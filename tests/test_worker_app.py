@@ -1,5 +1,3 @@
-"""The worker app asked directly: health, tokens, uploads, deletes, its port, old jobs."""
-
 import asyncio
 import json
 import shutil
@@ -129,7 +127,6 @@ def _finished(worker: Worker, run_id: str) -> bool:
 
 
 def _post_without_token(worker: Worker, chunks: int) -> tuple[int, int]:
-    """Feed body chunks straight to the ASGI app; return (status, chunks it read)."""
     boundary = "x"
     scope = {
         "type": "http",
@@ -212,7 +209,7 @@ def test_unusable_track_names_get_422(worker: Worker, name: str) -> None:
 def test_the_longest_allowed_track_name_is_accepted_and_the_job_can_be_cancelled(
     worker: Worker,
 ) -> None:
-    created = _upload(worker, "a" * 124 + ".wav")  # 128 characters
+    created = _upload(worker, "a" * 124 + ".wav")
     assert created.status_code == 201
 
     run_id = created.json()["id"]
@@ -223,7 +220,6 @@ def test_the_longest_allowed_track_name_is_accepted_and_the_job_can_be_cancelled
 
 
 def _finished_job_on_disk(root: Path) -> str:
-    """Leave a finished job in a worker folder, as an earlier worker process would."""
     store, run_id = stored_run(root, NOW)
     store.save_status(run_id, JobStatus(state=JobState.DONE, finished_at=NOW))
     return run_id

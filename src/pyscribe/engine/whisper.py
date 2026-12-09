@@ -1,5 +1,3 @@
-"""faster-whisper (CTranslate2) adapter: batched, VAD-filtered, word timestamps."""
-
 from collections.abc import Callable
 from pathlib import Path
 
@@ -50,15 +48,12 @@ class WhisperRecognizer:
 
 
 def convert_whisper(repo: str, out: Path) -> None:
-    """Convert a Transformers Whisper checkpoint to CTranslate2 float16.
-
-    Also writes the tokenizer.json and preprocessor_config.json faster-whisper reads; large-v3
-    models need the 128 mel bins recorded there.
-    """
+    # Also writes the tokenizer.json and preprocessor_config.json faster-whisper reads; large-v3
+    # models need the 128 mel bins recorded there.
     ctranslate2.converters.TransformersConverter(repo, load_as_float16=True).convert(
         str(out), quantization="float16", force=True
     )
-    WhisperTokenizer.from_pretrained(repo).save_pretrained(str(out))  # writes tokenizer.json
+    WhisperTokenizer.from_pretrained(repo).save_pretrained(str(out))
     WhisperFeatureExtractor.from_pretrained(repo).to_json_file(
         str(out / "preprocessor_config.json")
     )

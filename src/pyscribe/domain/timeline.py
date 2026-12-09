@@ -1,4 +1,4 @@
-"""Recording time: active seconds exclude pauses, so every track lines up on one clock."""
+"""Active seconds exclude pauses, so every track lines up on one clock."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -9,8 +9,6 @@ from pyscribe.domain.errors import InvalidTransitionError
 
 @dataclass(slots=True)
 class Timeline:
-    """Maps monotonic clock readings (seconds) to active, unpaused recording seconds."""
-
     started_at: float
     _pauses: list[tuple[float, float | None]] = field(
         default_factory=list[tuple[float, float | None]]
@@ -67,43 +65,33 @@ def expected_frames(*, active_seconds: float, sample_rate: int) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Arrival:
-    """A block of audio that reached a track and has not been written yet."""
-
     end: int
     """Frames of recording time at which the block's last sample was captured, by the clock."""
     length: int
     age_s: float
-    """Seconds since the block arrived."""
 
 
 @dataclass(frozen=True, slots=True)
 class Step:
-    """What to do before one block is written."""
-
     silence: int
-    """Frames of silence to write first."""
     skip: int
-    """Frames to drop from the start of the block."""
 
 
 def align(
     arrivals: Sequence[Arrival], *, written: int, tolerance: int, settle_s: float, final: bool
 ) -> list[Step]:
-    """Place the arrived blocks on the clock; return a step for each block that is ready.
-
-    A block is stamped when its callback runs, which is later than its capture whenever the
-    callback was delayed. A stall followed by a burst therefore stamps all the audio of the stall
-    with the same late time, and looking at one block alone cannot tell that from a real gap.
-    The blocks behind it can: audio is contiguous, so a block starts no later than the stamp of
-    any block after it minus the audio in between. The track is thus behind the clock by the
-    smallest such margin (`late`) and ahead of it by the largest (`early`), judged on every block
-    that has arrived, ready or not.
-
-    Only a margin beyond the tolerance is acted on: `late` becomes silence, `early` audio that
-    is dropped (a device clock that runs fast). A block behind the clock waits to be written
-    until it is `settle_s` old, so the rest of a burst has arrived by then; `final` ends the wait.
-    This keeps every written block within the tolerance of the clock, including after stalls.
-    """
+    # A block is stamped when its callback runs, which is later than its capture whenever the
+    # callback was delayed. A stall followed by a burst therefore stamps all the audio of the stall
+    # with the same late time, and looking at one block alone cannot tell that from a real gap. The
+    # blocks behind it can: audio is contiguous, so a block starts no later than the stamp of any
+    # block after it minus the audio in between. The track is thus behind the clock by the smallest
+    # such margin (`late`) and ahead of it by the largest (`early`), judged on every block that has
+    # arrived, ready or not.
+    #
+    # Only a margin beyond the tolerance is acted on: `late` becomes silence, `early` audio that is
+    # dropped (a device clock that runs fast). A block behind the clock waits to be written until it
+    # is `settle_s` old, so the rest of a burst has arrived by then; `final` ends the wait. This
+    # keeps every written block within the tolerance of the clock, including after stalls.
     totals = list(accumulate(a.length for a in arrivals))
     margins = [a.end - total for a, total in zip(arrivals, totals, strict=True)]
     least = list(accumulate(reversed(margins), min))[::-1]

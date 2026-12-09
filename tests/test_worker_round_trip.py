@@ -1,5 +1,3 @@
-"""The remote runner against a real worker app: jobs there and back, failures and purges."""
-
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -66,7 +64,6 @@ def local_run(tmp_path: Path) -> tuple[Path, RunInfo]:
 
 
 def _poll_into(job: RunningJob, into: list[EngineEvent]) -> bool:
-    """Poll once, keep the event; acknowledge a transcript as the app does once it is saved."""
     event = job.poll(0.05)
     if event is not None:
         into.append(event)
@@ -87,7 +84,7 @@ def test_remote_round_trip(worker: Worker, local_run: tuple[Path, RunInfo]) -> N
     texts = [u.text for u in seen[-1].transcript.utterances]
     assert texts[0].startswith("Hallo aus")
     assert texts[0].endswith("01-mic.flac")
-    assert list(worker.store.folders.root.iterdir()) == []  # the client deleted the finished job
+    assert list(worker.store.folders.root.iterdir()) == []
 
 
 def test_wrong_token_is_explained(worker: Worker, local_run: tuple[Path, RunInfo]) -> None:
@@ -187,7 +184,7 @@ def test_network_blips_while_polling_are_retried(
 
     assert blips == {"status": 0, "transcript": 0}
     assert isinstance(seen[-1], Done)
-    assert upload_read_timeouts == [UPLOAD_TIMEOUT.read]  # the worker stores before replying
+    assert upload_read_timeouts == [UPLOAD_TIMEOUT.read]
 
 
 def test_invalid_url_is_rejected() -> None:
@@ -246,9 +243,9 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
             return real_rename(self, target)
 
         monkeypatch.setattr(Path, "rename", rename_with_old_folder_in_use)
-        runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())  # purging fails
+        runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
         assert wait_idle(manager, timeout=WAIT_S)
-        assert old in manager.watch.statuses()  # kept, so the next purge tries again
+        assert old in manager.watch.statuses()
     finally:
         manager.shutdown()
 

@@ -1,12 +1,8 @@
-"""What the job queue reports: each run's status, and whether anything is queued or running."""
-
 from pyscribe.domain.jobs import FINISHED, JobStatus
 from pyscribe.jobs.table import JobTable
 
 
 class JobWatch:
-    """Reads the queue's state, and waits for it to change; it changes nothing itself."""
-
     def __init__(self, table: JobTable) -> None:
         self._table = table
 

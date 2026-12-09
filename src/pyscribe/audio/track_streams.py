@@ -1,9 +1,7 @@
-"""The device streams that feed a recording's tracks.
+# Opening or closing a device can take seconds, so it happens while the recorder's lock is free.
+# Under the lock, a stream opened meanwhile is kept only if its recording still wants it; one that
+# arrives too late is closed again.
 
-Opening or closing a device can take seconds, so it happens while the recorder's lock is free.
-Under the lock, a stream opened meanwhile is kept only if its recording still wants it; one that
-arrives too late is closed again.
-"""
 
 import logging
 import threading
@@ -25,11 +23,6 @@ logger = logging.getLogger(__name__)
 
 
 class TrackStreams:
-    """Opens a recording's devices, keeps or closes what opened while the lock was free.
-
-    A lost device is opened again; a recording that can no longer capture has its streams closed.
-    """
-
     def __init__(
         self,
         backend: AudioBackend,
@@ -38,7 +31,7 @@ class TrackStreams:
         clock: Clock,
         current: Callable[[], Session | None],
     ) -> None:
-        """`lock` is the recorder's; `current` returns the recording now running, under it."""
+        """`lock` is the recorder's, and `current` is read under it."""
         self._backend = backend
         self._files = files
         self._lock = lock
@@ -46,10 +39,7 @@ class TrackStreams:
         self._current = current
 
     def open_track(self, session: Session, device: AudioDevice) -> Track:
-        """Open the device first, so a failing stream leaves no file behind.
-
-        A device that cannot be opened gets a lost track, which is opened again later.
-        """
+        """Open the device first, so a failing stream leaves no file behind."""
         inbox = Inbox()
         try:
             stream = self._backend.open_stream(device, inbox.put)
@@ -65,10 +55,8 @@ class TrackStreams:
     def admit(
         self, session: Session, device: AudioDevice, stream: InputStream, inbox: Inbox
     ) -> bool:
-        """Add a device opened while the lock was free, unless the recording moved on meanwhile.
-
-        The caller holds the lock.
-        """
+        # The device was opened while the lock was free, so the recording may have moved on. The
+        # caller holds the lock.
         require_capturing(self._current(), session)
         if session.is_recording(device):
             return False
@@ -76,7 +64,6 @@ class TrackStreams:
         return True
 
     def reconnect(self, session: Session, track: Track) -> None:
-        """Open a lost device again as the backend lists it now, without holding the lock."""
         listed = listed_now(self._backend, track.device)
         device = listed or track.device
         if device.sample_rate != track.device.sample_rate:
@@ -106,7 +93,6 @@ class TrackStreams:
             logger.info("Opened %s again", device.name)
 
     def close_failed(self) -> None:
-        """Close, outside the lock, the streams of a recording that can no longer capture."""
         with self._lock:
             session = self._current()
             if session is None or session.failure is None:
@@ -115,10 +101,6 @@ class TrackStreams:
         close_all(streams)
 
     def fail(self, message: str) -> None:
-        """Stop the running recording capturing for good, and close its streams.
-
-        Stop still saves what was written; `message` tells the user why it stopped.
-        """
         with self._lock:
             session = self._current()
             if session is not None:
@@ -126,7 +108,7 @@ class TrackStreams:
         self.close_failed()
 
     def _report_rate_change(self, track: Track, device: AudioDevice) -> None:
-        """Keep the device lost, since a track keeps the rate of its file, and say why once."""
+        # A track keeps the rate of its file, so the device stays lost.
         message = (
             f"{device.name} now runs at {device.sample_rate} Hz, not the "
             f"{track.device.sample_rate} Hz of its track. A track keeps one rate, so it stays "
@@ -136,7 +118,7 @@ class TrackStreams:
         self._report_problem(track, message)
 
     def _report_problem(self, track: Track, message: str) -> None:
-        """Show why a lost device stays lost, and log it once, not at every retry."""
+        """Log once, not at every retry."""
         with self._lock:
             changed = track.problem != message
             track.problem = message
@@ -145,8 +127,6 @@ class TrackStreams:
 
 
 class _UnavailableStream:
-    """Stands in for the stream of a device that could not be opened: lost until reopened."""
-
     active = False
 
     def close(self) -> None:

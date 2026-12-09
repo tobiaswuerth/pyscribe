@@ -1,5 +1,3 @@
-"""Windows audio through PyAudioWPatch: WASAPI inputs plus a loopback twin of every output."""
-
 import numpy as np
 import pyaudiowpatch as pa
 
@@ -20,8 +18,6 @@ class WasapiBackend(RestartingBackend):
 
 
 class _Wasapi:
-    """PyAudioWPatch's PortAudio, as the Library of a RestartingBackend."""
-
     def __init__(self, clock: Clock) -> None:
         self._clock = clock
         self._pa: pa.PyAudio | None = None

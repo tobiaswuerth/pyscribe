@@ -1,5 +1,3 @@
-"""A native device stream that is shut exactly once, whatever the audio API reports."""
-
 import logging
 from collections.abc import Callable, Sequence
 
@@ -10,7 +8,6 @@ logger = logging.getLogger(__name__)
 
 class OwnedStream:
     def __init__(self, *, active: Callable[[], bool], shut: Sequence[Callable[[], None]]) -> None:
-        """`shut` stops and closes the native stream."""
         self._active = active
         self._shut = shut
         self._closed = False
@@ -20,7 +17,7 @@ class OwnedStream:
         return not self._closed and self._active()
 
     def close(self) -> None:
-        """Shut the stream. Never raises, so stopping a recording always finishes.
+        """Never raises, so stopping a recording always finishes.
 
         An audio API can fail to stop the stream of an unplugged device; what it delivered is
         already queued, and the remaining steps still run.

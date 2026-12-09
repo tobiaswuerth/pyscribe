@@ -1,5 +1,3 @@
-"""Every button with a text has a border or a fill: a word alone does not read as a button."""
-
 import ast
 
 from repo_files import ROOT
@@ -9,7 +7,6 @@ _BUTTONS = {"button", "dropdown_button"}
 
 
 def _text_button(node: ast.expr) -> bool:
-    """Whether `node` makes a button with a text: `ui.button("Save", ...)`."""
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
@@ -20,7 +17,6 @@ def _text_button(node: ast.expr) -> bool:
 
 
 def _receiver_makes_text_button(node: ast.expr, named: set[str]) -> bool:
-    """Whether a chain of calls (`ui.button(...).mark(...)`) starts at a button with a text."""
     while True:
         if _text_button(node) or ast.unparse(node) in named:
             return True
@@ -31,7 +27,6 @@ def _receiver_makes_text_button(node: ast.expr, named: set[str]) -> bool:
 
 
 def borderless_text_buttons(source: str) -> list[int]:
-    """Return the lines where a button with a text is given the `flat` look."""
     tree = ast.parse(source)
     named = {
         ast.unparse(target)

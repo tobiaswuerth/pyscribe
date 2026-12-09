@@ -1,5 +1,3 @@
-"""Transcription jobs and imports on the page: progress, failure, abort and saved audio."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -137,7 +135,7 @@ async def test_a_running_transcription_shows_progress_until_it_is_aborted(
     env = hanging_env
     user = env.user
     run_id = await start_recording(env)
-    bars = _progress_bars(user)  # the level meters
+    bars = _progress_bars(user)
     user.find(marker="stop").click()
     await settle()
 
@@ -196,7 +194,7 @@ async def test_a_job_cut_off_by_closing_the_window_says_so_and_can_be_started_ag
     env: Env,
 ) -> None:
     running = JobStatus(state=JobState.RUNNING, stage="Transcribing", progress=0.4)
-    info = add_run(env, 1, audio=100, status=running)  # loaded as after a restart
+    info = add_run(env, 1, audio=100, status=running)
 
     await select_run(env, info.id)
 
@@ -206,7 +204,6 @@ async def test_a_job_cut_off_by_closing_the_window_says_so_and_can_be_started_ag
 
 
 def _transcribing_play(request: EngineRequest) -> list[EngineEvent]:
-    """Report 42 % of the transcription, then run until aborted."""
     del request
     return [Progress("Transcribing", 0.42)]
 

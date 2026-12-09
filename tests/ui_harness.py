@@ -1,9 +1,3 @@
-"""The page in NiceGUI's simulated browser, with fakes for everything it drives.
-
-Shared by the UI tests: `page_env` builds a window on a temporary folder; the helpers wait
-for what the page does off its event loop and store recordings as a user would have them.
-"""
-
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
@@ -54,7 +48,6 @@ class FakeDialogs:
     audio: Path | None = None
 
     picked_for: list[str] = field(default_factory=list[str])
-    """The title of each folder dialog opened, so a test sees what it asked for."""
 
     async def pick_folder(self, start: Path, title: str) -> Path | None:
         del start
@@ -96,17 +89,14 @@ class Env:
 
 
 Play = Callable[[EngineRequest], list[EngineEvent]]
-"""What a transcription reports, played in this process (see fake_core.PlayingRunner)."""
 
 
 def hang_play(request: EngineRequest) -> list[EngineEvent]:
-    """Report a stage, then run until aborted, as engine_targets.hang does."""
     del request
     return [Progress("Hanging", 0.1)]
 
 
 def echo_play(request: EngineRequest) -> list[EngineEvent]:
-    """engine_targets.echo's progress and transcript: one utterance per track."""
     events: list[EngineEvent] = []
     transcript = echo(request, lambda stage, fraction: events.append(Progress(stage, fraction)))
     return [*events, Done(transcript)]
@@ -173,11 +163,9 @@ async def page_env(tmp_path: Path, play: Play, hub: FakeHub | None = None) -> As
 
 
 PAGES: list[Page] = []
-"""Every page the simulated browser opened in the running test, the newest last."""
 
 
 async def settle() -> None:
-    """Let NiceGUI run what it scheduled and every page catch up; wait for the calls it started."""
     for _ in range(10):
         await asyncio.sleep(0)
     await catch_up()
@@ -190,17 +178,13 @@ async def settle() -> None:
 
 
 async def catch_up() -> None:
-    """Have every page take in the latest state now, as its timer would on its next tick.
-
-    Waits for the folder reads that starts, not for a slow recorder call (a test may hold one).
-    """
+    """Wait for the folder reads it starts, not for a slow recorder call (a test may hold one)."""
     for page in PAGES:
         await page.tick()
     await poll(lambda: not any(page.listing.reading for page in PAGES))
 
 
 async def until(predicate: Callable[[], bool], deadline_s: float = WAIT_S) -> None:
-    """Wait for work done off the event loop, every page catching up as it goes and after it."""
     await poll(predicate, deadline_s, between=catch_up)
     await catch_up()
 
@@ -221,7 +205,6 @@ async def poll(
 
 
 async def start_recording(env: Env) -> str:
-    """Select the microphone, press Record, and return the new run's id."""
     env.user.find(marker=device_marker(MIC.id)).click()
     await settle()
     env.user.find(marker="start").click()
@@ -292,7 +275,6 @@ class RunFields(TypedDict, total=False):
 
 
 def add_run(env: Env, day: int, /, **fields: Unpack[RunFields]) -> RunInfo:
-    """Store a recording of 1:02:05 on the given day of the month, with what `fields` name."""
     created = NOW.replace(day=day)
     run_id, path = env.store.folders.create(created)
     source = fields.get("source", "recording")

@@ -1,5 +1,3 @@
-"""One dialog for every destructive action: it says what will happen and waits for a yes."""
-
 from collections.abc import Awaitable, Callable
 
 from nicegui import ui
@@ -8,10 +6,7 @@ from pyscribe.ui.view.feedback import Background
 
 
 class Confirmation:
-    """Asks before an action that cannot be undone, and runs it off the event loop on a yes."""
-
     def __init__(self, background: Background, after: Callable[[], Awaitable[None]]) -> None:
-        """`after` brings the window up to date once a confirmed action ran."""
         self._background = background
         self._after = after
         self._confirmed: Callable[[], Awaitable[None]] | None = None
@@ -35,8 +30,6 @@ class Confirmation:
         label: str = "Delete",
         then: Callable[[T], None] | None = None,
     ) -> None:
-        """Do the action once the user confirms it; `then` gets what the action returned."""
-
         async def confirmed() -> None:
             result = await self._background.offload(action)
             if result is not None and then is not None:

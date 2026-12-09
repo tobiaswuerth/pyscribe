@@ -65,7 +65,7 @@ def test_two_sources_with_the_same_name_are_two_devices_that_open_separately(
     stream.close()
 
     assert (first.id, second.id) == ("input:USB Mic", "input:USB Mic (2)")
-    assert sources[0].recorder_args == {}  # the first one was left alone
+    assert sources[0].recorder_args == {}
 
 
 def test_a_stream_delivers_mono_blocks_until_it_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,11 +85,11 @@ def test_a_stream_delivers_mono_blocks_until_it_is_closed(monkeypatch: pytest.Mo
     stream.close()
 
     assert not is_active(stream)
-    assert sources[1].left.is_set()  # close waits for the reader to leave the sound server
+    assert sources[1].left.is_set()
     assert blocks[0] == ([0.5, 0.5], clock.now())
     assert sources[1].recorder_args == {"samplerate": 48_000, "channels": 2, "blocksize": 960}
     assert set(sources[1].record_calls) == {960}
-    stream.close()  # idempotent once the thread is gone
+    stream.close()
 
 
 def test_a_stream_can_be_closed_from_its_own_block_callback(
@@ -102,10 +102,9 @@ def test_a_stream_can_be_closed_from_its_own_block_callback(
     active_after_close: list[bool] = []
 
     def on_block(_block: object, _t: float) -> None:
-        # The stream is registered right after open_stream returns.
         assert registered.wait(WAIT_S), "the stream was never registered"
         streams[0].close()
-        active_after_close.append(is_active(streams[0]))  # its reader is still running here
+        active_after_close.append(is_active(streams[0]))
         closed.set()
 
     streams.append(backend.open_stream(backend.list_devices()[0], on_block))
@@ -149,7 +148,7 @@ def test_a_device_that_never_opens_times_out_and_is_stopped(
     try:
         with pytest.raises(OSError, match=r"Example Mic did not start within 0 s\."):
             backend.open_stream(backend.list_devices()[0], lambda *_: None)
-        assert time.monotonic() - started < 2  # waited the given timeouts, not the default 5 + 3 s
+        assert time.monotonic() - started < 2
     finally:
         sources[0].gate.set()
 
@@ -216,20 +215,20 @@ def test_a_sound_server_restart_loses_one_track_not_the_recording(
     mic, other = backend.list_devices()
     recorder.start([mic, other])
 
-    sources[0].fail_read = True  # the connection to the sound server dropped
-    server.error = RuntimeError("pulse connection refused")  # and it is still restarting
+    sources[0].fail_read = True
+    server.error = RuntimeError("pulse connection refused")
     wait_until(lambda: recorder.status().lost == {mic.id})
     clock.advance(RECONNECT_EVERY_S)
     recorder.pump()
 
     status = recorder.status()
-    assert status.error is None  # the recording goes on
+    assert status.error is None
     assert status.lost == {mic.id}
     assert other.id in status.devices
 
     sources[0].fail_read = False
     server.error = None
     clock.advance(RECONNECT_EVERY_S)
-    recorder.pump()  # the server is back: the microphone's track continues
+    recorder.pump()
     wait_until(lambda: recorder.status().lost == frozenset())
     assert recorder.stop().state is RecordingState.COMPLETE

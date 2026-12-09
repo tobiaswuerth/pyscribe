@@ -1,5 +1,3 @@
-"""Storage when files are held by other programs, writes were killed, or a newer PyScribe wrote."""
-
 import json
 import logging
 import os
@@ -47,7 +45,6 @@ def _age(path: Path, seconds: float) -> None:
 
 
 def _refuse_for(monkeypatch: pytest.MonkeyPatch, method: str, name: str) -> list[Path]:
-    """Make Path.<method> raise PermissionError for paths called `name`; return the refused ones."""
     refused: list[Path] = []
     real = getattr(Path, method)
 
@@ -59,9 +56,6 @@ def _refuse_for(monkeypatch: pytest.MonkeyPatch, method: str, name: str) -> list
 
     monkeypatch.setattr(Path, method, guarded)
     return refused
-
-
-# Replacing a file another process is reading (a virus scanner, a player) ------------------------
 
 
 def test_a_file_that_is_briefly_held_by_another_program_is_replaced_once_it_is_free(
@@ -108,9 +102,6 @@ def test_a_file_that_stays_held_keeps_its_old_content_and_the_error(
     assert [p.name for p in tmp_path.iterdir()] == ["transcription.json"]
 
 
-# Temp files of writes that were killed ----------------------------------------------------------
-
-
 def test_old_temp_files_of_killed_writes_are_swept_when_runs_are_listed(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     folder = store.folders.run_dir(_run(store))
@@ -119,7 +110,7 @@ def test_old_temp_files_of_killed_writes_are_swept_when_runs_are_listed(tmp_path
     (folder / ".keep.tmp").write_text("not ours", encoding="utf-8")
     _age(folder / STALE_TEMP, 2 * 3600)
 
-    RunStore(tmp_path).listing.runs()  # a new process listing the runs
+    RunStore(tmp_path).listing.runs()
 
     assert sorted(p.name for p in folder.iterdir() if p.name.startswith(".")) == [
         ".keep.tmp",
@@ -154,9 +145,6 @@ def test_a_temp_file_that_cannot_be_removed_is_logged_and_does_not_stop_listing(
 
     assert [e.id for e in entries] == [run_id]
     assert f"Cannot remove the stale temp file {stuck}" in caplog.text
-
-
-# Deleting a run: all or nothing -----------------------------------------------------------------
 
 
 def test_a_run_with_a_file_in_use_is_not_half_deleted(
@@ -194,7 +182,7 @@ def test_a_deleted_run_whose_files_cannot_all_be_removed_is_gone_for_the_user_an
 ) -> None:
     store = RunStore(tmp_path)
     run_id = _run(store)
-    other = _run(store)  # created in the same second: "<id>-2"
+    other = _run(store)
     real_unlink = os.unlink
 
     def unlink(path: str, *, dir_fd: int | None = None) -> None:
@@ -212,12 +200,9 @@ def test_a_deleted_run_whose_files_cannot_all_be_removed_is_gone_for_the_user_an
     leftovers = [p for p in tmp_path.iterdir() if p.name.startswith(".")]
     assert len(leftovers) == 1
 
-    assert [e.id for e in RunStore(tmp_path).listing.runs()] == [other]  # PyScribe starts again
+    assert [e.id for e in RunStore(tmp_path).listing.runs()] == [other]
 
     assert [p.name for p in tmp_path.iterdir()] == [other]
-
-
-# Files written by a newer 2.x version ---------------------------------------------------------
 
 
 def _save_status_text(store: RunStore, run_id: str, **fields: object) -> None:

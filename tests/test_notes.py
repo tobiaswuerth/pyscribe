@@ -176,7 +176,7 @@ def test_the_note_heading_and_front_matter_use_the_clean_title() -> None:
         summary=None,
     )
 
-    assert note.count("\n## ") == 1  # only the Transcript heading
+    assert note.count("\n## ") == 1
     assert note.startswith('---\ntitle: "Budget ## Injected --- tags: [evil]"\n')
     assert "# Budget ## Injected --- tags: [evil]\n" in note
     assert TITLE_MAX == 200
@@ -202,7 +202,7 @@ atomic write (14 more) stays within the 255 bytes (Linux, macOS) or units (Windo
 
 @given(st.text(max_size=400))
 @example("Plan v2.")  # Windows drops a trailing dot, so the file would not be found again
-@example("Quarterly planning " * 20)  # 380 characters
+@example("Quarterly planning " * 20)
 @example("\U0001f600" * 130)  # each emoji is 4 bytes in UTF-8, 2 units in UTF-16
 @example("\u5408\u540c" * 70)  # 3 bytes each in UTF-8
 @example("Plan \u202egpj.exe")  # a right-to-left override would show the name reversed
@@ -226,7 +226,7 @@ def test_a_note_names_the_recording_it_was_made_of() -> None:
     assert note_recording("# My own note\n\nrecording: elsewhere\n") is None
     assert note_recording('---\ntitle: "Mine"\n---\nrecording: "2026-11-26_09-30-00"\n') is None
     assert note_recording('---\nrecording: "unclosed\n---\n') is None
-    assert note_recording('---\nrecording: "a" and "b"\n---\n') is None  # not one JSON string
+    assert note_recording('---\nrecording: "a" and "b"\n---\n') is None
 
 
 def test_a_numbered_note_keeps_its_date_title_and_extension() -> None:

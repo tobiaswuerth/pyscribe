@@ -1,5 +1,3 @@
-"""The settings in use, the work under way on the recordings, and the folder they are kept in."""
-
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -15,8 +13,6 @@ MOVING = "The save folder is being changed; try again in a moment."
 
 
 class SettingsKeeper:
-    """The settings in use; a change is saved to the settings file before it takes effect."""
-
     def __init__(self, store: SettingsStore, settings: Settings) -> None:
         self._store = store
         self.current = settings
@@ -29,33 +25,24 @@ class SettingsKeeper:
             self.current = settings
 
     def update(self, **changes: object) -> None:
-        """Save the current settings with these fields changed."""
         with self._lock:
             self.save(self.current.model_copy(update=changes))
 
     def edit(self, change: Callable[[Settings], Mapping[str, object]]) -> None:
-        """Save the fields `change` makes of the current settings, none changing in between."""
         with self._lock:
             self.update(**change(self.current))
 
 
 class WorkGuard:
-    """Counts the work on the recordings, so that the save folder changes only while none runs."""
-
     def __init__(self, services: Services) -> None:
         self._s = services
         self._lock = threading.Lock()
         self._working = 0
-        """Work on the recordings under way: a recording starting or stopping, a transcription
-        being queued, a summary, an import, a title, archiving or a deletion."""
         self._moving = False
-        """The save folder is being changed: no work on the recordings may start meanwhile."""
         self.revision = 0
-        """Counts the changes to recordings made through this controller, for every window."""
 
     @contextmanager
     def work(self) -> Iterator[None]:
-        """Work on the recordings in the block: the save folder cannot change meanwhile."""
         with self._lock:
             if self._moving:
                 raise InvalidTransitionError(MOVING)
@@ -68,7 +55,6 @@ class WorkGuard:
 
     @contextmanager
     def moving(self) -> Iterator[None]:
-        """Change the save folder in the block; refused while anything works on the recordings."""
         with self._lock:  # one step with the start of any work, so none can slip in between
             self._ensure_nothing_works()
             self._moving = True
@@ -79,7 +65,6 @@ class WorkGuard:
                 self._moving = False
 
     def _ensure_nothing_works(self) -> None:
-        """Refuse a change of folder while anything works on the recordings (hold the lock)."""
         if self._moving:
             raise InvalidTransitionError(MOVING)
         if self._s.recorder.status().state is not RecorderState.IDLE:
@@ -101,8 +86,6 @@ class WorkGuard:
 
 
 class SaveFolder:
-    """The folder recordings are saved in, held by this PyScribe alone."""
-
     def __init__(self, services: Services, settings: SettingsKeeper, guard: WorkGuard) -> None:
         self._s = services
         self._settings = settings

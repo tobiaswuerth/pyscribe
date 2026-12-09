@@ -1,5 +1,3 @@
-"""The title field of the recording shown: saved when left, dropped with Escape."""
-
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
@@ -11,8 +9,6 @@ from pyscribe.ui.view.window import Window
 
 @dataclass(slots=True)
 class TitleEdit:
-    """The title field of the shown recording, and whether the user is in the middle of it."""
-
     run_id: str
     saved: str
     field: ui.input
@@ -23,10 +19,7 @@ class TitleEdit:
 
 
 class TitleField:
-    """The shown recording's title, edited in place above its details."""
-
     def __init__(self, w: Window, relisted: Callable[[], None]) -> None:
-        """`relisted` redraws the list of recordings, which shows a new title at once."""
         self._w = w
         self._relisted = relisted
         self.edit: TitleEdit | None = None
@@ -51,12 +44,11 @@ class TitleField:
         field.on("keydown.escape", lambda: self.revert(edit))
 
     def leave(self) -> None:
-        """Save what is typed: it belongs to the recording being left."""
+        # It belongs to the recording being left.
         if self.edit is not None:
             self.rename(self.edit)
 
     def rename(self, edit: TitleEdit) -> None:
-        """Save the typed title if it differs from the saved one, and show what is saved."""
         edit.focused = False
         typed = clean_title(str(edit.field.value or ""))
         if typed != edit.saved and self._w.feedback.ok(
@@ -68,12 +60,10 @@ class TitleField:
 
     @staticmethod
     def revert(edit: TitleEdit) -> None:
-        """Drop what was typed and leave the field."""
         edit.field.set_value(edit.saved)
         _ = edit.field.run_method("blur")
 
     def retitle(self, run_id: str, title: str) -> None:
-        """Show a new title in the list at once, without reading the folder."""
         state = self._w.state
         state.views = [
             replace(view, notes=view.notes.model_copy(update={"title": title or None}))

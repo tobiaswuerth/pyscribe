@@ -1,5 +1,3 @@
-"""The buttons of the recording shown, each wired to its command."""
-
 from nicegui import ui
 
 from pyscribe.domain.jobs import JobState
@@ -12,8 +10,6 @@ from pyscribe.ui.view.window import Window
 
 
 class RunButtons:
-    """Transcribe, Summarize, Copy, Archive and Delete for the recording shown, as it allows."""
-
     def __init__(
         self,
         w: Window,
@@ -22,7 +18,6 @@ class RunButtons:
         notes: NoteSaving,
         bulk: BulkCommands,
     ) -> None:
-        """`bulk` archives: one recording is archived as several are."""
         self._w = w
         self._commands = commands
         self._copying = copying
@@ -70,7 +65,6 @@ class RunButtons:
             self.markdown_button(view.id)
 
     def markdown_button(self, run_id: str) -> None:
-        """Copy the note, or from the arrow save it as a file in one of the notes folders."""
         folders = self._w.c.notes.folders
         with (
             ui.dropdown_button(
@@ -139,7 +133,6 @@ class RunButtons:
         ).props("outline no-caps").classes("ps-error").mark(f"delete:{run_id}")
 
     def transcribe_button(self, run_id: str, *, again: bool) -> None:
-        """Transcribe with the model from the settings, or pick another one from the arrow."""
         with (
             ui.dropdown_button(
                 "Transcribe again" if again else "Transcribe",

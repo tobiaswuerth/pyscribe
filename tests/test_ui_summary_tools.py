@@ -1,5 +1,3 @@
-"""Choosing in the settings what writes the summaries, and seeing it on the Summarize button."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 

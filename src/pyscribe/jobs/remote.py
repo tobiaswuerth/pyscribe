@@ -1,5 +1,3 @@
-"""Runs jobs on a remote PyScribe worker (see `jobs.protocol` for the API)."""
-
 import io
 import logging
 import re
@@ -41,11 +39,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class RemoteTiming:
-    """How often a remote job asks the worker, and how long it waits for it."""
-
     status_every_s: float = 1.0
     outage_limit_s: float = 120.0
-    """How long the worker may be unreachable during a job before the job is failed."""
     retry_delay_s: float = 2.0
     """Between upload attempts that failed before the worker could have the whole upload."""
 
@@ -68,10 +63,7 @@ def _check(response: httpx2.Response, action: str, hint: str = "") -> httpx2.Res
 
 
 class _AbortableFile(io.BufferedReader):
-    """A track file whose reading stops with an error once the job is aborted.
-
-    Without this an aborted upload would run on to its end, with the track files held open.
-    """
+    """Without this an aborted upload would run on to its end, with the track files held open."""
 
     def __init__(self, path: Path, cancel: CancelSignal) -> None:
         super().__init__(io.FileIO(path))
@@ -147,11 +139,8 @@ class RemoteRunner:
         return RemoteJob(client, job_url, cancel, transfer.hint, self._timing)
 
     def release(self, reference: str) -> bool:
-        """Delete a job of this worker that an earlier PyScribe left there; False if it is not one.
-
-        Only this worker's own job addresses are followed: the token never goes anywhere else,
-        whatever a stored file says.
-        """
+        # Only this worker's own job addresses are followed: the token never goes anywhere else,
+        # whatever a stored file says.
         prefix = f"{self._url}/jobs/"
         if not (reference.startswith(prefix) and _JOB_ID.fullmatch(reference[len(prefix) :])):
             return False
@@ -189,7 +178,7 @@ class RemoteRunner:
         return self._post_job(transfer)
 
     def _preflight(self, transfer: Transfer) -> None:
-        """Ask the worker about itself before the (possibly huge) upload.
+        """Before the (possibly huge) upload.
 
         Only a worker that says it has no Hugging Face token stops the job here; whatever else
         goes wrong with the question is reported by the upload itself.
@@ -244,11 +233,8 @@ class RemoteRunner:
 
 
 class _JobReader:
-    """Asks the worker how one job is doing, and fetches its transcript once it is done.
-
-    A failed request is either an outage the job may wait out (`UnreachableError`) or an answer
-    the user has to act on (`RemoteError`).
-    """
+    # A failed request is either an outage the job may wait out (`UnreachableError`) or an answer
+    # the user has to act on (`RemoteError`).
 
     def __init__(
         self, client: httpx2.Client, url: str, cancel: CancelSignal, update_hint: str
@@ -325,7 +311,6 @@ class RemoteJob:
 
     @property
     def reference(self) -> str | None:
-        """The job's address on the worker until the job was deleted there."""
         return None if self._deleted else self._url
 
     def poll(self, timeout: float) -> EngineEvent | None:
@@ -351,7 +336,6 @@ class RemoteJob:
         return event
 
     def acknowledge(self) -> None:
-        """Delete the job on the worker, now that the app has saved its transcript."""
         if self._delivered and not self._finished:
             self._close(delete=True)
 

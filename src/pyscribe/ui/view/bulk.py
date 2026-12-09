@@ -1,5 +1,3 @@
-"""Several recordings selected: actions on all of them, each saying how many it suits."""
-
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from functools import partial
@@ -15,8 +13,6 @@ from pyscribe.ui.view.window import Window
 
 
 class BulkCommands:
-    """Runs an action on several recordings and says what it did and what it skipped."""
-
     def __init__(
         self,
         w: Window,
@@ -24,7 +20,6 @@ class BulkCommands:
         redraw: Callable[[], None],
         reload: Callable[[], Awaitable[None]],
     ) -> None:
-        """`redraw` draws the middle again; `reload` reads the folder and redraws it all."""
         self._w = w
         self._notes = notes
         self._redraw = redraw
@@ -66,10 +61,7 @@ class BulkCommands:
         )
 
     async def summarize(self, run_ids: list[str]) -> None:
-        """Summarize one recording after another; the first failure stops the rest.
-
-        A failure such as a Claude that is not logged in would fail every one of them alike.
-        """
+        # A failure such as a Claude that is not logged in would fail every one of them alike.
         summarizing = self._w.state.summarizing
         waiting = [run_id for run_id in run_ids if run_id not in summarizing]
         summarizing.update(waiting)
@@ -95,14 +87,12 @@ class BulkCommands:
         await self._reload()
 
     async def apply(self, action: Callable[[], Outcome], done: str) -> None:
-        """Run an action on several recordings off the event loop, and say what it did."""
         outcome = await self._w.background.offload(action)
         if outcome is not None:
             self.report(outcome, done)
         await self._reload()
 
     def report(self, outcome: Outcome, done: str) -> None:
-        """Say what an action on several did (`done` holds a {} for the count) and skipped."""
         parts = [done.format(count_label(len(outcome.done), "recording"))] if outcome.done else []
         reasons = Counter(reason for _, reason in outcome.skipped)
         parts += [f"{count_label(n, 'recording')} skipped: {why}" for why, n in reasons.items()]
@@ -114,10 +104,7 @@ class BulkCommands:
 
 
 class BulkView:
-    """The middle of the window while several recordings are selected."""
-
     def __init__(self, w: Window, commands: BulkCommands, clear: Callable[[], None]) -> None:
-        """`clear` leaves one recording selected."""
         self._w = w
         self._commands = commands
         self._clear = clear
@@ -171,9 +158,6 @@ class BulkView:
             icon=icon,
             on_click=lambda: action([v.id for v in marked() if suits(v)]),
         ).props("outline no-caps").mark(f"bulk-{key}").set_enabled(count > 0)
-
-
-# Which selected recordings an action on several suits; the controller decides in the end.
 
 
 def _transcribable(view: RunView) -> bool:

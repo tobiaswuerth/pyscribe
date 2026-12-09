@@ -1,5 +1,3 @@
-"""Joins and waits in the tests end before the test timeout and are checked."""
-
 import ast
 import math
 import re
@@ -12,7 +10,6 @@ from repo_files import ROOT, read_pyproject
 
 
 def _statement_blocks(tree: ast.AST) -> Iterator[list[ast.stmt]]:
-    """Yield every non-empty list of statements in the tree: bodies, else and finally blocks."""
     for node in ast.walk(tree):
         for name in ("body", "orelse", "finalbody"):
             block = getattr(node, name, None)
@@ -34,10 +31,6 @@ def _unchecked_in(block: list[ast.stmt]) -> list[int]:
 
 
 def _unchecked_joins(source: str) -> list[int]:
-    """Lines that join a thread or process with a timeout and do not look whether it ended.
-
-    The statement after the join must use `<what was joined>.is_alive()`.
-    """
     blocks = _statement_blocks(ast.parse(source))
     return sorted(line for block in blocks for line in _unchecked_in(block))
 
@@ -51,7 +44,7 @@ def _unchecked_joins(source: str) -> list[int]:
         ("t.join(5)\nassert not t.is_alive()\n", []),
         ("t.join(5)\nended = not t.is_alive()\n", []),
         ("t.join(5)\nassert not other.is_alive()\n", [1]),
-        ("t.join()\n", []),  # no timeout: it cannot pass silently
+        ("t.join()\n", []),
         ("text = ', '.join(parts)\n", []),
     ],
 )
@@ -89,7 +82,6 @@ test process never waits for it."""
 
 
 def _wait_seconds(call: ast.Call) -> float | None:
-    """Return how many seconds a call waits, if it is a wait whose number is written out."""
     func = call.func
     name = func.attr if isinstance(func, ast.Attribute) else ast.unparse(func)
     if name not in _WAITS | _WAIT_FUNCTIONS:
@@ -99,7 +91,7 @@ def _wait_seconds(call: ast.Call) -> float | None:
         return math.inf
     if name in _FIRST_IS_TIME and call.args:
         given.append(call.args[0])
-    if name in _WAIT_FUNCTIONS and len(call.args) > 1:  # (what to wait for, how long)
+    if name in _WAIT_FUNCTIONS and len(call.args) > 1:
         given.append(call.args[1])
     numbers = [v.value for v in given if isinstance(v, ast.Constant)]
     return next((float(n) for n in numbers if isinstance(n, int | float)), None)
@@ -116,7 +108,6 @@ def _marked_timeout(node: ast.AST) -> float | None:
 
 
 def _long_waits(source: str, limit: float) -> list[int]:
-    """Lines whose wait is as long as the test may run (its own timeout mark, else `limit`)."""
     lines = []
     for top in ast.parse(source).body:
         allowed = _marked_timeout(top) or limit
@@ -140,7 +131,6 @@ def _long_waits(source: str, limit: float) -> list[int]:
 
 
 def _defaults(arguments: ast.arguments) -> list[tuple[str, ast.Constant]]:
-    """Pair each parameter that has a written-out default with that default."""
     return [
         (name, value)
         for name, value in _default_expressions(arguments)
@@ -149,7 +139,6 @@ def _defaults(arguments: ast.arguments) -> list[tuple[str, ast.Constant]]:
 
 
 def _waited(node: ast.expr) -> float | None:
-    """Return the seconds a wait, or a deadline made as `monotonic() + N`, allows if written out."""
     match node:
         case ast.Call():
             return _wait_seconds(node)
@@ -184,12 +173,12 @@ def _waited(node: ast.expr) -> float | None:
         ("def test():\n    done.wait(WAIT_S)\n", []),
         ("def test():\n    mapping.get(30)\n", []),
         ("@pytest.mark.timeout(60)\ndef test():\n    done.wait(45)\n", []),
-        ("class Fake:\n    def read(self):\n        self.gate.wait()\n", [3]),  # forever
+        ("class Fake:\n    def read(self):\n        self.gate.wait()\n", [3]),
         ("def test():\n    worker.join()\n", [2]),
         ("def test():\n    future.result()\n", [2]),
         ("def test():\n    future.result(timeout=WAIT_S)\n", []),
         ("def test():\n    done.wait(timeout=WAIT_S)\n", []),
-        ("def test():\n    names = registry.get()\n", []),  # a getter, not a queue
+        ("def test():\n    names = registry.get()\n", []),
     ],
 )
 def test_long_waits_are_found(source: str, flagged: list[int]) -> None:
@@ -223,7 +212,6 @@ def _module_constants(tree: ast.Module) -> dict[str, object]:
 
 
 def _waiting_function(node: ast.stmt) -> ast.FunctionDef | None:
-    """Return the function itself, or a class's __init__, whose defaults a call may leave out."""
     if isinstance(node, ast.FunctionDef):
         return node
     if not isinstance(node, ast.ClassDef):
@@ -235,7 +223,6 @@ def _waiting_function(node: ast.stmt) -> ast.FunctionDef | None:
 def _long_wait_parameter(
     function: ast.FunctionDef, constants: dict[str, object], limit: float
 ) -> str | None:
-    """Name the last wait parameter of the function that defaults to `limit` s or more."""
     found = None
     for name, default in _default_expressions(function.args):
         seconds = constants.get(default.id) if isinstance(default, ast.Name) else None
@@ -249,7 +236,6 @@ def _long_wait_parameter(
 
 
 def _constants_anywhere(trees: Sequence[ast.Module]) -> dict[str, object]:
-    """Map the module constants of all modules by name; where a name repeats, the largest wins."""
     anywhere: dict[str, object] = {}
     for tree in trees:
         for constant, value in _module_constants(tree).items():
@@ -262,11 +248,6 @@ def _constants_anywhere(trees: Sequence[ast.Module]) -> dict[str, object]:
 
 
 def _long_default_waits(sources: Sequence[str], limit: float) -> dict[str, str]:
-    """Map each function or class whose wait parameter defaults to `limit` s or more to it.
-
-    A call that leaves the parameter out waits that long. Defaults may name a module constant, of
-    their own module or one imported from another (where a name repeats, the longest wait counts).
-    """
     trees = [ast.parse(source) for source in sources]
     anywhere = _constants_anywhere(trees)
     found: dict[str, str] = {}
@@ -281,7 +262,6 @@ def _long_default_waits(sources: Sequence[str], limit: float) -> dict[str, str]:
 
 
 def _default_expressions(arguments: ast.arguments) -> list[tuple[str, ast.expr]]:
-    """Pair each parameter that has a default with the expression it defaults to."""
     positional = [*arguments.posonlyargs, *arguments.args][-len(arguments.defaults) or None :]
     pairs = [
         *zip(positional if arguments.defaults else [], arguments.defaults, strict=True),

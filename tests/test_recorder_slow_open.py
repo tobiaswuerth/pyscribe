@@ -1,5 +1,3 @@
-"""Devices that take long to open: nobody waits for them, and what opens too late is closed."""
-
 import threading
 from pathlib import Path
 
@@ -22,7 +20,6 @@ def env(tmp_path: Path) -> tuple[Recorder, FakeBackend, FakeClock, RunStore]:
 def _reopen_in_flight(
     env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
 ) -> tuple[Recorder, FakeBackend, threading.Thread, threading.Event]:
-    """Start a pump that reopens the lost microphone and leave its open waiting in the backend."""
     recorder, backend, clock, _ = env
     mic = backend.devices[0]
     recorder.start([mic])
@@ -64,7 +61,7 @@ def test_a_device_reopened_while_the_recording_stops_is_closed_again(
         stopper = threading.Thread(target=lambda: done.append(recorder.stop()), daemon=True)
         stopper.start()
         stopper.join(2)
-        assert not stopper.is_alive()  # Stop does not wait for the open that is in flight
+        assert not stopper.is_alive()
         assert done
     finally:
         release.set()

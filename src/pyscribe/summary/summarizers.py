@@ -1,5 +1,3 @@
-"""The summarizer the settings choose, and the one runner that ends them all when the app closes."""
-
 from collections.abc import Mapping, Sequence
 
 from pyscribe.domain.summaries import CLAUDE_DEFAULT_MODEL, SummaryChoice, SummaryTool
@@ -10,8 +8,6 @@ from pyscribe.summary.tools import PRESETS, CommandTool, CustomCommand
 
 
 class Summarizers:
-    """Writes summaries with the program a choice names."""
-
     def __init__(
         self,
         runner: Runner | None = None,
@@ -22,11 +18,9 @@ class Summarizers:
         self._commands = dict(commands or {})
 
     def shutdown(self) -> None:
-        """End every running summarizer with everything it started, and start no other."""
         self._runner.shutdown()
 
     def summarize(self, transcript: str, choice: SummaryChoice, *, language: str) -> Notes:
-        """Have the chosen program write notes in `language`; blocks until it is done."""
         command = self._commands.get(choice.tool)
         if choice.tool == "claude":
             claude = ClaudeCli(command, runner=self._runner)

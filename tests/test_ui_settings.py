@@ -1,5 +1,3 @@
-"""The settings dialog: what it shows, saves, hides and warns about."""
-
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -34,7 +32,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
     env.dialogs.folder = tmp_path / "anderer Ordner"
-    env.dialogs.folder.mkdir()  # folder dialogs only return existing folders
+    env.dialogs.folder.mkdir()
 
     env.user.find(marker="browse").click()
     await settle()
@@ -58,7 +56,7 @@ async def test_switch_shows_the_saved_value_when_saving_fails(
     assert user.notify.contains("read-only")
     [switch] = user.find(marker="diarize").elements
     assert isinstance(switch, ui.switch)
-    assert switch.value is True  # what is saved, not what was clicked
+    assert switch.value is True
 
 
 @pytest.fixture
@@ -99,7 +97,7 @@ async def env_with_model(tmp_path: Path) -> AsyncIterator[Env]:
 
 async def test_no_download_is_announced_for_a_model_that_is_there(env_with_model: Env) -> None:
     env = env_with_model
-    await env.user.should_see(marker="model-download")  # the default model is not downloaded
+    await env.user.should_see(marker="model-download")
 
     env.controller.transcription.set_language("en")
     env.user.find(marker="refresh-runs").click()
@@ -142,7 +140,7 @@ async def test_opening_the_settings_shows_what_is_saved_now(env: Env) -> None:
 
     await open_settings(env)
 
-    assert env.page.settings.box.value  # the dialog itself is always in the page; this is open
+    assert env.page.settings.box.value
     assert element_of(user, "auto-transcribe", ui.switch).value is False
     assert element_of(user, "summary-model", ui.select).value == "sonnet"
 

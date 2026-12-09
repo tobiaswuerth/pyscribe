@@ -1,5 +1,3 @@
-"""A recording that cannot write stops capturing visibly; Stop keeps what was written."""
-
 from pathlib import Path
 
 import pytest
@@ -35,23 +33,22 @@ def test_disk_full_stops_recording_visibly_and_stop_still_works(
 
     clock.advance(1.0)
     backend.emit(mic.id, 1.0, at=clock.now())
-    recorder.pump()  # must not raise: the pump thread would die silently
+    recorder.pump()
     clock.advance(5.0)
     status = recorder.status()
 
     assert status.error is not None
     assert "No space left" in status.error
-    assert status.lost == frozenset()  # the streams were closed on purpose, nothing was unplugged
-    assert status.elapsed_s == pytest.approx(2.0)  # the clock stops where the audio stops
+    assert status.lost == frozenset()
+    assert status.elapsed_s == pytest.approx(2.0)
     assert not any(s.active for s in backend.opened)
     with pytest.raises(InvalidTransitionError, match="No space left"):
         recorder.add_device(make_device("Mic C", DeviceKind.INPUT, RATE))
     info = recorder.stop()
     assert info.state is RecordingState.INTERRUPTED
     assert info.duration_s == pytest.approx(2.0)
-    # Writing stops everywhere at the first failure; what was written before is kept. A silent
-    # loopback track is only filled with silence when audio or Stop comes, so it holds a single
-    # frame: the least that makes the file a readable FLAC file.
+    # A silent loopback track is only filled with silence when audio or Stop comes, so it holds a
+    # single frame: the least that makes the file a readable FLAC file.
     assert len(track_audio(store, run_id, info.tracks[1].file)) == 1
     assert store.load_info(run_id) == info
     assert recorder.status().state is RecorderState.IDLE
@@ -72,7 +69,7 @@ def test_a_write_failure_after_a_device_was_removed_still_stops_the_others(
 
     clock.advance(1.0)
     backend.emit(out.id, 1.0, at=clock.now())
-    clock.advance(GAP_SETTLE_S)  # audio that begins late waits to see whether it is a burst
+    clock.advance(GAP_SETTLE_S)
     recorder.pump()
 
     status = recorder.status()
@@ -91,7 +88,7 @@ def test_a_track_that_cannot_be_finished_marks_the_recording_interrupted(
     session = recorder._session
     assert session is not None
     session.tracks[0].writer.close()
-    session.tracks[0].writer = FullDiskWriter()  # nothing was written: even the stub frame fails
+    session.tracks[0].writer = FullDiskWriter()
 
     info = recorder.stop()
 

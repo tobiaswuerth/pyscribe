@@ -1,5 +1,3 @@
-"""The CI workflows run every check on every OS."""
-
 import re
 
 import pytest

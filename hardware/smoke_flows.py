@@ -1,5 +1,3 @@
-"""Smoke steps for the app's user flows, and for starting the app itself."""
-
 import subprocess
 import sys
 import threading
@@ -14,20 +12,17 @@ from pyscribe.ui.control.controller import AppController
 
 
 def notes_folder(smoke: Smoke) -> Path:
-    """Return a folder for saved notes, as a user's Obsidian vault would be."""
     folder = smoke.root / "vault"
     folder.mkdir(exist_ok=True)
     return folder
 
 
 def check_entry_life(smoke: Smoke, controller: AppController, run_id: str) -> None:
-    """Rename, summarize, export, save and archive the note, delete audio and entry, as offered."""
     _check_notes(smoke, controller, run_id)
     _check_archive_and_delete(smoke, controller, run_id)
 
 
 def _check_notes(smoke: Smoke, controller: AppController, run_id: str) -> None:
-    """Rename and summarize the entry, then export its note and save it as a file."""
     controller.actions.set_title(run_id, "Meeting 1")
     notes = controller.summaries.summarize(run_id)
     if notes.title != "Meeting 1" or notes.summary is None:
@@ -47,7 +42,6 @@ def _check_notes(smoke: Smoke, controller: AppController, run_id: str) -> None:
 
 
 def _check_more(smoke: Smoke, controller: AppController, run_id: str) -> None:
-    """Search the entry, summarize it with another tool, and save its note in a second folder."""
     for query in ("meting 1", "ubersicht"):  # a typo in the title; the summary without accents
         if [hit.id for hit in controller.search.find(query, controller.runs.views())] != [run_id]:
             fail(f"searching {query!r} did not find the entry")
@@ -65,7 +59,6 @@ def _check_more(smoke: Smoke, controller: AppController, run_id: str) -> None:
 
 
 def _check_archive_and_delete(smoke: Smoke, controller: AppController, run_id: str) -> None:
-    """Archive the entry and take it back, delete its audio, then the entry."""
     for archived in (True, False):
         controller.several.set_archived([run_id], archived=archived)
         if (view := controller.runs.view(run_id)) is None or view.archived is not archived:
@@ -79,7 +72,6 @@ def _check_archive_and_delete(smoke: Smoke, controller: AppController, run_id: s
 
 
 def step_flows(smoke: Smoke) -> None:
-    """Import a file, transcribe it automatically on the CPU, then rename, summarize, delete."""
     controller = smoke.controller(CPU)
     saved = controller.actions.import_file(smoke.dialog("de"))
     if saved.problem:
@@ -91,7 +83,6 @@ def step_flows(smoke: Smoke) -> None:
 
 
 def step_several(smoke: Smoke) -> None:
-    """Import two files, then transcribe, save, archive and delete them together, as selected."""
     controller = smoke.controller(CPU, auto_transcribe=False)
     run_ids = [controller.actions.import_file(smoke.dialog("de")).info.id for _ in range(2)]
     queued = controller.several.transcribe(run_ids)
@@ -111,7 +102,6 @@ def step_several(smoke: Smoke) -> None:
 
 
 def step_recorded(smoke: Smoke) -> None:
-    """Record a microphone and a speaker through the controller; Stop transcribes by itself."""
     controller = smoke.controller(CPU)
     controller.devices.refresh()
     chosen = [
@@ -142,7 +132,7 @@ def step_recorded(smoke: Smoke) -> None:
 
 def launch_app(argv: list[str]) -> subprocess.Popen[str]:
     # A real process: NiceGUI's ui.run deliberately does nothing inside multiprocessing children.
-    return subprocess.Popen(  # noqa: S603 - fixed argv
+    return subprocess.Popen(  # noqa: S603
         [sys.executable, "-m", "pyscribe", *argv], stderr=subprocess.PIPE, text=True
     )
 

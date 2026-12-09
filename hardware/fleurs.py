@@ -63,7 +63,7 @@ def _download(config: str) -> None:
 
 
 def normalise(text: str) -> str:
-    """Lowercase, no punctuation, ß written as ss (Swiss spelling counts as correct)."""
+    """Swiss spelling counts as correct, so ß is written as ss."""
     text = unicodedata.normalize("NFC", text).lower().replace("ß", "ss")
     text = re.sub(r"[^\w\s]", " ", text)
     return re.sub(r"\s+", " ", text).strip()

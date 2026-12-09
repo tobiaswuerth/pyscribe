@@ -1,5 +1,3 @@
-"""The controller and the audio devices: listing, looking for missing ones, and metering."""
-
 import itertools
 from collections.abc import Iterator
 from pathlib import Path
@@ -20,7 +18,6 @@ from pyscribe.ui.control.devices import LOOK_FIRST_S, LOOK_LONGEST_S
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -31,7 +28,6 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
 
 
 def _looks(controller: AppController, clock: FakeClock, seconds: int) -> list[float]:
-    """Ask every second, as the page's tick does, whether to look for missing devices."""
     looked: list[float] = []
     for _ in range(seconds):
         if controller.devices.claim_look():
@@ -45,7 +41,7 @@ def test_missing_devices_are_looked_for_ever_more_rarely(
 ) -> None:
     start = clock.now()
 
-    looked = _looks(controller, clock, 120)  # "gone" is selected but not plugged in
+    looked = _looks(controller, clock, 120)
 
     assert looked[0] - start == LOOK_FIRST_S
     gaps = [later - earlier for earlier, later in itertools.pairwise(looked)]
@@ -75,7 +71,7 @@ def test_devices_are_not_looked_for_while_recording(
 ) -> None:
     controller.recording.start()
 
-    assert _looks(controller, clock, 60) == []  # the list must keep the devices it records
+    assert _looks(controller, clock, 60) == []
     controller.recording.stop()
     assert controller.devices.claim_look()
 
@@ -111,7 +107,6 @@ def test_failed_refresh_keeps_the_meters_running(controller: AppController) -> N
     with pytest.raises(OSError, match="restarting"):
         controller.devices.refresh()
 
-    # Still metered, not frozen at zero for good.
     assert controller.devices.levels() == {MIC.id: 0.0}
 
 

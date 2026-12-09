@@ -1,8 +1,5 @@
-"""Stand-ins for the OS audio libraries, so every adapter runs on every OS without hardware.
-
-Each adapter imports its library at module level; `load_adapter` puts a fake in `sys.modules` and
-imports the adapter afresh, then lets the monkeypatch undo both.
-"""
+# Each adapter imports its library at module level; `load_adapter` puts a fake in `sys.modules`
+# and imports the adapter afresh.
 
 import importlib
 import sys
@@ -53,13 +50,11 @@ def is_active(stream: InputStream) -> bool:
 
 
 def assert_unplugged_device_is_refused(backend: AudioBackend) -> None:
-    """Check that opening a device the OS no longer lists fails with a hint to refresh."""
     with pytest.raises(OSError, match=r"^Audio device 'Gone Mic' is no longer available\. Refresh"):
         backend.open_stream(make_device("Gone Mic"), lambda *_: None)
 
 
 def one_hot(channels: int, channel: int, signal: npt.ArrayLike) -> npt.NDArray[np.float32]:
-    """Frames of `signal` on one channel of an interface and silence on all the others."""
     values = np.asarray(signal)
     frames = np.zeros((len(values), channels), dtype=np.float32)
     frames[:, channel] = values
@@ -67,7 +62,6 @@ def one_hot(channels: int, channel: int, signal: npt.ArrayLike) -> npt.NDArray[n
 
 
 STEREO = np.array([[0.5, 0.5], [0.25, 0.25]], dtype=np.float32)
-"""Two frames from a stereo device with both channels alike, so [0.5, 0.25] once mixed to mono."""
 
 
 def library(name: str, **attributes: object) -> ModuleType:
@@ -77,34 +71,25 @@ def library(name: str, **attributes: object) -> ModuleType:
     return module
 
 
-# PyAudioWPatch -------------------------------------------------------------------------------
-
-
 class FakePyAudioWorld(SetUpAgain[FakePaStream]):
-    """The devices a fake PyAudioWPatch reports and everything the adapter did with it."""
-
     def __init__(self, devices: list[DeviceInfo]) -> None:
         super().__init__()
         self.devices = devices
         self.refused: set[str] = set()
-        """Devices that fail to open however fresh PortAudio's view (held exclusively, say)."""
         self.instances: list[FakePyAudio] = []
         self.opened: list[dict[str, object]] = []
         self.fail_stop = False
         self.error: Exception | None = None
-        """Raised by every device scan, as a host API that went away does."""
         self.start_error: Exception | None = None
-        """Raised when PortAudio starts."""
         self.starting = threading.Event()
         self.may_start = threading.Event()
-        """Cleared, holds back the start of PortAudio until the test sets it."""
         self.may_start.set()
         self.module = library(
             "pyaudiowpatch", paWASAPI=7, paFloat32=1, paContinue=0, PyAudio=self._new
         )
 
     def unplug(self, name: str) -> DeviceInfo:
-        """Take a device away (a KVM switch turned to another computer); return it for `plug`."""
+        # A KVM switch turned to another computer takes a device away.
         (gone,) = (d for d in self.devices if d["name"] == name)
         self.devices.remove(gone)
         self.set_up_again(name)
@@ -115,7 +100,6 @@ class FakePyAudioWorld(SetUpAgain[FakePaStream]):
         self.set_up_again(str(device["name"]))
 
     def current(self, name: str) -> FakePaStream:
-        """Return the open stream of the device; a restart replaces it with another."""
         (stream,) = (s for s in self.streams if s.device == name and not s.closed)
         return stream
 
@@ -127,9 +111,6 @@ class FakePyAudioWorld(SetUpAgain[FakePaStream]):
         audio = FakePyAudio(self)
         self.instances.append(audio)
         return audio
-
-
-# sounddevice ---------------------------------------------------------------------------------
 
 
 class PortAudioError(Exception):
@@ -174,8 +155,6 @@ class FakeSdStream:
 
 
 class FakeSoundDeviceWorld(SetUpAgain[FakeSdStream]):
-    """sounddevice's PortAudio: it sees the devices as macOS had them set up when it started."""
-
     def __init__(self, devices: list[DeviceInfo]) -> None:
         super().__init__()
         self.devices = devices
@@ -188,7 +167,6 @@ class FakeSoundDeviceWorld(SetUpAgain[FakeSdStream]):
         self.fail_start = False
         self.fail_close = False
         self.error: Exception | None = None
-        """Raised by every device scan."""
         self.calls: list[str] = []
         self.module = library(
             "sounddevice",
@@ -200,7 +178,6 @@ class FakeSoundDeviceWorld(SetUpAgain[FakeSdStream]):
         )
 
     def current(self, name: str) -> FakeSdStream:
-        """Return the open stream of the device; a restart replaces it with another."""
         (stream,) = (s for s in self.streams if s.device == name and not s.closed_with)
         return stream
 
@@ -228,9 +205,6 @@ class FakeSoundDeviceWorld(SetUpAgain[FakeSdStream]):
         stream = FakeSdStream(self, callback, **kwargs)
         self.streams.append(stream)
         return stream
-
-
-# catap ---------------------------------------------------------------------------------------
 
 
 class FakeTapFormat:
@@ -310,9 +284,6 @@ class FakeCatapWorld:
         return session
 
 
-# SoundCard -----------------------------------------------------------------------------------
-
-
 class FakeRecorder:
     def __init__(self, source: "FakeSource", channels: int) -> None:
         self._source = source
@@ -343,8 +314,6 @@ class FakeRecorder:
 
 
 class FakeSource:
-    """A SoundCard microphone; `gate` holds back opening and reading until the test sets it."""
-
     def __init__(self, name: str, *, channels: int = 2, isloopback: bool = False) -> None:
         self.name = name
         self.channels = channels
@@ -353,7 +322,6 @@ class FakeSource:
         self.fail_open = False
         self.fail_read = False
         self.hot_channel: int | None = None
-        """When set, only this channel carries the level and all the others are silent."""
         self.gate = threading.Event()
         self.gate.set()
         self.entered = threading.Event()
@@ -371,12 +339,10 @@ class FakeSource:
 
 
 class SoundServer:
-    """The SoundCard library: the sources it lists, and the failure its scan raises when set."""
-
     def __init__(self, sources: list[FakeSource]) -> None:
         self.sources = sources
         self.error: Exception | None = None
-        """Raised by every scan, as SoundCard does while the sound server restarts."""
+        """SoundCard raises from a scan while the sound server restarts."""
         self.module = library("soundcard", all_microphones=self._all_microphones)
 
     def _all_microphones(self, *, include_loopback: bool = False) -> list[FakeSource]:

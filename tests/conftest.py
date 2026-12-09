@@ -1,10 +1,4 @@
-"""Every test runs against a temporary home, and the run fails if any test used it.
-
-The default settings, documents, caches and the Hugging Face folder all point into a folder that
-no test may write to; tests that need such a place use their own tmp_path. Beyond that, a guard
-refuses every file a test opens outside the temporary folders, the repository (but its folders of
-real data) and the folders of Python and the system: a real data store, wherever it lies.
-"""
+"""Every test runs against a temporary home; a guard fails any test that opens a real data store."""
 
 import gc
 import os
@@ -32,23 +26,18 @@ _TOUCHING = frozenset(
     {"open", "os.listdir", "os.scandir", "os.mkdir", "os.remove", "os.rmdir", "os.rename"}
     | {"shutil.rmtree"}
 )
-"""Audit events of opening, listing, making, removing or moving a file or folder."""
 _LISTING = frozenset({"os.listdir", "os.scandir"})
 _LONG = "\\\\?\\"
 _LONG_UNC = _LONG + "UNC\\"
-r"""Windows' prefixes for long paths, of a drive and of a share: \\?\C:\... and \\?\UNC\..."""
 _REAL_DATA = ("recordings", ".bench")
-"""Folders of the repository with real data, ignored by git: no test opens them."""
 _FONTS = frozenset({".ttf", ".ttc", ".otf", ".fon", ".afm", ".pfb"})
 """Font files, read wherever a program installed them by libraries that draw text: no store."""
 _FONT_FOLDER = "fonts"
-"""A folder of fonts (macOS has /Network/Library/Fonts) and what is in it may be listed."""
+"""macOS keeps fonts in /Network/Library/Fonts."""
 _REFUSED = "store_guard_refused"
-"""What a pytest-xdist worker hands its controller: the files its tests were refused."""
 _LONGEST_PARAMETER = 1000
-"""The longest text a test may be given as a parameter: older pytest spells it out in the
-test's id, which it keeps in an environment variable, and Windows caps those at 32767
-characters. A longer text is built inside the test."""
+"""Older pytest spells a parameter out in the test's id, which it keeps in an environment
+variable, and Windows caps those at 32767 characters."""
 
 
 class StoreGuardError(RuntimeError):
@@ -56,8 +45,6 @@ class StoreGuardError(RuntimeError):
 
 
 class _StoreGuard:
-    """Refuses each file or folder a test touches outside the folders tests may use."""
-
     def __init__(self, allowed: Iterable[str], denied: Iterable[str]) -> None:
         self._allowed = _spellings(allowed)
         self._above = frozenset(
@@ -80,7 +67,7 @@ class _StoreGuard:
 
     def _check(self, target: object, *, listing: bool) -> None:
         if not isinstance(target, str | bytes | os.PathLike):
-            return  # a file descriptor: opened before, and checked then
+            return
         path = os.fsdecode(target)
         if Path(path).suffix.lower() in _FONTS:
             return
@@ -100,7 +87,6 @@ class _StoreGuard:
 
 
 def _spellings(folders: Iterable[str]) -> tuple[str, ...]:
-    """Spell each folder as given and with its links resolved, both in the platform's case."""
     return tuple(
         os.path.normcase(spelled)
         for folder in folders
@@ -109,10 +95,7 @@ def _spellings(folders: Iterable[str]) -> tuple[str, ...]:
 
 
 def _absolute(path: str) -> str:
-    """Return the path from the drive's root, without `..`, its links left as they are.
-
-    Windows' prefix for long paths names the same file, so it is left out.
-    """
+    """Windows' prefix for long paths names the same file, so it is left out."""
     if path.startswith(_LONG_UNC):
         path = "\\\\" + path.removeprefix(_LONG_UNC)
     return os.path.normpath(Path(path.removeprefix(_LONG)).absolute())
@@ -123,7 +106,6 @@ def _within(path: str, folders: tuple[str, ...]) -> bool:
 
 
 def _folders_tests_may_use() -> set[str]:
-    """Return the temporary folders, the repository, and the folders of Python and the system."""
     folders = {tempfile.gettempdir(), str(ROOT), os.devnull, sys.prefix, sys.base_prefix}
     folders.add(sys.exec_prefix)
     folders |= set(sysconfig.get_paths().values())
@@ -152,7 +134,7 @@ _VARIABLES = (
     "XDG_STATE_HOME",
     "HF_HOME",
 )
-"""Read by the OS-specific code paths and by Hugging Face; Windows' known folders are patched."""
+"""Read by the OS-specific code paths and by Hugging Face."""
 _FOLDERS = (
     "user_cache_path",
     "user_config_path",
@@ -164,8 +146,6 @@ _FOLDERS = (
 
 
 class _FolderPath(Protocol):
-    """platformdirs' folder functions, which take the app's name and options."""
-
     def __call__(self, appname: str | None = None, *_args: object, **_options: object) -> Path: ...
 
 
@@ -188,11 +168,8 @@ run does not fetch the models again; nothing else is redirected there."""
 
 
 def _claude_guard(folder: Path) -> Path:
-    """Put a `claude` that only fails first on PATH: a test must never reach the real one.
-
-    The real command sends the transcript to Anthropic and costs money; tests pass a fake program
-    to ClaudeCli instead.
-    """
+    # The real `claude` sends the transcript to Anthropic and costs money: a test must never
+    # reach it.
     folder.mkdir()
     message = "A test ran the claude command"
     (folder / "claude.cmd").write_bytes(f"@echo {message} 1>&2\r\n@exit /b 97\r\n".encode("ascii"))
@@ -212,7 +189,7 @@ def pytest_configure(config: pytest.Config) -> None:
     caches = Path(tempfile.mkdtemp(prefix="pyscribe-test-caches-"))
     config.stash[_CACHES] = caches
     # Libraries keep files of their own: the engine's a cache, libpulse (audio device tests on
-    # Linux) its cookie. Point them at a test folder.
+    # Linux) its cookie.
     os.environ["MPLCONFIGDIR"] = str(caches / "matplotlib")
     os.environ["PULSE_COOKIE"] = str(caches / "pulse-cookie")
     # Tests that load ONNX Runtime or pyannote themselves switch telemetry off as the engine
@@ -229,12 +206,9 @@ def pytest_configure(config: pytest.Config) -> None:
 
 @pytest.fixture
 def pytester(pytester: pytest.Pytester) -> pytest.Pytester:
-    """Give pytester's runs a configuration file of their own, so they read no other.
-
-    Without one they take the settings of a checkout around the temporary folder (`nox -s fresh`
-    puts it in one) and collect from there down; on Windows that fails when another test's
-    temporary folder vanishes meanwhile.
-    """
+    # Without a configuration file of their own, pytester's runs take the settings of a checkout
+    # around the temporary folder (`nox -s fresh` puts it in one) and collect from there down; on
+    # Windows that fails when another test's temporary folder vanishes meanwhile.
     pytester.makeini("[pytest]\n")
     return pytester
 
@@ -248,11 +222,8 @@ def _long_parameter(item: pytest.Item) -> bool:
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
-    """Refuse parameters too long to run on Windows; leave what was collected out of GCs.
-
-    The modules and collected tests live for the whole run, and NiceGUI's user fixture collects
-    twice per test: walking them each time cost minutes per run.
-    """
+    # The modules and collected tests live for the whole run, and NiceGUI's user fixture collects
+    # twice per test: walking them each time cost minutes per run.
     if too_long := sorted(
         {item.name.split("[")[0] for item in session.items if _long_parameter(item)}
     ):
@@ -278,14 +249,11 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 
 
 class _Worker(Protocol):
-    """What this reads of a pytest-xdist worker, as its controller sees it."""
-
     config: pytest.Config
 
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node: _Worker, error: object) -> None:
-    """Take in the files a pytest-xdist worker's tests were refused, for the run's report."""
     del error
     output: dict[str, list[str]] = getattr(node, "workeroutput", {})  # none from a crashed one
     refused = output.get(_REFUSED, [])

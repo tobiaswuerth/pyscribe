@@ -1,4 +1,4 @@
-"""Path dialogs for browser mode, where no native file dialog exists: the user types a path."""
+"""Browser mode has no native file dialog, so the user types a path."""
 
 from pathlib import Path
 
@@ -8,7 +8,7 @@ QUOTES = "\"'"
 
 
 def typed_path(text: object) -> Path | None:
-    """Return the typed or pasted path, without quotes ("Copy as path") and with `~` expanded."""
+    # A path pasted with "Copy as path" comes in quotes.
     if not isinstance(text, str):
         return None
     path = text.strip()

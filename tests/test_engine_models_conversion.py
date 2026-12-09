@@ -1,5 +1,3 @@
-"""Converting models into the user cache and cleaning up staging folders."""
-
 import os
 import time
 from pathlib import Path
@@ -71,7 +69,7 @@ def _convert(repo: str, out: Path) -> None:
 def test_conversion_left_behind_by_an_aborted_job_is_cleaned_up(tmp_path: Path) -> None:
     german = preset("german-turbo")
     target = Path(whisper_model_path(german, root=tmp_path))
-    _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)  # its process was terminated
+    _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)
 
     ensure_converted(german, _convert, root=tmp_path)
 
@@ -212,9 +210,9 @@ def test_a_staging_folder_left_by_an_aborted_conversion_goes_once_the_model_exis
     tmp_path: Path,
 ) -> None:
     german = preset("german-turbo")
-    ensure_converted(german, _convert, root=tmp_path)  # the retry that finished the model
+    ensure_converted(german, _convert, root=tmp_path)
     stale = _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)
-    fresh = _partial(tmp_path, 88888, age_s=60)  # an engine of another process is writing it
+    fresh = _partial(tmp_path, 88888, age_s=60)
 
     ensure_converted(german, _convert, root=tmp_path)
 

@@ -1,5 +1,3 @@
-"""The lanes of a recording under way: one per device, moving with what each one records."""
-
 from collections.abc import AsyncIterator
 from functools import partial
 from pathlib import Path
@@ -52,7 +50,7 @@ async def test_a_recording_shows_a_lane_per_device_that_moves_with_its_audio(env
     _record(env, 1)
 
     await until(lambda: _wave(env) != before, deadline_s=5)
-    assert _wave(env).count("M") == 4  # 240 columns for a minute: four for the second recorded
+    assert _wave(env).count("M") == 4
 
 
 async def test_a_paused_recording_keeps_its_lanes_still(env: Env) -> None:
@@ -81,8 +79,8 @@ async def test_the_lanes_go_when_the_recording_stops(env: Env) -> None:
 def test_loudness_is_drawn_on_a_decibel_scale() -> None:
     assert level(0.0) == 0.0
     assert level(1.0) == 1.0
-    assert level(0.001) == 0.0  # -60 dB: the floor
-    assert level(0.1) == pytest.approx(2 / 3)  # -20 dB
+    assert level(0.001) == 0.0
+    assert level(0.1) == pytest.approx(2 / 3)
 
 
 def test_silence_is_a_flat_line_and_a_loud_column_spans_the_lane() -> None:
@@ -122,7 +120,7 @@ async def test_a_lane_is_a_line_at_silence_under_its_wave(env: Env) -> None:
         middle,
     ]
     assert axis.props["vector-effect"] == wave.props["vector-effect"] == "non-scaling-stroke"
-    assert wave.props["d"] == ""  # nothing recorded yet
+    assert wave.props["d"] == ""
 
 
 async def test_a_lane_keeps_moving_as_the_recording_goes_on(env: Env) -> None:

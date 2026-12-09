@@ -18,11 +18,8 @@ if TYPE_CHECKING:
 
 WASAPI_HOST_API = 3
 DeviceInfo = dict[str, str | int | float]
-"""A device as PortAudio describes it: its name, channels, sample rate and the like."""
 PaCallback = Callable[[bytes | None, int, object, int], object]
-"""What PyAudioWPatch calls with each block: bytes, frames, times and status flags."""
 SdCallback = Callable[[npt.NDArray[np.float32], int, object, object], object]
-"""What sounddevice calls with each block: frames, their count, times and status flags."""
 
 
 def wasapi_device(
@@ -61,18 +58,11 @@ class _NativeStream(Protocol):
 
 
 class SetUpAgain[S: _NativeStream]:
-    """The devices of a fake PortAudio world, which the system can set up again."""
-
     def __init__(self) -> None:
         self.setups: dict[str, int] = {}
-        """How often the system set each device up again since the world began."""
         self.streams: list[S] = []
 
     def set_up_again(self, name: str) -> None:
-        """Have the system set a device up again, as when a call app switches a headset to calls.
-
-        Its streams stop, and only a PortAudio started since then can open it.
-        """
         self.setups[name] = self.setups.get(name, 0) + 1
         for stream in self.streams:
             if stream.device == name:
@@ -84,8 +74,6 @@ UNANTICIPATED_HOST_ERROR = (-9999, "Unanticipated host error")
 
 
 class FakePaStream:
-    """A PyAudioWPatch stream: like the real one, it cannot be used once closed."""
-
     def __init__(self, callback: PaCallback, *, device: str, fail_stop: bool = False) -> None:
         self.callback = callback
         self.device = device
@@ -115,8 +103,6 @@ class FakePaStream:
 
 
 class FakePyAudio:
-    """One start of PortAudio: it sees the devices as Windows had them set up at that moment."""
-
     def __init__(self, world: "FakePyAudioWorld") -> None:
         self._world = world
         self._devices = list(world.devices)

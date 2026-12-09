@@ -1,5 +1,3 @@
-"""The thread of the job queue: it runs the queued jobs one at a time, each to its end."""
-
 import logging
 from collections.abc import Callable
 from datetime import datetime
@@ -19,16 +17,10 @@ from pyscribe.storage.runs import RunStore
 POLL_S = 0.2
 SAVE_PROGRESS_EVERY_S = 1.0
 IDLE_WAKE_S = 5.0
-"""How often the idle queue thread looks up; a new job or shutdown wakes it at once."""
 logger = logging.getLogger(__name__)
 
 
 class JobLoop:
-    """Takes the queued jobs one at a time and follows each until it ends.
-
-    Whatever goes wrong with a job fails that job only: the loop serves the queue until shutdown.
-    """
-
     def __init__(self, table: JobTable, store: RunStore, now: Callable[[], datetime]) -> None:
         self._table = table
         self._store = store
@@ -36,7 +28,6 @@ class JobLoop:
         self._orphans = Orphans(table, store)
 
     def run(self) -> None:
-        """Serve the queue until the job manager shuts down: the body of its thread."""
         table = self._table
         while True:
             with table.lock:
@@ -66,7 +57,6 @@ class JobLoop:
     def _run(
         self, run_id: str, options: TranscriptionOptions, runner: Runner, cancel: CancelSignal
     ) -> None:
-        """Run one job. Whatever goes wrong fails this job only; the queue thread must survive."""
         job: RunningJob | None = None
         with self._table.lock:
             running = self._table.statuses[run_id]
@@ -120,7 +110,6 @@ class JobLoop:
                 return
 
     def _acknowledge(self, run_id: str, job: RunningJob) -> None:
-        """Tell the backend the transcript is safe here. The result is saved: this may fail."""
         try:
             job.acknowledge()
         except Exception:
@@ -134,7 +123,6 @@ class JobLoop:
         job: RunningJob | None = None,
         saved: Transcript | None = None,
     ) -> None:
-        """End the job; `saved` is the transcript it saved, whose counts the status keeps."""
         with self._table.lock:
             status = transition(self._table.statuses[run_id], state, at=self._now(), error=error)
             if saved is not None:

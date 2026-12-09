@@ -1,5 +1,3 @@
-"""Reading the recordings for the list, and keeping the selection as far as a new list allows."""
-
 from collections.abc import Callable
 from typing import Protocol
 
@@ -17,8 +15,6 @@ class ShowRun(Protocol):
 
 
 class Listing:
-    """The window's copy of the recordings: read off the event loop, searched, kept selected."""
-
     def __init__(
         self,
         w: Window,
@@ -26,13 +22,11 @@ class Listing:
         redraw: Callable[[], None],
         show_run: ShowRun,
     ) -> None:
-        """`redraw` draws the list again; `show_run` the middle, forced or only if it changed."""
         self._w = w
         self._selection = selection
         self._redraw = redraw
         self._show_run = show_run
         self.reading = 0
-        """Folder reads in flight; the window shows the older state until they are done."""
         self._reloads = 0
         self._searches = 0
 
@@ -42,7 +36,6 @@ class Listing:
         self.relist()
 
     async def find(self) -> None:
-        """Search the recordings off the event loop, which reads the transcripts not read yet."""
         state = self._w.state
         self._searches += 1
         ticket = self._searches
@@ -58,7 +51,6 @@ class Listing:
         self.relist()
 
     def relist(self) -> None:
-        """Redraw the list, keeping selected what it still shows (see `keep_selection`)."""
         several = self._w.state.several()
         self.keep_selection(self._w.state.listed())
         self._redraw()
@@ -66,7 +58,6 @@ class Listing:
             self._show_run(force=True)
 
     async def read(self) -> list[RunView] | None:
-        """List the recordings off the event loop, which a big folder would block; None on error."""
         self.reading += 1
         try:
             return await run.io_bound(self._w.c.runs.views)
@@ -81,7 +72,6 @@ class Listing:
         self._w.state.views = views or []
 
     async def refresh(self) -> None:
-        """Read the folder again, then redraw the list and the selected recording."""
         self._reloads += 1
         ticket = self._reloads
         views = await self.read()
@@ -95,12 +85,8 @@ class Listing:
         self._show_run()
 
     def keep_selection(self, before: list[RunView]) -> None:
-        """Keep what is selected as far as the new list allows.
-
-        Several recordings stay selected as long as the list shows them. One recording stays
-        shown until it is deleted, even where the list leaves it out (archived, or not found by
-        the search); then the next older listed one is shown, else the newer one.
-        """
+        # One recording stays shown until it is deleted, even where the list leaves it out
+        # (archived, or not found by the search).
         state = self._w.state
         if state.listing_failed:
             return

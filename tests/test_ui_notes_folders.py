@@ -1,5 +1,3 @@
-"""The notes folders in the window: offered beside Copy Markdown, listed in the settings."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 

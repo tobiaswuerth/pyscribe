@@ -79,7 +79,7 @@ def test_list_runs_newest_first_and_reports_broken_metadata(tmp_path: Path) -> N
     new, _ = store.folders.create(CREATED.replace(hour=10))
     store.save_info(_info(old))
     store.save_info(_info(new))
-    broken = tmp_path / "2026-12-01_11-00-00"  # days later: whatever the time zone of the test
+    broken = tmp_path / "2026-12-01_11-00-00"
     broken.mkdir()
     (broken / "recording.json").write_text("{not json", encoding="utf-8")
     (tmp_path / "unrelated-folder").mkdir()
@@ -96,7 +96,7 @@ def test_run_with_a_mangled_info_file_is_listed_with_its_problem(tmp_path: Path)
     store = RunStore(tmp_path)
     broken = tmp_path / "2026-11-26_11-00-00"
     broken.mkdir()
-    (broken / "recording.json").write_bytes(b'{"id": "\xff\xfe"}')  # not UTF-8
+    (broken / "recording.json").write_bytes(b'{"id": "\xff\xfe"}')
 
     [run] = store.listing.runs()
 
@@ -229,12 +229,12 @@ def test_unreadable_notes_are_reported_and_the_run_still_listed(tmp_path: Path) 
 
 def test_audio_size_counts_the_track_files_that_exist(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    run_id = _run_with_transcript(store)  # one 5-byte track
+    run_id = _run_with_transcript(store)
 
     assert store.audio.size(run_id) == 5
     store.audio.delete(run_id)
     assert store.audio.size(run_id) == 0
-    assert store.load_notes(run_id) == RunNotes()  # deleting audio keeps the notes
+    assert store.load_notes(run_id) == RunNotes()
 
 
 def test_a_failed_atomic_write_keeps_the_old_file_and_leaves_no_temp_file(
@@ -288,7 +288,7 @@ def test_run_folder_names_that_are_all_taken_report_that_no_folder_is_left(
 def test_one_run_is_read_by_its_id_and_is_none_once_gone(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     run_id, _ = store.folders.create(CREATED)
-    assert store.listing.entry(run_id) is None  # its recording.json is not written yet
+    assert store.listing.entry(run_id) is None
 
     store.save_info(_info(run_id))
     entry = store.listing.entry(run_id)

@@ -1,5 +1,3 @@
-"""The folder of a recording on disk: one FLAC file per track, and recording.json."""
-
 import logging
 import re
 import shutil
@@ -20,17 +18,13 @@ logger = logging.getLogger(__name__)
 
 
 class RunFiles:
-    """Creates a recording's folder and its track files, and saves what recording.json says.
-
-    A start that fails takes all of it away again, so it leaves nothing behind.
-    """
+    """A start that fails takes all of it away again, so it leaves nothing behind."""
 
     def __init__(self, store: RunStore, clock: Clock) -> None:
         self._store = store
         self._clock = clock
 
     def create(self, created: datetime) -> Session:
-        """Create the run folder, and the session that records into it from now on."""
         run_id, path = self._store.folders.create(created)
         return Session(run_id, path, created, Timeline(started_at=self._clock.now()))
 
@@ -42,7 +36,6 @@ class RunFiles:
         inbox: Inbox,
         problem: str | None = None,
     ) -> Track:
-        """Give the device a new track of the session, with a file of its own."""
         info = _track_info(session, device)
         writer = sf.SoundFile(
             session.path / info.file,
@@ -72,11 +65,8 @@ class RunFiles:
         return info
 
     def abort(self, session: Session) -> None:
-        """Undo a start that failed: close what was opened and remove the run folder.
-
-        Runs while the start's error propagates, so clean-up problems are logged instead of
-        replacing that error.
-        """
+        # Runs while the start's error propagates, so clean-up problems are logged instead of
+        # replacing that error.
         for track in session.tracks:
             track.stream.close()
             try:
@@ -105,7 +95,7 @@ def _track_info(session: Session, device: AudioDevice) -> TrackInfo:
 
 
 def _unique_kinds(session: Session) -> list[TrackKind]:
-    """Kinds of the distinct devices recorded so far, so a re-added device does not count twice."""
+    # A re-added device does not count twice.
     seen: dict[str, TrackKind] = {}
     for track in session.tracks:
         seen.setdefault(track.device.id, track.info.kind)

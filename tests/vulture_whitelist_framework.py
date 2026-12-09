@@ -1,7 +1,6 @@
-"""Names of the code beside the tests that vulture cannot see used: a framework uses them.
+"""The second vulture run (`nox -s lint`) reads the code without the tests and this file only.
 
-The second vulture run (`nox -s lint`) reads the code without the tests and this file only, so a
-name only the tests use is reported. A new entry needs the place that uses it by reference.
+A name only the tests use is therefore reported.
 """
 
 from unittest.mock import MagicMock

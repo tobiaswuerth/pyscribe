@@ -1,5 +1,3 @@
-"""The device a first start chooses, and that a stored choice is never replaced."""
-
 import json
 from pathlib import Path
 

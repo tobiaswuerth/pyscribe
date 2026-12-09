@@ -32,22 +32,20 @@ class _DescribedOtherwiseError(OSError):
 
 
 class Library(Protocol):
-    """An audio library that reads the devices when it starts, as PortAudio does."""
+    """It reads the devices when it starts, as PortAudio does."""
 
     def restart(self) -> None:
-        """Start the library afresh; no stream of it is open. It also starts on first use."""
+        """No stream of it is open when this is called. It also starts on first use."""
         ...
 
     def scan(self) -> list[tuple[AudioDevice, int]]:
-        """List the devices as read at the last start, each with the index that opens it."""
+        # The devices as read at the last start.
         ...
 
     def open(self, index: int, device: AudioDevice, on_block: BlockCallback) -> OwnedStream: ...
 
 
 class RestartingBackend:
-    """An AudioBackend over a Library that restarts it when a device fails to open."""
-
     def __init__(self, library: Library, clock: Clock | None = None) -> None:
         self._library = library
         self._clock = clock or MonotonicClock()
@@ -92,11 +90,9 @@ class RestartingBackend:
         return native
 
     def _restart(self) -> None:
-        """Restart the library and open every stream again in place (hold the lock).
-
-        Whatever fails on the way, every stream gets its native one back, or none: a stream left
-        restarting would count as active for good and never be reopened by its holder.
-        """
+        # Hold the lock. Whatever fails on the way, every stream gets its native one back, or none:
+        # a stream left restarting would count as active for good and never be reopened by its
+        # holder.
         natives: dict[_Stream, OwnedStream | None] = dict.fromkeys(self._streams)
         try:
             for stream in natives:
@@ -112,7 +108,7 @@ class RestartingBackend:
                 stream.attach(native)
 
     def _reopen(self, stream: "_Stream") -> OwnedStream | None:
-        """Open a stream's device after a restart; None leaves it to its holder to reopen."""
+        """None leaves it to its holder to reopen."""
         try:
             return self._open(stream.device, stream.on_block)
         except OSError as error:
@@ -120,7 +116,6 @@ class RestartingBackend:
             return None
 
     def _open(self, device: AudioDevice, on_block: BlockCallback) -> OwnedStream:
-        """Open the device as described, which is how the library lists it now."""
         with device_errors(f"Cannot open {device.name!r}"):
             found = next(((d, i) for d, i in self._library.scan() if d.id == device.id), None)
             if found is None:
@@ -146,7 +141,7 @@ class RestartingBackend:
 
 
 class _Stream:
-    """A stream as its holder sees it: one and the same through restarts of the library."""
+    """One and the same through restarts of the library."""
 
     def __init__(
         self, device: AudioDevice, on_block: BlockCallback, close: Callable[["_Stream"], None]
@@ -169,11 +164,10 @@ class _Stream:
             return self._restarting or (self._native is not None and self._native.active)
 
     def close(self) -> None:
-        """Release the device. Idempotent; never raises."""
+        """Idempotent; never raises."""
         self._close(self)
 
     def detach(self, *, closing: bool = False) -> OwnedStream | None:
-        """Take the native stream away, for a restart or for good."""
         with self._lock:
             native, self._native = self._native, None
             self._closed = self._closed or closing

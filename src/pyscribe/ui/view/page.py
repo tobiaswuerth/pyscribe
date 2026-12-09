@@ -1,5 +1,3 @@
-"""The PyScribe window: its parts wired together, laid out, and kept up to date on a timer."""
-
 from nicegui import run, ui
 
 from pyscribe.audio.recorder import RecorderStatus
@@ -26,12 +24,9 @@ from pyscribe.ui.view.window import Window
 TICK_S = 0.2
 LEFT_DRAWER_FROM_PX = 1100
 RIGHT_DRAWER_FROM_PX = 700
-"""Window widths from which a drawer sits beside the middle; below, its header icon opens it."""
 
 
 class Page:
-    """One window: its parts, which reach each other through the callbacks wired here."""
-
     def __init__(self, controller: AppController, dialogs: Dialogs, clipboard: Clipboard) -> None:
         feedback = Feedback(ui.context.client)
         background = Background(feedback)
@@ -126,7 +121,6 @@ class Page:
         ui.timer(TICK_S, self.tick)
 
     async def refresh_recorder(self) -> None:
-        """Redraw everything that shows the recorder, the recordings list included."""
         self._recorder_key = ()
         await self.tick()
 

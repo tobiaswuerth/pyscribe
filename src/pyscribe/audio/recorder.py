@@ -1,25 +1,16 @@
-"""Records any set of devices into one FLAC track each, all aligned on one clock.
+# Audio callbacks only enqueue blocks. `pump` (run every 50 ms by a background thread, or directly
+# by tests) writes them where the clock says they belong, because loopback devices deliver nothing
+# while nothing plays and a callback can be delayed. Alignment bound: the audio a track has
+# received is within ALIGN_TOLERANCE_S (40 ms) of the clock. A device that starts late or goes
+# quiet gets silence for the gap (written GAP_SETTLE_S after the gap began, when no burst can
+# follow); a stalled callback that delivers its audio in a burst adds neither silence nor time; a
+# device clock that runs fast or slow is corrected by dropping or inserting frames as soon as it is
+# ALIGN_TOLERANCE_S off (see `pyscribe.domain.timeline.align`). Stop fills each track up to the
+# clock, so every track ends within ALIGN_TOLERANCE_S of the recording's duration: exactly, unless
+# the clock of its device runs fast. Opening or closing a device can take seconds, so streams are
+# opened and closed outside the lock that `status` takes. A track that receives nothing is padded
+# up to QUIET_PAD_LAG_S behind the clock on every pump, so no write is long.
 
-Audio callbacks only enqueue blocks. `pump` (run every 50 ms by a background thread, or directly
-by tests) writes them where the clock says they belong, because loopback devices deliver nothing
-while nothing plays and a callback can be delayed.
-
-Alignment bound: the audio a track has received is within ALIGN_TOLERANCE_S (40 ms) of the clock.
-A device that starts late or goes quiet gets silence for the gap (written GAP_SETTLE_S after the
-gap began, when no burst can follow); a stalled callback that delivers its audio in a burst adds
-neither silence nor time; a device clock that runs fast or slow is corrected by dropping or
-inserting frames as soon as it is ALIGN_TOLERANCE_S off (see `pyscribe.domain.timeline.align`).
-Stop fills each track up to the clock, so every track ends within ALIGN_TOLERANCE_S of the
-recording's duration: exactly, unless the clock of its device runs fast.
-
-Opening or closing a device can take seconds, so streams are opened and closed outside the lock
-that `status` takes. A track that receives nothing is padded up to QUIET_PAD_LAG_S behind the
-clock on every pump, so no write is long.
-
-The `Recorder` holds the lock and the running `Session` (`pyscribe.audio.session`); it has the
-audio written by a `TrackWriter` (`pyscribe.audio.track_writer`, home of the constants above),
-the run's folder kept by `RunFiles` and the devices opened and closed by `TrackStreams`.
-"""
 
 import logging
 import threading
@@ -47,7 +38,6 @@ from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.storage.runs import RunStore
 
 SILENT_AFTER_S = 60.0
-"""A speaker with nothing playing for this long is reported (see `RecorderStatus.silent`)."""
 logger = logging.getLogger(__name__)
 
 
@@ -61,34 +51,28 @@ class RecorderStatus:
     lost_reasons: dict[str, str] = field(default_factory=dict[str, str], hash=False)
     """Why a lost device is not recorded again, where it is more than "unplugged"."""
     error: str | None = None
-    """Why the recording stopped capturing; it still has to be stopped to keep what was written."""
+    """The recording still has to be stopped to keep what was written."""
     notice: str | None = None
     """Something the user should know about a recording that goes on: it paused by itself."""
     silent: frozenset[str] = frozenset()
-    """Speakers that have played nothing for SILENT_AFTER_S. On a call this can mean the call uses
-    another output of the same headset (a Bluetooth headset has a hands-free one)."""
+    """On a call this can mean the call uses another output of the same headset (a Bluetooth
+    headset has a hands-free one)."""
 
 
 @dataclass(frozen=True, slots=True)
 class PumpTiming:
-    """How often the background thread pumps the devices, and how long Stop waits for it."""
-
     every_s: float = 0.05
     join_s: float = 5.0
     """The pump thread may be busy opening a device; Stop goes on without it after this."""
 
 
 class _PumpLoop:
-    """Pumps one recording every `timing.every_s` seconds on a thread of its own, until stopped.
-
-    Each recording has its own loop, so a pump still busy reopening a device when the next
-    recording starts ends on its own.
-    """
+    # Each recording has its own loop, so a pump still busy reopening a device when the next
+    # recording starts ends on its own.
 
     def __init__(
         self, pump: Callable[[], None], fail: Callable[[str], None], timing: PumpTiming
     ) -> None:
-        """`fail` stops the recording when a pump raises, which would otherwise go unnoticed."""
         self._pump = pump
         self._fail = fail
         self._timing = timing
@@ -99,7 +83,6 @@ class _PumpLoop:
         self._thread.start()
 
     def stop(self) -> None:
-        """End the loop; wait up to `timing.join_s` for it, unless this is the loop's own thread."""
         self._stopping.set()
         if self._thread is not threading.current_thread():
             self._thread.join(timeout=self._timing.join_s)
@@ -118,8 +101,6 @@ class _PumpLoop:
 
 
 class Recorder:
-    """Starts, pauses and stops recordings, and pumps their audio into the track files."""
-
     def __init__(
         self,
         backend: AudioBackend,
@@ -188,12 +169,9 @@ class Recorder:
         return session.run_id
 
     def _open_session(self, devices: Sequence[AudioDevice]) -> Session:
-        """Open the devices and create the run, none of it visible to `status` until it is done.
-
-        A device that cannot be opened gets a lost track that is opened again every
-        RECONNECT_EVERY_S, so one unplugged headset does not cost the start of a meeting; only
-        when no device opens is the start refused.
-        """
+        # A device that cannot be opened gets a lost track that is opened again every
+        # RECONNECT_EVERY_S, so one unplugged headset does not cost the start of a meeting; only
+        # when no device opens is the start refused.
         session = self._files.create(self._wall_clock())
         try:
             for device in devices:
@@ -307,7 +285,6 @@ def _require(session: Session | None) -> Session:
 
 
 def _require_an_open_device(session: Session) -> None:
-    """Refuse a start in which not one device could be opened, with the first reason."""
     if all(t.problem for t in session.tracks):
         raise OSError(session.tracks[0].problem)
 

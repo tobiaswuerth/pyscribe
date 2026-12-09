@@ -39,8 +39,7 @@ MODELS_CACHE = ROOT / ".nox" / "models-cache"
 MODELS_TESTS = ("pytest", "-v", "-p", "no:cacheprovider", "tests/models")
 MODELS_DOWNLOAD = ("python", "tests/models/download.py")
 TELEMETRY_OFF = {"ORT_DISABLE_TELEMETRY": "1", "PYANNOTE_METRICS_ENABLED": "0"}
-"""What the engine process sets (pyscribe.engine.process.TELEMETRY_OFF, a test keeps them equal),
-for the sessions that load the ML libraries in their own process."""
+"""A test keeps them equal to pyscribe.engine.process.TELEMETRY_OFF."""
 DIST = ROOT / ".nox" / "dist"
 PLATFORMS = ("win32", "darwin", "linux")
 COMMANDS = ("pyscribe", "pyscribe-worker")
@@ -61,7 +60,6 @@ ALONE_TMP = ROOT / ".nox" / "alone"
 """Each file's run gets a temporary folder of its own here: runs side by side that share
 pytest's default one delete each other's old folders and fail on Windows."""
 FRESH_SESSIONS = (*nox.options.sessions, "lowest")
-"""What a fresh clone runs: the gate, and the tests at the version floors."""
 NON_TEST_CODE = (
     "src",
     "tools",
@@ -70,9 +68,7 @@ NON_TEST_CODE = (
     "noxfile.py",
     "tests/vulture_whitelist_framework.py",
 )
-"""What the second vulture run reads: a name only the tests use is dead code there."""
 PUSH_CHECKS = ("fresh", *(("fresh-wsl",) if platform.system() == "Windows" else ()))
-"""What must pass before a push: a fresh clone of HEAD on each OS this machine runs."""
 
 
 def _in(environment: Path) -> dict[str, str]:
@@ -80,7 +76,6 @@ def _in(environment: Path) -> dict[str, str]:
 
 
 def _models_env(environment: Path) -> dict[str, str]:
-    """Point the download (HF_HOME) and the tests' conftest at the models' cache, telemetry off."""
     cache = {"PYSCRIBE_TEST_MODELS_CACHE": str(MODELS_CACHE), "HF_HOME": str(MODELS_CACHE)}
     return _in(environment) | cache | TELEMETRY_OFF
 
@@ -90,13 +85,12 @@ def _gate_env() -> dict[str, str]:
 
 
 def _gate(session: nox.Session, *command: str) -> None:
-    """Run a command in the shared gate environment, synced to the lock file first."""
     torch_cpu = ("--no-group", "gpu", "--group", "cpu")
     session.run("uv", "run", "--locked", *torch_cpu, *command, env=_gate_env(), external=True)
 
 
 def _remove(tree: Path) -> None:
-    """Delete a folder if it exists, including the read-only files git writes on Windows."""
+    """Git writes read-only files on Windows."""
 
     def writable_then_retry(remove: Callable[[str], object], path: str, _error: object) -> None:
         Path(path).chmod(stat.S_IWRITE)
@@ -173,10 +167,7 @@ def alone(session: nox.Session) -> None:
 
 
 def _side_by_side(session: nox.Session, commands: Mapping[str, Sequence[str]]) -> list[str]:
-    """Run the commands at once in the gate environment, synced first; name those that failed.
-
-    nox shows the output of each that failed.
-    """
+    """Name the failures only: nox shows the output of each that failed."""
     _gate(session, "python", "--version")
 
     def passes(command: Sequence[str]) -> bool:
@@ -196,7 +187,6 @@ def _side_by_side(session: nox.Session, commands: Mapping[str, Sequence[str]]) -
 def _test_resolved(
     session: nox.Session, environment: Path, resolution: str, *, models: bool = False
 ) -> None:
-    """Install PyScribe and its tests' tools in a new environment, resolved as asked, and test."""
     _remove(environment)
     session.run("uv", "venv", "--quiet", str(environment), external=True)
     session.run(
@@ -389,7 +379,6 @@ def push(session: nox.Session) -> None:
 
 
 def _check_passes(session: nox.Session, name: str, logs: Path) -> bool:
-    """Run one nox session in its own nox process, its output into its log in `logs`."""
     logs.mkdir(parents=True, exist_ok=True)  # a fresh clone has none
     with (logs / f"push-{name}.log").open("w", encoding="utf-8") as log:
         try:

@@ -1,5 +1,3 @@
-"""The shown recording: transcript, stats, copying and deleting."""
-
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path

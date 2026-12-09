@@ -1,5 +1,3 @@
-"""The engine process switches off the telemetry of its libraries; the app process is left alone."""
-
 import importlib
 import multiprocessing as mp
 import os

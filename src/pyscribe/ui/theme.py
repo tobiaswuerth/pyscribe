@@ -1,9 +1,3 @@
-"""The look of the PyScribe window: colour tokens for light and dark mode, and component styles.
-
-Every colour that carries text lives in a `Palette` or in `BADGES`, so a test can check each pair
-against the WCAG AA contrast of 4.5:1.
-"""
-
 from dataclasses import dataclass
 
 
@@ -16,7 +10,6 @@ class Palette:
     error: str
     warning: str
     speakers: tuple[str, ...]
-    """Transcript speaker colours; further speakers reuse them."""
 
 
 LIGHT = Palette(
@@ -68,7 +61,6 @@ BADGES = {
     "interrupted": "#8e24aa",
     "unreadable": "#b71c1c",
 }
-"""Background of each status badge, named like the lower-cased `status_text`; text is white."""
 SPEAKER_COLOURS = len(LIGHT.speakers)
 
 
@@ -149,7 +141,6 @@ def _speaker_classes() -> str:
 
 
 def badge_class(status: str) -> str:
-    """Return the CSS class that colours the badge of a status text such as "Transcribed"."""
     return f"ps-badge-{status.lower()}"
 
 

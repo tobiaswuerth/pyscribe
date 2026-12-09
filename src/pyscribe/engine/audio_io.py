@@ -1,8 +1,5 @@
-"""Decoding any audio file to the 16 kHz mono float32 the models expect.
-
-PyAV is used rather than soundfile because it also reads FLAC files whose writer was killed (no
-length in the header) and every format a user might import (mp3, m4a, mp4, ogg, ...).
-"""
+# PyAV is used rather than soundfile because it also reads FLAC files whose writer was killed (no
+# length in the header) and every format a user might import (mp3, m4a, mp4, ogg, ...).
 
 import logging
 from collections.abc import Iterable, Iterator
@@ -23,7 +20,6 @@ class AudioDecodeError(RuntimeError):
 
 
 def decode_mono_16k(path: Path) -> Audio:
-    """Decode a whole file into one array (see `_decoded_chunks`)."""
     chunks = list(_decoded_chunks(path))
     if not chunks:
         return np.zeros(0, dtype=np.float32)
@@ -31,11 +27,8 @@ def decode_mono_16k(path: Path) -> Audio:
 
 
 def _decoded_chunks(path: Path) -> Iterator[Audio]:
-    """Decode a file packet by packet.
-
-    A recording killed mid-write ends in a partial frame; that packet is dropped (and logged)
-    instead of losing the whole file.
-    """
+    # A recording killed mid-write ends in a partial frame; that packet is dropped (and logged)
+    # instead of losing the whole file.
     resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
     damaged = 0
     try:
@@ -60,11 +53,8 @@ def _decoded_chunks(path: Path) -> Iterator[Audio]:
 
 
 def mix_down(tracks: Iterable[Audio]) -> Audio:
-    """Overlay tracks that start together; scaled down only if the sum would clip.
-
-    Tracks are added one at a time, so a long multi-track recording needs memory for the mix plus
-    one track, not for all of them at once.
-    """
+    # Tracks are added one at a time, so a long multi-track recording needs memory for the mix plus
+    # one track, not for all of them at once.
     mixed = np.zeros(0, dtype=np.float32)
     for track in tracks:
         if len(track) > len(mixed):
@@ -77,7 +67,6 @@ def mix_down(tracks: Iterable[Audio]) -> Audio:
 
 
 def probe(path: Path) -> tuple[float, int]:
-    """Duration in seconds and sample rate, from the container header when it has one."""
     try:
         with av.open(str(path)) as container:
             if not container.streams.audio:
@@ -94,12 +83,12 @@ def probe(path: Path) -> tuple[float, int]:
 
 
 def decoded_duration(path: Path) -> float:
-    """Exact duration by decoding; works for truncated files whose headers lie."""
+    """Works for truncated files whose headers lie."""
     return _decoded_samples(path) / SAMPLE_RATE
 
 
 def _decoded_samples(path: Path) -> int:
-    """Count the samples while decoding, so a long recording never sits in memory."""
+    # Counted while decoding, so a long recording never sits in memory.
     return sum(len(chunk) for chunk in _decoded_chunks(path))
 
 

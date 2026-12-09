@@ -1,5 +1,3 @@
-"""Audio decoding and probing against fake PyAV containers (and real files where simple)."""
-
 import logging
 import tracemalloc
 from collections.abc import Callable
@@ -114,7 +112,7 @@ def test_probe_of_a_file_without_a_duration_does_not_hold_the_decoded_audio(
         tracemalloc.stop()
 
     assert duration == pytest.approx(frames * FRAME_SAMPLES / SAMPLE_RATE)
-    assert peak < 100 * frame_bytes  # a few frames at a time, not all 3000
+    assert peak < 100 * frame_bytes
 
 
 def test_probe_reports_an_unknown_rate_as_zero(monkeypatch: pytest.MonkeyPatch) -> None:

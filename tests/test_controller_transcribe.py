@@ -1,5 +1,3 @@
-"""The controller transcribing: importing files, queuing and refusals."""
-
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -19,7 +17,6 @@ from pyscribe.ui.control.runs import MISSING_TRANSCRIPT
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -39,7 +36,7 @@ def test_an_entry_can_be_transcribed_with_another_model(controller: AppControlle
     status = controller.runs.statuses()[run_id]
     assert status.model == "parakeet-cpu"
     options = controller.settings.transcription.options
-    assert options.model == "german-turbo"  # the default is unchanged
+    assert options.model == "german-turbo"
     controller.transcription.set_language("en")
     with pytest.raises(ValueError, match="does not transcribe English"):
         controller.actions.transcribe(run_id, model="german-turbo")
@@ -104,7 +101,7 @@ def test_a_refused_transcription_still_reports_the_audio_as_saved(
     [view] = controller.runs.views()
     assert view.id == saved.info.id
     assert view.info is not None
-    assert view.status is None  # nothing was queued
+    assert view.status is None
 
 
 def test_a_transcription_that_cannot_be_queued_is_reported_with_the_saved_audio(

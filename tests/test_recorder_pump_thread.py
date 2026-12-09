@@ -1,5 +1,3 @@
-"""The background thread that pumps a recording: it reconnects, survives a crash, and ends."""
-
 import logging
 import threading
 import time
@@ -39,7 +37,7 @@ def test_the_background_loop_reconnects_a_lost_device_until_stop(
     recorder.start([backend.devices[0]])
 
     clock.advance(RECONNECT_EVERY_S + LOST_AFTER_S + 1)
-    wait_until(lambda: len(backend.opened) == 2)  # nobody called pump: the loop did
+    wait_until(lambda: len(backend.opened) == 2)
     info = recorder.stop()
 
     assert info.state is RecordingState.COMPLETE
@@ -132,10 +130,10 @@ def test_a_pump_still_reopening_a_device_does_not_outlive_its_recording(
     backend.slow_open = release = threading.Event()
     clock.advance(RECONNECT_EVERY_S)
     try:
-        assert backend.opening.wait(5)  # the loop is inside the reopen
+        assert backend.opening.wait(5)
         started = time.monotonic()
-        recorder.stop()  # gives up waiting for it
-        assert time.monotonic() - started < 2  # after join_s, not the default 5 s
+        recorder.stop()
+        assert time.monotonic() - started < 2
     finally:
         release.set()
 

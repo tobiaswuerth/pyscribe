@@ -1,5 +1,3 @@
-"""Composition root: builds the services and opens the PyScribe window."""
-
 import argparse
 import logging
 import socket
@@ -39,7 +37,6 @@ HOST = "127.0.0.1"
 LOG_FILE = "pyscribe.log"
 LOG_BYTES = 1_000_000
 LOG_BACKUPS = 3
-"""The log file and its three older copies each stay below this size."""
 LOG_HANDLER = "pyscribe-log-file"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 SERVING = "PyScribe serves http://{host}:{port} (Ctrl+C stops it)"
@@ -51,7 +48,6 @@ def default_log_path() -> Path:
 
 
 def configure_logging(log_file: Path) -> None:
-    """Log to the console and to a size-limited file that a bug report can attach."""
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     logging.getLogger("httpx2").setLevel(logging.WARNING)  # one line per poll of a worker
     root = logging.getLogger()
@@ -95,10 +91,7 @@ def port_is_free(port: int) -> bool:
 
 
 def create_controller(settings_path: Path) -> AppController:
-    """Build the app on the saved settings.
-
-    Raises AlreadyRunningError if another PyScribe records into their save folder.
-    """
+    # Raises AlreadyRunningError if another PyScribe records into their save folder.
     settings_store = SettingsStore(settings_path, default_device=default_device())
     settings = settings_store.load()
     folder_lock = FolderLock(settings.save_dir)

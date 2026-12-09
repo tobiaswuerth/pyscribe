@@ -1,5 +1,3 @@
-"""Where a job runs: in a local engine process, or on a remote worker over HTTP."""
-
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -13,8 +11,6 @@ from pyscribe.engine.process import EngineJob
 
 
 class CancelSignal:
-    """Set when the user aborts a job. A runner that blocks in `start` registers its interrupt."""
-
     def __init__(self) -> None:
         self._event = threading.Event()
         self._lock = threading.Lock()
@@ -24,7 +20,6 @@ class CancelSignal:
         return self._event.is_set()
 
     def wait(self, timeout: float) -> bool:
-        """Sleep up to `timeout` seconds; True as soon as the job is aborted."""
         return self._event.wait(timeout)
 
     def set(self) -> None:
@@ -36,7 +31,7 @@ class CancelSignal:
 
     @contextmanager
     def on_set(self, interrupt: Callable[[], None]) -> Iterator[None]:
-        """Call `interrupt` (from the aborting thread) if the job is aborted inside the block."""
+        """`interrupt` runs on the aborting thread."""
         with self._lock:
             already = self._event.is_set()
             if not already:
@@ -78,7 +73,7 @@ class Runner(Protocol):
     ) -> RunningJob: ...
 
     def release(self, reference: str) -> bool:
-        """Delete the job a `RunningJob.reference` names; False if this runner does not own it."""
+        """Return False if this runner does not own the job."""
         ...
 
 

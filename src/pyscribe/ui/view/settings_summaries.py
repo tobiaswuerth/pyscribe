@@ -1,5 +1,3 @@
-"""The settings of summaries and notes: what writes the summaries, and the notes folders."""
-
 from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
@@ -45,10 +43,7 @@ class Change(Protocol):
 
 
 class SummarySettings:
-    """The program that writes summaries, with its model or the user's command line."""
-
     def __init__(self, w: Window, change: Change) -> None:
-        """`change` applies a change as the settings dialog does."""
         self._w = w
         self._change = change
 
@@ -81,10 +76,7 @@ class SummarySettings:
         ui.label(TOOL_NOTES[choice.tool]).classes("text-xs ps-muted").mark("summary-tool-note")
 
     def _kept(self, field: ui.input, keep: Callable[[str], None]) -> None:
-        """Keep what is typed in a field on Enter and when the field loses the focus.
-
-        What is refused stays in the field for correcting.
-        """
+        # What is refused stays in the field for correcting.
         field.props("dense").classes("flex-1")
 
         def kept(_event: GenericEventArguments) -> None:
@@ -95,10 +87,7 @@ class SummarySettings:
 
 
 class NotesFolders:
-    """The folders notes are saved in, the latest first; one can be added or taken off."""
-
     def __init__(self, w: Window, change: Change, add: Callable[[], object]) -> None:
-        """`add` asks for a folder and puts it first."""
         self._w = w
         self._change = change
         self._add = add

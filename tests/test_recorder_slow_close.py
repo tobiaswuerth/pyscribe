@@ -1,5 +1,3 @@
-"""Devices that take long to close: status does not wait, and Stop and removal do not clash."""
-
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -33,7 +31,6 @@ class _SlowCloseStream(FakeStream):
     closing: threading.Event = field(default_factory=threading.Event)
     release: threading.Event = field(default_factory=threading.Event)
     begun: list[FakeStream] = field(default_factory=list[FakeStream])
-    """Every stream whose close has begun, in order, shared by the backend's streams."""
 
     @override
     def close(self) -> None:
@@ -98,9 +95,9 @@ def test_a_device_reopened_while_stop_closes_the_streams_is_closed_too(tmp_path:
     assert backend.opening.wait(5)
     stopper = _in_background(recorder.stop)
     try:
-        assert backend.closing.wait(5)  # Stop closes the lost stream, outside the lock
+        assert backend.closing.wait(5)
         reopen.set()
-        wait_until(lambda: len(backend.begun) == 2)  # and the reopen what it opened too late
+        wait_until(lambda: len(backend.begun) == 2)
     finally:
         reopen.set()
         backend.release.set()
@@ -137,7 +134,6 @@ def test_a_recording_stopped_while_a_device_is_being_removed_ends_once_and_the_r
     try:
         assert backend.closing.wait(5)
 
-        # The removal still holds the stream, so this does not close it again.
         info = recorder.stop()
     finally:
         backend.release.set()

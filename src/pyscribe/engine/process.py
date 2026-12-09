@@ -27,7 +27,6 @@ every diarization (duration, speaker settings, a session id) to its server. An e
 the user, made in the environment, is kept."""
 _DRAIN_AFTER_EXIT_S = 1.0
 _PARENT_WATCH_S = 5.0
-"""How often the engine looks up while it waits for the app to end; it ends when the app does."""
 
 
 def _resolve(target: str) -> EngineTarget:
@@ -36,7 +35,7 @@ def _resolve(target: str) -> EngineTarget:
 
 
 def _exit_with_parent() -> None:
-    """End this engine when the app ends: an app that was killed cannot terminate it."""
+    # An app that was killed cannot terminate it.
     parent = mp.parent_process()
     if parent is not None:
         while parent.is_alive():
@@ -68,7 +67,6 @@ class EngineJob:
     def __init__(
         self, request: EngineRequest, target: str, kill_timeout_s: float = KILL_TIMEOUT_S
     ) -> None:
-        """Run `target` on `request` in an engine process; stopping it waits `kill_timeout_s`."""
         self._kill_timeout_s = kill_timeout_s
         context = mp.get_context("spawn")
         self._events: Queue[EngineEvent] = context.Queue()
@@ -93,7 +91,7 @@ class EngineJob:
         """Nothing to delete: an engine process keeps nothing once it has ended."""
 
     def poll(self, timeout: float) -> EngineEvent | None:
-        """Next event, or None if none arrived within timeout. Ends with exactly one Done/Failed."""
+        # Ends with exactly one Done/Failed.
         if self._finished:
             return None
         event = self._next(timeout)

@@ -1,5 +1,3 @@
-"""The smoke test's constants, helpers and the `Smoke` state every step works on."""
-
 import socket
 import sys
 import threading
@@ -88,7 +86,6 @@ class Smoke:
     def controller(
         self, options: TranscriptionOptions, *, auto_transcribe: bool = True
     ) -> AppController:
-        """Build the app's controller over this smoke test's store, as the window does."""
         backend = default_backend()
         settings = Settings(
             save_dir=self.store.folders.root,
@@ -117,7 +114,6 @@ class Smoke:
         )
 
     def dialog(self, language: str) -> Path:
-        """Two different FLEURS readers, alternating, as one two-speaker recording."""
         all_clips = clips(language)
         first, second = decode_mono_16k(all_clips[0].path), decode_mono_16k(all_clips[2].path)
         gap = np.zeros(SAMPLE_RATE // 2, dtype=np.float32)

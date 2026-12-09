@@ -1,5 +1,3 @@
-"""What Claude Code answers, read as notes, or reported readably when it is not notes."""
-
 import json
 import sys
 from pathlib import Path

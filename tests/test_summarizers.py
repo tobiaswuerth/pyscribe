@@ -1,5 +1,3 @@
-"""The summarizer the settings choose: Claude Code, a preset tool, or the user's own command."""
-
 import json
 import sys
 from pathlib import Path

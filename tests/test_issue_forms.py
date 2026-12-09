@@ -7,7 +7,6 @@ FORMS = Path(__file__).parents[1] / ".github" / "ISSUE_TEMPLATE"
 
 
 def _labels_by_form() -> dict[str, list[str]]:
-    """Map each form's name to the labels it applies (its top-level `labels: [...]` line)."""
     forms: dict[str, list[str]] = {}
     for path in sorted(FORMS.glob("*.yml")):
         text = path.read_text(encoding="utf-8")

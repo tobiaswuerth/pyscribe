@@ -1,5 +1,3 @@
-"""A worker app with a job manager of its own, for the tests that talk to it."""
-
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -33,7 +31,6 @@ class Worker:
 
 @contextmanager
 def echo_worker(root: Path) -> Iterator[Worker]:
-    """Run a worker whose engine echoes the tracks it gets, and stop its jobs afterwards."""
     worker = Worker(root, "engine_targets:echo")
     try:
         yield worker

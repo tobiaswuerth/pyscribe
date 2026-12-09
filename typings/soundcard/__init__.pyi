@@ -1,4 +1,4 @@
-# Minimal stubs for the parts of SoundCard that PyScribe uses (the package ships no types).
+# SoundCard ships no types.
 from types import TracebackType
 from typing import Self
 

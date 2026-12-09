@@ -1,5 +1,3 @@
-"""The controller's settings: what is saved, chosen and refused."""
-
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,7 +16,6 @@ from pyscribe.ui.control.transcription import presets_for, runner_for
 
 @pytest.fixture
 def clock() -> FakeClock:
-    """Drive the level meters' clock."""
     return FakeClock()
 
 
@@ -57,7 +54,7 @@ def test_where_and_device_are_chosen_independently(
     )
 
     other = next(d for d in ComputeDevice if d is not device)
-    controller.transcription.set_device(other)  # the worker gets this device with the job
+    controller.transcription.set_device(other)
     assert (
         controller.settings.transcription.backend,
         controller.settings.transcription.options.device,
@@ -84,7 +81,7 @@ def test_switching_language_picks_a_model_for_it(controller: AppController) -> N
     controller.transcription.set_model("multilingual-large-v3")
     controller.transcription.set_language("de")
     options = controller.settings.transcription.options
-    assert options.model == "multilingual-large-v3"  # it speaks both
+    assert options.model == "multilingual-large-v3"
 
 
 def test_every_setting_survives_a_restart(controller: AppController, tmp_path: Path) -> None:
@@ -98,7 +95,6 @@ def test_every_setting_survives_a_restart(controller: AppController, tmp_path: P
     controller.transcription.set_remote(WORKER, "fixture-token")
     controller.devices.toggle(MIC.id)
 
-    # A new session reads the same settings file.
     restarted = AppController(controller._s, controller._s.settings_store.load())
 
     assert restarted.settings == controller.settings

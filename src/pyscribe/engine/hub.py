@@ -1,9 +1,6 @@
-"""What is downloaded from Hugging Face, and access to the gated speaker-separation model.
-
-Light on purpose (no torch): the app asks this before it starts an engine. The token is kept
-where Hugging Face's own tools keep it (huggingface_hub's token file), so the engine process
-and the `hf` command use it too.
-"""
+# Light on purpose (no torch): the app asks this before it starts an engine. The token is kept where
+# Hugging Face's own tools keep it (huggingface_hub's token file), so the engine process and the
+# `hf` command use it too.
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,16 +20,14 @@ UNAUTHORIZED = 401
 
 
 HUB_ERRORS: tuple[type[Exception], ...] = (HfHubHTTPError,)
-"""What a failed request to the Hugging Face Hub raises, for code that only catches it."""
 
 
 def http_status(error: Exception) -> int | None:
-    """Return the HTTP status of a failed Hub request; None for any other error."""
     return error.response.status_code if isinstance(error, HfHubHTTPError) else None
 
 
 def stored_token() -> str | None:
-    """Return the token Hugging Face's own tools use (`hf auth login`, HF_TOKEN), if any."""
+    # The token Hugging Face's own tools use (`hf auth login`, HF_TOKEN).
     return huggingface_hub.get_token()
 
 
@@ -70,7 +65,7 @@ def _cached(repo: str, filename: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class HuggingFace:
-    """Hugging Face as PyScribe uses it; tests replace the functions that touch the network."""
+    """Tests replace the functions that touch the network."""
 
     check_access: Callable[[str], Access] = _check_access
     store_token: Callable[[str], None] = _store_token

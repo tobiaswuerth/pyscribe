@@ -1,4 +1,4 @@
-# Minimal stubs for the parts of sounddevice that PyScribe uses (the package ships no types).
+# sounddevice ships no types.
 from collections.abc import Callable, Sequence
 from typing import TypedDict
 

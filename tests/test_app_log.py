@@ -1,5 +1,3 @@
-"""The log file the app writes."""
-
 import logging
 from collections.abc import Iterator
 from logging.handlers import RotatingFileHandler

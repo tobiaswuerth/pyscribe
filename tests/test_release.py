@@ -59,7 +59,6 @@ def test_an_unreleased_section_does_nothing() -> None:
 
 
 def test_a_version_on_pypi_without_a_github_release_still_gets_the_release() -> None:
-    """The recovery for a run whose publish worked and whose release step failed."""
     result = plan(PYPROJECT, _changelog("## 2.1.0 - 2026-12-24"), TODAY, _yes, _no)
 
     assert (result.publish, result.github_release) == (False, True)
@@ -196,8 +195,6 @@ def test_github_is_asked_for_the_tag_with_the_token_when_there_is_one() -> None:
 
 
 class _Server:
-    """Answers one request per given status on a local port and keeps what it was sent."""
-
     def __init__(self) -> None:
         self.requests: list[str] = []
         self.listener = socket.create_server(("127.0.0.1", 0))

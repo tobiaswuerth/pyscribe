@@ -1,5 +1,3 @@
-"""What becomes of the worker jobs a crashed app left behind, in memory and on disk."""
-
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -25,8 +23,6 @@ SECOND = "http://worker.example/v1/jobs/run-2"
 
 
 class _Runner(ScriptedRunner):
-    """Releases by `answer(reference)`, which may raise."""
-
     def __init__(self, answer: Callable[[str], bool], job: ScriptedJob | None = None) -> None:
         super().__init__(job or ScriptedJob([Done(TRANSCRIPT)]))
         self.answer = answer
@@ -45,7 +41,6 @@ def _crashed(store: RunStore, run_id: str, reference: str) -> None:
 
 
 def _run_one_job(manager: JobManager, store: RunStore, runner: _Runner) -> str:
-    """Transcribe a fresh run, which releases the orphans first."""
     _, run_id = stored_run(store.folders.root, NOW + timedelta(minutes=5))
     manager.start()
     try:
@@ -124,7 +119,7 @@ def test_the_orphans_are_forgotten_when_the_runs_are_read_again(tmp_path: Path) 
     _crashed(store, crashed, FIRST)
     manager = JobManager(store, now=lambda: NOW)
     manager.load_existing()
-    store.save_status(crashed, JobStatus(state=JobState.FAILED, finished_at=NOW))  # other settings
+    store.save_status(crashed, JobStatus(state=JobState.FAILED, finished_at=NOW))
     manager.load_existing()
 
     runner = _Runner(lambda _reference: True)

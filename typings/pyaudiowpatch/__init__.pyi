@@ -1,4 +1,4 @@
-# Minimal stubs for the parts of PyAudioWPatch that PyScribe uses (the package ships no types).
+# PyAudioWPatch ships no types.
 from collections.abc import Callable
 from types import TracebackType
 from typing import Self, TypedDict

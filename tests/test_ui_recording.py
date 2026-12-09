@@ -1,5 +1,3 @@
-"""Recording from the page: start, pause, stop, and what the recording entry says."""
-
 import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -96,7 +94,7 @@ async def test_the_entry_of_a_paused_recording_says_paused(env: Env) -> None:
     badge = user.find(marker=f"status:{run_id}").elements.pop()
     assert isinstance(badge, ui.badge)
     assert badge.text == "Paused"
-    assert "ps-badge-paused" in badge.classes  # the class the style sheet colours
+    assert "ps-badge-paused" in badge.classes
     assert f".ps-badge-paused {{ background: {BADGES['paused']}" in CSS
     # Quasar's own colour class is `!important` in a cascade layer and would win over the theme.
     assert not any(c.startswith(("bg-", "text-")) for c in badge.classes)
@@ -132,7 +130,7 @@ async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
     await settle()
 
     await user.should_see("REC")
-    await user.should_not_see("0:00 · Mic")  # the clock in the header is the live duration
+    await user.should_not_see("0:00 · Mic")
     user.find(marker="stop").click()
     await settle()
 
@@ -197,7 +195,7 @@ async def test_pressing_record_does_not_freeze_the_window_while_devices_open(env
     env.backend.slow_open = release
     env.user.find(marker="start").click()
 
-    await poll(env.backend.opening.is_set, deadline_s=5)  # the loop ran on while the open waits
+    await poll(env.backend.opening.is_set, deadline_s=5)
 
     assert not button_of(env, "start").enabled
     assert not button_of(env, "stop").enabled

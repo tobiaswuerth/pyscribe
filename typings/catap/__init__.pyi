@@ -1,5 +1,4 @@
-# Minimal stubs for the parts of catap that PyScribe uses; catap installs on macOS only, but
-# PyScribe's types are checked on every OS.
+# catap installs on macOS only, but PyScribe's types are checked on every OS.
 from collections.abc import Callable
 from pathlib import Path
 

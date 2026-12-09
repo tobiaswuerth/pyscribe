@@ -1,5 +1,3 @@
-"""What the job queue knows at this moment, shared by its callers and its thread."""
-
 import threading
 from collections import deque
 from collections.abc import Callable
@@ -13,11 +11,8 @@ from pyscribe.jobs.runners import CancelSignal, Runner
 
 @dataclass(eq=False)
 class JobTable:
-    """The statuses, the queue and the running job, guarded by `lock`.
-
-    The callers of the job manager queue and abort jobs while its thread runs them: one condition
-    keeps both views consistent and wakes whoever waits for a change.
-    """
+    # The callers of the job manager queue and abort jobs while its thread runs them: one
+    # condition keeps both views consistent and wakes whoever waits for a change.
 
     lock: threading.Condition = field(default_factory=threading.Condition)
     statuses: dict[str, JobStatus] = field(default_factory=dict)
@@ -33,7 +28,6 @@ class JobTable:
     stopping: bool = False
 
     def wait_while(self, waiting: Callable[[], bool], timeout: float) -> bool:
-        """Wait up to `timeout` seconds for `waiting` (read under the lock) to turn False."""
         end = monotonic() + timeout
         with self.lock:
             while waiting():

@@ -1,4 +1,4 @@
-# Minimal stubs for the parts of python-soundfile that PyScribe uses (the package ships no types).
+# python-soundfile ships no types.
 from os import PathLike
 from types import TracebackType
 from typing import Self

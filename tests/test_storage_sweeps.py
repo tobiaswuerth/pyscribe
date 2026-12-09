@@ -1,5 +1,3 @@
-"""Which files the store looks at, how often it cleans up, and how it waits for a locked file."""
-
 import os
 import time
 from datetime import UTC, datetime
@@ -77,7 +75,7 @@ def test_deleted_runs_are_swept_once_per_store_and_folder(tmp_path: Path) -> Non
 
     store.listing.runs()
 
-    assert late.exists()  # the sweep is for what an earlier process left
+    assert late.exists()
     RunStore(tmp_path).listing.runs()
     assert not late.exists()
 

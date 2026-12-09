@@ -1,5 +1,3 @@
-"""Starting the app: the instance lock, the modes, and the port."""
-
 import re
 import socket
 from collections.abc import Iterator

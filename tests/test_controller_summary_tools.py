@@ -1,5 +1,3 @@
-"""Choosing what writes the summaries: Claude Code, Codex, Pi, OpenClaw or the user's command."""
-
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -131,7 +129,7 @@ def test_another_recording_is_summarized_while_one_is(controller: AppController)
         for run_id in (first, second):
             threading.Thread(target=controller.summaries.summarize, args=(run_id,)).start()
         try:
-            wait_until(lambda: len(fake.calls) == 2)  # both are being written at once
+            wait_until(lambda: len(fake.calls) == 2)
             with pytest.raises(InvalidTransitionError, match="already being summarized"):
                 controller.summaries.summarize(first)
         finally:

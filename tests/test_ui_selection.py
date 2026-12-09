@@ -1,5 +1,3 @@
-"""The list of recordings on the page: selecting, searching, and what each entry reads."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -130,8 +128,8 @@ async def test_subtitles_show_date_duration_and_source(env: Env) -> None:
 
     await select_run(env, recorded.id)
     created = format_created(recorded.created)
-    assert "1:02:05" in label_texts(user)  # the list entry: its date is its title already
-    assert f"{created} · 1:02:05 · Mic, Mic · german-turbo" in label_texts(user)  # the heading
+    assert "1:02:05" in label_texts(user)
+    assert f"{created} · 1:02:05 · Mic, Mic · german-turbo" in label_texts(user)
 
     await select_run(env, imported.id)
     created = format_created(imported.created)
@@ -172,6 +170,6 @@ async def test_an_untitled_recording_does_not_show_its_date_twice(env: Env) -> N
 
     date = format_created(NOW.replace(day=1))
     labels = label_texts(env.user)
-    assert labels.count(date) == 1  # the title; the subtitle only adds the length
+    assert labels.count(date) == 1
     assert "1:00" in labels
     assert f"{date} · 1:00" not in labels

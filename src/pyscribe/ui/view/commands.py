@@ -1,5 +1,3 @@
-"""What the buttons of a recording do: transcribe, abort, summarize, copy and save notes."""
-
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -11,12 +9,9 @@ from pyscribe.ui.view.window import Window
 
 
 class RunCommands:
-    """Starts and stops the work on one recording, and redraws what it changes."""
-
     def __init__(
         self, w: Window, redraw: Callable[[], None], reload: Callable[[], Awaitable[None]]
     ) -> None:
-        """`redraw` draws the middle again; `reload` reads the folder and redraws it all."""
         self._w = w
         self._redraw = redraw
         self._reload = reload
@@ -49,8 +44,6 @@ class RunCommands:
 
 
 class Copying:
-    """Copies a recording's transcript, note or summary to the clipboard."""
-
     def __init__(self, w: Window) -> None:
         self._w = w
 
@@ -77,15 +70,11 @@ class Copying:
 
 
 class NoteSaving:
-    """Saves notes as files in the notes folder, which is asked for the first time."""
-
     def __init__(self, w: Window, chosen: Callable[[], None]) -> None:
-        """`chosen` redraws what names the notes folder once another one is chosen."""
         self._w = w
         self._chosen = chosen
 
     async def save(self, run_id: str, folder: Path | None = None) -> None:
-        """Save the note as a file in `folder`, else the latest; the first folder is asked for."""
         c = self._w.c
         if folder is None and c.notes.folder is None and not await self.choose_folder():
             return
@@ -105,7 +94,6 @@ class NoteSaving:
         self.saved(path)
 
     async def save_elsewhere(self, run_id: str) -> None:
-        """Ask for another folder, list it first and save the note in it."""
         if await self.choose_folder():
             await self.save(run_id)
 
@@ -114,7 +102,6 @@ class NoteSaving:
         self._chosen()  # the folder saved in comes first in the menus now
 
     async def choose_folder(self) -> bool:
-        """Ask for the folder notes are saved in (an Obsidian vault, say); say if one was chosen."""
         c = self._w.c
         start = c.notes.folder or c.folder.path
         folder = await self._w.dialogs.pick_folder(start, "Folder for notes")

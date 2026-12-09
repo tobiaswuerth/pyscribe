@@ -7,5 +7,4 @@ class UserError(RuntimeError):
 
 
 def describe(error: BaseException) -> str:
-    """Return the text a user sees for `error`: its message alone if it is meant for them."""
     return str(error) if isinstance(error, UserError) else f"{type(error).__name__}: {error}"

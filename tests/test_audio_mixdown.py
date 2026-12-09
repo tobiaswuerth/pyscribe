@@ -32,7 +32,7 @@ def test_channels_that_carry_the_same_signal_do_not_add_up_or_clip() -> None:
 
 def test_the_noise_of_unused_inputs_hardly_changes_the_level() -> None:
     frames = one_hot(8, 2, TONE)
-    frames += np.random.default_rng(1).normal(0, 0.0005, frames.shape).astype(np.float32)  # -66 dB
+    frames += np.random.default_rng(1).normal(0, 0.0005, frames.shape).astype(np.float32)
 
     assert 20 * np.log10(_rms(downmix(frames)) / _rms(TONE)) == pytest.approx(0.0, abs=0.1)
 

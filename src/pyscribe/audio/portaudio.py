@@ -1,7 +1,5 @@
-"""macOS microphones through sounddevice (PortAudio on Core Audio).
+# Core Audio shares input devices, so Teams or Zoom can use a microphone while PyScribe records it.
 
-Core Audio shares input devices, so Teams or Zoom can use a microphone while PyScribe records it.
-"""
 
 import numpy as np
 import numpy.typing as npt
@@ -23,8 +21,6 @@ class PortAudioBackend(RestartingBackend):
 
 
 class _SoundDevice:
-    """sounddevice's PortAudio, as the Library of a RestartingBackend."""
-
     def __init__(self, clock: Clock) -> None:
         self._clock = clock
         self._started = True

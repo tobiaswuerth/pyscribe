@@ -1,5 +1,3 @@
-"""A recording's tracks as lanes of loudness while it records: what each device delivered."""
-
 from pathlib import Path
 
 import pytest
@@ -43,9 +41,9 @@ def test_each_track_has_a_lane_of_what_it_recorded(env: Env) -> None:
         (out.id, "Speakers B"),
     ]
     heard, silent = lanes
-    assert len(heard.peaks) == 20  # two of four seconds: half the lane
+    assert len(heard.peaks) == 20
     assert heard.peaks == pytest.approx([0.5] * 20, abs=1e-3)
-    assert max(silent.peaks, default=0.0) == 0.0  # nothing played on the speakers
+    assert max(silent.peaks, default=0.0) == 0.0
 
 
 def test_a_long_recording_is_drawn_whole(env: Env) -> None:

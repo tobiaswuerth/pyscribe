@@ -1,5 +1,3 @@
-"""Helpers the app tests share."""
-
 import asyncio
 import logging
 from collections.abc import Callable, Coroutine, Iterator
@@ -20,13 +18,10 @@ from pyscribe.ui.ports import Clipboard, Dialogs
 
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
 Root = Callable[[], Coroutine[object, None, None]]
-"""The coroutine function PyScribe hands `ui.run` to draw the page."""
 
 
 @dataclass
 class Launch:
-    """PyScribe started without a web server: records what it asked NiceGUI to do."""
-
     settings: Path
     runs: list[tuple[Root, dict[str, object]]] = field(default_factory=list)
     shutdown_handlers: list[Callable[[], None]] = field(default_factory=list)

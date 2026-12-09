@@ -1,5 +1,3 @@
-"""What a summarizer answers, read as notes: a title and a summary, or what is wrong with it."""
-
 import sys
 from pathlib import Path
 

@@ -1,5 +1,3 @@
-"""The temporary home every test runs against, and how the test run is set up (see conftest.py)."""
-
 import gc
 import os
 import shutil

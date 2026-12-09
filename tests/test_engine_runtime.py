@@ -59,8 +59,8 @@ def test_choosing_the_gpu_without_one_fails_before_loading_models_and_names_the_
 @pytest.mark.parametrize(
     ("model", "diarize", "refused"),
     [
-        ("german-turbo", False, True),  # Whisper uses the device
-        ("parakeet-cpu", True, True),  # the speaker model does
+        ("german-turbo", False, True),
+        ("parakeet-cpu", True, True),
         ("parakeet-cpu", False, False),  # nothing does: Parakeet always runs on the CPU
     ],
 )

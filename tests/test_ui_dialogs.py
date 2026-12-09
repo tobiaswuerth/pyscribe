@@ -1,5 +1,3 @@
-"""The browser-mode path dialogs and the native-window ports, without a window or a browser."""
-
 import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -69,7 +67,7 @@ async def test_the_dialog_names_what_is_asked_for_and_is_ready_for_typing(
 
         await user.should_see(title)
         [field] = user.find(marker="path-input").elements
-        assert "autofocus" in field.props  # typing starts at once
+        assert "autofocus" in field.props
         [ok] = user.find(marker="path-ok").elements
         cancel = user.find(content="Cancel").elements.pop()
         assert "no-caps" in ok.props
@@ -120,8 +118,6 @@ async def test_cancelling_the_dialog_gives_no_path() -> None:
 
 @dataclass
 class FakeWindow:
-    """Stands in for the pywebview window: returns what the user would have picked."""
-
     chosen: tuple[str, ...] | None
     calls: list[tuple[object, dict[str, object]]] = field(default_factory=list)
 
@@ -192,7 +188,7 @@ async def test_the_clipboard_reports_what_the_browser_answered(
     copied = await BrowserClipboard().copy('Hallo "Welt"\n')
 
     assert copied is (answer is True)
-    assert 'writeText("Hallo \\"Welt\\"\\n")' in scripts[0]  # the text travels as a JSON string
+    assert 'writeText("Hallo \\"Welt\\"\\n")' in scripts[0]
 
 
 @pytest.mark.parametrize(

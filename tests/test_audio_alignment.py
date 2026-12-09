@@ -1,8 +1,4 @@
-"""Tracks stay on the shared clock, whatever the devices and their callbacks do.
-
-Each scenario plays devices against a fake clock and checks, after Stop, how far every track
-is from the clock. "Within the bound" means within BOUND_S: a few tens of milliseconds.
-"""
+"""Tracks stay on the shared clock, whatever the devices and their callbacks do."""
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -31,12 +27,9 @@ OUT = make_device("Speakers B", DeviceKind.OUTPUT, RATE)
 
 @dataclass
 class Source:
-    """A device producing audio on a clock of its own: `skew` is its error (200e-6 is 200 ppm)."""
-
     skew: float = 0.0
     producing: bool = True
     delivering: bool = True
-    """False while its callback is stalled: the audio is produced and arrives later, in a burst."""
     produced: float = 0.0
     delivered: int = 0
 
@@ -52,7 +45,6 @@ class Rig:
     sources: dict[str, Source] = field(default_factory=dict[str, Source])
 
     def run(self, seconds: float, *, step: float = 0.05) -> None:
-        """Let `seconds` pass in steps, each delivering what the sources produced, then pump."""
         for _ in range(round(seconds / step)):
             self.clock.advance(step)
             for device_id, source in self.sources.items():
@@ -66,13 +58,11 @@ class Rig:
         self.sources[device_id].delivering = False
 
     def catch_up(self, device_id: str) -> None:
-        """End a stall: everything produced meanwhile arrives at once, stamped now."""
         source = self.sources[device_id]
         source.delivering = True
         self._deliver(device_id, source)
 
     def lose(self, device_id: str, seconds: float) -> None:
-        """Let `seconds` pass in which audio is captured and never delivered."""
         source = self.sources[device_id]
         self.stall(device_id)
         self.run(seconds)
@@ -122,7 +112,6 @@ def _assert_on_the_clock(rig: Rig, run_id: str, info: RunInfo) -> None:
 
 
 def _longest_silence(audio: npt.NDArray[np.float32]) -> int:
-    """Measure the longest run of zero frames; the test signal never is zero."""
     padded = np.concatenate(([0], (audio == 0).astype(int), [0]))
     edges = np.flatnonzero(np.diff(padded))
     return int((edges[1::2] - edges[::2]).max(initial=0))
@@ -135,8 +124,8 @@ def test_a_stall_followed_by_a_burst_adds_neither_time_nor_silence(tmp_path: Pat
 
     rig.run(2.0)
     rig.stall(MIC.id)
-    rig.run(0.6)  # the callback does not run; the pump keeps going
-    rig.catch_up(MIC.id)  # the pump runs after every block of the burst
+    rig.run(0.6)
+    rig.catch_up(MIC.id)
     rig.run(2.0)
     info = rig.recorder.stop()
 
@@ -152,7 +141,7 @@ def test_a_burst_is_not_mistaken_for_a_gap_however_the_pump_is_timed(tmp_path: P
     rig.run(1.0)
     rig.stall(MIC.id)
     rig.run(0.6)
-    rig.catch_up(MIC.id)  # one pump after the whole burst
+    rig.catch_up(MIC.id)
     rig.run(1.0)
     info = rig.recorder.stop()
 
@@ -166,7 +155,7 @@ def test_a_device_whose_first_block_comes_late_is_padded_to_where_it_began(tmp_p
     run_id = rig.recorder.start([MIC, OUT])
 
     rig.run(0.15)
-    rig.sources[OUT.id].producing = True  # it begins to produce 0.15 s after the recording began
+    rig.sources[OUT.id].producing = True
     rig.run(2.0)
     info = rig.recorder.stop()
 
@@ -181,7 +170,7 @@ def test_a_steady_callback_delay_within_the_tolerance_is_left_alone(tmp_path: Pa
     stream = rig.backend.streams[MIC.id]
     block: npt.NDArray[np.float32] = np.full(BLOCK_FRAMES, 0.5, dtype=np.float32)
 
-    rig.clock.advance(0.03)  # every callback runs 30 ms after the capture of its block
+    rig.clock.advance(0.03)
     for _ in range(100):
         rig.clock.advance(0.02)
         stream.on_block(block, rig.clock.now())
@@ -190,7 +179,7 @@ def test_a_steady_callback_delay_within_the_tolerance_is_left_alone(tmp_path: Pa
 
     _assert_on_the_clock(rig, run_id, info)
     audio = _audio(rig, run_id, info, 0)
-    assert audio[0] != 0  # the 30 ms are not turned into silence before the first block
+    assert audio[0] != 0
 
 
 def test_a_stretch_that_was_lost_for_good_is_filled_with_silence(tmp_path: Path) -> None:
@@ -214,7 +203,7 @@ def test_a_silent_loopback_is_padded_where_its_audio_resumes(tmp_path: Path) -> 
 
     rig.run(1.0)
     rig.sources[OUT.id].producing = False
-    rig.run(3.0)  # nothing plays, nothing is delivered
+    rig.run(3.0)
     rig.sources[OUT.id].producing = True
     rig.run(1.0)
     info = rig.recorder.stop()
@@ -232,7 +221,7 @@ def test_pause_and_resume_keep_the_tracks_on_the_active_clock(tmp_path: Path) ->
 
     rig.run(5.0)
     rig.recorder.pause()
-    rig.run(3.0)  # the microphone keeps delivering; none of it is kept
+    rig.run(3.0)
     rig.recorder.resume()
     rig.run(5.0)
     info = rig.recorder.stop()
@@ -255,7 +244,7 @@ def test_a_device_that_is_lost_and_comes_back_continues_its_track_on_the_clock(
     rig.sources[MIC.id].producing = False
     rig.run(10.0)
     rig.backend.fail_open.discard(MIC.id)
-    rig.run(RECONNECT_EVERY_S)  # the recorder opens it again
+    rig.run(RECONNECT_EVERY_S)
     rig.sources[MIC.id].producing = True
     rig.run(3.0)
     info = rig.recorder.stop()
@@ -281,7 +270,6 @@ def test_a_device_clock_200_ppm_off_stays_within_the_bound_for_two_hours(
             active_seconds=session.timeline.active_seconds(at=rig.clock.now()), sample_rate=RATE
         )
         track = session.tracks[0]
-        # What is written plus what has arrived and waits for its place.
         head = track.written + sum(len(p.block) for p in track.pending)
         worst = max(worst, abs(clock_frames - head))
     info = rig.recorder.stop()

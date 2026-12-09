@@ -1,5 +1,3 @@
-"""Native-window implementations of the desktop ports (pywebview dialogs, browser clipboard)."""
-
 import json
 from pathlib import Path
 
@@ -35,7 +33,7 @@ class NativeDialogs:
 
 class BrowserClipboard:
     async def copy(self, text: str) -> bool:
-        """Ask the browser to copy; it may refuse, for example outside of a click."""
+        # The browser may refuse to copy, for example outside of a click.
         script = (
             f"navigator.clipboard ? navigator.clipboard.writeText({json.dumps(text)})"
             ".then(() => true, () => false) : false"

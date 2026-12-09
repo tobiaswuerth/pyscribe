@@ -26,8 +26,6 @@ def test_returns_the_title_and_markdown_claude_wrote() -> None:
 
 
 class _Seen(Mapping[str, object]):
-    """What the fake Claude saw, read once a summary ran."""
-
     def __init__(self, path: Path) -> None:
         self._path = path
 
@@ -49,7 +47,6 @@ class _Seen(Mapping[str, object]):
 
 
 def _seen_by_claude(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Seen:
-    """Return what the fake Claude saw, once a summary ran."""
     path = tmp_path / "seen.json"
     monkeypatch.setenv("FAKE_CLAUDE_SEEN", str(path))
     return _Seen(path)
@@ -78,7 +75,7 @@ def test_runs_as_isolated_text_generation(monkeypatch: pytest.MonkeyPatch, tmp_p
     }
     assert seen["cwd_entries"] == []  # an empty folder: no CLAUDE.md or settings apply
     assert seen["api_key_set"] is False
-    assert TRANSCRIPT in str(seen["stdin"])  # the transcript went in as UTF-8 on stdin
+    assert TRANSCRIPT in str(seen["stdin"])
 
 
 def test_the_notes_are_asked_for_in_the_language_of_the_meeting(
@@ -93,9 +90,9 @@ def test_the_notes_are_asked_for_in_the_language_of_the_meeting(
     argv = seen["argv"]
     assert isinstance(argv, list)
     asked = str(seen["stdin"]).split("<transcript>")[0]
-    assert "in German" in asked  # named, not left to be guessed from English instructions
-    assert "headings" in asked  # the section headings too, not only the text
-    assert "German" not in " ".join(argv)  # one command line for all
+    assert "in German" in asked
+    assert "headings" in asked
+    assert "German" not in " ".join(argv)
 
 
 def test_notes_for_a_transcript_of_unknown_language_are_asked_for_in_its_own(
@@ -107,7 +104,7 @@ def test_notes_for_a_transcript_of_unknown_language_are_asked_for_in_its_own(
 
     asked = str(seen["stdin"]).split("<transcript>")[0]
     assert "in the language spoken in it" in asked
-    assert "  " not in asked  # no blank where a language name would be
+    assert "  " not in asked
 
 
 @pytest.mark.parametrize("key_set", [True, False])
@@ -174,7 +171,7 @@ def test_the_claude_found_on_the_path_runs(monkeypatch: pytest.MonkeyPatch, tmp_
 
 
 def _shim(folder: Path) -> list[str]:
-    """Write what an npm install gives: a script that starts the program, via a shell."""
+    # An npm install gives a script that starts the program, via a shell.
     python, fake = sys.executable, FAKE[1]
     if os.name == "nt":
         shim = folder / "claude.cmd"
@@ -190,7 +187,7 @@ def _shim(folder: Path) -> list[str]:
 def test_a_claude_that_takes_too_long_is_stopped_with_everything_it_started(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, through_shim: bool
 ) -> None:
-    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")
     command = _shim(tmp_path) if through_shim else FAKE
     started = time.monotonic()
 
@@ -221,7 +218,7 @@ def test_closing_the_app_ends_a_running_claude_with_everything_it_started(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, through_shim: bool
 ) -> None:
     started = tmp_path / "started"
-    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")
     monkeypatch.setenv("FAKE_CLAUDE_STARTED", str(started))
     cli = ClaudeCli(_shim(tmp_path) if through_shim else FAKE, runner=Runner(timeout_s=WAIT_S))
     worker, errors = _summarize_in_background(cli)
@@ -254,7 +251,7 @@ def test_closing_the_app_with_nothing_running_is_harmless() -> None:
 
 
 def test_the_wait_is_reported_in_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")  # the fake sleeps 8 s
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")
 
     with pytest.raises(
         SummaryError, match=r"^Claude did not answer within 0\.02 min; try again\.$"
@@ -268,7 +265,7 @@ def test_closing_the_app_leaves_a_claude_that_already_finished_alone() -> None:
     jobs = FakeJobs()
     cli = ClaudeCli(FAKE, runner=Runner(timeout_s=WAIT_S, jobs=jobs))
     cli.summarize(TRANSCRIPT, "haiku", language="German")
-    assert jobs.ended == jobs.started  # what it started ended with its run
+    assert jobs.ended == jobs.started
 
     cli.shutdown()
 

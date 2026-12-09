@@ -1,5 +1,3 @@
-"""The title of a recording: typing, saving, renaming, and what a refresh may redraw."""
-
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -97,7 +95,6 @@ async def test_renaming_shows_the_title_in_the_list_at_once(env: Env) -> None:
 
 
 async def _editing(env: Env, text: str) -> tuple[ui.input, RunInfo]:
-    """Select a transcribed recording and type `text` into its title, without leaving the field."""
     info = add_run(env, 1, transcript=long_transcript(), status=done_status())
     await select_run(env, info.id)
     field = element_of(env.user, f"title:{info.id}", ui.input)
@@ -108,8 +105,8 @@ async def _editing(env: Env, text: str) -> tuple[ui.input, RunInfo]:
 async def test_a_title_being_typed_survives_the_refresh_a_job_change_causes(env: Env) -> None:
     user = env.user
     field, info = await _editing(env, "Weekly sy")
-    env.controller.summaries.summarize(info.id)  # a summary arrives, and names the recording
-    other = add_run(env, 2, status=done_status())  # a job changes: the next tick redraws the page
+    env.controller.summaries.summarize(info.id)
+    other = add_run(env, 2, status=done_status())
 
     await until(lambda: is_listed(user, other.id), deadline_s=10)
     await until(lambda: has_marker(user, f"summary:{info.id}"), deadline_s=10)
@@ -134,7 +131,7 @@ async def test_a_title_that_is_not_being_edited_follows_the_saved_one(env: Env) 
     info = add_run(env, 1, transcript=long_transcript(), status=done_status())
     await select_run(env, info.id)
     field = element_of(env.user, f"title:{info.id}", ui.input)
-    env.controller.summaries.summarize(info.id)  # the summary names the untitled recording
+    env.controller.summaries.summarize(info.id)
 
     await env.page.listing.refresh()
     await settle()
@@ -196,7 +193,7 @@ async def test_blanks_around_the_saved_title_are_no_change(
     await settle()
 
     assert saved == []
-    assert field.value == "Budget review"  # shown as saved
+    assert field.value == "Budget review"
 
 
 async def test_a_title_that_cannot_be_saved_is_explained_and_the_saved_one_is_shown(

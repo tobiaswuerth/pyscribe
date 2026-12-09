@@ -1,5 +1,3 @@
-"""The WASAPI backend on a fake PyAudioWPatch, as the test_wasapi_* files drive it."""
-
 import pytest
 from fake_audio_libs import FakePyAudioWorld, build_backend
 from fake_portaudio import wasapi_device

@@ -1,5 +1,3 @@
-"""Following a job on the worker: progress, outages, the transcript, cancel and delete."""
-
 import logging
 from dataclasses import replace
 
@@ -229,7 +227,7 @@ def test_a_transcript_that_could_not_be_saved_stays_on_the_worker_when_the_job_i
 
     job.cancel()
 
-    assert len(wire.requests) == asked  # no cancel, no delete: it can be fetched by hand
+    assert len(wire.requests) == asked
     assert job.finished
     assert job.reference == JOB_URL
     assert wire.client.is_closed
@@ -299,7 +297,7 @@ def test_cancelling_an_unreachable_worker_asks_once_not_twice() -> None:
     assert wire.sent == ["POST /v1/jobs/run-1/cancel"]
     assert timeouts(wire)[0]["connect"] == 5.0
     assert job.finished
-    assert job.reference == JOB_URL  # the worker still has it: cleaned up at the next start
+    assert job.reference == JOB_URL
 
 
 def test_cancelling_after_the_worker_refused_does_not_try_to_delete() -> None:

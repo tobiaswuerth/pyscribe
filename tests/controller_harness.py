@@ -1,5 +1,3 @@
-"""Helpers the controller tests share."""
-
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -92,7 +90,6 @@ def summarizer(controller: AppController) -> FakeSummarizer:
 
 
 def rebuilt(services: Services) -> AppController:
-    """Build a controller on these services and their saved settings, as the app does."""
     built = AppController(services, services.settings_store.load())
     built.devices.refresh()
     return built
@@ -107,7 +104,6 @@ def corrupt(controller: AppController, run_id: str, name: str) -> None:
 
 
 def recorded_run(controller: AppController) -> str:
-    """Record a run that is not transcribed."""
     controller.transcription.set_auto_transcribe(enabled=False)
     run_id = controller.recording.start()
     controller.recording.stop()
@@ -115,7 +111,6 @@ def recorded_run(controller: AppController) -> str:
 
 
 def notes_folder(tmp_path: Path, name: str) -> Path:
-    """Make a folder to save notes in, as a vault of the user's would be."""
     folder = tmp_path / "vaults" / name
     folder.mkdir(parents=True)
     return folder.resolve()

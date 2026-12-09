@@ -110,6 +110,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: prose
+        name: every comment and docstring is accepted under its kind
+        entry: uv run --no-sync python -m tools prose
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: complexipy
         name: no function is hard to follow (cognitive complexity, see pyproject.toml)
         entry: uv run --no-sync complexipy

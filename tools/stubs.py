@@ -1,7 +1,6 @@
-"""The check that hand-written library stubs in typings/ still match the installed libraries.
+"""Kept apart from checks.py because it needs mypy.
 
-Kept apart from checks.py because it needs mypy, which the nox environment that imports
-checks.py does not have. stubtest itself runs in a child process (see `stubtest_output`).
+The nox environment that imports checks.py does not have mypy.
 """
 
 import contextlib
@@ -20,7 +19,6 @@ ONE_OS_STUBS = {
     "sounddevice": "darwin",
     "catap": "darwin",
 }
-"""Stubbed libraries that install on one OS only; the stubs are checked where they install."""
 PARTIAL_STUBS = ("stub does not have", "is not keyword-only", "metaclass differs")
 """What stubtest says of stubs that hold only what PyScribe calls, as meant; the rest is drift."""
 STUBTEST_TIMEOUT_S = 600.0
@@ -30,7 +28,6 @@ KILLED_END_S = 5.0
 
 
 def stubbed_modules(typings: Path) -> list[str]:
-    """Name the libraries the stubs in the folder describe, with namespace packages spelled out."""
     modules: list[str] = []
     for entry in sorted(typings.iterdir()):
         if entry.suffix == ".pyi":
@@ -45,10 +42,10 @@ def stubbed_modules(typings: Path) -> list[str]:
 def stubtest_output(
     modules: Sequence[str], typings: Path, timeout_s: float = STUBTEST_TIMEOUT_S
 ) -> str:
-    """Compare the stubs with the installed libraries and return what stubtest reports.
+    """Stubtest runs in a fresh interpreter, not in this process.
 
-    stubtest runs in a fresh interpreter: mypy's model of the libraries, about two million
-    objects, stays there instead of slowing the process that asked, such as a test run.
+    mypy's model of the libraries, about two million objects, stays there instead of slowing the
+    process that asked, such as a test run.
     """
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
@@ -75,7 +72,6 @@ def stubtest_output(
 
 
 def _compare(modules: list[str], typings: Path, send: Callable[[str], object]) -> None:
-    """Run stubtest in this (child) process and send what it printed."""
     os.environ["MYPYPATH"] = str(typings)
     report = io.StringIO()
     with contextlib.redirect_stdout(report), contextlib.redirect_stderr(report):
@@ -86,7 +82,6 @@ def _compare(modules: list[str], typings: Path, send: Callable[[str], object]) -
 
 
 def stubs(root: Path, compare: Callable[[Sequence[str], Path], str] = stubtest_output) -> list[str]:
-    """Report where a hand-written stub in typings/ disagrees with the library it describes."""
     typings = root / "typings"
     here = [
         m for m in stubbed_modules(typings) if ONE_OS_STUBS.get(m, sys.platform) == sys.platform

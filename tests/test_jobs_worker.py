@@ -1,5 +1,3 @@
-"""The worker when a second worker starts, when uploads were killed, and when files are in use."""
-
 import json
 import logging
 import os
@@ -75,9 +73,6 @@ def _start_worker(root: Path) -> tuple[TestClient, JobManager, RunStore]:
     return TestClient(app), manager, store
 
 
-# One worker per data folder ------------------------------------------------------------------
-
-
 def test_a_second_worker_on_the_same_data_folder_exits_and_leaves_the_first_ones_jobs_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -89,7 +84,7 @@ def test_a_second_worker_on_the_same_data_folder_exits_and_leaves_the_first_ones
 
     def serve_while_a_second_worker_starts(app: FastAPI, **_options: object) -> None:
         del app
-        store.save_status(run, JobStatus(state=JobState.RUNNING, stage="Mic"))  # its live job
+        store.save_status(run, JobStatus(state=JobState.RUNNING, stage="Mic"))
         try:
             main(["--data-dir", str(tmp_path)])
         except SystemExit as stopped:
@@ -108,7 +103,7 @@ def test_a_second_worker_on_the_same_data_folder_exits_and_leaves_the_first_ones
     assert "--data-dir" in message
     still_running = store.load_status(run)
     assert still_running is not None
-    assert still_running.state is JobState.RUNNING  # the second worker did not fail it
+    assert still_running.state is JobState.RUNNING
 
 
 def test_the_lock_of_a_worker_is_released_when_it_stops(
@@ -118,10 +113,7 @@ def test_the_lock_of_a_worker_is_released_when_it_stops(
     monkeypatch.setattr(uvicorn, "run", lambda *_args, **_options: None)
 
     main(["--data-dir", str(tmp_path)])
-    main(["--data-dir", str(tmp_path)])  # would exit with the "already running" message otherwise
-
-
-# Folders that never got a status ----------------------------------------------------------------
+    main(["--data-dir", str(tmp_path)])
 
 
 def test_old_folders_without_a_status_are_purged_when_the_worker_starts(tmp_path: Path) -> None:
@@ -165,9 +157,6 @@ def test_a_folder_without_a_status_that_cannot_be_purged_is_logged_and_the_worke
 
     assert (stuck / "01-mic.flac").exists()
     assert f"Cannot purge the folder {stuck.name} yet" in caplog.text
-
-
-# Deleting a job whose files are in use --------------------------------------------------------
 
 
 def test_deleting_a_job_whose_files_are_in_use_asks_the_client_to_retry_and_keeps_the_job(

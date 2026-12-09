@@ -58,8 +58,8 @@ def test_two_microphones_with_the_same_name_are_two_devices_that_open_separately
 
     assert (first.id, second.id) == ("input:USB Mic", "input:USB Mic (2)")
     assert second.name == "USB Mic (2)"
-    assert world.streams[0].kwargs["device"] == 1  # the second one, not the first with that name
-    assert [d.id for d in backend.list_devices()] == [first.id, second.id]  # and stably so
+    assert world.streams[0].kwargs["device"] == 1
+    assert [d.id for d in backend.list_devices()] == [first.id, second.id]
 
 
 def test_a_listing_rescans_only_while_no_stream_is_open(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -126,7 +126,7 @@ def test_a_portaudio_error_while_opening_becomes_an_os_error(
     world.fail_open = world.fail_start = False
     world.calls.clear()
     backend.list_devices()
-    assert world.calls == ["terminate", "initialize"]  # a failed open holds no slot
+    assert world.calls == ["terminate", "initialize"]
 
 
 def test_a_stream_that_cannot_start_is_closed_so_retries_do_not_leak_native_streams(
@@ -140,7 +140,6 @@ def test_a_stream_that_cannot_start_is_closed_so_retries_do_not_leak_native_stre
     with pytest.raises(OSError, match="cannot start"):
         backend.open_stream(device, lambda *_: None)
 
-    # Tried once more after restarting PortAudio; each stream that did not start is closed.
     assert [s.closed_with for s in world.streams] == [[True], [True]]
 
 
@@ -150,7 +149,7 @@ def test_a_stream_that_fails_to_close_is_still_released(monkeypatch: pytest.Monk
     stream = backend.open_stream(backend.list_devices()[0], lambda *_: None)
     world.fail_close = True
 
-    stream.close()  # must not raise
+    stream.close()
 
     world.calls.clear()
     backend.list_devices()
@@ -218,5 +217,5 @@ def test_portaudio_that_failed_to_start_starts_on_the_next_restart(
         backend.list_devices()
     world.init_error = None
 
-    assert backend.list_devices()[0] == mic  # PortAudio is not stopped again before it starts
+    assert backend.list_devices()[0] == mic
     assert is_active(backend.open_stream(mic, lambda *_: None))

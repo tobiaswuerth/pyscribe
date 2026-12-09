@@ -1,5 +1,3 @@
-"""Acting on several recordings: each refusal skips that one, and the outcome says which."""
-
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
@@ -13,15 +11,11 @@ kept regardless, or one recording of several, which is skipped while the others 
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
-    """What an action on several recordings did."""
-
     done: tuple[str, ...]
     skipped: tuple[tuple[str, str], ...]
-    """Each recording the action refused, with the reason."""
 
 
 def each(run_ids: Iterable[str], action: Callable[[str], object]) -> Outcome:
-    """Apply the action to each recording; one it refuses is skipped, not the rest with it."""
     done: list[str] = []
     skipped: list[tuple[str, str]] = []
     for run_id in run_ids:

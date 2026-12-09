@@ -1,5 +1,3 @@
-"""Test doubles shared across test modules."""
-
 import sys
 import threading
 import time
@@ -47,7 +45,6 @@ class FakeStream:
         self.closed = True
 
     def emit(self, seconds: float, at: float, value: float = 0.5) -> None:
-        """Deliver a block of `seconds` audio whose last sample was captured at `at`."""
         frames = round(seconds * self.device.sample_rate)
         block: npt.NDArray[np.float32] = np.full(frames, value, dtype=np.float32)
         self.on_block(block, at)
@@ -57,21 +54,16 @@ class FakeStream:
 class FakeBackend:
     devices: list[AudioDevice] = field(default_factory=list[AudioDevice])
     streams: dict[str, FakeStream] = field(default_factory=dict[str, FakeStream])
-    """The most recently opened stream per device."""
     opened: list[FakeStream] = field(default_factory=list[FakeStream])
     fail_open: set[str] = field(default_factory=set[str])
     list_error: OSError | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
     slow_open: threading.Event | None = None
-    """Set to an event to make every open block until the test sets it, as a driver that takes
-    seconds does."""
+    """A driver can take seconds to open."""
     opening: threading.Event = field(default_factory=threading.Event)
-    """Set when an open has begun, so a test knows the call is inside the backend."""
     slow_list: threading.Event | None = None
-    """Set to an event to make every listing block until the test sets it."""
     listing: threading.Event = field(default_factory=threading.Event)
     lists: int = 0
-    """How often the devices were listed."""
 
     def list_devices(self) -> list[AudioDevice]:
         self.lists += 1
@@ -99,14 +91,11 @@ class FakeBackend:
         return FakeStream(device, on_block)
 
     def emit(self, device_id: str, seconds: float, at: float, value: float = 0.5) -> None:
-        """Deliver audio to every open stream of a device (monitor and recorder alike)."""
         for stream in [s for s in self.opened if s.device.id == device_id and s.active]:
             stream.emit(seconds, at=at, value=value)
 
 
 class FullDiskWriter:
-    """Stands in for a track's audio file once the drive is full."""
-
     def write(self, data: Block) -> None:
         del data
         msg = "No space left on device"
@@ -146,10 +135,7 @@ def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
 
 @contextmanager
 def threads_end(timeout: float = 10.0) -> Iterator[None]:
-    """Fail unless every thread started in the block ends within `timeout` after it.
-
-    Work a test leaves running goes on into later tests, and what it covers depends on timing.
-    """
+    """Work a test leaves running goes on into later tests, and what it covers depends on timing."""
     before = set(threading.enumerate())
     yield
     deadline = time.monotonic() + timeout
@@ -159,7 +145,6 @@ def threads_end(timeout: float = 10.0) -> Iterator[None]:
 
 
 def returns_within(function: Callable[[], object], seconds: float = 2.0) -> bool:
-    """Whether `function` completes in time: a call stuck behind a lock or an open does not."""
     thread = threading.Thread(target=function, daemon=True)
     thread.start()
     thread.join(seconds)
@@ -174,7 +159,6 @@ class FakeSummarizer:
         default_factory=list[tuple[str, SummaryChoice, str]]
     )
     hold: threading.Event | None = None
-    """When given, each summary waits for it, as a slow Claude would; `started` says it began."""
     started: threading.Event = field(default_factory=threading.Event)
 
     def summarize(self, transcript: str, choice: SummaryChoice, *, language: str) -> Notes:
@@ -188,13 +172,10 @@ class FakeSummarizer:
 
 
 HUB_LOGIN = "hf_fixture"
-"""A made-up Hugging Face token."""
 
 
 @dataclass
 class FakeHub:
-    """Hugging Face without the network: a token, an access answer, and cached files."""
-
     token: str | None = HUB_LOGIN
     access: Access = Access.GRANTED
     cached: set[tuple[str, str]] = field(default_factory=set[tuple[str, str]])
@@ -215,7 +196,6 @@ class FakeHub:
 
 
 def read_only_settings(settings: Settings) -> None:
-    """Stands in for saving settings to a file that cannot be written."""
     del settings
     msg = "settings.json is read-only"
     raise PermissionError(msg)
@@ -223,14 +203,11 @@ def read_only_settings(settings: Settings) -> None:
 
 @dataclass
 class FakeJobs:
-    """Holds a summarizer's processes as job objects would, without Windows: by its pid."""
-
     creation_flags: int = 0
     new_session: bool = False
     started: list[int] = field(default_factory=list[int])
     ended: list[int] = field(default_factory=list[int])
     refuse: bool = False
-    """Fail to make a job, as Windows may."""
 
     def start(self, pid: int) -> int:
         if self.refuse:
