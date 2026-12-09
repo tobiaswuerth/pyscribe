@@ -23,7 +23,7 @@ from pyscribe.domain.transcription import DIARIZATION_REPO, ComputeDevice, Model
 from pyscribe.engine import diarize, parakeet, whisper
 from pyscribe.engine.audio_io import SAMPLE_RATE
 from pyscribe.engine.models import Converter
-from pyscribe.engine.whisper import ModelFactory, WhisperLibs
+from pyscribe.engine.whisper import ModelFactory, WhisperLibs, pipeline_loader
 
 SECOND = np.zeros(SAMPLE_RATE, dtype=np.float32)
 
@@ -36,7 +36,7 @@ def test_parakeet_loads_int8_on_the_cpu_with_silero_vad() -> None:
         preset("parakeet-cpu"),
         ComputeDevice.CUDA,
         lambda s, f: stages.append((s, f)),
-        onnx=fake,
+        load=parakeet.asr_loader(fake.load_model, fake.load_vad),
     )
 
     source = preset("parakeet-cpu").source
@@ -47,6 +47,14 @@ def test_parakeet_loads_int8_on_the_cpu_with_silero_vad() -> None:
     assert stages == [("Loading speech model", 0.0)]
 
 
+def _parakeet(asr: FakeAsr) -> parakeet.ParakeetRecognizer:
+    fake = FakeOnnxAsr(asr)
+    load = parakeet.asr_loader(fake.load_model, fake.load_vad)
+    return parakeet.ParakeetRecognizer(
+        preset("parakeet-cpu"), ComputeDevice.CPU, lambda _s, _f: None, load=load
+    )
+
+
 def test_parakeet_turns_token_segments_into_words_and_reports_progress() -> None:
     segments = [
         FakeSegment(0.0, 1.0, [" Hallo", " Welt"], [0.0, 0.5]),
@@ -54,9 +62,7 @@ def test_parakeet_turns_token_segments_into_words_and_reports_progress() -> None
         FakeSegment(2.0, 8.0, [" Schluss"], [0.25]),
     ]
     asr = FakeAsr(segments)
-    recognizer = parakeet.ParakeetRecognizer(
-        preset("parakeet-cpu"), ComputeDevice.CPU, lambda _s, _f: None, onnx=FakeOnnxAsr(asr)
-    )
+    recognizer = _parakeet(asr)
     audio = np.zeros(4 * SAMPLE_RATE, dtype=np.float32)
     progress: list[float] = []
 
@@ -73,9 +79,7 @@ def test_parakeet_turns_token_segments_into_words_and_reports_progress() -> None
 
 def test_parakeet_does_not_run_on_empty_audio() -> None:
     asr = FakeAsr([FakeSegment(0.0, 1.0, [" x"], [0.0])])
-    recognizer = parakeet.ParakeetRecognizer(
-        preset("parakeet-cpu"), ComputeDevice.CPU, lambda _s, _f: None, onnx=FakeOnnxAsr(asr)
-    )
+    recognizer = _parakeet(asr)
 
     assert recognizer.transcribe(np.zeros(0, dtype=np.float32), "de", lambda _f: None) == []
     assert asr.calls == []
@@ -86,7 +90,7 @@ def _fake_whisper(
     created: list[FakeWhisperPipeline],
     *,
     load_cublas: Callable[[], None] = lambda: None,
-    model: ModelFactory = FakeWhisperModel,
+    model: ModelFactory[FakeWhisperModel] = FakeWhisperModel,
 ) -> WhisperLibs:
     def pipeline(wrapped: object) -> FakeWhisperPipeline:
         assert isinstance(wrapped, FakeWhisperModel)
@@ -98,8 +102,7 @@ def _fake_whisper(
         return f"/models/{wanted.id}"
 
     return WhisperLibs(
-        model=model,
-        pipeline=pipeline,
+        load=pipeline_loader(model, pipeline),
         ensure_converted=ensure_converted,
         load_cublas=load_cublas,
     )

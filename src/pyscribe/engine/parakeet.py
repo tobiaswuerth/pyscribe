@@ -1,7 +1,8 @@
 from collections.abc import Callable, Iterable
-from typing import Final, Protocol, cast
+from typing import Final, Protocol
 
 import onnx_asr
+from onnx_asr.utils import SampleRates
 
 from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import ComputeDevice, ModelPreset
@@ -20,24 +21,34 @@ class _Segment(Protocol):
 
 
 class _Asr(Protocol):
-    def recognize(self, audio: Audio, *, sample_rate: int) -> Iterable[_Segment]: ...
+    def recognize(self, audio: Audio, *, sample_rate: SampleRates) -> Iterable[_Segment]: ...
 
 
 class _SegmentedModel(Protocol):
     def with_timestamps(self) -> _Asr: ...
 
 
-class _Model(Protocol):
-    def with_vad(self, vad: object, *, batch_size: int) -> _SegmentedModel: ...
+class _Model[V](Protocol):
+    def with_vad(self, vad: V, /, *, batch_size: int) -> _SegmentedModel: ...
 
 
-class OnnxAsr(Protocol):
-    def load_model(self, name: str, *, quantization: str, providers: list[str]) -> _Model: ...
-
-    def load_vad(self, name: str, *, providers: list[str]) -> object: ...
+class ModelLoader[V](Protocol):
+    def __call__(self, name: str, /, *, quantization: str, providers: list[str]) -> _Model[V]: ...
 
 
-_ONNX_ASR: Final = cast("OnnxAsr", onnx_asr)
+class VadLoader[V](Protocol):
+    def __call__(self, name: str, /, *, providers: list[str]) -> V: ...
+
+
+def asr_loader[V](model: ModelLoader[V], vad: VadLoader[V]) -> Callable[[str], _Asr]:
+    def load(name: str) -> _Asr:
+        loaded = model(name, quantization="int8", providers=_CPU)
+        return loaded.with_vad(vad("silero", providers=_CPU), batch_size=4).with_timestamps()
+
+    return load
+
+
+_ONNX_ASR: Final = asr_loader(onnx_asr.load_model, onnx_asr.load_vad)
 
 
 class ParakeetRecognizer:
@@ -49,13 +60,11 @@ class ParakeetRecognizer:
         device: ComputeDevice,
         report: Report,
         *,
-        onnx: OnnxAsr = _ONNX_ASR,
+        load: Callable[[str], _Asr] = _ONNX_ASR,
     ) -> None:
         del device  # onnxruntime's CPU build is what PyScribe installs; this engine is the CPU path
         report("Loading speech model", 0.0)
-        model = onnx.load_model(preset.source, quantization="int8", providers=_CPU)
-        vad = onnx.load_vad("silero", providers=_CPU)
-        self._asr = model.with_vad(vad, batch_size=4).with_timestamps()
+        self._asr = load(preset.source)
 
     def transcribe(
         self, audio: Audio, language: str, on_progress: Callable[[float], None]

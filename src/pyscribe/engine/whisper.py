@@ -1,7 +1,7 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Protocol
 
 import ctranslate2
 from faster_whisper import BatchedInferencePipeline, WhisperModel
@@ -43,25 +43,34 @@ class _Pipeline(Protocol):
     ) -> tuple[Iterable[_Segment], object]: ...
 
 
-class ModelFactory(Protocol):
-    def __call__(self, path: str, /, *, device: str, compute_type: str) -> object: ...
+class ModelFactory[M](Protocol):
+    def __call__(self, path: str, /, *, device: str, compute_type: str) -> M: ...
 
 
-class PipelineFactory(Protocol):
-    def __call__(self, model: object, /) -> _Pipeline: ...
+class PipelineFactory[M](Protocol):
+    def __call__(self, model: M, /) -> _Pipeline: ...
+
+
+class _PipelineLoader(Protocol):
+    def __call__(self, path: str, /, *, device: str, compute_type: str) -> _Pipeline: ...
+
+
+def pipeline_loader[M](model: ModelFactory[M], pipeline: PipelineFactory[M]) -> _PipelineLoader:
+    def load(path: str, /, *, device: str, compute_type: str) -> _Pipeline:
+        return pipeline(model(path, device=device, compute_type=compute_type))
+
+    return load
 
 
 @dataclass(frozen=True, slots=True)
 class WhisperLibs:
-    model: ModelFactory
-    pipeline: PipelineFactory
+    load: _PipelineLoader
     ensure_converted: Callable[[ModelPreset, Converter], str]
     load_cublas: Callable[[], None]
 
 
 _REAL_LIBS = WhisperLibs(
-    model=cast("ModelFactory", WhisperModel),
-    pipeline=cast("PipelineFactory", BatchedInferencePipeline),
+    load=pipeline_loader(WhisperModel, BatchedInferencePipeline),
     ensure_converted=ensure_converted,
     load_cublas=load_cublas,
 )
@@ -82,9 +91,7 @@ class WhisperRecognizer:
         if device is ComputeDevice.CUDA:
             libs.load_cublas()
         self._device = device
-        self._pipeline = libs.pipeline(
-            libs.model(path, device=device.value, compute_type=_COMPUTE_TYPE[device])
-        )
+        self._pipeline = libs.load(path, device=device.value, compute_type=_COMPUTE_TYPE[device])
 
     def transcribe(
         self, audio: Audio, language: str, on_progress: Callable[[float], None]
