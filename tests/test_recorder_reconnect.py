@@ -19,21 +19,27 @@ def env(tmp_path: Path) -> tuple[Recorder, FakeBackend, FakeClock, RunStore]:
 
 
 def test_a_device_that_cannot_be_opened_at_start_is_lost_and_recorded_once_it_opens(
-    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore], caplog: pytest.LogCaptureFixture
 ) -> None:
     recorder, backend, clock, store = env
     mic, out = backend.devices
     backend.fail_open.add(mic.id)
 
-    run_id = recorder.start([mic, out])  # the headset was unplugged since the last refresh
+    with caplog.at_level(logging.INFO, logger="pyscribe.audio.track_streams"):
+        run_id = recorder.start([mic, out])  # the headset was unplugged since the last refresh
 
-    status = recorder.status()
-    assert status.devices == {mic.id, out.id}
-    assert status.lost == {mic.id}
-    assert "busy" in status.lost_reasons[mic.id]
-    backend.fail_open.clear()
-    clock.advance(RECONNECT_EVERY_S)
-    recorder.pump()
+        status = recorder.status()
+        assert status.devices == {mic.id, out.id}
+        assert status.lost == {mic.id}
+        assert "busy" in status.lost_reasons[mic.id]
+        backend.fail_open.clear()
+        clock.advance(RECONNECT_EVERY_S)
+        recorder.pump()
+
+    assert [r.getMessage() for r in caplog.records] == [
+        "Cannot open Mic A, will try again: Device Mic A is busy",
+        "Opened Mic A again",
+    ]
     backend.emit(mic.id, 0.5, at=clock.now())
     recorder.pump()
     assert recorder.status().lost == frozenset()
@@ -190,9 +196,11 @@ def test_a_device_that_returns_at_another_rate_is_lost_and_the_reason_is_reporte
     status = recorder.status()
     assert status.lost == {mic.id}
     reason = status.lost_reasons[mic.id]
-    assert "Mic A" in reason
-    assert f"{RATE} Hz" in reason
-    assert f"{2 * RATE} Hz" in reason
+    assert reason == (
+        f"Mic A now runs at {2 * RATE} Hz, not the {RATE} Hz of its track. A track keeps one rate, "
+        "so it stays silent until the device is set back; start a new recording to capture it at "
+        "the new rate."
+    )
     assert len(backend.opened) == attempts  # a track cannot change its rate, so no stream is opened
     assert [r.message for r in caplog.records].count(reason) == 1  # said once, not every retry
 

@@ -7,10 +7,18 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from fakes import FakeBackend, FakeClock, FakeStream, FullDiskWriter, make_device, returns_within
+from fakes import (
+    FakeBackend,
+    FakeClock,
+    FakeStream,
+    FullDiskWriter,
+    make_device,
+    returns_within,
+    wait_until,
+)
 from recorder_harness import NOW, RATE
 
-from pyscribe.audio.backend import BlockCallback
+from pyscribe.audio.backend import RECONNECT_EVERY_S, BlockCallback
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
@@ -24,9 +32,12 @@ class _SlowCloseStream(FakeStream):
 
     closing: threading.Event = field(default_factory=threading.Event)
     release: threading.Event = field(default_factory=threading.Event)
+    begun: list[FakeStream] = field(default_factory=list[FakeStream])
+    """Every stream whose close has begun, in order, shared by the backend's streams."""
 
     @override
     def close(self) -> None:
+        self.begun.append(self)
         self.closing.set()
         assert self.release.wait(10), "the test never let the close finish"
         super().close()
@@ -36,14 +47,13 @@ class _SlowCloseStream(FakeStream):
 class _SlowCloseBackend(FakeBackend):
     closing: threading.Event = field(default_factory=threading.Event)
     release: threading.Event = field(default_factory=threading.Event)
+    begun: list[FakeStream] = field(default_factory=list[FakeStream])
 
     @override
-    def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
-        stream = _SlowCloseStream(device, on_block, closing=self.closing, release=self.release)
-        with self.lock:
-            self.streams[device.id] = stream
-            self.opened.append(stream)
-        return stream
+    def new_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
+        return _SlowCloseStream(
+            device, on_block, closing=self.closing, release=self.release, begun=self.begun
+        )
 
 
 def _slow_close_recorder(tmp_path: Path) -> tuple[Recorder, _SlowCloseBackend, FakeClock]:
@@ -75,6 +85,30 @@ def test_status_does_not_wait_for_stop_to_close_the_streams(tmp_path: Path) -> N
         assert not stopper.is_alive()
 
     assert recorder.status().state is RecorderState.IDLE
+
+
+def test_a_device_reopened_while_stop_closes_the_streams_is_closed_too(tmp_path: Path) -> None:
+    recorder, backend, clock = _slow_close_recorder(tmp_path)
+    [mic] = backend.devices
+    recorder.start([mic])
+    backend.streams[mic.id].active = False
+    clock.advance(RECONNECT_EVERY_S)
+    backend.slow_open = reopen = threading.Event()
+    pump = _in_background(recorder.pump)
+    assert backend.opening.wait(5)
+    stopper = _in_background(recorder.stop)
+    try:
+        assert backend.closing.wait(5)  # Stop closes the lost stream, outside the lock
+        reopen.set()
+        wait_until(lambda: len(backend.begun) == 2)  # and the reopen what it opened too late
+    finally:
+        reopen.set()
+        backend.release.set()
+        for thread in (pump, stopper):
+            thread.join(5)
+            assert not thread.is_alive()
+
+    assert not any(s.active for s in backend.opened)
 
 
 def test_status_does_not_wait_for_a_removed_device_to_close(tmp_path: Path) -> None:
@@ -158,6 +192,7 @@ def test_stopping_twice_at_once_stops_once_and_refuses_the_other(tmp_path: Path)
             assert not stopper.is_alive()
 
     assert sorted(type(r).__name__ for r in results) == ["InvalidTransitionError", "RunInfo"]
+    assert [str(r) for r in results if isinstance(r, Exception)] == ["No recording is running."]
 
 
 def test_a_device_cannot_be_added_once_stop_has_begun(tmp_path: Path) -> None:

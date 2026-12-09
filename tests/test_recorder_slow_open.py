@@ -19,21 +19,29 @@ def env(tmp_path: Path) -> tuple[Recorder, FakeBackend, FakeClock, RunStore]:
     return recorder_env(tmp_path)
 
 
-def test_status_does_not_wait_for_a_device_that_is_being_reopened(
+def _reopen_in_flight(
     env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
-) -> None:
+) -> tuple[Recorder, FakeBackend, threading.Thread, threading.Event]:
+    """Start a pump that reopens the lost microphone and leave its open waiting in the backend."""
     recorder, backend, clock, _ = env
     mic = backend.devices[0]
     recorder.start([mic])
-    unplugged = backend.streams[mic.id]
-    unplugged.active = False
+    backend.streams[mic.id].active = False
     clock.advance(RECONNECT_EVERY_S)
     backend.slow_open = release = threading.Event()
     pump = threading.Thread(target=recorder.pump, daemon=True)
     pump.start()
-    try:
-        assert backend.opening.wait(5)
+    assert backend.opening.wait(5)
+    return recorder, backend, pump, release
 
+
+def test_status_does_not_wait_for_a_device_that_is_being_reopened(
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+) -> None:
+    recorder, backend, pump, release = _reopen_in_flight(env)
+    mic = backend.devices[0]
+    unplugged = backend.streams[mic.id]
+    try:
         assert returns_within(recorder.status)
         assert recorder.status().lost == {mic.id}
     finally:
@@ -50,16 +58,8 @@ def test_status_does_not_wait_for_a_device_that_is_being_reopened(
 def test_a_device_reopened_while_the_recording_stops_is_closed_again(
     env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
 ) -> None:
-    recorder, backend, clock, _ = env
-    mic = backend.devices[0]
-    recorder.start([mic])
-    backend.streams[mic.id].active = False
-    clock.advance(RECONNECT_EVERY_S)
-    backend.slow_open = release = threading.Event()
-    pump = threading.Thread(target=recorder.pump, daemon=True)
-    pump.start()
+    recorder, backend, pump, release = _reopen_in_flight(env)
     try:
-        assert backend.opening.wait(5)
         done: list[object] = []
         stopper = threading.Thread(target=lambda: done.append(recorder.stop()), daemon=True)
         stopper.start()
@@ -173,22 +173,6 @@ def test_status_does_not_wait_for_a_recording_that_is_starting(
 
     assert recorder.status().state is RecorderState.RECORDING
     recorder.stop()
-
-
-def _reopen_in_flight(
-    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
-) -> tuple[Recorder, FakeBackend, threading.Thread, threading.Event]:
-    """Start a pump that reopens the lost microphone and leave its open waiting in the backend."""
-    recorder, backend, clock, _ = env
-    mic = backend.devices[0]
-    recorder.start([mic])
-    backend.streams[mic.id].active = False
-    clock.advance(RECONNECT_EVERY_S)
-    backend.slow_open = release = threading.Event()
-    pump = threading.Thread(target=recorder.pump, daemon=True)
-    pump.start()
-    assert backend.opening.wait(5)
-    return recorder, backend, pump, release
 
 
 def test_a_device_reopened_after_it_was_removed_is_closed_again(

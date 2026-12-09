@@ -1,9 +1,13 @@
 """Write what a PyScribe release stores, as the fixtures its successor's upgrade tests read.
 
-Run it with the release installed instead of this checkout, into a folder named by its version:
+Run it with the release installed instead of this checkout (without its dependencies, which
+these files need none of but pydantic and platformdirs); it writes a folder named by the
+release's version:
 
-    uv run --isolated --no-project --python 3.12 --with pyscribe-app==2.2.0 --no-deps \
-        --with pydantic --with platformdirs python tests/upgrades/write_fixtures.py
+    uv venv --python 3.12 .nox/fixtures
+    uv pip install --python .nox/fixtures --no-deps pyscribe-app==2.3.0
+    uv pip install --python .nox/fixtures pydantic platformdirs
+    .nox/fixtures/Scripts/python tests/upgrades/write_fixtures.py  # bin/python elsewhere
 
 It uses the models, fields and file names every 2.x release has, so it runs against any of them,
 and the settings later releases added where the release has them; what it writes is how that

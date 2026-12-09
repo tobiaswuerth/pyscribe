@@ -124,7 +124,7 @@ async def test_a_recording_that_cannot_be_stopped_is_reported_and_keeps_running(
 
 
 async def test_deleting_the_shown_recording_shows_the_next_older_one(env: Env) -> None:
-    oldest, middle, newest = old_runs(env, 3)
+    oldest, middle, _newest = old_runs(env, 3)
     env.user.find(marker="refresh-runs").click()
     await settle()
     env.user.find(marker=f"run:{middle}").click()
@@ -138,7 +138,6 @@ async def test_deleting_the_shown_recording_shows_the_next_older_one(env: Env) -
 
     await env.user.should_see(marker=f"title:{oldest}")
     assert env.page.w.state.selected == oldest
-    assert newest != oldest
 
 
 async def test_deleting_the_oldest_shown_recording_shows_the_newer_one(env: Env) -> None:

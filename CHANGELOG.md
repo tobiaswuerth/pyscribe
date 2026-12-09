@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.1 - 2026-12-09
+
+- The README gives the install command for a computer without an NVIDIA GPU,
+  `--torch-backend cpu`. There `--torch-backend auto` picks PyTorch's build for Intel or AMD
+  graphics, which PyScribe does not use, and the install failed: on Windows TorchCodec has no
+  build for Intel graphics, and on Linux no current PyTorch or TorchCodec is published for
+  AMD's.
+
 ## 2.3.0 - 2026-12-09
 
 ### Search

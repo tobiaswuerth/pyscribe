@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "2.3.0"
+version = "2.3.1"
 description = "Record microphones and system audio, transcribe meetings on your own machine, summarize with Claude."
 readme = "README.md"
 license = "MIT"
@@ -57,8 +57,8 @@ dependencies = [
     "soundfile>=0.13",
     "starlette>=1.10",
     "uvicorn>=0.32",
-    # Transcription engine. Installed with `--torch-backend auto`, uv picks the CUDA, CPU or
-    # Apple build of torch for the machine; the gpu and cpu groups pick it for development.
+    # Transcription engine. Installed with `--torch-backend auto` (an NVIDIA GPU) or `cpu`, uv
+    # picks that build of torch; the gpu and cpu groups pick it for development.
     "faster-whisper>=1.2.1",
     # CTranslate2 needs cuBLAS 12, which torch's CUDA 13 builds lack (engine/cuda_libs.py loads
     # it); its CUDA builds exist for these platforms only. Torch's CUDA 12.6 build pins cuBLAS

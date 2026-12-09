@@ -1,11 +1,13 @@
 """The background thread that pumps a recording: it reconnects, survives a crash, and ends."""
 
+import logging
 import threading
 import time
 from pathlib import Path
 
+import pytest
 from fake_core import CrashingBackend
-from fakes import FakeBackend, FakeClock, make_device, wait_until
+from fakes import WAIT_S, FakeBackend, FakeClock, make_device, wait_until
 from recorder_harness import NOW, RATE
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
@@ -46,21 +48,59 @@ def test_the_background_loop_reconnects_a_lost_device_until_stop(
 
 
 def test_a_pump_that_crashes_stops_the_recording_visibly(
-    tmp_path: Path,
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     recorder, backend, clock, store = _crashing(tmp_path)
     run_id = recorder.start([backend.devices[0]])
 
-    _lose_the_microphone(backend, clock)
-    wait_until(lambda: recorder.status().error is not None)
+    with caplog.at_level(logging.ERROR, logger="pyscribe.audio.recorder"):
+        _lose_the_microphone(backend, clock)
+        wait_until(lambda: recorder.status().error is not None)
 
-    error = recorder.status().error
-    assert error is not None
-    assert "audio driver crashed" in error
-    assert "cannot write" not in error  # the disk is fine; the message must not blame it
+    assert recorder.status().error == (
+        "Recording stopped unexpectedly: audio driver crashed. Press Stop to keep what was "
+        "recorded so far."
+    )
+    assert [(r.getMessage(), r.exc_info is not None) for r in caplog.records] == [
+        ("Recorder pump failed", True)
+    ]
+    clock.advance(10.0)
     info = recorder.stop()
     assert info.state is RecordingState.INTERRUPTED
+    assert info.duration_s == pytest.approx(RECONNECT_EVERY_S + LOST_AFTER_S + 1)
     assert store.load_info(run_id) == info
+
+
+def test_a_recording_left_running_does_not_keep_python_from_exiting(
+    pytester: pytest.Pytester,
+) -> None:
+    tests = str(Path(__file__).parent)
+    pytester.makepyfile(
+        test_left_running=f"""
+        import sys
+
+        sys.path.insert(0, {tests!r})
+
+        from datetime import UTC, datetime
+
+        from fakes import FakeBackend, make_device
+
+        from pyscribe.audio.recorder import Recorder
+        from pyscribe.domain.devices import DeviceKind
+        from pyscribe.storage.runs import RunStore
+
+
+        def test_leaves_a_recording_running(tmp_path):
+            mic = make_device("Mic A", DeviceKind.INPUT, 1000)
+            backend = FakeBackend(devices=[mic])
+            recorder = Recorder(backend, RunStore(tmp_path), wall_clock=lambda: datetime.now(UTC))
+            recorder.start([mic])
+        """
+    )
+
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", timeout=WAIT_S)
+
+    result.assert_outcomes(passed=1)
 
 
 def test_a_pump_that_crashes_while_the_recording_is_stopped_leaves_it_stopped(

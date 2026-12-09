@@ -26,6 +26,10 @@ RELEASES = sorted(p.name for p in UPGRADES.iterdir() if re.fullmatch(r"\d+\.\d+\
 RUN_ID = "2026-11-26_09-30-00"
 
 
+def _version(release: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in release.split("."))
+
+
 def test_the_release_before_this_one_left_fixtures_for_it() -> None:
     """From the second release on, each release's stored files are read by the next one."""
     changelog = read_text("CHANGELOG.md")
@@ -69,6 +73,26 @@ def test_the_transcription_status_of_an_earlier_release_survives_a_start(
     assert (status.state, status.model) == (JobState.DONE, "german-turbo")
     assert status.counts is not None
     assert (status.counts.words, status.counts.speakers) == (5, 2)
+
+
+@pytest.mark.parametrize("release", [r for r in RELEASES if _version(r) >= (2, 3, 0)])
+def test_the_notes_folders_and_summarizer_of_an_earlier_release_are_kept(
+    release: str, tmp_path: Path
+) -> None:
+    shutil.copy2(UPGRADES / release / "settings.json", tmp_path / "settings.json")
+
+    settings = SettingsStore(tmp_path / "settings.json").load()
+
+    # The fixtures are written on Windows; Linux and macOS keep its backslashes in the path.
+    assert [PureWindowsPath(str(folder)) for folder in settings.notes_dirs] == [
+        PureWindowsPath("/srv/vault"),
+        PureWindowsPath("/srv/vault-2"),
+    ]
+    assert (settings.summary_tool, settings.summary_tool_models, settings.summary_command) == (
+        "pi",
+        {"pi": "anthropic/sonnet"},
+        "my-summarizer --fast",
+    )
 
 
 @pytest.mark.parametrize("release", RELEASES)
