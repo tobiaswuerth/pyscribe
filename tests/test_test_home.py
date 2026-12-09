@@ -280,6 +280,26 @@ def test_the_folders_above_the_repository_may_be_listed_but_no_other(
     result.stdout.fnmatch_lines(["*test_lists_a_folder_beside_it*StoreGuard*"])
 
 
+def test_a_test_given_a_text_too_long_for_its_id_is_refused(pytester: pytest.Pytester) -> None:
+    """Older pytest spells a parameter out in the id it keeps in an environment variable."""
+    pytester.makeconftest(CONFTEST)
+    pytester.makepyfile(
+        test_long="""
+        import pytest
+
+
+        @pytest.mark.parametrize("text", ["x" * 2000])
+        def test_with_a_long_value(text):
+            assert text
+        """
+    )
+
+    result = pytester.runpytest_subprocess()
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*Build the long texts*test_with_a_long_value*"])
+
+
 def test_property_tests_draw_the_same_examples_in_every_gate_run() -> None:
     """A failure then reproduces; `nox -s properties` draws fresh ones before a release."""
     current = settings.default

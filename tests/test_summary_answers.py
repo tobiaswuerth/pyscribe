@@ -12,10 +12,10 @@ TRANSCRIPT = "[00:00:01] Speaker 1: Grüezi, wir planen das Example-Projekt.\n"
 NOTES = Notes(title="Plan für Q1", markdown="## Summary\n\nÜbersicht.")
 
 
-@pytest.mark.parametrize("answer", ['{"a":' + "[" * 100_000, "[" * 100_000])
-def test_an_answer_nested_too_deep_is_reported_not_crashed_on(answer: str) -> None:
+@pytest.mark.parametrize("start", ['{"a":', ""], ids=["in-an-object", "alone"])
+def test_an_answer_nested_too_deep_is_reported_not_crashed_on(start: str) -> None:
     with pytest.raises(SummaryError, match="Pi answered without a title"):
-        read_answer(answer, label="Pi")
+        read_answer(start + "[" * 100_000, label="Pi")
 
 
 @pytest.mark.parametrize(

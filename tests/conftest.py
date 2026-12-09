@@ -43,6 +43,10 @@ _FONTS = frozenset({".ttf", ".ttc", ".otf", ".fon", ".afm", ".pfb"})
 """Font files, read wherever a program installed them by libraries that draw text: no store."""
 _REFUSED = "store_guard_refused"
 """What a pytest-xdist worker hands its controller: the files its tests were refused."""
+_LONGEST_PARAMETER = 1000
+"""The longest text a test may be given as a parameter: older pytest spells it out in the
+test's id, which it keeps in an environment variable, and Windows caps those at 32767
+characters. A longer text is built inside the test."""
 
 
 class StoreGuardError(RuntimeError):
@@ -231,12 +235,25 @@ def pytester(pytester: pytest.Pytester) -> pytest.Pytester:
     return pytester
 
 
-def pytest_collection_finish() -> None:
-    """Leave the modules and collected tests out of every later garbage collection.
+def _long_parameter(item: pytest.Item) -> bool:
+    params: dict[str, object] = getattr(getattr(item, "callspec", None), "params", {})
+    return any(
+        isinstance(value, str | bytes) and len(value) > _LONGEST_PARAMETER
+        for value in params.values()
+    )
 
-    They live for the whole run, and NiceGUI's user fixture collects twice per test: walking them
-    each time cost minutes per run.
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Refuse parameters too long to run on Windows; leave what was collected out of GCs.
+
+    The modules and collected tests live for the whole run, and NiceGUI's user fixture collects
+    twice per test: walking them each time cost minutes per run.
     """
+    if too_long := sorted(
+        {item.name.split("[")[0] for item in session.items if _long_parameter(item)}
+    ):
+        msg = f"Build the long texts these tests are given inside them instead: {too_long}"
+        raise pytest.UsageError(msg)
     gc.collect()
     gc.freeze()
 
