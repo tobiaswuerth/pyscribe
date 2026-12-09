@@ -69,9 +69,20 @@ def test_every_join_with_a_timeout_in_the_tests_looks_whether_it_ended() -> None
 TEST_TIMEOUT_S = float(read_pyproject()["tool"]["pytest"]["ini_options"]["timeout"])
 """What pytest-timeout gives a test. On Windows it then ends the whole xdist worker, and CI shows
 only "worker crashed", without the test's own message."""
-_WAITS = {"wait", "join", "wait_idle", "wait_finished", "get", "result", "settimeout"}
+_WAITS = {
+    "wait",
+    "join",
+    "wait_idle",
+    "wait_finished",
+    "get",
+    "result",
+    "settimeout",
+    "runpytest_subprocess",
+}
 _FIRST_IS_TIME = {"wait", "join", "settimeout"}
 """Waits whose first positional is the time (Queue.get and dict.get take other positionals)."""
+_TIMED_ONLY_BY_KEYWORD = {"runpytest_subprocess"}
+"""Its positionals are the inner run's arguments: without a timeout it waits for good."""
 _WAITS_FOREVER_UNLESS_TIMED = {"wait", "join", "result"}
 """Event.wait, Thread.join and Future.result without a time wait for good (a getter called get
 does not, so get is not among them)."""
@@ -87,6 +98,8 @@ def _wait_seconds(call: ast.Call) -> float | None:
         return None
     given = [k.value for k in call.keywords if k.arg in {"timeout", "seconds"}]
     if name in _WAITS_FOREVER_UNLESS_TIMED and not given and not call.args:
+        return math.inf
+    if name in _TIMED_ONLY_BY_KEYWORD and not given:
         return math.inf
     if name in _FIRST_IS_TIME and call.args:
         given.append(call.args[0])
@@ -152,6 +165,9 @@ def _waited(node: ast.expr) -> float | None:
     ("source", "flagged"),
     [
         ("def test():\n    done.wait(30)\n", [2]),
+        ("def test():\n    pytester.runpytest_subprocess()\n", [2]),
+        ("def test():\n    pytester.runpytest_subprocess('-x', 'models')\n", [2]),
+        ("def test():\n    pytester.runpytest_subprocess(timeout=WAIT_S)\n", []),
         ("def test():\n    server.settimeout(30)\n", [2]),
         ("def test():\n    manager.wait_idle(timeout=60)\n", [2]),
         ("def test():\n    queue.get(timeout=30)\n", [2]),

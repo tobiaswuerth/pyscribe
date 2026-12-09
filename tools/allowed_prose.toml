@@ -1464,6 +1464,7 @@ outside = [
 ["tests/test_repo_waits.py"]
 why = [
     "A join that times out returns silently; the test then goes on as if the work had ended.",
+    "Its positionals are the inner run's arguments: without a timeout it waits for good.",
     "Runs only in spawned engine processes, where a long wait stands for work that never ends: the test process never waits for it.",
     "Such as the ten minutes Claude may take: a hang should fail the test before its timeout.",
     "Then a hang fails as an assertion that names what was awaited, also on Windows.",
