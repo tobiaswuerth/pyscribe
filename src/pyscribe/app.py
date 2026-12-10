@@ -87,6 +87,9 @@ def port_number(text: str) -> int:
 
 
 def settings_file(text: str) -> Path:
+    if "\x00" in text:
+        msg = "cannot hold a NUL character"
+        raise argparse.ArgumentTypeError(msg)
     path = Path(text)
     if not path.name:
         msg = "must name a file, such as settings.json"

@@ -96,6 +96,14 @@ def test_settings_that_name_no_file_are_an_argument_error(
     assert "--settings: must name a file, such as settings.json" in capsys.readouterr().err
 
 
+def test_settings_with_a_nul_are_an_argument_error(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", "settings\0.json"])
+
+    assert exited.value.code == 2
+    assert "--settings: cannot hold a NUL character" in capsys.readouterr().err
+
+
 @pytest.fixture
 def launch(tmp_path: Path) -> Iterator[Launch]:
     with launched(tmp_path) as started:
