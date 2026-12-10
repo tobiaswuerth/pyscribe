@@ -1790,3 +1790,8 @@ outside = [
 why = [
     "What multiprocessing builds on named semaphores, which Python's garbage collector releases at a moment of its own: inside a call into the resource tracker that breaks it (ReentrantCallError).",
 ]
+
+["tests/test_repo_cleanup.py"]
+why = [
+    "Yield the statement lists a yield may stand in; a try says itself what it cleans up.",
+]

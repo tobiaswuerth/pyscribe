@@ -1,9 +1,34 @@
 import ast
+from collections.abc import Iterator
 
 import pytest
 from repo_files import ROOT
 
 CHECKED = ("src", "tools", "scripts", "hardware", "tests")
+
+
+def _yields(statement: ast.stmt) -> bool:
+    value = statement.value if isinstance(statement, ast.Expr | ast.Assign) else None
+    return isinstance(value, ast.Yield | ast.YieldFrom)
+
+
+def _blocks(statements: list[ast.stmt]) -> Iterator[list[ast.stmt]]:
+    """Yield the statement lists a yield may stand in; a try says itself what it cleans up."""
+    yield statements
+    for statement in statements:
+        if isinstance(statement, ast.Try | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            continue
+        for field in ("body", "orelse"):
+            inner = getattr(statement, field, None)
+            if isinstance(inner, list) and inner and isinstance(inner[0], ast.stmt):
+                yield from _blocks(inner)
+
+
+def _skips_after_a_yield(block: list[ast.stmt]) -> bool:
+    return any(
+        _yields(statement) and not all(isinstance(rest, ast.Return) for rest in block[index + 1 :])
+        for index, statement in enumerate(block)
+    )
 
 
 def cleanup_skipped_on_error(source: str) -> list[str]:
@@ -12,12 +37,7 @@ def cleanup_skipped_on_error(source: str) -> list[str]:
         for function in ast.walk(ast.parse(source))
         if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
         and any(ast.unparse(d).endswith("contextmanager") for d in function.decorator_list)
-        and any(
-            isinstance(statement, ast.Expr)
-            and isinstance(statement.value, ast.Yield | ast.YieldFrom)
-            and index < len(function.body) - 1
-            for index, statement in enumerate(function.body)
-        )
+        and any(_skips_after_a_yield(block) for block in _blocks(function.body))
     ]
 
 
@@ -38,6 +58,21 @@ def cleanup_skipped_on_error(source: str) -> list[str]:
         ),
         ("@contextmanager\ndef held():\n    take()\n    yield\n", []),
         ("def plain():\n    yield 1\n    give()\n", []),
+        (
+            "@contextmanager\ndef held():\n    with lock:\n        yield\n        give()\n",
+            ["2: held"],
+        ),
+        (
+            "@contextmanager\ndef held():\n    if ready:\n        x = yield\n        give(x)\n",
+            ["2: held"],
+        ),
+        (
+            (
+                "@contextmanager\ndef held():\n    if done:\n        yield\n        return\n"
+                "    yield\n"
+            ),
+            [],
+        ),
     ],
 )
 def test_a_cleanup_that_an_error_in_the_body_would_skip_is_found(
