@@ -273,13 +273,20 @@ class Tree:
         self, data: bytes, *, timeout_s: float, limit: int, wait: ExitWait = wait_for_exit
     ) -> Done:
         process = self._process
+        stdin, stdout, stderr = (
+            s or io.BytesIO() for s in (process.stdin, process.stdout, process.stderr)
+        )
+        untaken: list[IO[bytes]] = [stdin, stdout, stderr]  # each thread closes the pipe it takes
         try:
-            out = _Reader(process.stdout or io.BytesIO(), limit, self.end)
-            err = _Reader(process.stderr or io.BytesIO(), limit, self.end)
-            feeding = (process.stdin or io.BytesIO(), data)
-            threading.Thread(target=_feed, args=feeding, daemon=True).start()
+            out = _Reader(stdout, limit, self.end)
+            untaken.remove(stdout)
+            err = _Reader(stderr, limit, self.end)
+            untaken.remove(stderr)
+            threading.Thread(target=_feed, args=(stdin, data), daemon=True).start()
         except BaseException:
             self.end()
+            for pipe in untaken:
+                pipe.close()
             raise
         try:
             returncode = wait(process, timeout_s)

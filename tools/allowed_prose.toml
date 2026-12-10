@@ -715,6 +715,7 @@ outside = [
 
 ["src/pyscribe/summary/process_tree.py"]
 why = [
+    "each thread closes the pipe it takes",
     "kill-on-close ends what terminating the job did not",
     "Also ends the job's processes if PyScribe itself ends without ending them.",
     "its id came from the job: waiting for a stranger costs less",

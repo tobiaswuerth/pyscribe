@@ -1,5 +1,7 @@
+import gc
 import sys
 import threading
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import override
@@ -163,5 +165,29 @@ def test_a_program_whose_input_cannot_be_fed_is_ended(
             tree.finish(b"", timeout_s=WAIT_S, limit=1 << 20)
 
     assert len(jobs.ended) == 1
+    [pid] = jobs.started
+    assert process_ends(pid)
+
+
+def test_a_program_whose_output_cannot_be_read_is_ended_and_leaves_no_pipe_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = _SystemJobsSeen()
+    tree = Tree(FAKE, cwd=str(tmp_path), env=None, jobs=jobs)
+
+    def refuse(_thread: threading.Thread) -> None:
+        msg = "can't start new thread"
+        raise RuntimeError(msg)
+
+    with monkeypatch.context() as threads:
+        threads.setattr(threading.Thread, "start", refuse)
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            tree.finish(b"", timeout_s=WAIT_S, limit=1 << 20)
+    with warnings.catch_warnings(record=True) as left:
+        warnings.simplefilter("always")
+        del tree
+        gc.collect()
+
+    assert [str(w.message) for w in left if issubclass(w.category, ResourceWarning)] == []
     [pid] = jobs.started
     assert process_ends(pid)
