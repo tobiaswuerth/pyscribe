@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Literal, TypedDict, Unpack
 
@@ -36,7 +36,7 @@ from pyscribe.ui.control.services import Services
 from pyscribe.ui.view.describe import device_marker
 from pyscribe.ui.view.page import Page
 
-NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
+NOW = datetime(2026, 11, 26, 9, 30).astimezone()
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
 SPEAKERS = make_device("Speakers B", DeviceKind.OUTPUT, 1000)
 
