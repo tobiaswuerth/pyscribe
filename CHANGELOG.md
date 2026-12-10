@@ -15,18 +15,21 @@
   start with a crash.
 - A save folder that cannot be used when PyScribe starts (on a drive that is not plugged in, say)
   ends the start with a message that names the folder and says what to do, not a traceback.
-  "Already running" is said only when another PyScribe holds the lock; any other failure to take
-  it names the lock file.
+  So does a save folder whose name holds a NUL, and `--settings` that names no file (`.` or a
+  drive) is an argument error. "Already running" is said only when another PyScribe holds the
+  lock; any other failure to take it names the lock file.
 - A recording whose start fails at any step leaves no folder behind and reports the start's own
-  error: also when the clock could not be read, when a track's file stayed open, or when a device
-  did not let go while the start was undone.
+  error: also when the clock could not be read, when a track's file stayed open, when a device
+  did not let go while the start was undone, or when its background thread could not start (that
+  left a recording that could not be stopped).
 - Starting a recording at the very moment another one was stopped could keep the stopped one's
   background thread running for good.
-- An audio driver's NaN samples are recorded as silence and its infinite ones as full scale. One
-  NaN sample made a whole block NaN on devices with more than two channels, and NaN reached the
-  audio file.
+- An audio driver's NaN samples are recorded as silence, and infinite ones or ones far past full
+  scale as full scale. One such sample made a whole block NaN on devices with more than two
+  channels, and NaN reached the audio file.
 - A Parakeet segment that comes with tokens but no times (or times but no tokens) no longer ends
-  the transcription with an error; its words are spread over the segment.
+  the transcription with an error; its words are spread over the segment. Whatever times the
+  model gives, each word starts within its segment and not before the one before.
 - An imported file's track keeps the letters and digits of its extension only, at most 16, so a
   file whose extension ends in a space or holds a `?`, or runs to hundreds of characters, can
   still be transcribed on a remote worker.
@@ -36,7 +39,8 @@
   its file.
 - Ending a summary on Windows also waits for a process of which Windows cannot tell whether it
   belongs to the summary, instead of leaving it to hold the summary's folder. When Windows cannot
-  put a summarizer into its job, the job is closed and the program ended, whatever the error.
+  put a summarizer into its job, the job is closed and the program ended, whatever the error. A
+  summarizer whose output could not be read because a thread could not start is ended too.
 - A progress that is not a number (NaN) is shown and saved as 0 %, instead of making the job's
   status file unreadable.
 
@@ -69,10 +73,11 @@
   `put(item, timeout=None)`, a future's `exception()`, `select()` without a timeout,
   `subprocess.getoutput`, `subprocess` under another name) and reads a timeout given by position.
 - A new check refuses multiprocessing objects that hold named semaphores (queues, locks, events,
-  values, arrays, pools), whose release by the garbage collector can break multiprocessing's
-  resource tracker; data passes between processes through pipes.
+  values, arrays, pools, process pool executors), whose release by the garbage collector can
+  break multiprocessing's resource tracker; data passes between processes through pipes.
 - The cleanup check follows a context manager from each `yield` to its end, so it finds cleanup
-  after a `with`, `if`, `for`, `match` or narrow `try` around the yield too.
+  after a `with`, `if`, `for`, `match` or narrow `try` around the yield too, and takes a
+  `finally` or catch-all handler for cleanup only if it does more than pass or raise.
 - CI is checked to run every gate session; the push checks run from a git worktree and from a
   checkout whose path has a space; a real-device test ends a tone player that hangs.
 - The tests' store guard no longer fails a finished run on Linux and macOS when pytest removes
