@@ -13,6 +13,7 @@ alone, at the locked versions.
 import importlib
 import os
 import platform
+import shlex
 import shutil
 import stat
 import sys
@@ -346,12 +347,15 @@ def fresh_wsl(session: nox.Session) -> None:
     # A worktree's .git file names a Windows path, which git in WSL cannot follow.
     common = _said(session, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
     source = _said(session, "wsl", "wslpath", "-a", Path(common).as_posix())
-    script = (
-        f"set -e; rm -rf {WSL_CLONE}; git clone --quiet --no-local {source} {WSL_CLONE}; "
-        f"cd {WSL_CLONE}; git checkout --quiet --detach {head}; "
+    session.run("wsl", "-e", "bash", "-lc", _wsl_clone_script(source, head), external=True)
+
+
+def _wsl_clone_script(source: str, head: str) -> str:
+    return (
+        f"set -e; rm -rf {WSL_CLONE}; git clone --quiet --no-local {shlex.quote(source)} "
+        f"{WSL_CLONE}; cd {WSL_CLONE}; git checkout --quiet --detach {shlex.quote(head)}; "
         f"uv run --only-group=nox nox -s {' '.join(FRESH_SESSIONS)}"
     )
-    session.run("wsl", "-e", "bash", "-lc", script, external=True)
 
 
 @nox.session
@@ -361,13 +365,17 @@ def mutants(session: nox.Session) -> None:
         _gate(session, "mutmut", "run", *session.posargs)
         return
     source = _said(session, "wsl", "wslpath", "-a", ROOT.as_posix())  # mutmut needs POSIX
-    script = (
-        f"set -e; rm -rf {WSL_MUTANTS}; mkdir {WSL_MUTANTS}; cd {source}; "
+    script = _wsl_mutants_script(source)
+    session.run("wsl", "-e", "bash", "-lc", script, "mutants", *session.posargs, external=True)
+
+
+def _wsl_mutants_script(source: str) -> str:
+    return (
+        f"set -e; rm -rf {WSL_MUTANTS}; mkdir {WSL_MUTANTS}; cd {shlex.quote(source)}; "
         f"git ls-files -coz --exclude-standard | rsync -a0 --ignore-missing-args --files-from=- . "
         f"{WSL_MUTANTS}; "
         f'cd {WSL_MUTANTS}; uv run --locked --no-group gpu --group cpu mutmut run "$@"'
     )
-    session.run("wsl", "-e", "bash", "-lc", script, "mutants", *session.posargs, external=True)
 
 
 @nox.session

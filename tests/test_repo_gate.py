@@ -1,6 +1,7 @@
 import ast
 import importlib
 import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
@@ -185,3 +186,14 @@ def test_dead_code_is_looked_for_in_the_code_beside_the_tests_alone_too() -> Non
         "tests/vulture_whitelist_framework.py",
     }
     assert '_gate(session, "vulture", *NON_TEST_CODE)' in nox_file
+
+
+def test_a_checkout_path_with_a_space_reaches_wsl_as_one_word() -> None:
+    noxfile = importlib.import_module("noxfile")
+    source = "/mnt/d/My Projects/pyscribe"
+
+    for script in (
+        noxfile._wsl_clone_script(f"{source}/.git", "0" * 40),
+        noxfile._wsl_mutants_script(source),
+    ):
+        assert any(word.startswith(source) for word in shlex.split(script)), script
