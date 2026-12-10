@@ -198,6 +198,8 @@ def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) ->
         "com1",
         "COM¹.flac",
         "CONIN$",
+        "COM0.flac",
+        "lpt0",
         "NUL .flac",
         "a<b.flac",
         "a\x01.flac",
