@@ -16,8 +16,8 @@
 - A save folder that cannot be used when PyScribe starts (on a drive that is not plugged in, say)
   ends the start with a message that names the folder and says what to do, not a traceback.
   So does a save folder whose name holds a NUL, and `--settings` that names no file (`.` or a
-  drive) is an argument error. "Already running" is said only when another PyScribe holds the
-  lock; any other failure to take it names the lock file.
+  drive) or holds a NUL is an argument error. "Already running" is said only when another
+  PyScribe holds the lock; any other failure to take it names the lock file.
 - A recording whose start fails at any step leaves no folder behind and reports the start's own
   error: also when the clock could not be read, when a track's file stayed open, when a device
   did not let go while the start was undone, or when its background thread could not start (that
@@ -26,10 +26,12 @@
   background thread running for good.
 - An audio driver's NaN samples are recorded as silence, and infinite ones or ones far past full
   scale as full scale. One such sample made a whole block NaN on devices with more than two
-  channels, and NaN reached the audio file.
+  channels, and NaN reached the audio file. The mix of many channels at full scale no longer
+  comes out a rounding step louder than full scale.
 - A Parakeet segment that comes with tokens but no times (or times but no tokens) no longer ends
   the transcription with an error; its words are spread over the segment. Whatever times the
-  model gives, each word starts within its segment and not before the one before.
+  model gives, each word lies within its segment and the audio and starts no earlier than the
+  one before; a time that is not a number made a transcript that could not be read back.
 - An imported file's track keeps the letters and digits of its extension only, at most 16, so a
   file whose extension ends in a space or holds a `?`, or runs to hundreds of characters, can
   still be transcribed on a remote worker.
@@ -81,7 +83,9 @@
 - CI is checked to run every gate session; the push checks run from a git worktree and from a
   checkout whose path has a space; a real-device test ends a tone player that hangs.
 - The tests' store guard no longer fails a finished run on Linux and macOS when pytest removes
-  an earlier run that held a folder named `recordings`.
+  an earlier run that held a folder named `recordings`, and refuses a store reached through a
+  link in a test's temporary folder.
+- `nox -s push` runs its fresh clones (Windows and WSL) one after the other, not side by side.
 - The files PyScribe 2.3.2 stores are kept in `tests/upgrades/2.3.2`, so this release is tested
   to read them.
 
