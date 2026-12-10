@@ -89,3 +89,23 @@ def test_mix_adds_quiet_tracks_without_scaling() -> None:
     b = np.full(2, 0.5, dtype=np.float32)
 
     np.testing.assert_allclose(mix_down([a, b]), [0.75, 0.75, 0.25, 0.25])
+
+
+@given(
+    st.lists(
+        st.tuples(st.sampled_from([" a", "b", " c", "d"]), st.floats(allow_subnormal=False)),
+        max_size=12,
+    ),
+    st.floats(-1e6, 1e6),
+    st.floats(-1e6, 1e6),
+)
+def test_words_lie_in_their_segment_in_order_whatever_times_the_model_gives(
+    tokens: list[tuple[str, float]], segment_start: float, segment_end: float
+) -> None:
+    words = words_from_tokens(
+        [token for token, _ in tokens], [at for _, at in tokens], segment_start, segment_end
+    )
+
+    low, high = sorted((segment_start, segment_end))
+    assert all(low <= word.start <= word.end <= high for word in words)
+    assert [word.start for word in words] == sorted(word.start for word in words)
