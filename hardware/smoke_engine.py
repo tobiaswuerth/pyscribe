@@ -22,6 +22,7 @@ from smoke_support import (
 from pyscribe.audio.importer import import_audio
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
@@ -53,7 +54,7 @@ def step_recording(smoke: Smoke) -> None:
     ]
     if not chosen:
         fail("no audio device to record")
-    recorder = Recorder(backend, smoke.store, wall_clock=now)
+    recorder = Recorder(backend, RunFiles(smoke.store, wall_clock=now))
     recorder.start(chosen)
     threading.Event().wait(1.5)
     recorder.pause()

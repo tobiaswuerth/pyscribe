@@ -12,6 +12,7 @@ from fakes import FakeBackend, FakeClock, make_device
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import AudioDevice, DeviceKind
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.timeline import expected_frames
@@ -91,7 +92,7 @@ def _rig(
     backend = FakeBackend(devices=list(devices))
     clock = FakeClock()
     recorder = Recorder(
-        backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: WALL, pump=None
+        backend, RunFiles(RunStore(tmp_path), wall_clock=lambda: WALL, clock=clock), pump=None
     )
     return Rig(recorder, backend, clock, RunStore(tmp_path), block_frames, pump_each_block)
 

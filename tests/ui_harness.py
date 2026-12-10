@@ -14,13 +14,14 @@ from fake_services import (
     SwitchSettingsStore,
     SwitchStore,
 )
-from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, make_device
+from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, SwitchDisk, make_device
 from hang_guards import poll
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
@@ -81,6 +82,7 @@ class Env:
     settings_store: SwitchSettingsStore
     recorder: SwitchRecorder
     summarizer: FakeSummarizer
+    disk: SwitchDisk
 
     @property
     def page(self) -> Page:
@@ -112,7 +114,9 @@ async def page_env(
     store = SwitchStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC, SPEAKERS])
     clock = FakeClock()
-    recorder = SwitchRecorder(backend, store, clock=clock, wall_clock=lambda: NOW, pump=None)
+    disk = SwitchDisk()
+    files = RunFiles(store, wall_clock=lambda: NOW, clock=clock, open_track=disk)
+    recorder = SwitchRecorder(backend, files, pump=None)
     jobs = SwitchJobs(store, now=lambda: NOW, clock=clock.now)
     summarizer = FakeSummarizer()
     folder_lock = SwitchFolderLock(tmp_path / "runs")
@@ -161,6 +165,7 @@ async def page_env(
                 settings_store,
                 recorder,
                 summarizer,
+                disk,
             )
     finally:
         jobs.shutdown()

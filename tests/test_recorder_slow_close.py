@@ -5,12 +5,13 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from fakes import FakeBackend, FakeClock, FakeStream, FullDiskWriter, make_device
+from fakes import FakeBackend, FakeClock, FakeStream, SwitchDisk, make_device
 from hang_guards import WAIT_S, guarded, wait_until
 from recorder_harness import NOW, RATE
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, BlockCallback
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import OpenTrack, RunFiles, open_flac
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.runs import RecordingState
@@ -46,11 +47,14 @@ class _SlowCloseBackend(FakeBackend):
         )
 
 
-def _slow_close_recorder(tmp_path: Path) -> tuple[Recorder, _SlowCloseBackend, FakeClock]:
+def _slow_close_recorder(
+    tmp_path: Path, open_track: OpenTrack = open_flac
+) -> tuple[Recorder, _SlowCloseBackend, FakeClock]:
     mic = make_device("Mic A", DeviceKind.INPUT, RATE)
     backend = _SlowCloseBackend(devices=[mic])
     clock = FakeClock()
-    recorder = Recorder(backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW, pump=None)
+    files = RunFiles(RunStore(tmp_path), wall_clock=lambda: NOW, clock=clock, open_track=open_track)
+    recorder = Recorder(backend, files, pump=None)
     return recorder, backend, clock
 
 
@@ -138,13 +142,11 @@ def test_a_recording_stopped_while_a_device_is_being_removed_ends_once_and_the_r
 
 
 def test_status_does_not_wait_for_the_streams_of_a_recording_that_failed(tmp_path: Path) -> None:
-    recorder, backend, clock = _slow_close_recorder(tmp_path)
+    disk = SwitchDisk()
+    recorder, backend, clock = _slow_close_recorder(tmp_path, disk)
     mic = backend.devices[0]
     recorder.start([mic])
-    session = recorder._session
-    assert session is not None
-    session.tracks[0].writer.close()
-    session.tracks[0].writer = FullDiskWriter()
+    disk.files[0].fill()
     clock.advance(1.0)
     backend.emit(mic.id, 1.0, at=clock.now())
     pumper = _in_background(recorder.pump)

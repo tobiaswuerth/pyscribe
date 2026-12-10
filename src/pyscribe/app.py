@@ -18,6 +18,7 @@ from pyscribe.audio.importer import recover_interrupted
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device
 from pyscribe.jobs.manager import JobManager
@@ -144,7 +145,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend, clock=clock),
-        recorder=Recorder(backend, store, clock=clock, wall_clock=local_now),
+        recorder=Recorder(backend, RunFiles(store, wall_clock=local_now, clock=clock)),
         store=store,
         jobs=JobManager(store, now=local_now, clock=clock.now),
         settings_store=settings_store,

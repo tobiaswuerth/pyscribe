@@ -8,8 +8,9 @@ from typing import override
 
 from hang_guards import WAIT_S
 
-from pyscribe.audio.backend import AudioBackend, Clock
+from pyscribe.audio.backend import AudioBackend
 from pyscribe.audio.recorder import PumpTiming, Recorder, RecorderStatus
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.jobs import JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RunInfo
@@ -141,13 +142,11 @@ class SwitchRecorder(Recorder):
     def __init__(
         self,
         backend: AudioBackend,
-        store: RunStore,
+        files: RunFiles,
         *,
-        clock: Clock,
-        wall_clock: Callable[[], datetime],
         pump: PumpTiming | None,
     ) -> None:
-        super().__init__(backend, store, clock=clock, wall_clock=wall_clock, pump=pump)
+        super().__init__(backend, files, pump=pump)
         self.reported: RecorderStatus | None = None
         self.stop_error: OSError | None = None
         self.before_stop: Hook = _nothing

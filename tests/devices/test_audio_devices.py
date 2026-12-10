@@ -23,6 +23,7 @@ import soundfile as sf
 from pyscribe.audio.backend import AudioBackend, Block
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import AudioDevice
 from pyscribe.storage.runs import RunStore
 
@@ -62,7 +63,7 @@ def test_a_tone_played_into_the_device_is_recorded(device_id: str, tmp_path: Pat
     backend = default_backend()
     device = _device(backend, device_id)
     store = RunStore(tmp_path / "runs")
-    recorder = Recorder(backend, store, wall_clock=lambda: RECORDED_AT)
+    recorder = Recorder(backend, RunFiles(store, wall_clock=lambda: RECORDED_AT))
 
     run_id = recorder.start([device])
     try:

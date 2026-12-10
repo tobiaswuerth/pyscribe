@@ -28,7 +28,7 @@ SOUND_LEVEL = 1e-4
 """Peak amplitude (-80 dBFS) above which a block counts as sound, not silence or rounding."""
 
 
-class _Writer(Protocol):
+class TrackFile(Protocol):
     def write(self, data: Block) -> None: ...
 
     def close(self) -> None: ...
@@ -57,7 +57,7 @@ class Pending:
 class Track:
     device: AudioDevice
     info: TrackInfo
-    writer: _Writer
+    writer: TrackFile
     inbox: Inbox
     stream: InputStream
     retried_at: float

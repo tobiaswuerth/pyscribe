@@ -237,7 +237,7 @@ outside = [
 ["src/pyscribe/audio/run_files.py"]
 why = [
     "A re-added device does not count twice.",
-    "A start that fails takes all of it away again, so it leaves nothing behind.",
+    "Where and when a recording's files are made. A start that fails takes all of it away again, so it leaves nothing behind.",
     "Runs while the start's error propagates, so clean-up problems are logged instead of replacing that error.",
 ]
 
@@ -1076,6 +1076,8 @@ outside = [
     "A driver can take seconds to open.",
 ]
 why = [
+    "Opens a recording's track files as PyScribe does, for a test to fill the disk of one.",
+    "From now on its writes and its close fail, as on a full disk.",
     "Set by close() only; `active` also drops when a test unplugs the device.",
     "Switch threads as often as possible, so stress tests hit narrow race windows.",
 ]

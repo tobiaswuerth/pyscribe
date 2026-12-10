@@ -20,6 +20,7 @@ from fakes import (
 )
 
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.storage.settings import Settings
@@ -50,7 +51,7 @@ def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppControll
         backend=backend,
         monitor=LevelMonitor(backend, clock=clock),
         recorder=SwitchRecorder(
-            backend, store, clock=FakeClock(), wall_clock=lambda: NOW, pump=None
+            backend, RunFiles(store, wall_clock=lambda: NOW, clock=FakeClock()), pump=None
         ),
         store=store,
         jobs=jobs,

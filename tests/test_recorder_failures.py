@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from fakes import FakeBackend, FakeClock, FakeStream, FullDiskWriter, make_device
+from fakes import FakeBackend, FakeClock, FakeStream, FullDiskWriter, SwitchDisk, make_device
 from recorder_harness import RATE, recorder_env, track_audio
 
 from pyscribe.audio.recorder import Recorder
@@ -17,12 +17,17 @@ from pyscribe.storage.runs import RunStore
 
 
 @pytest.fixture
-def env(tmp_path: Path) -> tuple[Recorder, FakeBackend, FakeClock, RunStore]:
-    return recorder_env(tmp_path)
+def disk() -> SwitchDisk:
+    return SwitchDisk()
+
+
+@pytest.fixture
+def env(tmp_path: Path, disk: SwitchDisk) -> tuple[Recorder, FakeBackend, FakeClock, RunStore]:
+    return recorder_env(tmp_path, disk)
 
 
 def test_disk_full_stops_recording_visibly_and_stop_still_works(
-    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore], disk: SwitchDisk
 ) -> None:
     recorder, backend, clock, store = env
     mic, out = backend.devices
@@ -30,10 +35,7 @@ def test_disk_full_stops_recording_visibly_and_stop_still_works(
     clock.advance(1.0)
     backend.emit(mic.id, 1.0, at=clock.now())
     recorder.pump()
-    session = recorder._session
-    assert session is not None
-    session.tracks[0].writer.close()
-    session.tracks[0].writer = FullDiskWriter()
+    disk.files[0].fill()
 
     clock.advance(1.0)
     backend.emit(mic.id, 1.0, at=clock.now())
@@ -59,17 +61,14 @@ def test_disk_full_stops_recording_visibly_and_stop_still_works(
 
 
 def test_a_write_failure_after_a_device_was_removed_still_stops_the_others(
-    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore], disk: SwitchDisk
 ) -> None:
     recorder, backend, clock, _ = env
     mic, out = backend.devices
     recorder.start([mic, out])
     clock.advance(1.0)
     recorder.remove_device(mic.id)
-    session = recorder._session
-    assert session is not None
-    session.tracks[1].writer.close()
-    session.tracks[1].writer = FullDiskWriter()
+    disk.files[1].fill()
 
     clock.advance(1.0)
     backend.emit(out.id, 1.0, at=clock.now())
@@ -84,15 +83,12 @@ def test_a_write_failure_after_a_device_was_removed_still_stops_the_others(
 
 
 def test_a_track_that_cannot_be_finished_marks_the_recording_interrupted(
-    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
+    env: tuple[Recorder, FakeBackend, FakeClock, RunStore], disk: SwitchDisk
 ) -> None:
     recorder, backend, _, store = env
     mic = backend.devices[0]
     run_id = recorder.start([mic])
-    session = recorder._session
-    assert session is not None
-    session.tracks[0].writer.close()
-    session.tracks[0].writer = FullDiskWriter()
+    disk.files[0].fill()
 
     info = recorder.stop()
 

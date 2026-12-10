@@ -16,6 +16,7 @@ from pyscribe.audio.importer import import_audio
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
@@ -101,7 +102,7 @@ class Smoke:
             Services(
                 backend=backend,
                 monitor=LevelMonitor(backend),
-                recorder=Recorder(backend, self.store, wall_clock=now),
+                recorder=Recorder(backend, RunFiles(self.store, wall_clock=now)),
                 store=self.store,
                 jobs=self.jobs,
                 settings_store=settings_store,
