@@ -11,8 +11,10 @@ def words_from_tokens(
     groups: list[tuple[float, str]] = []
     for token, start in zip(tokens, starts, strict=True):
         if not groups or token.startswith(" "):
+            # A model's times can stray: each word starts within its segment, and not before the
+            # one before.
             earliest = groups[-1][0] if groups else low
-            groups.append((_word_start(segment_start + start, earliest, high), token))
+            groups.append((clamped(segment_start + start, earliest, high), token))
         else:
             begin, text = groups[-1]
             groups[-1] = (begin, text + token)
@@ -24,6 +26,6 @@ def words_from_tokens(
     return words
 
 
-def _word_start(time: float, earliest: float, latest: float) -> float:
-    # A model's times can stray: each word starts within its segment, and not before the one before.
+def clamped(time: float, earliest: float, latest: float) -> float:
+    """Return the time within [earliest, latest], or earliest for no number (NaN or infinite)."""
     return min(max(time, earliest), latest) if math.isfinite(time) else earliest

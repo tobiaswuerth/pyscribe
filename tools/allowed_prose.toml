@@ -481,6 +481,7 @@ outside = [
 
 ["src/pyscribe/engine/parakeet.py"]
 why = [
+    "A segment lies in the audio and starts no earlier than the last word before it.",
     "Without a time for each token, the words are spread over the segment.",
     "Each Parakeet model knows its languages; the language option is ignored.",
 ]
@@ -1833,5 +1834,11 @@ why = [
 
 ["src/pyscribe/engine/tokens.py"]
 why = [
+    "Return the time within [earliest, latest], or earliest for no number (NaN or infinite).",
     "A model's times can stray: each word starts within its segment, and not before the one before.",
+]
+
+["tests/test_engine_decode.py"]
+why = [
+    "segments overlap",
 ]

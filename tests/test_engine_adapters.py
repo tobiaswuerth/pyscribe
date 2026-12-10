@@ -71,7 +71,7 @@ def test_parakeet_turns_token_segments_into_words_and_reports_progress() -> None
     assert words == [
         Word(start=0.0, end=0.5, text="Hallo"),
         Word(start=0.5, end=1.0, text="Welt"),
-        Word(start=2.25, end=8.0, text="Schluss"),
+        Word(start=2.25, end=4.0, text="Schluss"),
     ]
     assert progress == [0.25, 0.5, 1.0]
     assert asr.calls == [(audio, SAMPLE_RATE)]
