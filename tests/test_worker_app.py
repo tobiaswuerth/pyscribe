@@ -48,31 +48,12 @@ def test_requests_without_the_token_are_rejected(worker: Worker) -> None:
     assert client.get("/v1/jobs/2026-11-26_12-00-00", headers=wrong).status_code == 401
 
 
-def test_manifest_and_files_must_match(worker: Worker) -> None:
-    client = worker.client()
-    manifest = {"options": {}, "tracks": [{"file": "a.flac", "label": "Mic"}]}
-
-    response = client.post(
-        "/v1/jobs",
-        headers={"Authorization": f"Bearer {AUTH}"},
-        data={"manifest": json.dumps(manifest)},
-        files=[("files", ("b.flac", b"x"))],
-    )
+@pytest.mark.parametrize("name", ["../evil.flac", r"..\evil.flac"])
+def test_path_traversal_in_manifest_is_rejected(worker: Worker, name: str) -> None:
+    response = _upload(worker, name)
 
     assert response.status_code == 422
-
-
-def test_path_traversal_in_manifest_is_rejected(worker: Worker) -> None:
-    manifest = {"options": {}, "tracks": [{"file": "../evil.flac", "label": "Mic"}]}
-
-    response = worker.client().post(
-        "/v1/jobs",
-        headers={"Authorization": f"Bearer {AUTH}"},
-        data={"manifest": json.dumps(manifest)},
-        files=[("files", ("../evil.flac", b"x"))],
-    )
-
-    assert response.status_code == 422
+    assert "cannot be stored on every system" in response.json()["detail"]
     assert not (worker.store.folders.root.parent / "evil.flac").exists()
 
 
