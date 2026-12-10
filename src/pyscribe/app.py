@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None, *, outside: Outside = Outside()) -> None
     configure_logging(default_log_path())
     try:
         lock = hold_instance_lock(args.settings)
-    except AlreadyRunningError as error:
+    except (AlreadyRunningError, OSError) as error:
         parser.exit(1, f"{error}\n")
     with lock:
         if port is not None and not outside.port_is_free(port):

@@ -1,3 +1,5 @@
+import errno
+import os
 import re
 import sys
 from pathlib import Path
@@ -39,7 +41,7 @@ def test_the_message_for_a_refused_lock_can_be_given_by_the_caller(tmp_path: Pat
 
 
 class _FakeLockModule(ModuleType):
-    def __init__(self, name: str, *, refuse: bool = False) -> None:
+    def __init__(self, name: str, *, refuse: int | None = None) -> None:
         super().__init__(name)
         self.refuse = refuse
         self.calls: list[tuple[int, ...]] = []
@@ -56,9 +58,8 @@ class _FakeLockModule(ModuleType):
         self._answer()
 
     def _answer(self) -> None:
-        if self.refuse:
-            msg = "locked by another process"
-            raise OSError(msg)
+        if self.refuse is not None:
+            raise OSError(self.refuse, os.strerror(self.refuse))
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, platform: str, module: _FakeLockModule) -> None:
@@ -99,11 +100,14 @@ def test_other_systems_take_an_exclusive_lock_without_waiting(
     assert msvcrt.calls == []
 
 
-@pytest.mark.parametrize(("platform", "name"), [("win32", "msvcrt"), ("linux", "fcntl")])
+@pytest.mark.parametrize(
+    ("platform", "name", "refusal"),
+    [("win32", "msvcrt", errno.EACCES), ("linux", "fcntl", errno.EWOULDBLOCK)],
+)
 def test_a_refused_lock_means_another_instance_and_frees_the_file(
-    platform: str, name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    platform: str, name: str, refusal: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    module = _FakeLockModule(name, refuse=True)
+    module = _FakeLockModule(name, refuse=refusal)
     _install(monkeypatch, platform, module)
     settings = tmp_path / "settings.json"
 
@@ -186,3 +190,16 @@ def test_moving_to_the_folder_already_locked_keeps_its_lock(tmp_path: Path) -> N
         hold_folder_lock(folder)
     lock.close()
     hold_folder_lock(folder).close()
+
+
+@pytest.mark.parametrize(("platform", "name"), [("win32", "msvcrt"), ("linux", "fcntl")])
+def test_a_lock_that_fails_otherwise_names_the_file_and_not_another_instance(
+    platform: str, name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install(monkeypatch, platform, _FakeLockModule(name, refuse=errno.ENOLCK))
+    settings = tmp_path / "settings.json"
+
+    with pytest.raises(OSError, match=re.escape(f"Cannot lock {settings.with_suffix('.lock')}")):
+        hold_instance_lock(settings)
+
+    settings.with_suffix(".lock").unlink()

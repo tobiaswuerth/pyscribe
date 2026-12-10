@@ -306,7 +306,7 @@ def main(
     )
     try:
         lock = hold_lock(args.data_dir / "worker.lock", already_running=already_running)
-    except AlreadyRunningError as error:
+    except (AlreadyRunningError, OSError) as error:
         parser.exit(1, f"{error}\n")
     with lock:
         _serve(args, token, serve, outside)

@@ -2,6 +2,7 @@
 # starts, so it must not share what the first one works on: the settings file, and above all the
 # folder with the recordings.
 
+import errno
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -43,19 +44,32 @@ class AlreadyRunningError(RuntimeError):
     pass
 
 
+_HELD = frozenset({errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK})
+"""What locking answers while another process holds the lock: msvcrt EACCES, flock EWOULDBLOCK."""
+
+
 FOLDER_LOCK = ".pyscribe.lock"
 
 
 def hold_lock(path: Path, *, already_running: str) -> BinaryIO:
     """Keep the returned file open while the lock is needed; closing it releases the lock."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle = path.open("a+b")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.open("a+b")
+    except OSError as error:
+        raise _unlockable(path, error) from error
     try:
         _lock(handle)
     except OSError as error:
         handle.close()
-        raise AlreadyRunningError(already_running) from error
+        if error.errno in _HELD:
+            raise AlreadyRunningError(already_running) from error
+        raise _unlockable(path, error) from error
     return handle
+
+
+def _unlockable(path: Path, error: OSError) -> OSError:
+    return OSError(f"Cannot lock {path}: {error.strerror or error}")
 
 
 def hold_instance_lock(settings_path: Path) -> BinaryIO:

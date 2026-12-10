@@ -646,6 +646,7 @@ outside = [
 
 ["src/pyscribe/storage/instance.py"]
 why = [
+    "What locking answers while another process holds the lock: msvcrt EACCES, flock EWOULDBLOCK.",
     "Keep the returned file open while the lock is needed; closing it releases the lock.",
     "Raises AlreadyRunningError, before the block runs, if another PyScribe uses `folder`. If the block fails, the new folder is freed and the old one stays locked.",
 ]

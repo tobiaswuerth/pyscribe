@@ -204,3 +204,16 @@ def test_the_help_states_the_default_port_and_where_it_applies(
 def _log_into_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     with log_into(tmp_path, monkeypatch):
         yield
+
+
+def test_settings_whose_lock_cannot_be_taken_exit_with_an_explanation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = tmp_path / "settings.json"
+    settings.with_suffix(".lock").mkdir()
+
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", str(settings)])
+
+    assert exited.value.code == 1
+    assert "settings.lock" in capsys.readouterr().err
