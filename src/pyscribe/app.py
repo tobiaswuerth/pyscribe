@@ -137,7 +137,14 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     # Raises AlreadyRunningError if another PyScribe records into their save folder.
     settings_store = SettingsStore(settings_path, default_device=outside.device())
     settings = settings_store.load()
-    folder_lock = FolderLock(settings.save_dir)
+    try:
+        folder_lock = FolderLock(settings.save_dir)
+    except OSError as error:
+        msg = (
+            f"PyScribe cannot use its save folder {settings.save_dir} ({error}). Reconnect its "
+            f'drive, or set "save_dir" in {settings_path} to another folder.'
+        )
+        raise OSError(msg) from error
     store = RunStore(settings.save_dir)
     backend = outside.backend()
     clock = outside.clock()
@@ -205,7 +212,7 @@ def main(argv: list[str] | None = None, *, outside: Outside = Outside()) -> None
             parser.exit(1, PORT_BUSY.format(port=port))
         try:
             controller = create_controller(args.settings, outside)
-        except (SettingsError, AlreadyRunningError) as error:
+        except (SettingsError, AlreadyRunningError, OSError) as error:
             parser.exit(1, f"{error}\n")
         _serve(controller, args.mode, port, outside)
 

@@ -57,6 +57,22 @@ def test_a_second_pyscribe_on_the_same_save_folder_exits_with_an_explanation(
     assert f"Another PyScribe already uses the folder {runs}" in capsys.readouterr().err
 
 
+def test_a_save_folder_that_cannot_be_made_exits_with_an_explanation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    not_a_folder = tmp_path / "a-file"
+    not_a_folder.write_text("x", encoding="utf-8")
+    SettingsStore(tmp_path / "settings.json").save(Settings(save_dir=not_a_folder / "runs"))
+
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", str(tmp_path / "settings.json")])
+
+    assert exited.value.code == 1
+    error = capsys.readouterr().err
+    assert f"PyScribe cannot use its save folder {not_a_folder / 'runs'}" in error
+    assert "Reconnect its drive" in error
+
+
 @pytest.fixture
 def launch(tmp_path: Path) -> Iterator[Launch]:
     with launched(tmp_path) as started:
