@@ -476,6 +476,7 @@ outside = [
 
 ["src/pyscribe/engine/parakeet.py"]
 why = [
+    "Without a time for each token, the words are spread over the segment.",
     "Each Parakeet model knows its languages; the language option is ignored.",
 ]
 outside = [

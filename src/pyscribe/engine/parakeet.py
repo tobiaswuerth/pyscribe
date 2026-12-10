@@ -75,10 +75,18 @@ class ParakeetRecognizer:
             return []
         words: list[Word] = []
         for segment in self._asr.recognize(audio, sample_rate=SAMPLE_RATE):
+            tokens = segment.tokens or []
             words.extend(
-                words_from_tokens(
-                    segment.tokens or [], segment.timestamps or [], segment.start, segment.end
-                )
+                words_from_tokens(tokens, _starts(segment, len(tokens)), segment.start, segment.end)
             )
             on_progress(min(segment.end / duration, 1.0))
         return words
+
+
+def _starts(segment: _Segment, count: int) -> list[float]:
+    # Without a time for each token, the words are spread over the segment.
+    timestamps = segment.timestamps or []
+    if len(timestamps) == count:
+        return timestamps
+    span = segment.end - segment.start
+    return [span * index / count for index in range(count)]
