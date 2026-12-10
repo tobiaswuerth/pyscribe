@@ -1385,7 +1385,7 @@ outside = [
 
 ["tests/test_notes.py"]
 why = [
-    "Noon in UTC is 26 November in every time zone CI and users run in, bar the far Pacific.",
+    "Noon where the tests run: 26 November in every time zone.",
     "What a note's file name may take, numbered \" (99)\" too, so that the temporary name of its atomic write (14 more) stays within the 255 bytes (Linux, macOS) or units (Windows) of a name.",
 ]
 outside = [

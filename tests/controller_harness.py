@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from fake_services import (
@@ -26,7 +26,7 @@ from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.services import Services
 
-NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
+NOW = datetime(2026, 11, 26, 9, 30).astimezone()
 
 
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
