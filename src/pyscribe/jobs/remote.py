@@ -10,7 +10,7 @@ from time import monotonic
 from typing import Literal, assert_type, override
 
 import httpx2
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -247,8 +247,11 @@ class _JobReader:
         self._update_hint = update_hint
 
     def status(self) -> JobStatus:
+        return self._understood(JobStatus, self._get(self._url, "report").content)
+
+    def _understood[T: BaseModel](self, kind: type[T], answer: bytes) -> T:
         try:
-            return JobStatus.model_validate_json(self._get(self._url, "report").content)
+            return kind.model_validate_json(answer)
         except ValidationError as error:
             msg = "The remote worker answered in a way this PyScribe does not understand."
             raise RemoteError(f"{msg} {self._update_hint}".strip()) from error
@@ -261,7 +264,7 @@ class _JobReader:
                 return Progress(f"{status.stage} (remote)", status.progress)
             case JobState.DONE:
                 body = self._get(f"{self._url}/transcript", "send the transcript")
-                return Done(Transcript.model_validate_json(body.content))
+                return Done(self._understood(Transcript, body.content))
             case JobState.FAILED:
                 return Failed(f"Remote worker: {status.error}")
             case _:

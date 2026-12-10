@@ -3,7 +3,7 @@
 POST   /v1/jobs                 multipart: `manifest` (JSON Manifest) + one `files` part per track
 GET    /v1/jobs/{id}            -> JobStatus
 POST   /v1/jobs/{id}/cancel     -> 202
-GET    /v1/jobs/{id}/transcript -> Transcript (409 until done)
+GET    /v1/jobs/{id}/transcript -> Transcript (409 until done, 410 if it is missing or damaged)
 DELETE /v1/jobs/{id}            -> 204, cancels and removes the job's files
 GET    /v1/health               -> Health (no token needed)
 Every other request needs `Authorization: Bearer <token>`.

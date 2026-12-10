@@ -10,6 +10,7 @@ import httpx2
 import pytest
 from fake_core import stored_run
 from fakes import FakeClock
+from fastapi.testclient import TestClient
 from hang_guards import wait_until
 from starlette.types import Message
 from worker_harness import AUTH, NOW, Worker, echo_worker
@@ -241,3 +242,28 @@ def test_the_worker_keeps_recently_finished_jobs_when_it_starts(tmp_path: Path) 
     )
 
     assert store.folders.run_dir(recent).exists()
+
+
+@pytest.mark.parametrize(
+    "transcript", [None, b"{broken", b"\xff\xfe"], ids=["missing", "no JSON", "no UTF-8"]
+)
+def test_a_finished_job_without_a_readable_transcript_says_it_is_gone(
+    tmp_path: Path, transcript: bytes | None
+) -> None:
+    root = tmp_path / "worker"
+    run_id = _finished_job_on_disk(root)
+    store = RunStore(root)
+    if transcript is not None:
+        (store.folders.run_dir(run_id) / "transcript.json").write_bytes(transcript)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
+    manager.load_existing()
+    app = create_app(
+        store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=lambda: LocalRunner("x"))
+    )
+
+    response = TestClient(app).get(f"/v1/jobs/{run_id}/transcript", headers=HEADERS)
+
+    assert response.status_code == 410
+    assert response.json() == {
+        "detail": "This job's transcript is missing or damaged on the worker; transcribe again."
+    }

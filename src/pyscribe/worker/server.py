@@ -158,9 +158,14 @@ class _Worker:
     def transcript(self, run_id: str) -> Transcript:
         if self.status(run_id).state is not JobState.DONE:
             raise HTTPException(status.HTTP_409_CONFLICT, "The job has not finished.")
-        result = self.store.load_transcript(run_id)
+        try:
+            result = self.store.load_transcript(run_id)
+        except (UnicodeDecodeError, ValidationError):
+            logger.warning("The transcript of %s cannot be read", run_id, exc_info=True)
+            result = None
         if result is None:
-            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Transcript file missing.")
+            msg = "This job's transcript is missing or damaged on the worker; transcribe again."
+            raise HTTPException(status.HTTP_410_GONE, msg)
         return result
 
     def delete(self, run_id: str) -> None:
