@@ -28,7 +28,7 @@ from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress
-from pyscribe.jobs.runners import Runner
+from pyscribe.jobs.runners import GpuSwitch, Runner
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
@@ -108,6 +108,8 @@ async def page_env(
     play: Play,
     hub: FakeHub | None = None,
     search: Callable[[RunStore], RunSearch] = RunSearch,
+    *,
+    apple_silicon: bool = False,
 ) -> AsyncIterator[Env]:
     settings_store = SwitchSettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs"))
@@ -121,7 +123,8 @@ async def page_env(
     summarizer = FakeSummarizer()
     folder_lock = SwitchFolderLock(tmp_path / "runs")
 
-    def runner() -> Runner:
+    def runner(*, gpu: GpuSwitch | None = None) -> Runner:
+        del gpu  # the played transcription runs on no processor at all
         return PlayingRunner(play)
 
     services = Services(
@@ -133,6 +136,7 @@ async def page_env(
         settings_store=settings_store,
         now=lambda: NOW,
         local_runner=runner,
+        apple_silicon=apple_silicon,
         summarizer=summarizer,
         stop_summaries=lambda: None,
         hub=(hub or FakeHub()).hub(tmp_path / "models"),

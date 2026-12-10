@@ -43,6 +43,9 @@ class TranscriptionSettings(BaseModel):
     remote_url: str = ""
     remote_token: str = ""
     auto_transcribe: bool = True
+    apple_gpu: bool = True
+    """On a Mac with Apple Silicon, transcribe on its GPU first; elsewhere it has no effect."""
+    apple_gpu_off_because: str = ""
 
 
 class Settings(BaseModel):

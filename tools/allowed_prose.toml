@@ -688,6 +688,7 @@ outside = [
 
 ["src/pyscribe/storage/settings.py"]
 why = [
+    "On a Mac with Apple Silicon, transcribe on its GPU first; elsewhere it has no effect.",
     "One this version does not know was dropped: then this computer's default takes its place.",
     "Claude Code's model for summaries.",
     "Latest first.",
@@ -850,6 +851,7 @@ outside = [
 
 ["src/pyscribe/ui/control/transcription.py"]
 why = [
+    "The transcript the processor made is what counts: a setting that cannot be saved leaves the GPU on, to be tried again next time.",
     "A remote worker transcribes on the device chosen here too.",
 ]
 
@@ -1695,6 +1697,7 @@ outside = [
 
 ["tests/ui_harness.py"]
 why = [
+    "the played transcription runs on no processor at all",
     "One condition, not two in turn: a call that ends starts its folder read in the same step.",
     "Wait for the folder reads it starts, not for a slow recorder call (a test may hold one).",
 ]
@@ -1847,4 +1850,19 @@ why = [
 ["tests/test_engine_decode.py"]
 why = [
     "segments overlap",
+]
+
+["src/pyscribe/ui/control/services.py"]
+why = [
+    "False unless the app finds a Mac whose GPU runs the models, so tests run alike anywhere.",
+]
+
+["tests/test_controller_apple_gpu.py"]
+why = [
+    "queued: its runner is chosen",
+]
+
+["tests/test_ui_apple_gpu.py"]
+why = [
+    "a settings file edited by hand: on, with a reason",
 ]

@@ -21,7 +21,9 @@ class AppController:
         self.guard: Final = WorkGuard(services)
         self.folder: Final = SaveFolder(services, self._settings, self.guard)
         self.devices: Final = Devices(services, self._settings)
-        self.transcription: Final = TranscriptionChoices(self._settings)
+        self.transcription: Final = TranscriptionChoices(
+            self._settings, apple_silicon=services.apple_silicon
+        )
         self.speakers: Final = SpeakerSetup(services.hub, self._settings)
         self.runs: Final = RunReader(services)
         self.search: Final = services.search(services.store)
