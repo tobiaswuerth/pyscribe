@@ -220,11 +220,12 @@ def test_closing_the_app_ends_a_running_claude_with_everything_it_started(
     started = tmp_path / "started"
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")
     monkeypatch.setenv("FAKE_CLAUDE_STARTED", str(started))
-    cli = ClaudeCli(_shim(tmp_path) if through_shim else FAKE, runner=Runner(timeout_s=2 * WAIT_S))
+    runner = Runner(timeout_s=2 * WAIT_S)
+    cli = ClaudeCli(_shim(tmp_path) if through_shim else FAKE, runner=runner)
     worker, errors = _summarize_in_background(cli)
     wait_until(started.exists)
 
-    cli.shutdown()
+    runner.shutdown()
     worker.join(timeout=WAIT_S)
 
     assert not worker.is_alive()
@@ -235,18 +236,19 @@ def test_closing_the_app_ends_a_running_claude_with_everything_it_started(
 
 
 def test_no_claude_is_started_once_the_app_is_closing() -> None:
-    cli = ClaudeCli(FAKE, runner=Runner(timeout_s=WAIT_S))
-    cli.shutdown()
+    runner = Runner(timeout_s=WAIT_S)
+    cli = ClaudeCli(FAKE, runner=runner)
+    runner.shutdown()
 
     with pytest.raises(SummaryError, match="PyScribe is closing"):
         cli.summarize(TRANSCRIPT, "haiku", language="German")
 
 
 def test_closing_the_app_with_nothing_running_is_harmless() -> None:
-    cli = ClaudeCli(FAKE, runner=Runner(timeout_s=WAIT_S))
+    runner = Runner(timeout_s=WAIT_S)
 
-    cli.shutdown()
-    cli.shutdown()
+    runner.shutdown()
+    runner.shutdown()
 
 
 def test_the_wait_is_reported_in_minutes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -261,11 +263,11 @@ def test_the_wait_is_reported_in_minutes(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
 def test_closing_the_app_leaves_a_claude_that_already_finished_alone() -> None:
     jobs = FakeJobs()
-    cli = ClaudeCli(FAKE, runner=Runner(timeout_s=WAIT_S, jobs=jobs))
-    cli.summarize(TRANSCRIPT, "haiku", language="German")
+    runner = Runner(timeout_s=WAIT_S, jobs=jobs)
+    ClaudeCli(FAKE, runner=runner).summarize(TRANSCRIPT, "haiku", language="German")
     assert jobs.ended == jobs.started
 
-    cli.shutdown()
+    runner.shutdown()
 
     assert jobs.ended == jobs.started
 
