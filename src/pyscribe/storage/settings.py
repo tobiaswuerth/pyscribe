@@ -97,8 +97,7 @@ class SettingsStore:
 def _stores_a_device(text: str) -> bool:
     # One this version does not know was dropped: then this computer's default takes its place.
     options = (json.loads(text).get("transcription") or {}).get("options")
-    device = options.get("device") if isinstance(options, dict) else None
-    return isinstance(device, str) and device in _DEVICES
+    return isinstance(options, dict) and options.get("device") in _DEVICES
 
 
 type _JsonObject = MutableMapping[str, _JsonObject]
@@ -113,7 +112,7 @@ def _load_tolerantly(text: str, path: Path) -> Settings:
         return Settings.model_validate_json(text)
     except ValidationError as error:
         problems = error.errors()
-        if not all(_from_a_newer_version(p["type"], p["loc"]) for p in problems):
+        if not all(_from_a_newer_version(p["type"], p["loc"], p["input"]) for p in problems):
             raise
     data: _JsonObject = json.loads(text)  # valid JSON, or it raised above
     for problem in problems:
@@ -129,9 +128,12 @@ def _load_tolerantly(text: str, path: Path) -> Settings:
     return Settings.model_validate(data)
 
 
-def _from_a_newer_version(kind: str, location: tuple[int | str, ...]) -> bool:
-    """Whether a setting holds a value a later 2.x added; the file's own version never does."""
-    return kind in _UNKNOWN_VALUE and location[-1] != "version"
+def _from_a_newer_version(kind: str, location: tuple[int | str, ...], value: object) -> bool:
+    """Whether a setting holds a value a later 2.x added; the file's own version never does.
+
+    Every such value is text: a list or a number where a model or device belongs is damage.
+    """
+    return kind in _UNKNOWN_VALUE and isinstance(value, str) and location[-1] != "version"
 
 
 def _drop(data: _JsonObject, location: tuple[int | str, ...]) -> None:

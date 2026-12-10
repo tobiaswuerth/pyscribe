@@ -340,9 +340,16 @@ def test_transcription_options_that_are_no_object_are_a_broken_settings_file(
 
 
 @pytest.mark.parametrize(
-    "options", [{"language": ["de"]}, {"language": {"de": 1}}, {"model": ["german-turbo"]}]
+    "options",
+    [
+        {"language": ["de"]},
+        {"language": {"de": 1}},
+        {"model": ["german-turbo"]},
+        {"device": ["cuda"]},
+        {"device": 1},
+    ],
 )
-def test_a_model_or_language_that_is_no_text_is_a_broken_settings_file(
+def test_a_setting_that_is_no_text_is_a_broken_settings_file(
     tmp_path: Path, options: dict[str, object]
 ) -> None:
     path = _settings_path(tmp_path, transcription={"options": options})
@@ -362,3 +369,10 @@ def test_a_model_that_does_not_speak_the_chosen_language_falls_back_to_that_lang
     assert settings.transcription.options == TranscriptionOptions(
         model=default_preset("en"), language="en", device=ComputeDevice.CPU, diarize=False
     )
+
+
+def test_a_summary_model_that_is_no_text_is_a_broken_settings_file(tmp_path: Path) -> None:
+    path = _settings_path(tmp_path, summary_model=["sonnet"])
+
+    with pytest.raises(SettingsError, match="Fix it or delete it"):
+        SettingsStore(path).load()

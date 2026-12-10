@@ -681,7 +681,7 @@ why = [
     "The model of each tool other than Claude Code, by tool; none for the tool's own default.",
     "Validation errors for a well-formed value this version does not offer (a model, a language).",
     "Where jobs run: this PC, or the remote worker (on the device the options choose).",
-    "Whether a setting holds a value a later 2.x added; the file's own version never does.",
+    "Whether a setting holds a value a later 2.x added; the file's own version never does. Every such value is text: a list or a number where a model or device belongs is damage.",
     "Within a major version the file only grows, so a value this version does not know comes from a newer one: the setting returns to its default (with a warning) instead of blocking the start. Anything else wrong with the file is an error.",
     "`default_device` is the device a computer that stored none gets (the model's default if None): the first start chooses it once, and from then on the stored choice rules.",
     "valid JSON, or it raised above",
