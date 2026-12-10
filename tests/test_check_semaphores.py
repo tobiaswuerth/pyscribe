@@ -48,6 +48,7 @@ def test_a_multiprocessing_object_that_holds_a_semaphore_is_found(source: str) -
         "from multiprocessing import Process\nProcess(target=print)\n",
         "from concurrent.futures import ThreadPoolExecutor\nThreadPoolExecutor(2)\n",
         "import concurrent.futures as cf\ncf.ThreadPoolExecutor()\n",
+        "factories[0]()\n",
     ],
 )
 def test_a_thread_s_queue_or_lock_is_not_found(source: str) -> None:
