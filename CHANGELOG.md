@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.0 - 2026-12-10
+
+- On a Mac with Apple Silicon, the Whisper models and speaker separation run on the Mac's GPU
+  (Metal) instead of its processor: *Transcribe on the Apple GPU* in the settings, on by default
+  and experimental. A transcription that fails on the GPU runs again on the processor; if it
+  succeeds there, the setting turns itself off and the settings show the error. Parakeet stays on
+  the processor, where it is fastest. Remote workers are not affected.
+
 ## 2.3.3 - 2026-12-10
 
 - One odd recording no longer keeps the whole list from loading: a folder whose name no clock
