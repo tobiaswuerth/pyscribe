@@ -1699,6 +1699,7 @@ outside = [
 
 ["tests/ui_harness.py"]
 why = [
+    "NiceGUI serves a root function with 3 s to build its page, on the real clock; a page of the harness's own may take as long as any other wait of the tests.",
     "the played transcription runs on no processor at all",
     "One condition, not two in turn: a call that ends starts its folder read in the same step.",
     "Wait for the folder reads it starts, not for a slow recorder call (a test may hold one).",

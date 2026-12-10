@@ -15,7 +15,7 @@ from fake_services import (
     SwitchStore,
 )
 from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, SwitchDisk, make_device
-from hang_guards import poll
+from hang_guards import WAIT_S, poll
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
@@ -156,6 +156,9 @@ async def page_env(
             await PAGES[-1].render()
 
         async with user_simulation(build) as user:
+            # NiceGUI serves a root function with 3 s to build its page, on the real clock; a page
+            # of the harness's own may take as long as any other wait of the tests.
+            ui.page("/", response_timeout=WAIT_S)(build)
             await user.open("/")
             yield Env(
                 user,
