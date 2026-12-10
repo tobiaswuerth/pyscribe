@@ -8,7 +8,9 @@ from ui_harness import (
     Env,
     echo_play,
     element_of,
+    hides,
     page_env,
+    sees,
     settle,
     transcribed_recording,
 )
@@ -62,7 +64,7 @@ async def test_a_rename_made_in_another_window_shows_up_here(env: Env) -> None:
     env.controller.actions.set_title(run_id, "Budget Q1")
     await settle()
 
-    await env.user.should_see("Budget Q1")
+    await sees(env.user, "Budget Q1")
 
 
 async def test_a_recording_deleted_in_another_window_leaves_the_list_here(env: Env) -> None:
@@ -75,8 +77,8 @@ async def test_a_recording_deleted_in_another_window_leaves_the_list_here(env: E
     env.controller.actions.delete_run(second)
     await settle()
 
-    await env.user.should_not_see(marker=f"run:{second}")
-    await env.user.should_see(marker=f"title:{first}")
+    await hides(env.user, marker=f"run:{second}")
+    await sees(env.user, marker=f"title:{first}")
 
 
 async def test_a_change_elsewhere_does_not_redraw_the_shown_recording(env: Env) -> None:

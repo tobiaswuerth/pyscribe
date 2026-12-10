@@ -14,6 +14,7 @@ from ui_harness import (
     has_marker,
     label_texts,
     page_env,
+    sees,
     select_run,
     settle,
     start_recording,
@@ -48,24 +49,24 @@ async def test_abort_running_transcription(hanging_env: Env) -> None:
     user = env.user
     env.controller.transcription.set_auto_transcribe(enabled=False)
     await start_recording(env)
-    await user.should_see("REC")
+    await sees(user, "REC")
     run_id = env.controller.recording.status().run_id
     assert run_id is not None
     user.find(marker="stop").click()
     await settle()
-    await user.should_see("Recorded")
+    await sees(user, "Recorded")
 
     user.find(marker=f"transcribe:{run_id}").click()
     await settle()
     await until(lambda: (s := env.jobs.watch.status(run_id)) is not None and s.stage == "Hanging")
-    await user.should_see(marker=f"abort:{run_id}")
+    await sees(user, marker=f"abort:{run_id}")
     user.find(marker=f"abort:{run_id}").click()
     await settle()
 
     await until(
         lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.CANCELLED
     )
-    await user.should_see("Aborted")
+    await sees(user, "Aborted")
 
 
 async def test_entry_can_be_transcribed_again_with_another_model(env: Env) -> None:
@@ -101,9 +102,9 @@ async def test_a_failed_transcription_shows_its_error(failing_env: Env) -> None:
     await until(
         lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.FAILED
     )
-    await env.user.should_see(marker=f"error:{run_id}")
-    await env.user.should_see("Grafikkarte überhitzt")
-    await env.user.should_see("Failed")
+    await sees(env.user, marker=f"error:{run_id}")
+    await sees(env.user, "Grafikkarte überhitzt")
+    await sees(env.user, "Failed")
 
 
 async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
@@ -114,12 +115,12 @@ async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
     env.user.find(marker="stop").click()
     await settle()
     await until(lambda: (s := env.jobs.watch.status(run_id)) is not None and s.stage == "Hanging")
-    await env.user.should_see("Hanging")
+    await sees(env.user, "Hanging")
 
     env.jobs.switches.empty_reads = 1
     await env.page.tick()
 
-    await env.user.should_see("Hanging")
+    await sees(env.user, "Hanging")
     await settle()
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()
@@ -228,7 +229,7 @@ async def test_a_running_job_shows_its_percentage_in_the_list_and_under_the_titl
     )
 
     await until(lambda: _badge_text(env, run_id) == "Transcribing 42 %")
-    await env.user.should_see("Transcribing (42 %)")
+    await sees(env.user, "Transcribing (42 %)")
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()
 

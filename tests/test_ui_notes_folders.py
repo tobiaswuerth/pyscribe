@@ -6,7 +6,7 @@ from controller_harness import notes_folder
 from nicegui import ui
 from ui_bulk_checks import press, select_all, transcribed
 from ui_checks import open_settings
-from ui_harness import Env, echo_play, element_of, has_marker, page_env
+from ui_harness import Env, echo_play, element_of, has_marker, page_env, sees
 
 
 @pytest.fixture
@@ -21,9 +21,9 @@ async def test_each_notes_folder_is_offered_the_latest_first(env: Env, tmp_path:
     env.controller.notes.set_folder(latest)
     run_id = transcribed(env, 2, title="Plan")
     await select_all(env, [run_id])
-    await env.user.should_see("Save in Project B")
-    await env.user.should_see("Save in Project A")
-    await env.user.should_see("Other folder...")
+    await sees(env.user, "Save in Project B")
+    await sees(env.user, "Save in Project A")
+    await sees(env.user, "Other folder...")
 
     await press(env, f"save-md:{run_id}:1")
 
@@ -45,7 +45,7 @@ async def test_another_folder_is_asked_for_saved_in_and_listed(env: Env, tmp_pat
     assert env.dialogs.picked_for == ["Folder for notes"]
     assert (other / "20261102 - Plan.md").exists()
     assert env.controller.notes.folders == (other, listed)
-    await env.user.should_see("Save in Elsewhere")
+    await sees(env.user, "Save in Elsewhere")
 
 
 async def test_folders_of_the_same_name_are_told_apart_by_their_parent(
@@ -57,8 +57,8 @@ async def test_folders_of_the_same_name_are_told_apart_by_their_parent(
     run_id = transcribed(env, 2)
     await select_all(env, [run_id])
 
-    await env.user.should_see("Save in home/Notes")
-    await env.user.should_see("Save in work/Notes")
+    await sees(env.user, "Save in home/Notes")
+    await sees(env.user, "Save in work/Notes")
 
 
 async def test_the_settings_list_the_folders_and_take_one_off(env: Env, tmp_path: Path) -> None:
@@ -83,7 +83,7 @@ async def test_a_folder_can_be_added_in_the_settings(env: Env, tmp_path: Path) -
     folder = notes_folder(tmp_path, "Vault")
     env.dialogs.folder = folder
     await open_settings(env)
-    await env.user.should_see("No folder yet")
+    await sees(env.user, "No folder yet")
 
     await press(env, "notes-dir")
 

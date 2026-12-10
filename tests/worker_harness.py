@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from fakes import FakeClock
 from fastapi.testclient import TestClient
 
 from pyscribe.jobs.manager import JobManager
@@ -25,7 +26,7 @@ class Worker:
         def runner() -> Runner:
             return LocalRunner(target)
 
-        self.manager = JobManager(self.store, now=lambda: NOW)
+        self.manager = JobManager(self.store, now=lambda: NOW, clock=FakeClock().now)
         self.manager.start()
         self.app = create_app(
             self.store,

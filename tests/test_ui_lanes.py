@@ -11,6 +11,7 @@ from ui_harness import (
     element_of,
     has_marker,
     page_env,
+    sees,
     settle,
     start_recording,
     until,
@@ -43,8 +44,8 @@ def _record(env: Env, seconds: int) -> None:
 
 async def test_a_recording_shows_a_lane_per_device_that_moves_with_its_audio(env: Env) -> None:
     await start_recording(env)
-    await env.user.should_see(marker=f"lane:{device_marker(MIC.id)}")
-    await env.user.should_see("Mic A")
+    await sees(env.user, marker=f"lane:{device_marker(MIC.id)}")
+    await sees(env.user, "Mic A")
     before = _wave(env)
 
     _record(env, 1)
@@ -68,7 +69,7 @@ async def test_a_paused_recording_keeps_its_lanes_still(env: Env) -> None:
 
 async def test_the_lanes_go_when_the_recording_stops(env: Env) -> None:
     await start_recording(env)
-    await env.user.should_see(marker="lanes")
+    await sees(env.user, marker="lanes")
 
     env.user.find(marker="stop").click()
     await settle()
@@ -99,7 +100,7 @@ def test_two_columns_are_drawn_side_by_side_and_full_scale_is_the_top() -> None:
 async def test_a_lane_is_a_line_at_silence_under_its_wave(env: Env) -> None:
     await start_recording(env)
     marker = device_marker(MIC.id)
-    await env.user.should_see(marker=f"lane:{marker}")
+    await sees(env.user, marker=f"lane:{marker}")
 
     svg = element_of(env.user, f"lane:{marker}", ui.element)
     axis, wave = svg.default_slot.children

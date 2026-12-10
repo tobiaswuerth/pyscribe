@@ -14,9 +14,11 @@ from ui_harness import (
     done_status,
     echo_play,
     element_of,
+    hides,
     label_texts,
     long_transcript,
     page_env,
+    sees,
     select_run,
     settle,
     transcribed_recording,
@@ -40,9 +42,9 @@ async def test_a_summary_names_the_entry_and_can_be_copied(env: Env) -> None:
 
     await until(lambda: user.notify.contains("Summary of 'Plan für Q1' ready"))
     await settle()
-    await user.should_see("Plan für Q1")
-    await user.should_see("Summarize again")
-    await user.should_see(marker=f"summary:{run_id}")
+    await sees(user, "Plan für Q1")
+    await sees(user, "Summarize again")
+    await sees(user, marker=f"summary:{run_id}")
     user.find(marker=f"copy-summary:{run_id}").click()
     await settle()
     assert env.clipboard.texts[-1] == "## Summary\n\nÜbersicht."
@@ -186,13 +188,13 @@ async def test_markdown_is_offered_only_when_there_is_something_to_copy(env: Env
     await settle()
     env.user.find(marker=f"run:{run_id}").click()
     await settle()
-    await env.user.should_see(marker=f"delete:{run_id}")
+    await sees(env.user, marker=f"delete:{run_id}")
 
-    await env.user.should_not_see(marker=f"copy-md:{run_id}")
+    await hides(env.user, marker=f"copy-md:{run_id}")
 
     env.store.save_notes(
         run_id, RunNotes(summary=Summary(markdown="M", model="sonnet", created=NOW))
     )
     env.user.find(marker="refresh-runs").click()
     await settle()
-    await env.user.should_see(marker=f"copy-md:{run_id}")
+    await sees(env.user, marker=f"copy-md:{run_id}")

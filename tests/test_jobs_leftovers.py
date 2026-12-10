@@ -7,6 +7,7 @@ from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
+from fakes import FakeClock
 from hang_guards import WAIT_S
 from jobs_harness import wait_idle
 
@@ -116,7 +117,7 @@ def test_cancelling_a_queued_job_works_although_its_status_cannot_be_saved(
 ) -> None:
     store = _Store(tmp_path)
     _, run_id = stored_run(tmp_path, NOW)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob()))
     store.error = error
 
@@ -162,7 +163,7 @@ def test_nobody_sees_a_job_finish_before_its_status_is_saved(tmp_path: Path) -> 
 
 def _crashed_while_running(store: RunStore, run_id: str, started: datetime) -> JobManager:
     store.save_status(run_id, JobStatus(state=JobState.RUNNING, started_at=started))
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     return manager
 
@@ -216,7 +217,9 @@ def test_jobs_found_unfinished_after_a_restart_fail_with_the_text_the_owner_chos
 ) -> None:
     store, run_id = stored_run(tmp_path, NOW)
     store.save_status(run_id, JobStatus(state=JobState.QUEUED))
-    manager = JobManager(store, now=lambda: NOW, restart_message="The worker restarted.")
+    manager = JobManager(
+        store, now=lambda: NOW, restart_message="The worker restarted.", clock=FakeClock().now
+    )
 
     manager.load_existing()
 
@@ -256,7 +259,7 @@ def test_a_job_that_cannot_start_shows_its_error_as_the_error_wants(
 def test_a_run_that_is_being_queued_cannot_be_queued_a_second_time(tmp_path: Path) -> None:
     store = _Store(tmp_path)
     _, run_id = stored_run(tmp_path, NOW)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     store.gated_state = JobState.QUEUED
     store.gate = gate = threading.Event()
     failures: list[Exception] = []

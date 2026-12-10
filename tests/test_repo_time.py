@@ -96,6 +96,20 @@ def short_timeouts(source: str) -> list[str]:
     ]
 
 
+CLOCKED_LIBRARY_WAITS = {"should_see": "ui_harness.sees", "should_not_see": "ui_harness.hides"}
+"""NiceGUI's own waits give up after a few tenths of a second of the real clock."""
+
+
+def clocked_library_waits(source: str) -> list[str]:
+    return [
+        f"{node.lineno}: {node.func.attr}, use {CLOCKED_LIBRARY_WAITS[node.func.attr]}"
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in CLOCKED_LIBRARY_WAITS
+    ]
+
+
 def _test_files() -> list[str]:
     return sorted(
         path.relative_to(ROOT).as_posix()
@@ -141,6 +155,33 @@ def test_reading_the_real_clock_or_sleeping_is_found(source: str, found: list[st
 )
 def test_a_real_wait_shorter_than_the_hang_guard_is_found(source: str, found: list[str]) -> None:
     assert short_timeouts(source) == found
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("await user.should_see('Ready')\n", ["1: should_see, use ui_harness.sees"]),
+        (
+            "await env.user.should_not_see(marker='bulk')\n",
+            ["1: should_not_see, use ui_harness.hides"],
+        ),
+        ("await sees(user, 'Ready')\n", []),
+    ],
+)
+def test_waits_of_nicegui_that_give_up_by_the_clock_are_found(
+    source: str, found: list[str]
+) -> None:
+    assert clocked_library_waits(source) == found
+
+
+def test_no_test_waits_for_the_page_by_nicegui_s_clock() -> None:
+    found = [
+        f"{path}:{line}"
+        for path in _test_files()
+        for line in clocked_library_waits((ROOT / path).read_text(encoding="utf-8"))
+    ]
+
+    assert found == [], f"wait for the page through the hang guard instead: {found}"
 
 
 def test_only_the_hang_guards_read_the_real_clock_or_sleep() -> None:

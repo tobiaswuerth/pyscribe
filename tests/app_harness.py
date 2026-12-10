@@ -8,7 +8,7 @@ from typing import Unpack
 
 import platformdirs
 import pytest
-from fakes import FakeBackend, make_device
+from fakes import FakeBackend, FakeClock, make_device
 from starlette.applications import Starlette
 
 from pyscribe.app import Outside, Rendering, Root, UiOptions, main
@@ -73,6 +73,7 @@ class Launch:
             run=run,
             on_shutdown=self.shutdown_handlers.append,
             protect=lambda: protect(self.web),
+            clock=FakeClock,
         )
 
 
@@ -90,9 +91,11 @@ def launched(tmp_path: Path) -> Iterator[Launch]:
     (tmp_path / "runs").mkdir()
     SettingsStore(settings).save(Settings(save_dir=tmp_path / "runs"))
     started = Launch(settings)
-    yield started
-    for handler in started.shutdown_handlers:
-        handler()
+    try:
+        yield started
+    finally:
+        for handler in started.shutdown_handlers:
+            handler()
 
 
 @contextmanager
@@ -103,8 +106,10 @@ def log_into(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(platformdirs, "user_log_path", log_folder)
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
-    yield
-    for handler in [h for h in root.handlers if h not in handlers]:
-        root.removeHandler(handler)
-        handler.close()
-    root.setLevel(level)
+    try:
+        yield
+    finally:
+        for handler in [h for h in root.handlers if h not in handlers]:
+            root.removeHandler(handler)
+            handler.close()
+        root.setLevel(level)

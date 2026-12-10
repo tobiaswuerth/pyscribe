@@ -17,6 +17,7 @@ from ui_harness import (
     has_marker,
     long_transcript,
     page_env,
+    sees,
     select_run,
     settle,
     start_recording,
@@ -129,7 +130,7 @@ async def test_themed_buttons_carry_no_quasar_colour_that_would_override_the_the
 
 
 async def test_the_buttons_keep_their_elements_so_keyboard_focus_survives(env: Env) -> None:
-    await env.user.should_see("Record")
+    await sees(env.user, "Record")
     stop_before = button_of(env, "stop").id
 
     await start_recording(env)

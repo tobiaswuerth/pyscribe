@@ -5,6 +5,7 @@ from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, stored_run
+from fakes import FakeClock
 from hang_guards import wait_until
 from jobs_harness import wait_idle
 
@@ -62,7 +63,7 @@ def _remote_job(manager: JobManager, store: RunStore, run_id: str) -> tuple[str 
 def test_a_released_job_is_cleared_from_the_status_in_memory_and_on_disk(tmp_path: Path) -> None:
     store, crashed = stored_run(tmp_path, NOW)
     _crashed(store, crashed, FIRST)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
 
     runner = _Runner(lambda _reference: True)
@@ -85,7 +86,7 @@ def test_a_release_that_fails_does_not_stop_the_others(tmp_path: Path, failing: 
             raise ConnectionError(msg)
         return True
 
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     runner = _Runner(answer)
     _run_one_job(manager, store, runner)
@@ -104,7 +105,7 @@ def test_a_job_that_is_not_this_workers_stays_recorded_and_the_others_are_releas
     _, second = stored_run(tmp_path, NOW + timedelta(seconds=1))
     _crashed(store, first, FIRST)
     _crashed(store, second, SECOND)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
 
     runner = _Runner(lambda reference: reference == SECOND)
@@ -117,7 +118,7 @@ def test_a_job_that_is_not_this_workers_stays_recorded_and_the_others_are_releas
 def test_the_orphans_are_forgotten_when_the_runs_are_read_again(tmp_path: Path) -> None:
     store, crashed = stored_run(tmp_path, NOW)
     _crashed(store, crashed, FIRST)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     store.save_status(crashed, JobStatus(state=JobState.FAILED, finished_at=NOW))
     manager.load_existing()
@@ -132,7 +133,7 @@ def test_an_orphan_whose_run_got_a_newer_job_leaves_that_job_recorded(tmp_path: 
     newer = "http://worker.example/v1/jobs/run-3"
     store, crashed = stored_run(tmp_path, NOW)
     _crashed(store, crashed, FIRST)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     manager.start()
     offline = _Runner(lambda _reference: False, ScriptedJob([Done(TRANSCRIPT)], reference=newer))
@@ -152,7 +153,7 @@ def test_an_orphan_whose_run_got_a_newer_job_leaves_that_job_recorded(tmp_path: 
 def test_the_reference_of_a_running_job_is_visible_while_it_runs(tmp_path: Path) -> None:
     store, run_id = stored_run(tmp_path, NOW)
     job = ScriptedJob(reference=FIRST)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.start()
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))

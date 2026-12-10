@@ -15,6 +15,7 @@ from ui_harness import (
     label_texts,
     long_transcript,
     page_env,
+    sees,
     select_run,
     settle,
     transcribed_recording,
@@ -42,7 +43,7 @@ async def test_an_entry_can_be_renamed(env: Env) -> None:
     await settle()
 
     assert env.store.load_notes(run_id).title == "Weekly sync"
-    await user.should_see("Weekly sync")
+    await sees(user, "Weekly sync")
 
 
 async def test_the_title_field_holds_the_title_of_a_titled_recording(env: Env) -> None:

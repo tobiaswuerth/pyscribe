@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner
+from fakes import FakeClock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from worker_main import main_without_port_check
@@ -58,7 +59,7 @@ def _folder(root: Path, name: str, age: timedelta, *, status: JobStatus | None =
 
 def _start_worker(root: Path) -> tuple[TestClient, JobManager, RunStore]:
     store = RunStore(root)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     app = create_app(
         store,

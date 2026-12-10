@@ -10,9 +10,11 @@ from ui_harness import (
     echo_play,
     element_of,
     has_marker,
+    hides,
     is_enabled,
     label_texts,
     page_env,
+    sees,
     settle,
     start_recording,
     until,
@@ -36,7 +38,7 @@ async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
     env.user.find(marker="browse").click()
     await settle()
 
-    await env.user.should_see("anderer Ordner")
+    await sees(env.user, "anderer Ordner")
     assert env.settings_store.load().save_dir == tmp_path / "anderer Ordner"
     assert env.store.folders.root == tmp_path / "anderer Ordner"
 
@@ -66,23 +68,23 @@ async def test_a_missing_hugging_face_token_is_flagged_and_fixed_in_settings(
     env_without_token: Env,
 ) -> None:
     user = env_without_token.user
-    await user.should_see(marker="setup-needed")
+    await sees(user, marker="setup-needed")
 
     user.find(marker="setup-needed").click()
     await settle()
-    await user.should_see(marker="speaker-setup")
+    await sees(user, marker="speaker-setup")
     user.find(marker="hf-token").type("hf_fixture")
     user.find(marker="hf-save").click()
 
     await until(lambda: user.notify.contains("Speaker separation is ready"))
     await settle()
-    await user.should_not_see(marker="setup-needed")
-    await user.should_not_see(marker="speaker-setup")
+    await hides(user, marker="setup-needed")
+    await hides(user, marker="speaker-setup")
 
 
 async def test_the_first_model_download_is_announced(env: Env) -> None:
-    await env.user.should_see(marker="model-download")
-    await env.user.should_see("about 1.6 GB")
+    await sees(env.user, marker="model-download")
+    await sees(env.user, "about 1.6 GB")
 
 
 @pytest.fixture
@@ -94,14 +96,14 @@ async def env_with_model(tmp_path: Path) -> AsyncIterator[Env]:
 
 async def test_no_download_is_announced_for_a_model_that_is_there(env_with_model: Env) -> None:
     env = env_with_model
-    await env.user.should_see(marker="model-download")
+    await sees(env.user, marker="model-download")
 
     env.controller.transcription.set_language("en")
     env.user.find(marker="refresh-runs").click()
     await settle()
 
-    await env.user.should_not_see(marker="model-download")
-    await env.user.should_see("Ready to record")
+    await hides(env.user, marker="model-download")
+    await sees(env.user, "Ready to record")
 
 
 @pytest.fixture
@@ -127,7 +129,7 @@ async def test_a_rejected_hugging_face_token_is_explained_and_not_stored(
 
     await until(lambda: user.notify.contains("not valid"))
     assert rejecting_hub.stored == []
-    await user.should_see(marker="setup-needed")
+    await sees(user, marker="setup-needed")
 
 
 async def test_opening_the_settings_shows_what_is_saved_now(env: Env) -> None:
@@ -192,7 +194,7 @@ async def test_the_setup_chip_goes_when_a_setting_makes_speakers_ready(
     env_without_token: Env,
 ) -> None:
     user = env_without_token.user
-    await user.should_see(marker="setup-needed")
+    await sees(user, marker="setup-needed")
     await open_settings(env_without_token)
 
     user.find(marker="diarize").click()
@@ -225,8 +227,8 @@ async def test_a_settings_change_leaves_the_other_settings_controls_as_they_are(
 async def test_the_settings_help_names_the_command_without_markup(env: Env) -> None:
     env.user.find(marker="settings").click()
 
-    await env.user.should_see("the 'claude' command")
-    await env.user.should_not_see("`")
+    await sees(env.user, "the 'claude' command")
+    await hides(env.user, "`")
 
 
 async def test_the_two_tokens_are_told_apart(env_without_token: Env) -> None:
@@ -246,8 +248,8 @@ async def test_the_two_tokens_are_told_apart(env_without_token: Env) -> None:
 async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
     env.user.find(marker="settings").click()
     await settle()
-    await env.user.should_see(marker="hf-stored")
-    await env.user.should_not_see(marker="hf-token")
+    await sees(env.user, marker="hf-stored")
+    await hides(env.user, marker="hf-token")
 
     env.user.find(marker="hf-replace").click()
     await settle()
@@ -257,8 +259,8 @@ async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
     await until(lambda: env.user.notify.contains("Speaker separation is ready"))
     assert env.controller._s.hub.token() == "hf_replacement"
     await settle()
-    await env.user.should_not_see(marker="hf-token")
-    await env.user.should_see(marker="hf-stored")
+    await hides(env.user, marker="hf-token")
+    await sees(env.user, marker="hf-stored")
 
 
 @pytest.mark.parametrize(

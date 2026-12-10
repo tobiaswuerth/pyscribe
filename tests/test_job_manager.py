@@ -4,7 +4,7 @@ from typing import override
 
 import pytest
 from fake_core import PlainJob, PlainRunner
-from fakes import frequent_thread_switches
+from fakes import FakeClock, frequent_thread_switches
 from hang_guards import wait_until
 from jobs_harness import wait_idle
 
@@ -44,7 +44,7 @@ def _store_with_run(tmp_path: Path) -> tuple[RunStore, str]:
 
 
 def _manager(store: RunStore) -> JobManager:
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.start()
     return manager
 
@@ -161,7 +161,7 @@ def test_start_failure_fails_the_job(tmp_path: Path) -> None:
             msg = "worker offline"
             raise ConnectionError(msg)
 
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.start()
     try:
         manager.enqueue(run_id, OPTIONS, Broken())
@@ -201,7 +201,7 @@ class _RunnerOfBrokenJobs(PlainRunner):
 def test_error_while_following_a_job_fails_it_and_the_queue_keeps_working(tmp_path: Path) -> None:
     store, first = _store_with_run(tmp_path)
     _, second = _store_with_run(tmp_path)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.start()
     try:
         manager.enqueue(first, OPTIONS, _RunnerOfBrokenJobs())
@@ -265,7 +265,7 @@ class _MemoryStore(RunStore):
 def test_cancel_racing_the_worker_never_errors(tmp_path: Path) -> None:
     store = _MemoryStore(tmp_path / "never-written")
     run_ids = [f"2026-11-26_12-00-00-{n}" for n in range(2, 152)]
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.start()
     try:
         with frequent_thread_switches():

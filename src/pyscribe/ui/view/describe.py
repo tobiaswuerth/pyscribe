@@ -78,13 +78,24 @@ def device_marker(device_id: str) -> str:
 
 
 def folder_labels(folders: Sequence[Path]) -> list[str]:
-    names = Counter(folder.name for folder in folders)
-    return [
-        f"{folder.parent.name}/{folder.name}"
-        if names[folder.name] > 1
-        else folder.name or str(folder)
-        for folder in folders
-    ]
+    depths = [1] * len(folders)
+    while True:
+        labels = [_folder_label(f, depth) for f, depth in zip(folders, depths, strict=True)]
+        shared = Counter(labels)
+        deeper = [
+            i
+            for i, label in enumerate(labels)
+            if shared[label] > 1 and depths[i] < len(folders[i].parts)
+        ]
+        if not deeper:
+            return labels
+        for i in deeper:
+            depths[i] += 1
+
+
+def _folder_label(folder: Path, depth: int) -> str:
+    parts = folder.parts
+    return str(folder) if depth >= len(parts) else "/".join(parts[-depth:])
 
 
 def credited(credit: str) -> str:

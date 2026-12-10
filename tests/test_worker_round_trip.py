@@ -4,6 +4,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from fakes import FakeClock
 from fastapi.testclient import TestClient
 from hang_guards import wait_until
 from jobs_harness import wait_idle
@@ -188,7 +189,7 @@ def test_job_that_cannot_be_queued_leaves_no_folder(
     tmp_path: Path, local_run: tuple[Path, RunInfo]
 ) -> None:
     store = RunStore(tmp_path / "worker")
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     def broken_runner() -> Runner:
         msg = "no engine available"
@@ -215,7 +216,7 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
 ) -> None:
     clock = [NOW]
     store = RunStore(tmp_path / "worker")
-    manager = JobManager(store, now=lambda: clock[0])
+    manager = JobManager(store, now=lambda: clock[0], clock=FakeClock().now)
     manager.start()
     app = create_app(
         store,

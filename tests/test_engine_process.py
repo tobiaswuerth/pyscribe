@@ -1,6 +1,8 @@
+import gc
 import multiprocessing as mp
 import os
 from multiprocessing.context import SpawnContext, SpawnProcess
+from multiprocessing.synchronize import SemLock
 from typing import ClassVar, override
 
 import pytest
@@ -177,3 +179,18 @@ def test_engine_exits_with_status_1_once_its_parent_is_gone(
     process._exit_with_parent()
 
     assert exits == ["parent gone", "exit 1"]
+
+
+def _semaphores() -> set[int]:
+    """Python's garbage collector releases a semaphore, at a moment that can break the tracker."""
+    return {id(thing) for thing in gc.get_objects() if isinstance(thing, SemLock)}
+
+
+def test_an_engine_job_leaves_nothing_to_python_s_garbage_collector() -> None:
+    before = _semaphores()
+    job = EngineJob(REQUEST, "engine_targets:echo")
+
+    events = events_until_finished(job)
+
+    assert isinstance(events[-1], Done)
+    assert _semaphores() <= before

@@ -18,6 +18,7 @@ from ui_harness import (
     has_marker,
     is_listed,
     page_env,
+    sees,
     select_run,
     settle,
     start_recording,
@@ -42,7 +43,7 @@ async def test_add_audio_file_imports_and_transcribes(env: Env, tmp_path: Path) 
     await settle()
 
     await until(lambda: any(s.state is JobState.DONE for s in env.jobs.watch.statuses().values()))
-    await env.user.should_see("Transcribed")
+    await sees(env.user, "Transcribed")
     run = env.store.listing.runs()[0]
     assert run.info is not None
     assert run.info.source == "import"

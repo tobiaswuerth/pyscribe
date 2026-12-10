@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 
 import pytest
+from fakes import FakeClock
 from repo_files import ROOT, read_pyproject, read_text
 
 import pyscribe
@@ -59,7 +60,7 @@ def test_the_transcription_status_of_an_earlier_release_survives_a_start(
     release: str, tmp_path: Path
 ) -> None:
     shutil.copytree(UPGRADES / release / "runs", tmp_path / "runs")
-    manager = JobManager(RunStore(tmp_path / "runs"), now=lambda: STARTED)
+    manager = JobManager(RunStore(tmp_path / "runs"), now=lambda: STARTED, clock=FakeClock().now)
 
     manager.load_existing()
 

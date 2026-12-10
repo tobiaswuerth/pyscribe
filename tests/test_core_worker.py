@@ -8,6 +8,7 @@ from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner
+from fakes import FakeClock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from hang_guards import wait_until
@@ -142,7 +143,7 @@ def test_a_done_job_whose_transcript_file_is_gone_is_a_server_error(tmp_path: Pa
     store = RunStore(tmp_path / "worker")
     run_id = _stored_run(store)
     store.save_status(run_id, JobStatus(state=JobState.DONE, finished_at=NOW))
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     client = TestClient(create_app(store, manager, AUTH, outside=Outside(now=lambda: NOW)))
 
@@ -197,7 +198,7 @@ def test_recent_and_unfinished_jobs_survive_the_purge_of_the_next_upload(tmp_pat
 
 def test_a_worker_without_a_token_is_refused(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     with pytest.raises(ValueError, match=rf"The worker needs a token; set {AUTH_ENV_VAR}\."):
         create_app(store, manager, "", outside=Outside(now=lambda: NOW))
@@ -240,7 +241,7 @@ def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one
     tmp_path: Path,
 ) -> None:
     store = RunStore(tmp_path)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     with pytest.raises(ValueError, match=r"at least 16 characters.*secrets\.token_urlsafe"):
         create_app(store, manager, "short", outside=Outside(now=lambda: NOW))
@@ -313,7 +314,7 @@ def test_health_tells_the_version_and_whether_the_worker_has_a_hugging_face_toke
     tmp_path: Path, stored: str | None
 ) -> None:
     store = RunStore(tmp_path)
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     app = create_app(
         store,
         manager,

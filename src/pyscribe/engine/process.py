@@ -8,17 +8,15 @@ which keeps torch out of the parent process.
 import importlib
 import multiprocessing as mp
 import os
-import queue
 import threading
 from multiprocessing.context import SpawnContext
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from pyscribe.domain.errors import describe
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, EngineTarget, Failed, Progress
 
 if TYPE_CHECKING:
     from multiprocessing.process import BaseProcess
-    from multiprocessing.queues import Queue
 
 SPAWN = mp.get_context("spawn")
 KILL_TIMEOUT_S = 5.0
@@ -29,6 +27,17 @@ every diarization (duration, speaker settings, a session id) to its server. An e
 the user, made in the environment, is kept."""
 _DRAIN_AFTER_EXIT_S = 1.0
 _PARENT_WATCH_S = 5.0
+
+
+class _Sending(Protocol):
+    def send(self, event: EngineEvent, /) -> None: ...
+    def close(self) -> None: ...
+
+
+class _Receiving(Protocol):
+    def poll(self, timeout: float, /) -> bool: ...
+    def recv(self) -> EngineEvent: ...
+    def close(self) -> None: ...
 
 
 def _resolve(target: str) -> EngineTarget:
@@ -45,24 +54,23 @@ def _exit_with_parent() -> None:
         os._exit(1)
 
 
-def _child(target: str, request_json: str, events: "Queue[EngineEvent]") -> None:
+def _child(target: str, request_json: str, events: _Sending) -> None:
     for name, value in TELEMETRY_OFF.items():
         os.environ.setdefault(name, value)
     threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
 
     def report(stage: str, fraction: float) -> None:
-        events.put(Progress(stage, fraction))
+        events.send(Progress(stage, fraction))
 
     try:
         transcript = _resolve(target)(EngineRequest.model_validate_json(request_json), report)
-        events.put(Done(transcript))
+        events.send(Done(transcript))
     except BaseException as error:
         # Tell the parent why, then let the error end the process (traceback goes to stderr).
-        events.put(Failed(describe(error)))
+        events.send(Failed(describe(error)))
         raise
     finally:
         events.close()
-        events.join_thread()
 
 
 class EngineJob:
@@ -75,14 +83,18 @@ class EngineJob:
         context: SpawnContext = SPAWN,
     ) -> None:
         self._kill_timeout_s = kill_timeout_s
-        self._events: Queue[EngineEvent] = context.Queue()
+        # A pipe, not a queue: Python's garbage collector releases a queue's semaphores at a moment
+        # of its own, which can break multiprocessing's resource tracker and leak them.
+        receiving, sending = context.Pipe(duplex=False)
+        self._events: _Receiving = receiving
         self._process: BaseProcess = context.Process(
             target=_child,
-            args=(target, request.model_dump_json(), self._events),
+            args=(target, request.model_dump_json(), sending),
             name="pyscribe-engine",
             daemon=True,
         )
         self._process.start()
+        sending.close()  # the engine then holds the only writing end: the pipe ends when it does
         self._finished = False
 
     @property
@@ -123,8 +135,11 @@ class EngineJob:
 
     def _next(self, timeout: float) -> EngineEvent | None:
         try:
-            return self._events.get(timeout=timeout)
-        except queue.Empty:
+            if not self._events.poll(timeout):
+                return None
+            return self._events.recv()
+        except (EOFError, OSError):  # the engine has closed its end: it is ending
+            self._process.join(timeout)
             return None
 
     def _finish(self) -> None:
@@ -134,4 +149,3 @@ class EngineJob:
         self._process.join(self._kill_timeout_s)
         self._stop()  # an engine that hangs after its last event would keep its GPU memory
         self._events.close()
-        self._events.cancel_join_thread()

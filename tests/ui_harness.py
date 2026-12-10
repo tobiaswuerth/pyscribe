@@ -28,8 +28,10 @@ from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress
 from pyscribe.jobs.runners import Runner
+from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
+from pyscribe.ui.control.search import RunSearch
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.view.describe import device_marker
 from pyscribe.ui.view.page import Page
@@ -99,14 +101,19 @@ def echo_play(request: EngineRequest) -> list[EngineEvent]:
     return [*events, Done(transcript)]
 
 
-async def page_env(tmp_path: Path, play: Play, hub: FakeHub | None = None) -> AsyncIterator[Env]:
+async def page_env(
+    tmp_path: Path,
+    play: Play,
+    hub: FakeHub | None = None,
+    search: Callable[[RunStore], RunSearch] = RunSearch,
+) -> AsyncIterator[Env]:
     settings_store = SwitchSettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs"))
     store = SwitchStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC, SPEAKERS])
     clock = FakeClock()
     recorder = SwitchRecorder(backend, store, clock=clock, wall_clock=lambda: NOW, pump=None)
-    jobs = SwitchJobs(store, now=lambda: NOW)
+    jobs = SwitchJobs(store, now=lambda: NOW, clock=clock.now)
     summarizer = FakeSummarizer()
     folder_lock = SwitchFolderLock(tmp_path / "runs")
 
@@ -127,6 +134,7 @@ async def page_env(tmp_path: Path, play: Play, hub: FakeHub | None = None) -> As
         hub=(hub or FakeHub()).hub(tmp_path / "models"),
         folder_lock=folder_lock,
         clock=clock.now,
+        search=search,
     )
     controller = AppController(services, settings_store.load())
     controller.devices.refresh()
@@ -206,7 +214,7 @@ async def transcribed_recording(env: Env) -> str:
     await until(
         lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
     )
-    await user.should_see("Transcribed")
+    await sees(user, "Transcribed")
     return run_id
 
 
@@ -224,12 +232,26 @@ def element_of[T: ui.element](user: User, marker: str, kind: type[T]) -> T:
     return element
 
 
-def has_marker(user: User, marker: str) -> bool:
+def shows(user: User, target: str | None = None, *, marker: str | None = None) -> bool:
+    if target is not None and user.notify.contains(target):
+        return True
     try:
-        user.find(marker=marker)
+        _ = user.find(target) if target is not None else user.find(marker=marker)
     except AssertionError:
         return False
     return True
+
+
+def has_marker(user: User, marker: str) -> bool:
+    return shows(user, marker=marker)
+
+
+async def sees(user: User, target: str | None = None, *, marker: str | None = None) -> None:
+    await poll(lambda: shows(user, target, marker=marker), what=f"{target or marker} not shown")
+
+
+async def hides(user: User, target: str | None = None, *, marker: str | None = None) -> None:
+    await poll(lambda: not shows(user, target, marker=marker), what=f"{target or marker} shown")
 
 
 def is_enabled(user: User, marker: str) -> bool:

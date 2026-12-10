@@ -43,6 +43,7 @@ class Upload:
         send: Callable[[], Created],
         abandon: Callable[[Created | Exception], None],
         wake_s: float = DONE_WAKE_S,
+        done: threading.Event | None = None,
     ) -> None:
         self._send = send
         self._abandon = abandon
@@ -50,7 +51,7 @@ class Upload:
         self._lock = threading.Lock()
         self._outcome: Created | Exception | None = None
         self._abandoned = False
-        self.done = threading.Event()
+        self.done = done or threading.Event()
         """Set when the upload ended, and by Abort."""
         threading.Thread(target=self._run, name="remote-upload", daemon=True).start()
 

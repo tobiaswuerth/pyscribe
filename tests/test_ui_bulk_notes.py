@@ -4,13 +4,7 @@ from pathlib import Path
 import pytest
 from nicegui import ui
 from ui_bulk_checks import SUMMARY, button, confirm, press, select_all, transcribed
-from ui_harness import (
-    Env,
-    add_run,
-    echo_play,
-    element_of,
-    page_env,
-)
+from ui_harness import Env, add_run, echo_play, element_of, page_env, sees
 
 from pyscribe.domain.notes import RunNotes
 
@@ -52,7 +46,7 @@ async def test_a_recordings_note_saved_before_is_replaced_only_when_confirmed(
     await select_all(env, [run_id])
 
     await press(env, f"save-md:{run_id}")
-    await env.user.should_see("Replace it with this recording's note?")
+    await sees(env.user, "Replace it with this recording's note?")
     assert note.read_text(encoding="utf-8") == added
     await confirm(env)
 
@@ -109,7 +103,7 @@ async def test_another_notes_folder_can_be_chosen_from_the_menu_and_the_settings
     env.controller.notes.set_folder(first)
     run_id = transcribed(env, 2)
     await select_all(env, [run_id])
-    await env.user.should_see("Save in first")
+    await sees(env.user, "Save in first")
 
     env.dialogs.folder = second
     await press(env, f"notes-dir:{run_id}")

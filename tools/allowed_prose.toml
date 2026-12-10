@@ -489,6 +489,9 @@ why = [
 
 ["src/pyscribe/engine/process.py"]
 why = [
+    "the engine then holds the only writing end: the pipe ends when it does",
+    "the engine has closed its end: it is ending",
+    "A pipe, not a queue: Python's garbage collector releases a queue's semaphores at a moment of its own, which can break multiprocessing's resource tracker and leak them.",
     "An app that was killed cannot terminate it.",
     "Ends with exactly one Done/Failed.",
     "Nothing to delete: an engine process keeps nothing once it has ended.",
@@ -968,6 +971,7 @@ outside = [
 
 ["tests/conftest.py"]
 why = [
+    "Real audio devices deliver their blocks by the real clock.",
     "The one temporary folder of a test run, which every process of the run puts its folders in: the process that starts the run makes it, its xdist workers inherit it, and it goes at the end of the run with all they left, also a worker that ended abruptly.",
     "after xdist ended its workers, whose folders are in the run's",
     "A folder for the Hugging Face downloads of the `models` tests (`nox -s models` sets it), so a run does not fetch the models again; nothing else is redirected there.",
@@ -1213,7 +1217,7 @@ outside = [
 
 ["tests/test_core_manager.py"]
 why = [
-    "queued, running, one progress snapshot (the second came within a second), done",
+    "queued, running, the first progress, done",
 ]
 
 ["tests/test_core_worker.py"]
@@ -1291,6 +1295,7 @@ outside = [
     "like Task Manager or a crash: the app gets no chance to clean up",
 ]
 why = [
+    "Python's garbage collector releases a semaphore, at a moment that can break the tracker.",
     "it would keep the GPU memory and block the next job",
     "otherwise it would hold the GPU until it finished",
 ]
@@ -1463,6 +1468,11 @@ outside = [
     "What umlauts and dashes turn into when UTF-8 is read as cp1252 and saved again (PowerShell 5.1).",
 ]
 
+["tests/test_repo_time.py"]
+why = [
+    "NiceGUI's own waits give up after a few tenths of a second of the real clock.",
+]
+
 ["tests/test_repo_waits.py"]
 why = [
     "A join that times out returns silently; the test then goes on as if the work had ended.",
@@ -1532,6 +1542,9 @@ outside = [
 why = [
     "As a tool's background update check would, started in the folder the tool runs in.",
 ]
+
+["tests/test_test_clock.py"]
+why = ["Coverage measures a module named like PyScribe's: each sample runs whole."]
 
 ["tests/test_test_home.py"]
 why = [

@@ -13,7 +13,7 @@ import platformdirs
 from nicegui import app, ui
 
 from pyscribe import __version__
-from pyscribe.audio.backend import AudioBackend
+from pyscribe.audio.backend import AudioBackend, Clock, MonotonicClock
 from pyscribe.audio.importer import recover_interrupted
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.platform import default_backend
@@ -129,6 +129,7 @@ class Outside:
     run: RunUi = ui.run
     on_shutdown: Callable[[Callable[[], None]], None] = app.on_shutdown
     protect: Callable[[], None] = _PROTECT_APP
+    clock: Callable[[], Clock] = MonotonicClock
 
 
 def create_controller(settings_path: Path, outside: Outside) -> AppController:
@@ -138,18 +139,20 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     folder_lock = FolderLock(settings.save_dir)
     store = RunStore(settings.save_dir)
     backend = outside.backend()
+    clock = outside.clock()
     summarizer = Summarizers()
     services = Services(
         backend=backend,
-        monitor=LevelMonitor(backend),
-        recorder=Recorder(backend, store, wall_clock=local_now),
+        monitor=LevelMonitor(backend, clock=clock),
+        recorder=Recorder(backend, store, clock=clock, wall_clock=local_now),
         store=store,
-        jobs=JobManager(store, now=local_now),
+        jobs=JobManager(store, now=local_now, clock=clock.now),
         settings_store=settings_store,
         now=local_now,
         summarizer=summarizer,
         stop_summaries=summarizer.shutdown,
         folder_lock=folder_lock,
+        clock=clock.now,
     )
     controller = AppController(services, settings)
     for run_id in recover_interrupted(store):

@@ -1,7 +1,6 @@
 import logging
 from collections.abc import Callable
 from datetime import datetime
-from time import monotonic
 
 from pyscribe.domain.errors import describe
 from pyscribe.domain.jobs import JobState, transition
@@ -21,10 +20,17 @@ logger = logging.getLogger(__name__)
 
 
 class JobLoop:
-    def __init__(self, table: JobTable, store: RunStore, now: Callable[[], datetime]) -> None:
+    def __init__(
+        self,
+        table: JobTable,
+        store: RunStore,
+        now: Callable[[], datetime],
+        clock: Callable[[], float],
+    ) -> None:
         self._table = table
         self._store = store
         self._now = now
+        self._clock = clock
         self._orphans = Orphans(table, store)
 
     def run(self) -> None:
@@ -84,7 +90,7 @@ class JobLoop:
                 self._finish(run_id, JobState.FAILED, describe(error), job)
 
     def _follow(self, run_id: str, job: RunningJob, cancel: CancelSignal) -> None:
-        last_save = 0.0
+        last_save: float | None = None
         while True:
             if cancel.is_set():
                 job.cancel()
@@ -95,8 +101,8 @@ class JobLoop:
                 with self._table.lock:
                     status = self._table.statuses[run_id].with_progress(event.stage, event.fraction)
                     self._table.statuses[run_id] = status
-                if monotonic() - last_save >= SAVE_PROGRESS_EVERY_S:
-                    last_save = monotonic()
+                if last_save is None or self._clock() - last_save >= SAVE_PROGRESS_EVERY_S:
+                    last_save = self._clock()
                     save_quietly(self._store, run_id, status, "the progress")
             elif isinstance(event, Done):
                 started_at = self._table.statuses[run_id].started_at

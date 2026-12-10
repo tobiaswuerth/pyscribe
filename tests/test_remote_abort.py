@@ -136,7 +136,9 @@ def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_
 
         def start() -> None:
             try:
-                RemoteRunner(url, "fixture-token").start(*run, TranscriptionOptions(), cancel)
+                RemoteRunner(url, "fixture-token", timing=FAST).start(
+                    *run, TranscriptionOptions(), cancel
+                )
             except RemoteError as error:
                 outcome.append(error)
 

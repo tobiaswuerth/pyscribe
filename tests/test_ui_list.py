@@ -13,6 +13,7 @@ from ui_harness import (
     is_listed,
     long_transcript,
     page_env,
+    sees,
     settle,
     transcribed_recording,
     until,
@@ -119,7 +120,7 @@ async def test_a_list_of_archived_recordings_only_says_so(env: Env) -> None:
     run_id = add_run(env, 1, notes=RunNotes(archived=True)).id
     await _reload(env)
 
-    await env.user.should_see("Every recording is archived.")
+    await sees(env.user, "Every recording is archived.")
     assert not is_listed(env.user, run_id)
 
 
@@ -284,4 +285,4 @@ async def test_a_reload_with_nothing_left_shows_the_welcome(env: Env) -> None:
         env.store.folders.delete(run_id)
     await _reload(env)
 
-    await env.user.should_see("Ready to record")
+    await sees(env.user, "Ready to record")

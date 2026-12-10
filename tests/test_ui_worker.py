@@ -10,8 +10,10 @@ from ui_harness import (
     echo_play,
     element_of,
     has_marker,
+    hides,
     label_texts,
     page_env,
+    sees,
     settle,
 )
 
@@ -32,7 +34,7 @@ async def test_settings_switch_to_remote_worker(env: Env) -> None:
     user.find("Remote worker").click()
     await settle()
     assert env.controller.settings.transcription.backend == "local"
-    await user.should_see(marker="remote-url")
+    await sees(user, marker="remote-url")
     user.find(marker="remote-url").type("http://gpu-box:41738")
     await settle()
     user.find(marker="remote-token").type("abc")
@@ -60,7 +62,7 @@ async def test_remote_worker_and_device_are_chosen_separately(env: Env) -> None:
 
     saved = env.settings_store.load().transcription
     assert (saved.backend, saved.options.device) == ("remote", ComputeDevice.CPU)
-    await user.should_see(marker="remote-url")
+    await sees(user, marker="remote-url")
 
 
 async def test_invalid_worker_url_is_explained_and_kept_for_fixing(env: Env) -> None:
@@ -125,7 +127,7 @@ async def test_saving_the_worker_without_a_url_is_refused_with_a_message(env: En
 
 
 async def test_saving_the_worker_says_so_and_switches_to_it(env: Env) -> None:
-    await env.user.should_see(marker="model-download")
+    await sees(env.user, marker="model-download")
     await choose_remote(env)
     env.user.find(marker="remote-url").type("http://gpu-box:41738")
     env.user.find(marker="remote-token").type("abc")
@@ -143,7 +145,7 @@ async def test_saving_the_worker_says_so_and_switches_to_it(env: Env) -> None:
     assert "Enter the worker's URL and press Save to transcribe on the worker." not in label_texts(
         env.user
     )
-    await env.user.should_not_see(marker="model-download")
+    await hides(env.user, marker="model-download")
 
 
 async def test_worker_edits_are_kept_and_closing_the_settings_warns_about_them(env: Env) -> None:
@@ -205,13 +207,13 @@ async def test_a_stored_remote_choice_without_a_url_cannot_be_saved_blank(env: E
 
 
 async def test_no_download_is_announced_for_a_remote_worker(env: Env) -> None:
-    await env.user.should_see(marker="model-download")
+    await sees(env.user, marker="model-download")
     env.controller.transcription.set_remote("http://gpu-box:41738", "")
 
     env.user.find(marker="refresh-runs").click()
     await settle()
 
-    await env.user.should_not_see(marker="model-download")
+    await hides(env.user, marker="model-download")
 
 
 async def test_closing_the_settings_warns_when_the_worker_was_chosen_but_not_saved(
@@ -269,11 +271,11 @@ async def test_saving_a_worker_removes_the_setup_warning_about_the_local_token(
     env_without_token: Env,
 ) -> None:
     user = env_without_token.user
-    await user.should_see(marker="setup-needed")
+    await sees(user, marker="setup-needed")
     await choose_remote(env_without_token)
     user.find(marker="remote-url").type("http://gpu-box:41738")
 
     user.find(marker="remote-save").click()
     await settle()
 
-    await user.should_not_see(marker="setup-needed")
+    await hides(user, marker="setup-needed")

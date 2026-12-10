@@ -44,7 +44,7 @@ def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppControll
     settings_store.save(Settings(save_dir=tmp_path / "runs", selected_devices=(MIC.id, "gone")))
     store = SwitchStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC])
-    jobs = SwitchJobs(store, now=lambda: NOW)
+    jobs = SwitchJobs(store, now=lambda: NOW, clock=clock.now)
     folder_lock = SwitchFolderLock(tmp_path / "runs")
     services = Services(
         backend=backend,
@@ -64,9 +64,11 @@ def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppControll
     )
     controller = AppController(services, settings_store.load())
     controller.devices.refresh()
-    yield controller
-    jobs.shutdown()
-    folder_lock.close()
+    try:
+        yield controller
+    finally:
+        jobs.shutdown()
+        folder_lock.close()
 
 
 def backend_of(controller: AppController) -> FakeBackend:

@@ -7,6 +7,7 @@ from typing import override
 
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
+from fakes import FakeClock
 from hang_guards import WAIT_S
 from jobs_harness import LOCKED, state_of, wait_idle
 
@@ -43,7 +44,11 @@ def test_a_locked_status_file_does_not_stop_the_app_from_starting(
     _, fine = stored_run(tmp_path, NOW + timedelta(seconds=5))
     for run_id in (stuck, fine):
         store.save_status(run_id, JobStatus(state=JobState.RUNNING, stage="Transcribing"))
-    manager = JobManager(_Store(tmp_path, lambda s: s.state is JobState.FAILED), now=lambda: NOW)
+    manager = JobManager(
+        _Store(tmp_path, lambda s: s.state is JobState.FAILED),
+        now=lambda: NOW,
+        clock=FakeClock().now,
+    )
 
     with caplog.at_level(logging.WARNING):
         manager.load_existing()  # raised PermissionError before
@@ -170,7 +175,7 @@ def test_a_finished_job_whose_status_cannot_be_written_is_done_now_and_after_a_r
     assert stored is not None
     assert stored.state is JobState.RUNNING
 
-    restarted = JobManager(store, now=lambda: NOW)
+    restarted = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     restarted.load_existing()
 
     done = restarted.watch.status(run_id)
@@ -189,7 +194,7 @@ def test_a_stale_running_status_next_to_an_older_transcript_is_still_a_failure(
     for name in ("transcript.json", "transcript.txt"):
         os.utime(store.folders.run_dir(run_id) / name, (long_ago, long_ago))
     store.save_status(run_id, JobStatus(state=JobState.RUNNING, started_at=NOW))
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     manager.load_existing()
 
@@ -200,7 +205,7 @@ def test_a_stale_queued_status_is_a_failure_even_with_a_transcript(tmp_path: Pat
     store, run_id = stored_run(tmp_path, NOW)
     store.save_transcript(run_id, TRANSCRIPT)
     store.save_status(run_id, JobStatus(state=JobState.QUEUED))
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     manager.load_existing()
 
@@ -211,7 +216,7 @@ def test_unfinished_jobs_are_failed_after_restart(tmp_path: Path) -> None:
     store, run_id = stored_run(tmp_path, NOW)
     store.save_status(run_id, JobStatus(state=JobState.RUNNING, stage="Transcribing Mic"))
 
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
 
     status = manager.watch.status(run_id)
@@ -226,7 +231,7 @@ def test_unreadable_status_file_fails_only_that_run(tmp_path: Path) -> None:
     store.save_status(fine, JobStatus(state=JobState.DONE))
     (store.folders.run_dir(broken) / "transcription.json").write_text("{not json", encoding="utf-8")
 
-    manager = JobManager(store, now=lambda: NOW)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
 
     status = manager.watch.status(broken)

@@ -12,9 +12,11 @@ from ui_harness import (
     echo_play,
     element_of,
     has_marker,
+    hides,
     label_texts,
     long_transcript,
     page_env,
+    sees,
     select_run,
     settle,
     start_recording,
@@ -41,8 +43,8 @@ async def test_missing_transcript_is_explained_instead_of_copied(env: Env) -> No
     user.find(marker=f"run:{run_id}").click()
     await settle()
 
-    await user.should_see("transcript file is missing")
-    await user.should_not_see(marker=f"copy:{run_id}")
+    await sees(user, "transcript file is missing")
+    await hides(user, marker=f"copy:{run_id}")
 
 
 async def test_a_transcript_that_vanished_is_not_copied(env: Env) -> None:

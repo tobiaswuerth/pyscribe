@@ -187,8 +187,10 @@ class SwitchWatch(JobWatch):
 
 
 class SwitchJobs(JobManager):
-    def __init__(self, store: RunStore, *, now: Callable[[], datetime]) -> None:
-        super().__init__(store, now=now)
+    def __init__(
+        self, store: RunStore, *, now: Callable[[], datetime], clock: Callable[[], float]
+    ) -> None:
+        super().__init__(store, now=now, clock=clock)
         self.switches = JobSwitches()
         self.watch = SwitchWatch(self._table, self.switches)
 
