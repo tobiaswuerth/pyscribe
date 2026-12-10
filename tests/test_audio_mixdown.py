@@ -85,3 +85,19 @@ def test_the_mix_is_float32_and_never_louder_than_the_loudest_channel(
     assert mono.dtype == np.float32
     assert mono.shape == (len(frames),)
     assert np.abs(mono).max() <= np.abs(frames).max() + 1e-6
+
+
+@pytest.mark.parametrize("channels", [1, 2, 8])
+def test_samples_a_driver_garbled_are_silence_or_full_scale_and_spare_the_rest(
+    channels: int,
+) -> None:
+    frames = np.tile(TONE[:, None], (1, channels))
+    frames[10, :] = np.nan
+    frames[20, 0] = np.inf
+    frames[30, 0] = -np.inf
+
+    mono = downmix(frames)
+
+    assert np.isfinite(mono).all()
+    assert mono[10] == 0.0
+    assert mono[100] == pytest.approx(TONE[100], abs=1e-6)
