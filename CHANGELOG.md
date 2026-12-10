@@ -75,6 +75,8 @@
   after a `with`, `if`, `for`, `match` or narrow `try` around the yield too.
 - CI is checked to run every gate session; the push checks run from a git worktree and from a
   checkout whose path has a space; a real-device test ends a tone player that hangs.
+- The tests' store guard no longer fails a finished run on Linux and macOS when pytest removes
+  an earlier run that held a folder named `recordings`.
 - The files PyScribe 2.3.2 stores are kept in `tests/upgrades/2.3.2`, so this release is tested
   to read them.
 
