@@ -343,7 +343,9 @@ def fresh_wsl(session: nox.Session) -> None:
     if platform.system() != "Windows":
         session.error("Run fresh-wsl on Windows; on Linux and macOS run fresh.")
     head = _said(session, "git", "rev-parse", "HEAD")
-    source = _said(session, "wsl", "wslpath", "-a", ROOT.as_posix())
+    # A worktree's .git file names a Windows path, which git in WSL cannot follow.
+    common = _said(session, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+    source = _said(session, "wsl", "wslpath", "-a", Path(common).as_posix())
     script = (
         f"set -e; rm -rf {WSL_CLONE}; git clone --quiet --no-local {source} {WSL_CLONE}; "
         f"cd {WSL_CLONE}; git checkout --quiet --detach {head}; "

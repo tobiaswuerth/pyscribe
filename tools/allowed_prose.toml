@@ -43,6 +43,7 @@ why = [
 ["noxfile.py"]
 why = [
     "A test keeps them equal to pyscribe.engine.process.TELEMETRY_OFF.",
+    "A worktree's .git file names a Windows path, which git in WSL cannot follow.",
     "Each file's run gets a temporary folder of its own here: runs side by side that share pytest's default one delete each other's old folders and fail on Windows.",
     "Name the failures only: nox shows the output of each that failed.",
     "One test file's run; without the cache, runs side by side do not write the same files.",
