@@ -3,7 +3,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "pyscribe"
-SKIPPED = {"__pycache__", "recordings", "build", "dist"}
+SKIPPED = {"__pycache__"}
+SKIPPED_AT_THE_ROOT = {"recordings", "build", "dist"}
 Check = Callable[[Path], list[str]]
 Toml = Mapping[str, object]
 
@@ -30,7 +31,8 @@ def listed_problems(
 def python_files(root: Path) -> list[Path]:
     found: list[Path] = []
     for folder, subfolders, files in root.walk():
-        subfolders[:] = sorted(d for d in subfolders if not d.startswith(".") and d not in SKIPPED)
+        skipped = SKIPPED | (SKIPPED_AT_THE_ROOT if folder == root else set())
+        subfolders[:] = sorted(d for d in subfolders if not d.startswith(".") and d not in skipped)
         found += [folder / f for f in sorted(files) if f.endswith((".py", ".pyi"))]
     return found
 

@@ -25,6 +25,19 @@ def test_hidden_and_generated_folders_are_not_checked(tmp_path: Path) -> None:
     assert python_files(root) == [root / "src" / "a.pyi"]
 
 
+def test_a_package_named_like_a_generated_folder_is_checked(tmp_path: Path) -> None:
+    root = write_repo(
+        tmp_path,
+        {"src/pyscribe/build/a.py": "", "src/pyscribe/dist/b.py": "", "tests/recordings/c.py": ""},
+    )
+
+    assert python_files(root) == [
+        root / "src" / "pyscribe" / "build" / "a.py",
+        root / "src" / "pyscribe" / "dist" / "b.py",
+        root / "tests" / "recordings" / "c.py",
+    ]
+
+
 def test_toml_values_are_read_along_their_path() -> None:
     assert toml_value(PYPROJECT, ("tool", "mypy", "strict")) is True
     assert toml_table(PYPROJECT, ("project",)) == {"name": "x", "dependencies": ["a>=1"]}
