@@ -1,5 +1,83 @@
 # Changelog
 
+## 2.3.3 - 2026-12-10
+
+- One odd recording no longer keeps the whole list from loading: a folder whose name no clock
+  gave (`2026-02-30_10-00-00`, or a date before 1970 on Windows) with a `recording.json` that
+  cannot be read, or a `recording.json` whose start lies at the edge of time (year 1 or 9999),
+  is listed last.
+- Settings from a newer PyScribe keep what this version understands. An unknown model falls back
+  to the default model of the chosen language, an unknown language to the first one the model
+  speaks, and an unknown device to this computer's default; before, the device, the language and
+  speaker separation were all reset, so a computer without an NVIDIA GPU then tried CUDA. A model
+  that cannot take the chosen language is replaced by that language's default model. A setting
+  that is not text where text belongs is reported as a broken settings file instead of ending the
+  start with a crash.
+- A save folder that cannot be used when PyScribe starts (on a drive that is not plugged in, say)
+  ends the start with a message that names the folder and says what to do, not a traceback.
+  "Already running" is said only when another PyScribe holds the lock; any other failure to take
+  it names the lock file.
+- A recording whose start fails at any step leaves no folder behind and reports the start's own
+  error: also when the clock could not be read, when a track's file stayed open, or when a device
+  did not let go while the start was undone.
+- Starting a recording at the very moment another one was stopped could keep the stopped one's
+  background thread running for good.
+- An audio driver's NaN samples are recorded as silence and its infinite ones as full scale. One
+  NaN sample made a whole block NaN on devices with more than two channels, and NaN reached the
+  audio file.
+- A Parakeet segment that comes with tokens but no times (or times but no tokens) no longer ends
+  the transcription with an error; its words are spread over the segment.
+- An imported file's track keeps the letters and digits of its extension only, at most 16, so a
+  file whose extension ends in a space or holds a `?`, or runs to hundreds of characters, can
+  still be transcribed on a remote worker.
+- A size just under the next unit is shown in that unit: 999,950 bytes read 1.0 MB, not
+  1000.0 kB.
+- A recording track whose last frame cannot be written (a full or removed drive) still lets go of
+  its file.
+- Ending a summary on Windows also waits for a process of which Windows cannot tell whether it
+  belongs to the summary, instead of leaving it to hold the summary's folder. When Windows cannot
+  put a summarizer into its job, the job is closed and the program ended, whatever the error.
+- A progress that is not a number (NaN) is shown and saved as 0 %, instead of making the job's
+  status file unreadable.
+
+### Remote worker
+
+- A transcript the worker can no longer read (missing or damaged) is reported as such ("transcribe
+  again", HTTP 410) instead of as a worker unreachable for two minutes. A transcript in a form
+  this PyScribe does not understand says which side to update, as a status already did, instead
+  of showing the raw validation error.
+- Track names that some system cannot store are refused: a trailing dot or space, an NTFS stream
+  (`a.flac::$DATA`), a device name (`NUL.flac`, `COM0`, `COM¹`, `CONIN$`), the characters Windows
+  forbids, a name of more than 255 bytes in UTF-8 or with a lone surrogate, and names that differ
+  only in case or in the form of their accents (compared as Unicode's canonical caseless match).
+  A worker on Windows wrote such a track over the job's own files, over another track, or to no
+  file at all; a name too long for the file system failed with HTTP 500.
+- A finished job whose status has no usable finish time (an unreadable status file, none at all,
+  one without a time zone, or one from a clock that was ahead) is deleted a day after its folder
+  last changed. An unreadable status kept a job for good, since every start of the worker reset
+  its clock, and a finish time without a time zone kept the worker from starting.
+
+### Project
+
+- The tests give the same results in every time zone.
+- The gate pins ruff's limits of complexity, arguments and statements (10, 5 and 50) instead of
+  relying on ruff's defaults; finds `# isort: skip`, `# complexipy: ignore` and
+  `# codespell:ignore` among the suppressions; and checks packages named `build`, `dist` or
+  `recordings` like any other.
+- The wait check finds more waits told to block (`wait(None)`, `get(True)`, `get(block=1)`,
+  `acquire(timeout=-1)`, `wait_for(ready, None)`, `futures.wait(pending, timeout=None)`,
+  `put(item, timeout=None)`, a future's `exception()`, `select()` without a timeout,
+  `subprocess.getoutput`, `subprocess` under another name) and reads a timeout given by position.
+- A new check refuses multiprocessing objects that hold named semaphores (queues, locks, events,
+  values, arrays, pools), whose release by the garbage collector can break multiprocessing's
+  resource tracker; data passes between processes through pipes.
+- The cleanup check follows a context manager from each `yield` to its end, so it finds cleanup
+  after a `with`, `if`, `for`, `match` or narrow `try` around the yield too.
+- CI is checked to run every gate session; the push checks run from a git worktree and from a
+  checkout whose path has a space; a real-device test ends a tone player that hangs.
+- The files PyScribe 2.3.2 stores are kept in `tests/upgrades/2.3.2`, so this release is tested
+  to read them.
+
 ## 2.3.2 - 2026-12-09
 
 - When PyScribe closed on Windows while a summary was being written, closing could return before
