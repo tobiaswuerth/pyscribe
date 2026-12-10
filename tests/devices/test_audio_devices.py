@@ -49,7 +49,9 @@ def _play_tone() -> None:
     process = mp.get_context("spawn").Process(target=player.play, args=arguments)
     process.start()
     process.join(PLAYER_TIMEOUT_S)
-    assert not process.is_alive(), f"the tone player still runs after {PLAYER_TIMEOUT_S} s"
+    if process.is_alive():
+        process.kill()
+        pytest.fail(f"the tone player still ran after {PLAYER_TIMEOUT_S} s and was ended")
     assert process.exitcode == 0, f"the tone player ended with {process.exitcode}"
 
 
