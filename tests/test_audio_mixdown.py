@@ -95,9 +95,12 @@ def test_samples_a_driver_garbled_are_silence_or_full_scale_and_spare_the_rest(
     frames[10, :] = np.nan
     frames[20, 0] = np.inf
     frames[30, 0] = -np.inf
+    frames[40, :] = 3e38
+    frames[50, 0] = -1e30
 
     mono = downmix(frames)
 
     assert np.isfinite(mono).all()
+    assert np.abs(mono).max() <= 1.0
     assert mono[10] == 0.0
     assert mono[100] == pytest.approx(TONE[100], abs=1e-6)

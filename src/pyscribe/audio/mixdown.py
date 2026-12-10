@@ -7,9 +7,10 @@ STEREO = 2
 
 
 def downmix(frames: npt.NDArray[np.float32]) -> Block:
-    # A driver glitch can deliver NaN or infinity, which would turn the whole block into NaN; the
-    # level meters read them as silence and full scale, and so does the mix.
-    frames = np.nan_to_num(frames, nan=0.0, posinf=1.0, neginf=-1.0)
+    # A driver glitch can deliver NaN, infinity or values far past full scale, whose squares would
+    # turn the whole block into NaN; the level meters read them as silence and full scale, and so
+    # does the mix.
+    frames = np.clip(np.nan_to_num(frames, nan=0.0), -1.0, 1.0)
     # Mono and stereo are averaged, the usual fold-down. With more channels an average would record
     # a microphone on one input of an 8-channel interface 18 dB down, so there each channel is
     # weighted by its loudness in the block: a signal on one channel keeps its level (silent inputs
