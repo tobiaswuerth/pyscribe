@@ -19,6 +19,9 @@ from tools.semaphores import semaphore_holders, semaphores
         "import multiprocessing as mp\nmp.Value('i', 0)\n",
         "import multiprocessing as mp\nmp.get_context('spawn').Array('i', 3)\n",
         "from multiprocessing import Pool\nPool(2)\n",
+        "from concurrent.futures import ProcessPoolExecutor\nProcessPoolExecutor(2)\n",
+        "import concurrent.futures as cf\ncf.ProcessPoolExecutor()\n",
+        "from concurrent import futures\nfutures.ProcessPoolExecutor()\n",
     ],
 )
 def test_a_multiprocessing_object_that_holds_a_semaphore_is_found(source: str) -> None:
@@ -43,6 +46,8 @@ def test_a_multiprocessing_object_that_holds_a_semaphore_is_found(source: str) -
         "import anyio\nanyio.Event()\n",
         "from trio import Lock\nLock()\n",
         "from multiprocessing import Process\nProcess(target=print)\n",
+        "from concurrent.futures import ThreadPoolExecutor\nThreadPoolExecutor(2)\n",
+        "import concurrent.futures as cf\ncf.ThreadPoolExecutor()\n",
     ],
 )
 def test_a_thread_s_queue_or_lock_is_not_found(source: str) -> None:

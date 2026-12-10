@@ -27,6 +27,10 @@ HOLDERS = frozenset(
 moment of its own: inside a call into the resource tracker that breaks it (ReentrantCallError)."""
 MULTIPROCESSING = "multiprocessing"
 ON_THREADS = "multiprocessing.dummy"
+ELSEWHERE = frozenset(
+    {"concurrent.futures.ProcessPoolExecutor", "concurrent.futures.process.ProcessPoolExecutor"}
+)
+"""Holders built from multiprocessing's objects in other modules: its queues and locks."""
 
 
 def _from_multiprocessing(module: str) -> bool:
@@ -37,11 +41,16 @@ def _from_multiprocessing(module: str) -> bool:
 def _holds_a_semaphore(call: ast.Call, imported: Mapping[str, str]) -> bool:
     function = call.func
     if isinstance(function, ast.Name):
-        module, _, name = imported.get(function.id, "").rpartition(".")
-        return name in HOLDERS and _from_multiprocessing(module)
-    if not (isinstance(function, ast.Attribute) and function.attr in HOLDERS):
+        named = imported.get(function.id, "")
+        module, _, name = named.rpartition(".")
+        return named in ELSEWHERE or (name in HOLDERS and _from_multiprocessing(module))
+    if not isinstance(function, ast.Attribute):
         return False
     head, dot, rest = ast.unparse(function.value).partition(".")
+    if f"{imported.get(head, head)}{dot}{rest}.{function.attr}" in ELSEWHERE:
+        return True
+    if function.attr not in HOLDERS:
+        return False
     if head not in imported:
         return True  # a name of the module's own, taken for a multiprocessing context
     return _from_multiprocessing(imported[head] + dot + rest)
