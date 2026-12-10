@@ -1811,7 +1811,7 @@ why = [
 
 ["tests/test_repo_cleanup.py"]
 why = [
-    "A try around the yield with a finally, or catching everything, says what an error undoes.",
+    "A try around the yield whose finally, or whose handler of every error, does something says what an error undoes.",
     "Each yield of the function, with the nodes that lead from the function down to it.",
 ]
 

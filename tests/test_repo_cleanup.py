@@ -28,12 +28,20 @@ def _catches_everything(handler: ast.ExceptHandler) -> bool:
     return any(isinstance(name, ast.Name) and name.id == "BaseException" for name in caught)
 
 
+def _undoes(statements: list[ast.stmt]) -> bool:
+    return not all(_does_nothing(s) or isinstance(s, ast.Raise) for s in statements)
+
+
 def _guarded(parent: ast.AST, child: ast.AST) -> bool:
-    # A try around the yield with a finally, or catching everything, says what an error undoes.
+    # A try around the yield whose finally, or whose handler of every error, does something says
+    # what an error undoes.
     return (
         isinstance(parent, ast.Try | ast.TryStar)
         and any(statement is child for statement in parent.body)
-        and (bool(parent.finalbody) or any(map(_catches_everything, parent.handlers)))
+        and (
+            _undoes(parent.finalbody)
+            or any(_catches_everything(h) and _undoes(h.body) for h in parent.handlers)
+        )
     )
 
 
@@ -96,6 +104,8 @@ def _held(*body: str) -> str:
             ["2: held"],
         ),
         (_held("take()", "try:", "    yield", "finally:", "    give()"), []),
+        (_held("try:", "    yield", "finally:", "    pass", "give()"), ["2: held"]),
+        (_held("try:", "    yield", "except BaseException:", "    raise", "give()"), ["2: held"]),
         (_held("take()", "yield"), []),
         ("def plain():\n    yield 1\n    give()\n", []),
         (_held("with lock:", "    yield", "    give()"), ["2: held"]),
