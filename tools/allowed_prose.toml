@@ -1111,8 +1111,10 @@ outside = [
     "signal 0 only checks that the process exists",
 ]
 why = [
+    "What pytest-timeout gives a test that runs an inner pytest session.",
+    "The longest a test waits for a whole inner pytest session, which starts several Python processes: a busy machine slowed one from 5 s past WAIT_S (test_repo_waits.py keeps it there).",
     "Call function on a thread of its own, so a call that hangs fails the test, naming itself. An error of the type the test expects is raised again here; any other fails the test as an error on a thread.",
-    "How long a fake program that never answers runs: past every hang guard, and then it ends, so a test that failed to stop it leaves nothing for long.",
+    "How long a fake program that never answers runs: past the hang guard of every wait for one thing, and then it ends, so a test that failed to stop it leaves nothing for long.",
     "The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the whole xdist worker, and CI shows only \"worker crashed\" (test_repo_hygiene.py checks this).",
     "The one module of the tests that reads the real clock (test_repo_time.py checks this). Tests wait for events, never for time. A hang guard gives up on a wait that should have ended long before, so that a hang fails as an assertion that names what was awaited.",
     "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
@@ -1509,6 +1511,7 @@ why = [
 
 ["tests/test_repo_waits.py"]
 why = [
+    "The hang guards by name, as the tests give them.",
     "A join that times out returns silently; the test then goes on as if the work had ended.",
     "Its positionals are the inner run's arguments: without a timeout it waits for good.",
     "Runs only in spawned engine processes, where a long wait stands for work that never ends: the test process never waits for it.",

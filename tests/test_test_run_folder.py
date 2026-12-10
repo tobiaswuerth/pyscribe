@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from conftest import RUN_FOLDER_VARIABLE
-from hang_guards import WAIT_S
+from hang_guards import SESSION_TIMEOUT_S, SESSION_WAIT_S
 
 CONFTEST = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
 
@@ -31,6 +31,7 @@ def test_the_folders_of_a_run_live_in_one_folder_in_the_temporary_folder() -> No
     assert caches.parent == run
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_worker_that_ends_abruptly_leaves_no_folder_behind(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -46,12 +47,13 @@ def test_a_worker_that_ends_abruptly_leaves_no_folder_behind(
     )
     temp = _temp_of_its_own(monkeypatch, tmp_path)
 
-    result = pytester.runpytest_subprocess("-n", "1", timeout=WAIT_S)
+    result = pytester.runpytest_subprocess("-n", "1", timeout=SESSION_WAIT_S)
 
     result.stdout.fnmatch_lines(["*crashed while running*test_ends_its_worker*"])
     assert [entry.name for entry in temp.iterdir() if entry.name.startswith("pyscribe-")] == []
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_run_whose_folder_cannot_be_removed_fails_and_says_so(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -73,7 +75,7 @@ def test_a_run_whose_folder_cannot_be_removed_fails_and_says_so(
     )
     temp = _temp_of_its_own(monkeypatch, tmp_path)
 
-    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*could not remove its temporary folder*"])
@@ -82,6 +84,7 @@ def test_a_run_whose_folder_cannot_be_removed_fails_and_says_so(
     (run / "locked" / "kept").chmod(0o600)
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_file_a_worker_keeps_open_until_it_ends_does_not_fail_the_run(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -100,12 +103,13 @@ def test_a_file_a_worker_keeps_open_until_it_ends_does_not_fail_the_run(
     )
     temp = _temp_of_its_own(monkeypatch, tmp_path)
 
-    result = pytester.runpytest_subprocess("-n", "1", timeout=WAIT_S)
+    result = pytester.runpytest_subprocess("-n", "1", timeout=SESSION_WAIT_S)
 
     assert result.ret == pytest.ExitCode.OK
     assert [entry.name for entry in temp.iterdir() if entry.name.startswith("pyscribe-")] == []
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_pytest_removing_an_old_run_with_a_folder_named_like_a_store_does_not_fail_the_run(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -120,7 +124,7 @@ def test_pytest_removing_an_old_run_with_a_folder_named_like_a_store_does_not_fa
     # pytester gives its runs a temporary root of their own; pytest's usual one is wanted here.
     monkeypatch.delenv("PYTEST_DEBUG_TEMPROOT", raising=False)
     result = pytester.run(
-        sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "tests", timeout=WAIT_S
+        sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "tests", timeout=SESSION_WAIT_S
     )
 
     assert result.ret == pytest.ExitCode.OK
