@@ -118,7 +118,7 @@ class Win32Jobs:
         job = self._checked(kernel32.CreateJobObjectW(None, None), "make a job")
         try:
             self._admit(job, pid)
-        except OSError:
+        except BaseException:
             kernel32.CloseHandle(job)
             raise
         return job
@@ -264,7 +264,7 @@ class Tree:
         self._ended = False
         try:
             self._end_all = partial(jobs.end, jobs.start(self._process.pid))
-        except OSError:
+        except BaseException:
             self._process.kill()
             self._process.communicate(timeout=_REAP_S)  # closes its pipes too
             raise
