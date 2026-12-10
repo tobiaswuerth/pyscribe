@@ -74,7 +74,7 @@ shown = [
     "Run the property tests with fresh random examples, many of them: once before a release. The gate draws the same examples every time, so that a failure reproduces; this run looks further. A failure prints the blob that reproduces it.",
     "Run the tests at the lowest versions the dependency bounds allow.",
     "Run the tests, and the real models, at the newest versions the bounds allow (not uv.lock).",
-    "Run what must pass before a push, side by side; each check writes .nox/push-<name>.log.",
+    "Run the push checks one after the other; each writes .nox/push-<name>.log.",
     "Strict types, checked as on each OS, so OS-only APIs cannot slip through. Each OS has its own cache: one shared cache is thrown away whenever the OS changes.",
     "Word error rate and speed of the model presets; arguments go to hardware/bench.py.",
 ]
@@ -1469,6 +1469,7 @@ outside = [
 
 ["tests/test_repo_gate.py"]
 why = [
+    "Side by side, the two fresh clones load the machine as two test runs at once.",
     "A name that only the tests use is dead: the second vulture run reads no test.",
     "it downloads about 0.8 GB",
     "smoke, bench and the models tests load the libraries outside the engine process.",

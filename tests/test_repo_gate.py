@@ -3,11 +3,13 @@ import importlib
 import re
 import shlex
 import sys
+import threading
 import tomllib
 from pathlib import Path
 from typing import IO, cast
 
 import nox
+from nox.command import CommandFailed
 from repo_files import ROOT, read_pyproject, read_text
 
 from pyscribe.engine.process import TELEMETRY_OFF
@@ -114,6 +116,29 @@ def test_a_push_check_writes_its_log_where_nox_has_made_no_folder_yet(tmp_path: 
     assert noxfile._check_passes(cast("nox.Session", _SessionThatWrites()), "fresh", logs)
 
     assert (logs / "push-fresh.log").read_text(encoding="utf-8") == "ran\n"
+
+
+class _SessionThatNotes:
+    def __init__(self, failing: str) -> None:
+        self.failing = failing
+        self.ran: list[tuple[str, int]] = []
+
+    def run(self, *command: str, stdout: IO[str], **_options: object) -> None:
+        del stdout
+        self.ran.append((command[-1], threading.get_ident()))
+        if command[-1] == self.failing:
+            raise CommandFailed
+
+
+def test_the_push_checks_run_one_after_the_other_and_every_one_of_them(tmp_path: Path) -> None:
+    """Side by side, the two fresh clones load the machine as two test runs at once."""
+    noxfile = importlib.import_module("noxfile")
+    session = _SessionThatNotes(failing="first")
+
+    failing = noxfile._failing_checks(cast("nox.Session", session), ["first", "second"], tmp_path)
+
+    assert failing == ["first"]
+    assert session.ran == [("first", threading.get_ident()), ("second", threading.get_ident())]
 
 
 def test_the_real_models_run_weekly_with_their_downloads_cached() -> None:

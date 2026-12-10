@@ -21,7 +21,6 @@ import tomllib
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from pathlib import Path
 
 import nox
@@ -380,12 +379,14 @@ def _wsl_mutants_script(source: str) -> str:
 
 @nox.session
 def push(session: nox.Session) -> None:
-    """Run what must pass before a push, side by side; each check writes .nox/push-<name>.log."""
-    with ThreadPoolExecutor(len(PUSH_CHECKS)) as pool:
-        passed = list(pool.map(partial(_check_passes, session, logs=ROOT / ".nox"), PUSH_CHECKS))
-    if failing := [name for name, ok in zip(PUSH_CHECKS, passed, strict=True) if not ok]:
+    """Run the push checks one after the other; each writes .nox/push-<name>.log."""
+    if failing := _failing_checks(session, PUSH_CHECKS, ROOT / ".nox"):
         logs = ", ".join(f".nox/push-{name}.log" for name in failing)
         session.error(f"{', '.join(failing)} failed; see {logs}")
+
+
+def _failing_checks(session: nox.Session, names: Sequence[str], logs: Path) -> list[str]:
+    return [name for name in names if not _check_passes(session, name, logs)]
 
 
 def _check_passes(session: nox.Session, name: str, logs: Path) -> bool:
