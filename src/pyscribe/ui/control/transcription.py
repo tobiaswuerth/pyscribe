@@ -43,13 +43,15 @@ class AppleGpu:
         return self._settings.current.transcription.apple_gpu
 
     def failed(self, reason: str) -> None:
+        # An error can name a path with bytes no codec reads, which no settings file can hold.
+        storable = reason.encode("utf-8", "replace").decode("utf-8")
         # The transcript the processor made is what counts: a setting that cannot be saved leaves
         # the GPU on, to be tried again next time.
         try:
             self._settings.edit(
                 lambda s: {
                     "transcription": s.transcription.model_copy(
-                        update={"apple_gpu": False, "apple_gpu_off_because": reason}
+                        update={"apple_gpu": False, "apple_gpu_off_because": storable}
                     )
                 }
             )

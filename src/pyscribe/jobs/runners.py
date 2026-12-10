@@ -1,3 +1,4 @@
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -8,6 +9,8 @@ from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import RUNTIME_TARGET, Done, EngineEvent, EngineRequest, Failed, Progress
 from pyscribe.engine.process import EngineJob
+
+logger = logging.getLogger(__name__)
 
 
 class CancelSignal:
@@ -120,7 +123,11 @@ class GpuFirstJob:
             self._job = self._start(apple_gpu=False)
             return Progress(ON_THE_PROCESSOR, 0.0)
         if isinstance(event, Done) and self._gpu_error is not None:
-            self._switch.failed(self._gpu_error)
+            try:
+                self._switch.failed(self._gpu_error)
+            except Exception:
+                # The transcript the processor made is what the user waits for, not the switch.
+                logger.warning("Could not turn the Apple GPU off", exc_info=True)
         return event
 
     def acknowledge(self) -> None:

@@ -597,6 +597,7 @@ outside = [
 
 ["src/pyscribe/jobs/runners.py"]
 why = [
+    "The transcript the processor made is what the user waits for, not the switch.",
     "Turn the GPU off, saying why; never raises.",
     "Run a job on a Mac's GPU first, and again on its processor where the GPU fails. The models' Metal backends are new: one can fail, or end the engine process. Only if the processor then succeeds was the GPU the cause, and it is turned off.",
     "Return False if this runner does not own the job.",
@@ -851,6 +852,7 @@ outside = [
 
 ["src/pyscribe/ui/control/transcription.py"]
 why = [
+    "An error can name a path with bytes no codec reads, which no settings file can hold.",
     "The transcript the processor made is what counts: a setting that cannot be saved leaves the GPU on, to be tried again next time.",
     "A remote worker transcribes on the device chosen here too.",
 ]
@@ -1859,10 +1861,27 @@ why = [
 
 ["tests/test_controller_apple_gpu.py"]
 why = [
+    "a path with a byte no codec reads",
     "queued: its runner is chosen",
 ]
 
 ["tests/test_ui_apple_gpu.py"]
 why = [
     "a settings file edited by hand: on, with a reason",
+]
+
+["tests/test_jobs_apple_gpu.py"]
+why = [
+    "as the settings' JSON encoder does",
+]
+
+["tests/test_test_ui_page.py"]
+why = [
+    "NiceGUI gives a page 3 s by default, on the real clock: a busy machine took longer.",
+]
+
+["tests/test_repo_session_waits.py"]
+why = [
+    "A whole inner pytest session may take longer than one event: nothing else may wait as long.",
+    "A session starts several Python processes, which a busy machine slows several-fold.",
 ]

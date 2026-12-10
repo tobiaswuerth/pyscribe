@@ -1,6 +1,9 @@
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import override
 
+import pytest
 from fake_core import ScriptedJob, started_manager, stored_run
 from hang_guards import wait_until
 from jobs_harness import state_of, wait_idle
@@ -143,3 +146,24 @@ def test_aborting_a_transcription_on_the_apple_gpu_cancels_it(tmp_path: Path) ->
 
     assert state_of(manager, run_id) is JobState.CANCELLED
     assert switch.failures == []
+
+
+class _BrokenSwitch(_Switch):
+    @override
+    def failed(self, reason: str) -> None:
+        del reason
+        msg = "cannot save"
+        raise ValueError(msg)  # as the settings' JSON encoder does
+
+
+def test_a_switch_that_cannot_turn_off_costs_no_transcript(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    job = _gpu_first([Failed("RuntimeError: Metal ran out of memory")], [DONE], _BrokenSwitch())
+
+    with caplog.at_level(logging.WARNING):
+        events = _events(job)
+
+    assert events == [Progress(ON_THE_PROCESSOR, 0.0), DONE]
+    assert "Could not turn the Apple GPU off" in caplog.text
+    assert "cannot save" in caplog.text

@@ -107,3 +107,20 @@ def test_settings_of_an_earlier_version_use_the_apple_gpu(tmp_path: Path) -> Non
     transcription = SettingsStore(path).load().transcription
 
     assert (transcription.apple_gpu, transcription.apple_gpu_off_because) == (True, "")
+
+
+def test_a_reason_no_file_can_hold_is_kept_with_its_bad_characters_replaced(
+    base: AppController, tmp_path: Path
+) -> None:
+    runners = _Runners()
+    controller = _controller(base, runners, apple_silicon=True)
+    switch = _transcribed_switch(controller, runners)
+    assert switch is not None
+
+    switch.failed("cannot open /models/model-\udce9.bin")  # a path with a byte no codec reads
+
+    saved = SettingsStore(tmp_path / "settings.json").load().transcription
+    assert (saved.apple_gpu, saved.apple_gpu_off_because) == (
+        False,
+        "cannot open /models/model-?.bin",
+    )
