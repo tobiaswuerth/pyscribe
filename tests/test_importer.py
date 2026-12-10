@@ -12,7 +12,9 @@ from fake_services import SwitchStore
 
 from pyscribe.audio.importer import import_audio, recover_interrupted
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.audio_io import AudioDecodeError
+from pyscribe.jobs.protocol import Manifest
 from pyscribe.storage.runs import RunStore
 
 NOW = datetime(2026, 11, 26, 8, tzinfo=UTC)
@@ -254,3 +256,19 @@ def test_recovery_leaves_finished_and_unreadable_runs_alone(tmp_path: Path) -> N
     assert recover_interrupted(store) == []
 
     assert store.load_info(imported.id) == imported
+
+
+@pytest.mark.parametrize(("name", "file"), [("talk.WAV ", "01-audio.wav"), ("talk", "01-audio")])
+def test_an_extension_some_system_cannot_store_is_cleaned_out_of_the_track_name(
+    tmp_path: Path, name: str, file: str
+) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = tmp_path / name
+    sf.write(source, np.zeros(RATE, dtype=np.float32), RATE, format="WAV")
+
+    info = import_audio(store, source, NOW)
+
+    (track,) = info.tracks
+    assert track.file == file
+    assert (store.folders.run_dir(info.id) / track.file).is_file()
+    assert Manifest(options=TranscriptionOptions(), tracks=(track.file,)).tracks == (track.file,)
