@@ -149,13 +149,18 @@ class Recorder:
             self._starting = True
         try:
             session = self._open_session(devices)
+            loop = None
+            try:
+                if self._pump_timing is not None:
+                    loop = _PumpLoop(self.pump, self._streams.fail, self._pump_timing)
+                    loop.start()  # it pumps nothing until the recording is set below
+            except BaseException:
+                self._files.abort(session)
+                raise
             with self._lock:
                 # The recording and its loop come and go together, so a Stop takes the loop of
                 # the recording it ends, whatever starts in the meantime.
-                self._session = session
-                if self._pump_timing is not None:
-                    self._loop = _PumpLoop(self.pump, self._streams.fail, self._pump_timing)
-                    self._loop.start()
+                self._session, self._loop = session, loop
         finally:
             with self._lock:
                 self._starting = False

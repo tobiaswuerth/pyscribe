@@ -1,4 +1,5 @@
 import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import override
@@ -9,7 +10,7 @@ from fakes import FakeBackend, FakeClock, FakeStream, make_device
 from recorder_harness import NOW, RATE
 
 from pyscribe.audio.backend import BlockCallback
-from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.recorder import PumpTiming, Recorder
 from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 
@@ -94,3 +95,30 @@ def test_a_stream_that_fails_to_close_after_a_failed_start_still_lets_the_run_go
     assert list(store.folders.root.iterdir()) == []
     assert all(stream.closed for stream in backend.opened)
     assert caplog.text.count("the device does not let go") == 2
+
+
+def test_a_recording_whose_pump_cannot_start_is_undone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FakeBackend(devices=_devices())
+    store = SwitchStore(tmp_path / "runs")
+    files = RunFiles(store, wall_clock=lambda: NOW, clock=FakeClock())
+    recorder = Recorder(backend, files, pump=PumpTiming())
+    real_start = threading.Thread.start
+
+    def refuse_the_pump(thread: threading.Thread) -> None:
+        if thread.name == "recorder":
+            msg = "can't start new thread"
+            raise RuntimeError(msg)
+        real_start(thread)
+
+    with monkeypatch.context() as threads:
+        threads.setattr(threading.Thread, "start", refuse_the_pump)
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            recorder.start(backend.devices)
+
+    assert recorder.status().state is RecorderState.IDLE
+    assert not store.folders.root.exists() or list(store.folders.root.iterdir()) == []
+    assert not any(stream.active for stream in backend.opened)
+    recorder.start(backend.devices)
+    recorder.stop()
