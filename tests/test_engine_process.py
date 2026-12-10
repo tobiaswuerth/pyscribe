@@ -7,7 +7,7 @@ from typing import ClassVar, override
 
 import pytest
 from engine_targets import app_running_a_hanging_job, explain, linger
-from hang_guards import WAIT_S, process_ends, wait_until
+from hang_guards import WAIT_S, process_ends, received, wait_until
 from jobs_harness import events_until_finished
 
 from pyscribe.domain.transcription import TranscriptionOptions
@@ -63,11 +63,11 @@ def test_cancel_kills_a_hanging_job() -> None:
 
 def test_engine_ends_itself_when_the_app_is_killed() -> None:
     context = mp.get_context("spawn")
-    engine_pids: mp.Queue[int] = context.Queue()
+    answers, engine_pids = context.Pipe(duplex=False)
     app = context.Process(target=app_running_a_hanging_job, args=(engine_pids,))
     app.start()
     try:
-        engine_pid = engine_pids.get(timeout=WAIT_S)
+        engine_pid: int = received(answers)
     finally:
         app.kill()  # like Task Manager or a crash: the app gets no chance to clean up
         app.join(WAIT_S)

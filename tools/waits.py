@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from tools.files import read_sources
+from tools.imports import imported_names
 
 BESIDE_THE_TESTS = ("src", "tools", "scripts", "hardware", "noxfile.py")
 WITHOUT_ARGUMENTS = frozenset({"join", "wait", "result", "get", "acquire"})
@@ -55,19 +56,9 @@ def _unbounded_method(call: ast.Call, method: ast.Attribute, imported: Mapping[s
     )
 
 
-def _imported(tree: ast.AST) -> dict[str, str]:
-    names: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names |= {alias.asname or alias.name: alias.name for alias in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names |= {a.asname or a.name: f"{node.module}.{a.name}" for a in node.names}
-    return names
-
-
 def _unbounded_calls(source: str) -> list[ast.Call]:
     tree = ast.parse(source)
-    imported = _imported(tree)
+    imported = imported_names(tree)
     calls = (n for n in ast.walk(tree) if isinstance(n, ast.Call) and _unbounded(n, imported))
     return sorted(calls, key=lambda n: n.lineno)
 

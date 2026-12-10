@@ -1784,3 +1784,8 @@ outside = [
 outside = [
     "python-soundfile ships no types.",
 ]
+
+["tools/semaphores.py"]
+why = [
+    "What multiprocessing builds on named semaphores, which Python's garbage collector releases at a moment of its own: inside a call into the resource tracker that breaks it (ReentrantCallError).",
+]

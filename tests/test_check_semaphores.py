@@ -1,0 +1,60 @@
+from pathlib import Path
+
+import pytest
+from sample_repo import write_repo
+
+from tools.checks import CHECKS
+from tools.semaphores import semaphore_holders, semaphores
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import multiprocessing as mp\nmp.Queue()\n",
+        "import multiprocessing\nmultiprocessing.get_context('spawn').SimpleQueue()\n",
+        "context.Queue()\n",
+        "SPAWN.Event()\n",
+        "from multiprocessing import Lock\nLock()\n",
+        "from multiprocessing import JoinableQueue as Jobs\nJobs()\n",
+    ],
+)
+def test_a_multiprocessing_object_that_holds_a_semaphore_is_found(source: str) -> None:
+    [problem] = semaphore_holders({"tests/a.py": source})
+
+    assert problem.startswith("tests/a.py:")
+    assert "context.Pipe(duplex=False)" in problem
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import threading\nthreading.Event()\n",
+        "from threading import Lock\nLock()\n",
+        "import queue\nqueue.SimpleQueue()\n",
+        "import asyncio\nasyncio.Queue()\n",
+        "import asyncio.queues\nasyncio.queues.Queue()\n",
+        "context.Pipe(duplex=False)\n",
+        "class Queue:\n    pass\nQueue()\n",
+    ],
+)
+def test_a_thread_s_queue_or_lock_is_not_found(source: str) -> None:
+    assert semaphore_holders({"src/a.py": source}) == []
+
+
+def test_the_tests_and_the_code_beside_them_are_read(tmp_path: Path) -> None:
+    root = write_repo(
+        tmp_path,
+        {
+            "tests/test_a.py": "context.Queue()\n",
+            "src/pyscribe/b.py": "context.Lock()\n",
+            "docs/c.py": "context.Queue()\n",
+        },
+    )
+
+    found = semaphores(root)
+
+    assert [problem.split(" ")[0] for problem in found] == [
+        "src/pyscribe/b.py:1",
+        "tests/test_a.py:1",
+    ]
+    assert CHECKS["semaphores"] is semaphores
