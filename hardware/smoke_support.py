@@ -127,11 +127,7 @@ class Smoke:
     ) -> set[str]:
         run_id = run_id or self.run_id
         self.jobs.enqueue(run_id, options, runner)
-        if not self.jobs.watch.wait_finished(run_id, JOB_DEADLINE_S):
-            fail(f"transcription did not finish in {JOB_DEADLINE_S:.0f} s")
-        status = self.jobs.watch.status(run_id)
-        if status is None or status.state is not JobState.DONE:
-            fail(f"transcription ended as {status}")
+        wait_done(self, run_id)
         transcript = self.store.load_transcript(run_id)
         if transcript is None or not transcript.utterances:
             fail("no transcript written")
