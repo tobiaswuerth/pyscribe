@@ -116,6 +116,15 @@ class Win32Jobs:
     def start(self, pid: int) -> int:
         kernel32 = self._kernel32
         job = self._checked(kernel32.CreateJobObjectW(None, None), "make a job")
+        try:
+            self._admit(job, pid)
+        except OSError:
+            kernel32.CloseHandle(job)
+            raise
+        return job
+
+    def _admit(self, job: int, pid: int) -> None:
+        kernel32 = self._kernel32
         limits = _ExtendedLimits(basic=_Limits(flags=_KILL_ON_JOB_CLOSE))
         info = (_EXTENDED_LIMIT_INFORMATION, ctypes.pointer(limits), ctypes.sizeof(limits))
         self._checked(kernel32.SetInformationJobObject(job, *info), "set up a job")
@@ -125,7 +134,6 @@ class Win32Jobs:
             self._checked(self._ntdll.NtResumeProcess(process) == 0, "start")
         finally:
             kernel32.CloseHandle(process)
-        return job
 
     def end(self, job: int) -> None:
         """Until each process is gone it holds its folder.

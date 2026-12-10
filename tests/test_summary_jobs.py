@@ -124,13 +124,33 @@ def test_a_job_windows_refuses_says_why(failing: dict[str, list[object]], doing:
         Win32Jobs(kernel32, FakeLibrary({"NtResumeProcess": [0]})).start(4242)
 
 
-def test_a_process_that_does_not_resume_is_refused_and_its_handle_closed() -> None:
+def test_a_process_that_does_not_resume_is_refused_and_its_handles_closed() -> None:
     kernel32 = _kernel32()
 
     with pytest.raises(OSError, match="could not start"):
         Win32Jobs(kernel32, FakeLibrary({"NtResumeProcess": [0xC0000005]})).start(4242)
 
-    assert kernel32.named("CloseHandle") == [(PROCESS,)]
+    assert kernel32.named("CloseHandle") == [(PROCESS,), (JOB,)]
+
+
+@pytest.mark.parametrize(
+    ("failing", "closed"),
+    [
+        ({"CreateJobObjectW": [None]}, []),
+        ({"SetInformationJobObject": [0]}, [(JOB,)]),
+        ({"OpenProcess": [None]}, [(JOB,)]),
+        ({"AssignProcessToJobObject": [0]}, [(PROCESS,), (JOB,)]),
+    ],
+)
+def test_a_job_that_could_not_be_set_up_is_closed(
+    failing: dict[str, list[object]], closed: list[tuple[object, ...]]
+) -> None:
+    kernel32 = _kernel32(**failing)
+
+    with pytest.raises(OSError, match="Windows could not"):
+        Win32Jobs(kernel32, FakeLibrary({"NtResumeProcess": [0]})).start(4242)
+
+    assert kernel32.named("CloseHandle") == closed
 
 
 def test_ending_a_job_waits_until_each_of_its_processes_is_gone() -> None:
