@@ -6,7 +6,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path, PurePath
 
-from tools.files import PACKAGE, Toml, python_files, read_sources, toml_list, toml_table
+from tools.files import PACKAGE, Toml, read_sources, toml_list, toml_table
 
 IMPORT_NAMES = {
     "webview": "pywebview",
@@ -147,10 +147,4 @@ def domain_imports(sources: Mapping[str, str]) -> list[str]:
 
 
 def domain(root: Path) -> list[str]:
-    folder = root / "src" / PACKAGE / "domain"
-    sources = {
-        p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
-        for p in python_files(folder)
-        if p.suffix == ".py"
-    }
-    return domain_imports(sources)
+    return domain_imports(read_sources(root, [f"src/{PACKAGE}/domain"]))
