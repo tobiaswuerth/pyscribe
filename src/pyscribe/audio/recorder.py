@@ -150,13 +150,15 @@ class Recorder:
         try:
             session = self._open_session(devices)
             with self._lock:
+                # The recording and its loop come and go together, so a Stop takes the loop of
+                # the recording it ends, whatever starts in the meantime.
                 self._session = session
+                if self._pump_timing is not None:
+                    self._loop = _PumpLoop(self.pump, self._streams.fail, self._pump_timing)
+                    self._loop.start()
         finally:
             with self._lock:
                 self._starting = False
-        if self._pump_timing is not None:
-            self._loop = _PumpLoop(self.pump, self._streams.fail, self._pump_timing)
-            self._loop.start()
         return session.run_id
 
     def _open_session(self, devices: Sequence[AudioDevice]) -> Session:
@@ -242,8 +244,9 @@ class Recorder:
                 )
                 raise OSError(msg) from error
             self._session = None
-        if self._loop is not None:
-            self._loop.stop()
+            loop, self._loop = self._loop, None
+        if loop is not None:
+            loop.stop()
         return info
 
     def pump(self) -> None:
