@@ -1743,11 +1743,12 @@ why = [
 
 ["tools/waits.py"]
 why = [
+    "Calls that wait, so that a timeout of None tells them to wait for ever; a notice's does not.",
     "The tests have checks of their own (tests/test_repo_waits.py). Their waits end before the test's time limit, and each join that may time out is checked.",
 ]
 outside = [
     "A join or get with an argument is the string or mapping method of that name.",
-    "Where Condition.wait_for takes its timeout: after the predicate.",
+    "Where the method takes its timeout among its positional arguments.",
 ]
 
 ["typings/catap/__init__.pyi"]

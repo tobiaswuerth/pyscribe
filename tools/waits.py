@@ -11,12 +11,17 @@ from tools.files import read_sources
 from tools.imports import imported_names
 
 BESIDE_THE_TESTS = ("src", "tools", "scripts", "hardware", "noxfile.py")
-WITHOUT_ARGUMENTS = frozenset({"join", "wait", "result", "get", "acquire"})
+WITHOUT_ARGUMENTS = frozenset({"join", "wait", "result", "get", "acquire", "exception", "select"})
 """A join or get with an argument is the string or mapping method of that name."""
-SUBPROCESS_WAITS = frozenset({"run", "call", "check_call", "check_output"})
+SUBPROCESS_WAITS = frozenset(
+    {"run", "call", "check_call", "check_output", "getoutput", "getstatusoutput"}
+)
 _SUBPROCESS_FUNCTIONS = frozenset(f"subprocess.{name}" for name in SUBPROCESS_WAITS)
-WAIT_FOR_TIMEOUT_AT = 1
-"""Where Condition.wait_for takes its timeout: after the predicate."""
+TIMEOUT_AT = {"wait_for": 1, "communicate": 1}
+"""Where the method takes its timeout among its positional arguments."""
+SELECT_TIMEOUT_AT = 3
+WAITS = WITHOUT_ARGUMENTS | TIMEOUT_AT.keys() | SUBPROCESS_WAITS | {"put", "as_completed"}
+"""Calls that wait, so that a timeout of None tells them to wait for ever; a notice's does not."""
 
 
 def _blocking(node: ast.expr) -> bool:
@@ -25,35 +30,44 @@ def _blocking(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and (node.value is True or node.value is None)
 
 
-def _timeout_given(call: ast.Call) -> bool:
-    return any(k.arg == "timeout" and not _blocking(k.value) for k in call.keywords)
+def _keyword_blocks(keyword: ast.keyword) -> bool:
+    value = keyword.value
+    if keyword.arg in {"block", "blocking"}:
+        return isinstance(value, ast.Constant) and bool(value.value)
+    return False
 
 
 def _told_to_block(call: ast.Call) -> bool:
     return all(_blocking(argument) for argument in call.args) and all(
-        k.arg in {"block", "blocking", "timeout"} and _blocking(k.value) for k in call.keywords
+        _keyword_blocks(k) for k in call.keywords
     )
+
+
+def _positional_timeout_blocks(call: ast.Call, at: int) -> bool:
+    timeout = call.args[at:]
+    return not timeout or _blocking(timeout[0])
 
 
 def _unbounded(call: ast.Call, imported: Mapping[str, str]) -> bool:
     function = call.func
-    if _timeout_given(call):
-        return False
+    timeout = next((k.value for k in call.keywords if k.arg == "timeout"), None)
+    if timeout is not None:
+        name = function.attr if isinstance(function, ast.Attribute) else ast.unparse(function)
+        return name in WAITS and _blocking(timeout)
     if isinstance(function, ast.Name):
         return imported.get(function.id) in _SUBPROCESS_FUNCTIONS
     return isinstance(function, ast.Attribute) and _unbounded_method(call, function, imported)
 
 
 def _unbounded_method(call: ast.Call, method: ast.Attribute, imported: Mapping[str, str]) -> bool:
+    owner = imported.get(ast.unparse(method.value))
+    if owner == "select" and method.attr == "select":
+        return _positional_timeout_blocks(call, SELECT_TIMEOUT_AT)
+    if method.attr in TIMEOUT_AT:
+        return _positional_timeout_blocks(call, TIMEOUT_AT[method.attr])
     if method.attr in WITHOUT_ARGUMENTS:
         return _told_to_block(call)
-    if method.attr == "wait_for":
-        timeout = call.args[WAIT_FOR_TIMEOUT_AT:]
-        return not timeout or _blocking(timeout[0])
-    owner = imported.get(ast.unparse(method.value))
-    return method.attr == "communicate" or (
-        method.attr in SUBPROCESS_WAITS and owner == "subprocess"
-    )
+    return method.attr in SUBPROCESS_WAITS and owner == "subprocess"
 
 
 def _unbounded_calls(source: str) -> list[ast.Call]:
