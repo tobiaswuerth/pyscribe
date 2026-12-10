@@ -89,6 +89,7 @@ shown = [
 
 ["src/pyscribe/app.py"]
 why = [
+    "ValueError: a name with a NUL, which no system takes",
     "Raises AlreadyRunningError if another PyScribe records into their save folder.",
     "main ran before in this process",
     "one line per poll of a worker",

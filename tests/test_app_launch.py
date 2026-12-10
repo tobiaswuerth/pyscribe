@@ -73,6 +73,29 @@ def test_a_save_folder_that_cannot_be_made_exits_with_an_explanation(
     assert "Reconnect its drive" in error
 
 
+def test_a_save_folder_no_system_can_name_exits_with_an_explanation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    SettingsStore(tmp_path / "settings.json").save(Settings(save_dir=tmp_path / "a\x00b"))
+
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", str(tmp_path / "settings.json")])
+
+    assert exited.value.code == 1
+    assert "PyScribe cannot use its save folder" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("settings", [".", "", str(Path.cwd().anchor)])
+def test_settings_that_name_no_file_are_an_argument_error(
+    settings: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", settings])
+
+    assert exited.value.code == 2
+    assert "--settings: must name a file, such as settings.json" in capsys.readouterr().err
+
+
 @pytest.fixture
 def launch(tmp_path: Path) -> Iterator[Launch]:
     with launched(tmp_path) as started:

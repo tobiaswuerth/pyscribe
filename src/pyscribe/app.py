@@ -86,6 +86,14 @@ def port_number(text: str) -> int:
     return port
 
 
+def settings_file(text: str) -> Path:
+    path = Path(text)
+    if not path.name:
+        msg = "must name a file, such as settings.json"
+        raise argparse.ArgumentTypeError(msg)
+    return path
+
+
 def port_is_free(port: int) -> bool:
     try:
         socket.create_server((HOST, port)).close()
@@ -139,7 +147,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     settings = settings_store.load()
     try:
         folder_lock = FolderLock(settings.save_dir)
-    except OSError as error:
+    except (OSError, ValueError) as error:  # ValueError: a name with a NUL, which no system takes
         msg = (
             f"PyScribe cannot use its save folder {settings.save_dir} ({error}). Reconnect its "
             f'drive, or set "save_dir" in {settings_path} to another folder.'
@@ -181,7 +189,7 @@ def main(argv: list[str] | None = None, *, outside: Outside = Outside()) -> None
     parser.add_argument("--version", action="version", version=f"pyscribe {__version__}")
     parser.add_argument(
         "--settings",
-        type=Path,
+        type=settings_file,
         default=default_settings_path(),
         help="Settings file to use (default: %(default)s)",
     )
