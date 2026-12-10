@@ -140,17 +140,17 @@ async def page_env(
         clock=clock.now,
         search=search,
     )
-    controller = AppController(services, settings_store.load())
-    controller.devices.refresh()
-    jobs.start()
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
     PAGES.clear()
-
-    async def build() -> None:
-        PAGES.append(Page(controller, dialogs, clipboard))
-        await PAGES[-1].render()
-
     try:
+        controller = AppController(services, settings_store.load())
+        controller.devices.refresh()
+        jobs.start()
+
+        async def build() -> None:
+            PAGES.append(Page(controller, dialogs, clipboard))
+            await PAGES[-1].render()
+
         async with user_simulation(build) as user:
             await user.open("/")
             yield Env(
