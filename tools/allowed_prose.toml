@@ -1804,5 +1804,6 @@ why = [
 
 ["tests/test_repo_cleanup.py"]
 why = [
-    "Yield the statement lists a yield may stand in; a try says itself what it cleans up.",
+    "A try around the yield with a finally, or catching everything, says what an error undoes.",
+    "Each yield of the function, with the nodes that lead from the function down to it.",
 ]
