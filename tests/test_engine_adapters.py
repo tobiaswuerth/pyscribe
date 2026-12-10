@@ -13,17 +13,17 @@ from fake_engine_libs import (
     FakeSegment,
     FakeWhisperModel,
     FakeWhisperPipeline,
+    fake_whisper_libs,
 )
 from huggingface_hub.errors import HfHubHTTPError
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
 from pyannote.core import Annotation, Segment
 
 from pyscribe.domain.transcript import SpeakerTurn, Word
-from pyscribe.domain.transcription import DIARIZATION_REPO, ComputeDevice, ModelPreset, preset
+from pyscribe.domain.transcription import DIARIZATION_REPO, ModelPreset, preset
 from pyscribe.engine import diarize, parakeet, whisper
 from pyscribe.engine.audio_io import SAMPLE_RATE
-from pyscribe.engine.models import Converter
-from pyscribe.engine.whisper import ModelFactory, WhisperLibs, pipeline_loader
+from pyscribe.engine.hardware import Processor
 
 SECOND = np.zeros(SAMPLE_RATE, dtype=np.float32)
 
@@ -34,7 +34,7 @@ def test_parakeet_loads_int8_on_the_cpu_with_silero_vad() -> None:
 
     parakeet.ParakeetRecognizer(
         preset("parakeet-cpu"),
-        ComputeDevice.CUDA,
+        Processor.CUDA,
         lambda s, f: stages.append((s, f)),
         load=parakeet.asr_loader(fake.load_model, fake.load_vad),
     )
@@ -51,7 +51,7 @@ def _parakeet(asr: FakeAsr) -> parakeet.ParakeetRecognizer:
     fake = FakeOnnxAsr(asr)
     load = parakeet.asr_loader(fake.load_model, fake.load_vad)
     return parakeet.ParakeetRecognizer(
-        preset("parakeet-cpu"), ComputeDevice.CPU, lambda _s, _f: None, load=load
+        preset("parakeet-cpu"), Processor.CPU, lambda _s, _f: None, load=load
     )
 
 
@@ -104,35 +104,12 @@ def test_parakeet_does_not_run_on_empty_audio() -> None:
     assert asr.calls == []
 
 
-def _fake_whisper(
-    converted: list[tuple[ModelPreset, object]],
-    created: list[FakeWhisperPipeline],
-    *,
-    load_cublas: Callable[[], None] = lambda: None,
-    model: ModelFactory[FakeWhisperModel] = FakeWhisperModel,
-) -> WhisperLibs:
-    def pipeline(wrapped: object) -> FakeWhisperPipeline:
-        assert isinstance(wrapped, FakeWhisperModel)
-        created.append(FakeWhisperPipeline(wrapped))
-        return created[-1]
-
-    def ensure_converted(wanted: ModelPreset, convert: Converter) -> str:
-        converted.append((wanted, convert))
-        return f"/models/{wanted.id}"
-
-    return WhisperLibs(
-        load=pipeline_loader(model, pipeline),
-        ensure_converted=ensure_converted,
-        load_cublas=load_cublas,
-    )
-
-
 @pytest.mark.parametrize(
     ("device", "compute_type", "batch"),
-    [(ComputeDevice.CUDA, "float16", 16), (ComputeDevice.CPU, "int8", 4)],
+    [(Processor.CUDA, "float16", 16), (Processor.CPU, "int8", 4)],
 )
 def test_whisper_loads_the_model_for_the_device_and_returns_timed_words(
-    device: ComputeDevice, compute_type: str, batch: int
+    device: Processor, compute_type: str, batch: int
 ) -> None:
     converted: list[tuple[ModelPreset, object]] = []
     created: list[FakeWhisperPipeline] = []
@@ -143,7 +120,7 @@ def test_whisper_loads_the_model_for_the_device_and_returns_timed_words(
         german,
         device,
         lambda s, f: stages.append((s, f)),
-        libs=_fake_whisper(converted, created),
+        libs=fake_whisper_libs(converted, created),
     )
     (pipeline,) = created
     pipeline.segments = [
@@ -173,9 +150,9 @@ def test_whisper_stays_quiet_when_the_model_needs_no_conversion() -> None:
 
     whisper.WhisperRecognizer(
         preset("multilingual-large-v3"),
-        ComputeDevice.CPU,
+        Processor.CPU,
         lambda s, f: stages.append((s, f)),
-        libs=_fake_whisper([], []),
+        libs=fake_whisper_libs([], []),
     )
 
     assert stages == []
@@ -185,9 +162,9 @@ def test_whisper_does_not_run_on_empty_audio() -> None:
     created: list[FakeWhisperPipeline] = []
     recognizer = whisper.WhisperRecognizer(
         preset("german-turbo"),
-        ComputeDevice.CPU,
+        Processor.CPU,
         lambda _s, _f: None,
-        libs=_fake_whisper([], created),
+        libs=fake_whisper_libs([], created),
     )
 
     assert recognizer.transcribe(np.zeros(0, dtype=np.float32), "de", lambda _f: None) == []
@@ -201,8 +178,8 @@ def test_whisper_loads_cublas_12_before_the_model_on_the_gpu_only() -> None:
         events.append(f"model on {device}")
         return FakeWhisperModel(path, device, compute_type)
 
-    libs = _fake_whisper([], [], load_cublas=lambda: events.append("cuBLAS 12"), model=model)
-    for device in (ComputeDevice.CUDA, ComputeDevice.CPU):
+    libs = fake_whisper_libs([], [], load_cublas=lambda: events.append("cuBLAS 12"), model=model)
+    for device in (Processor.CUDA, Processor.CPU):
         whisper.WhisperRecognizer(preset("german-turbo"), device, lambda _s, _f: None, libs=libs)
 
     assert events == ["cuBLAS 12", "model on cuda", "model on cpu"]
@@ -310,7 +287,7 @@ def test_diarizer_returns_the_exclusive_turns_of_the_model() -> None:
     repos, load = _loading(pipeline)
     audio = np.full(SAMPLE_RATE, 0.5, dtype=np.float32)
 
-    turns = diarize.PyannoteDiarizer(ComputeDevice.CPU, load_pipeline=load).diarize(audio)
+    turns = diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load).diarize(audio)
 
     assert repos == [DIARIZATION_REPO]
     assert pipeline.devices == [torch.device("cpu")]
@@ -328,7 +305,7 @@ def test_diarizer_returns_the_exclusive_turns_of_the_model() -> None:
 
 def test_diarizer_rejects_unexpected_model_output() -> None:
     _, load = _loading(FakePipeline(_Stranger()))
-    diarizer = diarize.PyannoteDiarizer(ComputeDevice.CPU, load_pipeline=load)
+    diarizer = diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load)
 
     with pytest.raises(TypeError, match=r"returned _Stranger, expected DiarizeOutput"):
         diarizer.diarize(SECOND)
@@ -361,7 +338,7 @@ def test_diarizer_explains_how_to_get_access_when_loading_fails(
     _, load = _loading(error)
 
     with pytest.raises(diarize.DiarizationUnavailableError) as raised:
-        diarize.PyannoteDiarizer(ComputeDevice.CPU, load_pipeline=load)
+        diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load)
 
     message = str(raised.value)
     assert message.startswith("Accept the model's terms")
@@ -379,4 +356,4 @@ def test_diarizer_explains_how_to_get_access_when_the_model_is_withheld() -> Non
     _, load = _loading(None)
 
     with pytest.raises(diarize.DiarizationUnavailableError, match="Accept the model's terms"):
-        diarize.PyannoteDiarizer(ComputeDevice.CPU, load_pipeline=load)
+        diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load)

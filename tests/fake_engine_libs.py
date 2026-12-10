@@ -1,10 +1,14 @@
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Self
 
 import av
 import numpy as np
+
+from pyscribe.domain.transcription import ModelPreset
+from pyscribe.engine.models import Converter
+from pyscribe.engine.whisper import ModelFactory, WhisperLibs, pipeline_loader
 
 FRAME_SAMPLES = 1024
 
@@ -119,3 +123,26 @@ def audio_frame() -> av.AudioFrame:
     )
     frame.sample_rate = 16_000
     return frame
+
+
+def fake_whisper_libs(
+    converted: list[tuple[ModelPreset, object]],
+    created: list[FakeWhisperPipeline],
+    *,
+    load_cublas: Callable[[], None] = lambda: None,
+    model: ModelFactory[FakeWhisperModel] = FakeWhisperModel,
+) -> WhisperLibs:
+    def pipeline(wrapped: object) -> FakeWhisperPipeline:
+        assert isinstance(wrapped, FakeWhisperModel)
+        created.append(FakeWhisperPipeline(wrapped))
+        return created[-1]
+
+    def ensure_converted(wanted: ModelPreset, convert: Converter) -> str:
+        converted.append((wanted, convert))
+        return f"/models/{wanted.id}"
+
+    return WhisperLibs(
+        load=pipeline_loader(model, pipeline),
+        ensure_converted=ensure_converted,
+        load_cublas=load_cublas,
+    )

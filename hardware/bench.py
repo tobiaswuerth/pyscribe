@@ -15,8 +15,9 @@ from collections.abc import Callable, Sequence
 import jiwer
 from fleurs import ROOT, Clip, clips, normalise
 
-from pyscribe.domain.transcription import LANGUAGES, PRESETS, ComputeDevice, preset
+from pyscribe.domain.transcription import LANGUAGES, PRESETS, preset
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
+from pyscribe.engine.hardware import Processor
 from pyscribe.engine.runtime import load_recognizer
 
 
@@ -37,10 +38,10 @@ def main(
     )
     parser.add_argument("--language", choices=list(LANGUAGES), default="de")
     parser.add_argument("--presets", nargs="+", help="default: every preset for the language")
-    parser.add_argument("--device", choices=[d.value for d in ComputeDevice], default="cuda")
+    parser.add_argument("--device", choices=[p.value for p in Processor], default="cuda")
     parser.add_argument("--clips", type=_clip_count, default=100)
     args = parser.parse_args(argv)
-    device = ComputeDevice(args.device)
+    device = Processor(args.device)
     language = args.language
     presets = args.presets or [p.id for p in PRESETS if language in p.languages]
     data = [(decode_mono_16k(c.path), c.text) for c in fetch_clips(language, args.clips)]

@@ -449,6 +449,9 @@ outside = [
 ]
 
 ["src/pyscribe/engine/hardware.py"]
+why = [
+    "What a model runs on. The Apple GPU is a switch of this computer, not a device choice.",
+]
 outside = [
     "A Mac has no CUDA at all, and a computer without the driver would fail its first transcription on the GPU the settings otherwise start with.",
     "Found without loading PyTorch.",

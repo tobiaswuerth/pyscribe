@@ -25,6 +25,7 @@ from pyscribe.engine.audio_io import (
     decode_mono_16k,
     mix_down,
 )
+from pyscribe.engine.hardware import Processor
 
 ASR_SHARE = 0.85
 """Diarization gets the rest of the progress bar."""
@@ -41,8 +42,14 @@ class Diarizer(Protocol):
     def diarize(self, audio: Audio) -> list[SpeakerTurn]: ...
 
 
-RecognizerFactory = Callable[[ModelPreset, ComputeDevice, Report], Recognizer]
-DiarizerFactory = Callable[[ComputeDevice], Diarizer]
+RecognizerFactory = Callable[[ModelPreset, Processor, Report], Recognizer]
+DiarizerFactory = Callable[[Processor], Diarizer]
+
+
+def processor_for(request: EngineRequest) -> Processor:
+    if request.options.device is ComputeDevice.CUDA:
+        return Processor.CUDA
+    return Processor.APPLE_GPU if request.apple_gpu else Processor.CPU
 
 
 def _read_tracks(paths: Iterable[str], report: Report) -> Audio:
@@ -77,9 +84,9 @@ def transcribe_tracks(
     if options.diarize:
         # Loaded first: a missing model licence or login then fails in seconds, not after hours.
         report("Loading speaker model", 0.0)
-        diarizer = load_diarizer(options.device)
+        diarizer = load_diarizer(processor_for(request))
     report("Loading speech model", 0.0)
-    recognizer = load_recognizer(preset(options.model), options.device, report)
+    recognizer = load_recognizer(preset(options.model), processor_for(request), report)
     report("Reading audio", 0.0)
     audio = _read_tracks(request.tracks, report)
     words = recognizer.transcribe(

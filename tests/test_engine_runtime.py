@@ -13,6 +13,7 @@ from pyscribe.engine import runtime
 from pyscribe.engine.api import EngineRequest
 from pyscribe.engine.audio_io import Audio
 from pyscribe.engine.diarize import PyannoteDiarizer
+from pyscribe.engine.hardware import Processor
 from pyscribe.engine.runtime import Gpu
 
 
@@ -107,7 +108,7 @@ class Parakeet(_Marker):
 def test_each_model_is_loaded_by_its_own_adapter(model: str, adapter: str) -> None:
     recognizer = runtime.load_recognizer(
         preset(model),
-        ComputeDevice.CPU,
+        Processor.CPU,
         _ignore_progress,
         whisper=Whisper,
         parakeet=Parakeet,
@@ -115,7 +116,7 @@ def test_each_model_is_loaded_by_its_own_adapter(model: str, adapter: str) -> No
 
     assert type(recognizer).__name__ == adapter
     assert isinstance(recognizer, _Marker)
-    assert recognizer.args == (preset(model), ComputeDevice.CPU, _ignore_progress)
+    assert recognizer.args == (preset(model), Processor.CPU, _ignore_progress)
 
 
 @pytest.mark.parametrize(
@@ -139,3 +140,34 @@ def test_run_transcribes_with_the_real_adapters_when_the_device_is_usable(
 
     assert result is transcript
     assert calls == [(request, _ignore_progress, runtime.load_recognizer, PyannoteDiarizer)]
+
+
+def test_an_apple_gpu_that_cannot_be_used_fails_before_any_model_loads() -> None:
+    options = TranscriptionOptions(device=ComputeDevice.CPU)
+    request = EngineRequest(tracks=("never-read.flac",), options=options, apple_gpu=True)
+    gpu = Gpu(mps_available=lambda: False)
+
+    with pytest.raises(UserError, match="This Mac's GPU cannot be used"):
+        runtime.run(request, _ignore_progress, transcribe=_never_transcribe, gpu=gpu)
+
+
+def test_the_apple_gpu_is_not_asked_for_when_no_part_of_the_job_uses_it() -> None:
+    transcript = Transcript(utterances=(), model="parakeet-cpu", language="de")
+    options = TranscriptionOptions(model="parakeet-cpu", device=ComputeDevice.CPU, diarize=False)
+    request = EngineRequest(tracks=("a.flac",), options=options, apple_gpu=True)
+    gpu = Gpu(mps_available=lambda: False)
+
+    result = runtime.run(request, _ignore_progress, transcribe=lambda *_a: transcript, gpu=gpu)
+
+    assert result is transcript
+
+
+def test_a_usable_apple_gpu_transcribes() -> None:
+    transcript = Transcript(utterances=(), model="german-turbo", language="de")
+    options = TranscriptionOptions(device=ComputeDevice.CPU)
+    request = EngineRequest(tracks=("a.flac",), options=options, apple_gpu=True)
+    gpu = Gpu(mps_available=lambda: True)
+
+    result = runtime.run(request, _ignore_progress, transcribe=lambda *_a: transcript, gpu=gpu)
+
+    assert result is transcript
