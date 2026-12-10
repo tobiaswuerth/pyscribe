@@ -46,9 +46,9 @@ class RunFiles:
         self._open_track = open_track
 
     def create(self) -> Session:
-        created = self._wall_clock()
+        created, started = self._wall_clock(), self.clock.now()
         run_id, path = self._store.folders.create(created)
-        return Session(run_id, path, created, Timeline(started_at=self.clock.now()))
+        return Session(run_id, path, created, Timeline(started_at=started))
 
     def add_track(
         self,
@@ -59,8 +59,8 @@ class RunFiles:
         problem: str | None = None,
     ) -> Track:
         info = _track_info(session, device)
-        writer = self._open_track(session.path / info.file, device.sample_rate)
         now = self.clock.now()
+        writer = self._open_track(session.path / info.file, device.sample_rate)
         inbox.heard_at = max(inbox.heard_at, now)
         track = Track(
             device, info, writer, inbox, stream, retried_at=now, problem=problem, last_sound=now
@@ -83,16 +83,20 @@ class RunFiles:
         # Runs while the start's error propagates, so clean-up problems are logged instead of
         # replacing that error.
         for track in session.tracks:
-            track.stream.close()
-            try:
-                track.writer.close()
-            except Exception:
-                logger.exception("Cannot close %s", session.path / track.info.file)
+            _close_or_log(track.stream.close, "Cannot close the stream of %s", track.device.name)
+            _close_or_log(track.writer.close, "Cannot close %s", session.path / track.info.file)
 
         def log(_function: object, path: str, error: BaseException) -> None:
             logger.warning("Cannot remove %s: %s", path, error)
 
         shutil.rmtree(session.path, onexc=log)
+
+
+def _close_or_log(close: Callable[[], None], failure: str, subject: object) -> None:
+    try:
+        close()
+    except Exception:
+        logger.exception(failure, subject)
 
 
 def _track_info(session: Session, device: AudioDevice) -> TrackInfo:
