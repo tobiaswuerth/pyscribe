@@ -14,7 +14,7 @@ from pyscribe.summary.process_tree import (
     Tree,
 )
 from pyscribe.summary.prompt import SummaryError
-from pyscribe.summary.runner import Runner
+from pyscribe.summary.runner import SYSTEM_JOBS, Runner
 
 FAKE = [sys.executable, str(Path(__file__).with_name("fake_cli.py"))]
 
@@ -120,5 +120,48 @@ def test_a_program_whose_job_breaks_in_another_way_is_not_left_running(
     with pytest.raises(RuntimeError, match="the job API broke"):
         _tree(jobs, tmp_path)
 
+    [pid] = jobs.started
+    assert process_ends(pid)
+
+
+class _SystemJobsSeen:
+    """The system's own jobs, which end processes for real, noting what they were given."""
+
+    def __init__(self) -> None:
+        self.creation_flags = SYSTEM_JOBS.creation_flags
+        self.new_session = SYSTEM_JOBS.new_session
+        self.started: list[int] = []
+        self.ended: list[int] = []
+
+    def start(self, pid: int) -> int:
+        self.started.append(pid)
+        return SYSTEM_JOBS.start(pid)
+
+    def end(self, job: int) -> None:
+        self.ended.append(job)
+        SYSTEM_JOBS.end(job)
+
+
+def test_a_program_whose_input_cannot_be_fed_is_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = _SystemJobsSeen()
+    tree = Tree(FAKE, cwd=str(tmp_path), env=None, jobs=jobs)
+    real_start = threading.Thread.start
+    started: list[threading.Thread] = []
+
+    def refuse_the_third(thread: threading.Thread) -> None:
+        started.append(thread)
+        if len(started) == 3:
+            msg = "can't start new thread"
+            raise RuntimeError(msg)
+        real_start(thread)
+
+    with monkeypatch.context() as threads:
+        threads.setattr(threading.Thread, "start", refuse_the_third)
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            tree.finish(b"", timeout_s=WAIT_S, limit=1 << 20)
+
+    assert len(jobs.ended) == 1
     [pid] = jobs.started
     assert process_ends(pid)

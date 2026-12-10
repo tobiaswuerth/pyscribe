@@ -273,10 +273,14 @@ class Tree:
         self, data: bytes, *, timeout_s: float, limit: int, wait: ExitWait = wait_for_exit
     ) -> Done:
         process = self._process
-        out = _Reader(process.stdout or io.BytesIO(), limit, self.end)
-        err = _Reader(process.stderr or io.BytesIO(), limit, self.end)
-        feeding = (process.stdin or io.BytesIO(), data)
-        threading.Thread(target=_feed, args=feeding, daemon=True).start()
+        try:
+            out = _Reader(process.stdout or io.BytesIO(), limit, self.end)
+            err = _Reader(process.stderr or io.BytesIO(), limit, self.end)
+            feeding = (process.stdin or io.BytesIO(), data)
+            threading.Thread(target=_feed, args=feeding, daemon=True).start()
+        except BaseException:
+            self.end()
+            raise
         try:
             returncode = wait(process, timeout_s)
         finally:

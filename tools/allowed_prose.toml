@@ -1819,3 +1819,13 @@ why = [
 outside = [
     "pytester gives its runs a temporary root of their own; pytest's usual one is wanted here.",
 ]
+
+["tests/test_summary_tree.py"]
+why = [
+    "The system's own jobs, which end processes for real, noting what they were given.",
+]
+
+["src/pyscribe/engine/tokens.py"]
+why = [
+    "A model's times can stray: each word starts within its segment, and not before the one before.",
+]
