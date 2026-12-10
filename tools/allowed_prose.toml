@@ -673,6 +673,7 @@ outside = [
 
 ["src/pyscribe/storage/settings.py"]
 why = [
+    "One this version does not know was dropped: then this computer's default takes its place.",
     "Claude Code's model for summaries.",
     "Latest first.",
     "The JSON objects on the way to a value pydantic rejected, which it locates inside objects.",

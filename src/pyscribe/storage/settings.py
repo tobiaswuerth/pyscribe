@@ -16,6 +16,7 @@ from pyscribe.storage.atomic import write_text_atomic
 logger = logging.getLogger(__name__)
 _UNKNOWN_VALUE = frozenset({"value_error", "literal_error", "enum"})
 """Validation errors for a well-formed value this version does not offer (a model, a language)."""
+_DEVICES = frozenset(device.value for device in ComputeDevice)
 
 
 def default_settings_path() -> Path:
@@ -94,8 +95,10 @@ class SettingsStore:
 
 
 def _stores_a_device(text: str) -> bool:
+    # One this version does not know was dropped: then this computer's default takes its place.
     options = (json.loads(text).get("transcription") or {}).get("options")
-    return isinstance(options, dict) and "device" in options
+    device = options.get("device") if isinstance(options, dict) else None
+    return isinstance(device, str) and device in _DEVICES
 
 
 type _JsonObject = MutableMapping[str, _JsonObject]
