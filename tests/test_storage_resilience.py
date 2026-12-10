@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
-from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions, default_preset
 from pyscribe.storage import atomic
 from pyscribe.storage.atomic import write_text_atomic
 from pyscribe.storage.runs import RunStore, RunStoreError
@@ -339,21 +339,6 @@ def test_transcription_options_that_are_no_object_are_a_broken_settings_file(
         SettingsStore(path).load()
 
 
-def test_options_found_unusable_only_once_a_newer_value_is_dropped_are_reset(
-    tmp_path: Path,
-) -> None:
-    path = _settings_path(
-        tmp_path,
-        selected_devices=["mic-1"],
-        transcription={"options": {"model": "english-distil", "language": "de", "device": "tpu"}},
-    )
-
-    settings = SettingsStore(path).load()
-
-    assert settings.transcription.options == TranscriptionOptions()
-    assert settings.selected_devices == ("mic-1",)
-
-
 @pytest.mark.parametrize(
     "options", [{"language": ["de"]}, {"language": {"de": 1}}, {"model": ["german-turbo"]}]
 )
@@ -364,3 +349,16 @@ def test_a_model_or_language_that_is_no_text_is_a_broken_settings_file(
 
     with pytest.raises(SettingsError, match="Fix it or delete it"):
         SettingsStore(path).load()
+
+
+def test_a_model_that_does_not_speak_the_chosen_language_falls_back_to_that_language_s_default(
+    tmp_path: Path,
+) -> None:
+    options = {"model": "german-turbo", "language": "en", "device": "cpu", "diarize": False}
+    path = _settings_path(tmp_path, transcription={"options": options})
+
+    settings = SettingsStore(path).load()
+
+    assert settings.transcription.options == TranscriptionOptions(
+        model=default_preset("en"), language="en", device=ComputeDevice.CPU, diarize=False
+    )

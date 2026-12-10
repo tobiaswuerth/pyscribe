@@ -109,27 +109,21 @@ def _load_tolerantly(text: str, path: Path) -> Settings:
     try:
         return Settings.model_validate_json(text)
     except ValidationError as error:
-        failure = error
-    data: _JsonObject | None = None
-    while True:
-        problems = failure.errors()
+        problems = error.errors()
         if not all(_from_a_newer_version(p["type"], p["loc"]) for p in problems):
-            raise failure
-        data = json.loads(text) if data is None else data  # valid JSON, or it raised above
-        for problem in problems:
-            where = ".".join(str(part) for part in problem["loc"])
-            logger.warning(
-                "Ignoring %s = %r in %s (%s); using the default.",
-                where,
-                problem["input"],
-                path,
-                problem["msg"],
-            )
-            _drop(data, problem["loc"])
-        try:
-            return Settings.model_validate(data)
-        except ValidationError as error:
-            failure = error
+            raise
+    data: _JsonObject = json.loads(text)  # valid JSON, or it raised above
+    for problem in problems:
+        where = ".".join(str(part) for part in problem["loc"])
+        logger.warning(
+            "Ignoring %s = %r in %s (%s); using the default.",
+            where,
+            problem["input"],
+            path,
+            problem["msg"],
+        )
+        _drop(data, problem["loc"])
+    return Settings.model_validate(data)
 
 
 def _from_a_newer_version(kind: str, location: tuple[int | str, ...]) -> bool:
