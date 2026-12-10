@@ -556,6 +556,8 @@ why = [
 
 ["src/pyscribe/jobs/protocol.py"]
 why = [
+    "a lone surrogate, which no file system stores",
+    "What ext4 and APFS hold; NTFS holds 255 UTF-16 units, never more than the UTF-8 bytes.",
     "Empty from a worker that predates this field.",
     "Fields only get added: an older worker sends fewer.",
     "Speaker separation needs the token; None if the worker does not say.",

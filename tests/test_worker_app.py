@@ -13,14 +13,16 @@ from fake_core import stored_run
 from fakes import FakeClock, make_old
 from fastapi.testclient import TestClient
 from hang_guards import wait_until
+from pydantic import ValidationError
 from starlette.types import Message
 from worker_harness import AUTH, NOW, Worker, echo_worker
 from worker_main import main_without_port_check
 
 from pyscribe import __version__
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
+from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.protocol import AUTH_ENV_VAR
+from pyscribe.jobs.protocol import AUTH_ENV_VAR, Manifest
 from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.runs import RunStore
 from pyscribe.worker.server import Outside, create_app
@@ -184,6 +186,8 @@ def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) ->
         "NUL .flac",
         "a<b.flac",
         "a\x01.flac",
+        "\U0001f600" * 64,
+        "é" * 128,
     ],
 )
 def test_unusable_track_names_get_422(worker: Worker, name: str) -> None:
@@ -318,7 +322,9 @@ def test_a_job_whose_status_cannot_be_read_is_kept_while_its_folder_is_new(tmp_p
 
 
 @pytest.mark.parametrize(
-    "names", [("A.flac", "a.flac"), ("é.flac", "é.flac")], ids=["case", "unicode form"]
+    "names",
+    [("A.flac", "a.flac"), ("\u00e9.flac", "e\u0301.flac"), ("\u1e9b\u0323.flac", "\u1e69.flac")],
+    ids=["case", "unicode form", "case after the unicode form"],
 )
 def test_track_names_that_one_folder_cannot_tell_apart_get_422(
     worker: Worker, names: tuple[str, str]
@@ -350,3 +356,8 @@ def test_a_finish_time_without_a_time_zone_does_not_keep_the_worker_from_startin
     store, _ = _worker_app(root, NOW + timedelta(days=2))
 
     assert not store.folders.run_dir(run_id).exists()
+
+
+def test_a_track_name_no_file_system_can_store_is_refused() -> None:
+    with pytest.raises(ValidationError, match="cannot be stored on every system"):
+        Manifest(options=TranscriptionOptions(), tracks=("a\ud800.flac",))
