@@ -554,6 +554,7 @@ why = [
     "Empty from a worker that predates this field.",
     "Fields only get added: an older worker sends fewer.",
     "Speaker separation needs the token; None if the worker does not say.",
+    "Windows writes `a.json.` and `a.json::$DATA` into `a.json`, and `nul.flac` to no file.",
 ]
 outside = [
     "Unassigned at IANA and below the Windows dynamic port range (49152 and up).",

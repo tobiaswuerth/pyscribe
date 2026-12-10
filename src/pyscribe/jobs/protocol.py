@@ -9,6 +9,10 @@ GET    /v1/health               -> Health (no token needed)
 Every other request needs `Authorization: Bearer <token>`.
 """
 
+import re
+import unicodedata
+from collections import Counter
+
 from pydantic import BaseModel, Field, field_validator
 
 from pyscribe.domain.formats import STORED
@@ -30,6 +34,11 @@ RESERVED_TRACK_NAMES = frozenset(
     name.casefold()
     for name in (INFO_FILE, NOTES_FILE, STATUS_FILE, TRANSCRIPT_JSON, TRANSCRIPT_TXT)
 )
+_PORTABLE_NAME = re.compile(r'[^<>:"/\\|?*\x00-\x1f]*[^<>:"/\\|?*\x00-\x1f. ]')
+_DEVICE_NAMES = frozenset(
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    + [f"{port}{n}" for port in ("COM", "LPT") for n in [*range(1, 10), "¹", "²", "³"]]
+)
 
 
 class Manifest(BaseModel):
@@ -48,7 +57,22 @@ class Manifest(BaseModel):
             if name.casefold() in RESERVED_TRACK_NAMES:
                 msg = f"Track file name {name!r} is reserved for the job's own files; rename it."
                 raise ValueError(msg)
+            if not _portable(name):
+                msg = f"Track file name {name!r} cannot be stored on every system; rename it."
+                raise ValueError(msg)
+        folded = Counter(unicodedata.normalize("NFC", name).casefold() for name in names)
+        if any(count > 1 for count in folded.values()):
+            msg = "Track file names must differ by more than case or the form of their accents."
+            raise ValueError(msg)
         return names
+
+
+def _portable(name: str) -> bool:
+    # Windows writes `a.json.` and `a.json::$DATA` into `a.json`, and `nul.flac` to no file.
+    return (
+        _PORTABLE_NAME.fullmatch(name) is not None
+        and name.split(".", maxsplit=1)[0].rstrip(" ").upper() not in _DEVICE_NAMES
+    )
 
 
 class Created(BaseModel):

@@ -185,7 +185,23 @@ def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) ->
 
 
 @pytest.mark.parametrize(
-    "name", ["a" * 129, "recording.json", "transcription.json", "Recording.JSON"]
+    "name",
+    [
+        "a" * 129,
+        "recording.json",
+        "transcription.json",
+        "Recording.JSON",
+        "transcription.json.",
+        "transcription.json ",
+        "a.flac::$DATA",
+        "NUL.flac",
+        "com1",
+        "COM¹.flac",
+        "CONIN$",
+        "NUL .flac",
+        "a<b.flac",
+        "a\x01.flac",
+    ],
 )
 def test_unusable_track_names_get_422(worker: Worker, name: str) -> None:
     response = _upload(worker, name)
@@ -316,6 +332,25 @@ def test_a_job_whose_status_cannot_be_read_is_kept_while_its_folder_is_new(tmp_p
     store, _ = _worker_app(root, NOW)
 
     assert store.folders.run_dir(run_id).exists()
+
+
+@pytest.mark.parametrize(
+    "names", [("A.flac", "a.flac"), ("é.flac", "é.flac")], ids=["case", "unicode form"]
+)
+def test_track_names_that_one_folder_cannot_tell_apart_get_422(
+    worker: Worker, names: tuple[str, str]
+) -> None:
+    manifest = {"options": {}, "tracks": list(names)}
+
+    response = worker.client().post(
+        "/v1/jobs",
+        headers=HEADERS,
+        data={"manifest": json.dumps(manifest)},
+        files=[("files", (name, b"x")) for name in names],
+    )
+
+    assert response.status_code == 422
+    assert list(worker.store.folders.root.glob("*")) == []
 
 
 def test_a_finish_time_without_a_time_zone_does_not_keep_the_worker_from_starting(
