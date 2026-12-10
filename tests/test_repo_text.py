@@ -4,24 +4,15 @@ from pathlib import Path
 import pytest
 from repo_files import ROOT
 
+from tools.files import files_under
+
 TEXT_SUFFIXES = {".py", ".pyi", ".toml", ".md", ".json", ".yaml", ".yml", ".txt", ".cfg"}
-SKIP_DIRS = {"__pycache__", "recordings", "build", "dist"}
-CHECKED_HIDDEN_DIRS = {".github"}
 # What umlauts and dashes turn into when UTF-8 is read as cp1252 and saved again (PowerShell 5.1).
 MOJIBAKE = tuple(c.encode().decode("cp1252") for c in "äöüßéÄÖÜ\N{EN DASH}")
 
 
-def _skipped(folder: str) -> bool:
-    hidden = folder.startswith(".") and folder not in CHECKED_HIDDEN_DIRS
-    return hidden or folder in SKIP_DIRS
-
-
 def _text_files() -> list[Path]:
-    found = []
-    for folder, subfolders, files in ROOT.walk():
-        subfolders[:] = sorted(d for d in subfolders if not _skipped(d))
-        found += [folder / f for f in sorted(files) if Path(f).suffix in TEXT_SUFFIXES]
-    return found
+    return files_under(ROOT, TEXT_SUFFIXES, checked_hidden={".github"})
 
 
 DIRECTION_CONTROLS = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")

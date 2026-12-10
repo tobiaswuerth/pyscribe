@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "2.3.2"
+version = "2.3.3"
 description = "Record microphones and system audio, transcribe meetings on your own machine, summarize with Claude."
 readme = "README.md"
 license = "MIT"
@@ -225,6 +225,13 @@ ignore = [
     "D203",   # incompatible with D211
     "D213",   # incompatible with D212
 ]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 5
+max-statements = 50
 
 [tool.ruff.lint.flake8-type-checking]
 # Pydantic and dataclasses read annotations at runtime.

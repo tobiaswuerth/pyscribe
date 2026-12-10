@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from fake_services import (
@@ -20,13 +20,14 @@ from fakes import (
 )
 
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.services import Services
 
-NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
+NOW = datetime(2026, 11, 26, 9, 30).astimezone()
 
 
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
@@ -50,7 +51,7 @@ def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppControll
         backend=backend,
         monitor=LevelMonitor(backend, clock=clock),
         recorder=SwitchRecorder(
-            backend, store, clock=FakeClock(), wall_clock=lambda: NOW, pump=None
+            backend, RunFiles(store, wall_clock=lambda: NOW, clock=FakeClock()), pump=None
         ),
         store=store,
         jobs=jobs,
@@ -62,9 +63,9 @@ def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppControll
         folder_lock=folder_lock,
         clock=clock.now,
     )
-    controller = AppController(services, settings_store.load())
-    controller.devices.refresh()
     try:
+        controller = AppController(services, settings_store.load())
+        controller.devices.refresh()
         yield controller
     finally:
         jobs.shutdown()
@@ -103,9 +104,7 @@ def fakes_of(controller: AppController) -> ServiceFakes:
 
 
 def transcribed_run(controller: AppController) -> str:
-    controller.transcription.set_auto_transcribe(enabled=False)
-    run_id = controller.recording.start()
-    controller.recording.stop()
+    run_id = recorded_run(controller)
     utterances = (
         Utterance(start=0, end=1, speaker="Speaker 1", text="Hallo zusammen"),
         Utterance(start=2, end=3, speaker="Speaker 2", text="Grüezi"),

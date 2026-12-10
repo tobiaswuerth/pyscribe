@@ -1,0 +1,193 @@
+import gc
+import sys
+import threading
+import warnings
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import override
+
+import pytest
+from fakes import FakeJobs
+from hang_guards import WAIT_S, process_ends, threads_end
+
+from pyscribe.summary.process_tree import (
+    Done,
+    OutputTooLongError,
+    Tree,
+)
+from pyscribe.summary.prompt import SummaryError
+from pyscribe.summary.runner import SYSTEM_JOBS, Runner
+
+FAKE = [sys.executable, str(Path(__file__).with_name("fake_cli.py"))]
+
+
+def test_a_program_windows_will_not_hold_is_not_left_running(tmp_path: Path) -> None:
+    jobs = FakeJobs(refuse=True)
+
+    with pytest.raises(SummaryError, match="Pi could not be started: Windows could not make a job"):
+        Runner(timeout_s=WAIT_S, jobs=jobs).run(FAKE, b"", cwd=str(tmp_path), env=None, label="Pi")
+
+
+def _tree(jobs: FakeJobs, folder: Path) -> Tree:
+    return Tree(FAKE, cwd=str(folder), env=None, jobs=jobs)
+
+
+def test_output_up_to_the_limit_is_kept_and_a_byte_more_is_refused(tmp_path: Path) -> None:
+    size = len(_tree(FakeJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20).stdout)
+    jobs = FakeJobs()
+
+    kept = _tree(FakeJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=size)
+    with pytest.raises(OutputTooLongError):
+        _tree(jobs, tmp_path).finish(b"", timeout_s=WAIT_S, limit=size - 1)
+
+    assert len(kept.stdout) == size
+    assert [type(pid) for pid in jobs.started] == [int]
+    assert jobs.ended == jobs.started
+
+
+def test_error_output_past_the_limit_is_refused_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CLI_MODE", "crash")
+
+    with pytest.raises(OutputTooLongError):
+        _tree(FakeJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=5)
+
+
+@dataclass
+class _HeldJobs(FakeJobs):
+    ending: threading.Event = field(default_factory=threading.Event)
+    release: threading.Event = field(default_factory=threading.Event)
+
+    @override
+    def end(self, job: int) -> None:
+        self.ending.set()
+        self.release.wait(WAIT_S)
+        super().end(job)
+
+
+def test_ending_a_program_again_returns_only_once_its_processes_are_gone(tmp_path: Path) -> None:
+    jobs = _HeldJobs()
+    tree = _tree(jobs, tmp_path)
+    first = threading.Thread(
+        target=tree.finish, args=(b"",), kwargs={"timeout_s": WAIT_S, "limit": 1 << 20}
+    )
+    first.start()
+    assert jobs.ending.wait(WAIT_S)
+    assert tree._lock.locked()
+    again = threading.Event()
+
+    def end_again() -> None:
+        tree.end()
+        again.set()
+
+    second = threading.Thread(target=end_again)
+    second.start()
+    jobs.release.set()
+    first.join(WAIT_S)
+    assert not first.is_alive()
+    second.join(WAIT_S)
+    assert not second.is_alive()
+    assert again.is_set()
+    assert jobs.ended == jobs.started
+
+
+def test_a_program_that_ends_without_reading_its_input_is_not_waited_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CLI_DEAF", "1")
+
+    with threads_end():
+        done = _tree(FakeJobs(), tmp_path).finish(b"x" * (8 << 20), timeout_s=WAIT_S, limit=1 << 20)
+
+    assert done == Done(0, b"", b"")
+
+
+@dataclass
+class _BrokenJobs(FakeJobs):
+    @override
+    def start(self, pid: int) -> int:
+        self.started.append(pid)
+        msg = "the job API broke"
+        raise RuntimeError(msg)
+
+
+def test_a_program_whose_job_breaks_in_another_way_is_not_left_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CLI_MODE", "hang")
+    monkeypatch.setenv("FAKE_CLI_STARTED", str(tmp_path / "started"))
+    jobs = _BrokenJobs()
+
+    with pytest.raises(RuntimeError, match="the job API broke"):
+        _tree(jobs, tmp_path)
+
+    [pid] = jobs.started
+    assert process_ends(pid)
+
+
+class _SystemJobsSeen:
+    """The system's own jobs, which end processes for real, noting what they were given."""
+
+    def __init__(self) -> None:
+        self.creation_flags = SYSTEM_JOBS.creation_flags
+        self.new_session = SYSTEM_JOBS.new_session
+        self.started: list[int] = []
+        self.ended: list[int] = []
+
+    def start(self, pid: int) -> int:
+        self.started.append(pid)
+        return SYSTEM_JOBS.start(pid)
+
+    def end(self, job: int) -> None:
+        self.ended.append(job)
+        SYSTEM_JOBS.end(job)
+
+
+def test_a_program_whose_input_cannot_be_fed_is_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = _SystemJobsSeen()
+    tree = Tree(FAKE, cwd=str(tmp_path), env=None, jobs=jobs)
+    real_start = threading.Thread.start
+    started: list[threading.Thread] = []
+
+    def refuse_the_third(thread: threading.Thread) -> None:
+        started.append(thread)
+        if len(started) == 3:
+            msg = "can't start new thread"
+            raise RuntimeError(msg)
+        real_start(thread)
+
+    with monkeypatch.context() as threads:
+        threads.setattr(threading.Thread, "start", refuse_the_third)
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            tree.finish(b"", timeout_s=WAIT_S, limit=1 << 20)
+
+    assert len(jobs.ended) == 1
+    [pid] = jobs.started
+    assert process_ends(pid)
+
+
+def test_a_program_whose_output_cannot_be_read_is_ended_and_leaves_no_pipe_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = _SystemJobsSeen()
+    tree = Tree(FAKE, cwd=str(tmp_path), env=None, jobs=jobs)
+
+    def refuse(_thread: threading.Thread) -> None:
+        msg = "can't start new thread"
+        raise RuntimeError(msg)
+
+    with monkeypatch.context() as threads:
+        threads.setattr(threading.Thread, "start", refuse)
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            tree.finish(b"", timeout_s=WAIT_S, limit=1 << 20)
+    with warnings.catch_warnings(record=True) as left:
+        warnings.simplefilter("always")
+        del tree
+        gc.collect()
+
+    assert [str(w.message) for w in left if issubclass(w.category, ResourceWarning)] == []
+    [pid] = jobs.started
+    assert process_ends(pid)

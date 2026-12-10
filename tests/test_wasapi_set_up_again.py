@@ -13,6 +13,7 @@ from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend, InputStream
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.recorder import Recorder
 from pyscribe.audio.restarting import RESTART_WAIT_MAX_S
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import AudioDevice
 from pyscribe.storage.runs import RunStore
 
@@ -67,7 +68,7 @@ def test_a_recording_keeps_a_headset_that_a_call_app_set_up_again(
     backend = wasapi_backend(monkeypatch, world, clock)
     store = RunStore(tmp_path)
     now = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
-    recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: now, pump=None)
+    recorder = Recorder(backend, RunFiles(store, wall_clock=lambda: now, clock=clock), pump=None)
     recorder.start(backend.list_devices())
 
     world.set_up_again(MIC)

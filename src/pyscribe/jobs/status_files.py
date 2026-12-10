@@ -66,4 +66,4 @@ class StatusRecovery:
 
     def _unreadable(self, error: Exception) -> JobStatus:
         message = f"{STATUS_FILE} cannot be read ({error}). Transcribe again to replace it."
-        return JobStatus(state=JobState.FAILED, error=message, finished_at=self._now())
+        return JobStatus(state=JobState.FAILED, error=message)

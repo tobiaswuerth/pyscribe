@@ -187,3 +187,16 @@ def test_deleting_a_job_whose_files_are_in_use_asks_the_client_to_retry_and_keep
     assert late.status_code == 204
     assert not store.folders.run_dir(run).exists()
     assert manager.watch.status(run) is None
+
+
+def test_a_data_folder_whose_lock_cannot_be_taken_exits_with_an_explanation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
+    (tmp_path / "worker.lock").mkdir()
+
+    with pytest.raises(SystemExit) as exited:
+        main_without_port_check(["--data-dir", str(tmp_path)], _serve_nothing)
+
+    assert exited.value.code == 1
+    assert "worker.lock" in capsys.readouterr().err

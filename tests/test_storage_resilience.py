@@ -10,10 +10,11 @@ from pydantic import ValidationError
 
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions, default_preset
 from pyscribe.storage import atomic
 from pyscribe.storage.atomic import write_text_atomic
 from pyscribe.storage.runs import RunStore, RunStoreError
-from pyscribe.storage.settings import SettingsStore
+from pyscribe.storage.settings import SettingsError, SettingsStore
 
 CREATED = datetime(2026, 11, 26, 9, 30, 0, tzinfo=UTC)
 LOCKED = "The process cannot access the file because it is being used by another process"
@@ -279,22 +280,45 @@ def test_a_language_of_a_newer_version_falls_back_to_the_default(tmp_path: Path)
     assert settings.transcription.options.device == "cpu"
 
 
-def test_a_model_and_language_that_only_fit_a_newer_version_reset_the_options(
+def test_a_model_of_a_newer_version_falls_back_to_the_default_of_the_chosen_language(
     tmp_path: Path,
 ) -> None:
     path = _settings_path(
         tmp_path,
         transcription={
-            "options": {"model": "french-turbo", "language": "en"},
+            "options": {
+                "model": "french-turbo",
+                "language": "en",
+                "device": "cpu",
+                "diarize": False,
+            },
             "remote_url": "http://worker.example",
         },
     )
 
     settings = SettingsStore(path).load()
 
-    assert settings.transcription.options.model == "german-turbo"
-    assert settings.transcription.options.language == "de"
+    options = settings.transcription.options
+    assert (options.model, options.language, options.device, options.diarize) == (
+        "english-distil",
+        "en",
+        "cpu",
+        False,
+    )
     assert settings.transcription.remote_url == "http://worker.example"
+
+
+def test_a_language_of_a_newer_version_falls_back_to_one_the_chosen_model_speaks(
+    tmp_path: Path,
+) -> None:
+    path = _settings_path(
+        tmp_path,
+        transcription={"options": {"model": "english-distil", "language": "fr", "device": "cpu"}},
+    )
+
+    options = SettingsStore(path).load().transcription.options
+
+    assert (options.model, options.language, options.device) == ("english-distil", "en", "cpu")
 
 
 def test_a_summary_model_of_a_newer_version_falls_back_to_the_default(tmp_path: Path) -> None:
@@ -304,3 +328,51 @@ def test_a_summary_model_of_a_newer_version_falls_back_to_the_default(tmp_path: 
 
     assert settings.summary_model == "haiku"
     assert settings.selected_devices == ("mic-1",)
+
+
+def test_transcription_options_that_are_no_object_are_a_broken_settings_file(
+    tmp_path: Path,
+) -> None:
+    path = _settings_path(tmp_path, transcription={"options": ["english-distil"]})
+
+    with pytest.raises(SettingsError, match="Fix it or delete it"):
+        SettingsStore(path).load()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"language": ["de"]},
+        {"language": {"de": 1}},
+        {"model": ["german-turbo"]},
+        {"device": ["cuda"]},
+        {"device": 1},
+    ],
+)
+def test_a_setting_that_is_no_text_is_a_broken_settings_file(
+    tmp_path: Path, options: dict[str, object]
+) -> None:
+    path = _settings_path(tmp_path, transcription={"options": options})
+
+    with pytest.raises(SettingsError, match="Fix it or delete it"):
+        SettingsStore(path).load()
+
+
+def test_a_model_that_does_not_speak_the_chosen_language_falls_back_to_that_language_s_default(
+    tmp_path: Path,
+) -> None:
+    options = {"model": "german-turbo", "language": "en", "device": "cpu", "diarize": False}
+    path = _settings_path(tmp_path, transcription={"options": options})
+
+    settings = SettingsStore(path).load()
+
+    assert settings.transcription.options == TranscriptionOptions(
+        model=default_preset("en"), language="en", device=ComputeDevice.CPU, diarize=False
+    )
+
+
+def test_a_summary_model_that_is_no_text_is_a_broken_settings_file(tmp_path: Path) -> None:
+    path = _settings_path(tmp_path, summary_model=["sonnet"])
+
+    with pytest.raises(SettingsError, match="Fix it or delete it"):
+        SettingsStore(path).load()

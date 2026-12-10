@@ -36,6 +36,10 @@ What it enforces:
 - Tests pass fakes through the code's own interfaces (a constructor or function parameter, the
   test harness): `monkeypatch.setattr` reaches only third-party and standard-library modules.
 - No function body written twice (renamed variables do not hide a copy).
+- Every wait outside the tests has a timeout; no multiprocessing object that holds a named
+  semaphore (a queue, lock, event, value, array or pool): processes pass data through
+  `context.Pipe(duplex=False)`. A context manager cleans up in a `finally` (or a handler that
+  catches everything), so an error in its `with` block skips nothing.
 - Every third-party import in `src/pyscribe` is a declared dependency; the domain layer imports
   only the standard library and pydantic.
 - The hand-written stubs in `typings/` match the installed libraries (mypy's stubtest).

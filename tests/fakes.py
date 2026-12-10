@@ -13,6 +13,8 @@ import numpy.typing as npt
 from hang_guards import WAIT_S, wait_until
 
 from pyscribe.audio.backend import Block, BlockCallback
+from pyscribe.audio.run_files import open_flac
+from pyscribe.audio.session import TrackFile
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import Access, HuggingFace
@@ -107,6 +109,33 @@ class FullDiskWriter:
     def close(self) -> None:
         msg = "No space left on device"
         raise OSError(msg)
+
+
+class _FillableFile:
+    def __init__(self, file: TrackFile) -> None:
+        self._file = file
+
+    def fill(self) -> None:
+        """From now on its writes and its close fail, as on a full disk."""
+        self._file.close()
+        self._file = FullDiskWriter()
+
+    def write(self, data: Block) -> None:
+        self._file.write(data)
+
+    def close(self) -> None:
+        self._file.close()
+
+
+class SwitchDisk:
+    """Opens a recording's track files as PyScribe does, for a test to fill the disk of one."""
+
+    def __init__(self) -> None:
+        self.files: list[_FillableFile] = []
+
+    def __call__(self, path: Path, sample_rate: int) -> TrackFile:
+        self.files.append(_FillableFile(open_flac(path, sample_rate)))
+        return self.files[-1]
 
 
 @contextmanager

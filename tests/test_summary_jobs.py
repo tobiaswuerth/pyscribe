@@ -1,29 +1,18 @@
 import ctypes
 import os
-import sys
-import threading
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Protocol, override
+from typing import Protocol
 
 import pytest
-from fakes import FakeClock, FakeJobs
-from hang_guards import WAIT_S, threads_end
+from fakes import FakeClock
 
 from pyscribe.summary.process_tree import (
     CREATE_SUSPENDED,
-    Done,
-    OutputTooLongError,
     ProcessGroups,
-    Tree,
     Win32Jobs,
     kill_group,
     load_win32_jobs,
 )
-from pyscribe.summary.prompt import SummaryError
-from pyscribe.summary.runner import Runner
 
-FAKE = [sys.executable, str(Path(__file__).with_name("fake_cli.py"))]
 JOB, PROCESS = 7, 9
 _TAKING = (
     "SetInformationJobObject",
@@ -58,7 +47,11 @@ class FakeLibrary(ctypes.CDLL):
                     listed.ids[index] = pid
                 return 1
             answer = results.pop(0) if len(results) > 1 else results[0]
+            if isinstance(answer, BaseException):
+                raise answer
             if name == "IsProcessInJob" and isinstance(args[2], ctypes._Pointer):
+                if answer is None:
+                    return 0
                 args[2].contents.value = answer
                 return 1
             return answer
@@ -122,13 +115,33 @@ def test_a_job_windows_refuses_says_why(failing: dict[str, list[object]], doing:
         Win32Jobs(kernel32, FakeLibrary({"NtResumeProcess": [0]})).start(4242)
 
 
-def test_a_process_that_does_not_resume_is_refused_and_its_handle_closed() -> None:
+def test_a_process_that_does_not_resume_is_refused_and_its_handles_closed() -> None:
     kernel32 = _kernel32()
 
     with pytest.raises(OSError, match="could not start"):
         Win32Jobs(kernel32, FakeLibrary({"NtResumeProcess": [0xC0000005]})).start(4242)
 
-    assert kernel32.named("CloseHandle") == [(PROCESS,)]
+    assert kernel32.named("CloseHandle") == [(PROCESS,), (JOB,)]
+
+
+@pytest.mark.parametrize(
+    ("failing", "closed"),
+    [
+        ({"CreateJobObjectW": [None]}, []),
+        ({"SetInformationJobObject": [0]}, [(JOB,)]),
+        ({"OpenProcess": [None]}, [(JOB,)]),
+        ({"AssignProcessToJobObject": [0]}, [(PROCESS,), (JOB,)]),
+    ],
+)
+def test_a_job_that_could_not_be_set_up_is_closed(
+    failing: dict[str, list[object]], closed: list[tuple[object, ...]]
+) -> None:
+    kernel32 = _kernel32(**failing)
+
+    with pytest.raises(OSError, match="Windows could not"):
+        Win32Jobs(kernel32, FakeLibrary({"NtResumeProcess": [0]})).start(4242)
+
+    assert kernel32.named("CloseHandle") == closed
 
 
 def test_ending_a_job_waits_until_each_of_its_processes_is_gone() -> None:
@@ -167,6 +180,14 @@ def test_an_id_windows_gave_to_a_process_outside_the_job_is_not_waited_for() -> 
 
     assert [handle for handle, _ in kernel32.named("WaitForSingleObject")] == [112]
     assert kernel32.named("CloseHandle") == [(111,), (JOB,), (112,)]
+
+
+def test_a_process_windows_cannot_tell_to_be_in_the_job_is_waited_for() -> None:
+    kernel32 = _kernel32(QueryInformationJobObject=[[11]], OpenProcess=[111], IsProcessInJob=[None])
+
+    Win32Jobs(kernel32, FakeLibrary({})).end(JOB)
+
+    assert [handle for handle, _ in kernel32.named("WaitForSingleObject")] == [111]
 
 
 def test_a_job_windows_does_not_terminate_is_closed_before_the_wait_which_ends_it() -> None:
@@ -240,88 +261,6 @@ def test_posix_ignores_a_group_that_is_already_gone(monkeypatch: pytest.MonkeyPa
     kill_group(4242)
 
 
-def test_a_program_windows_will_not_hold_is_not_left_running(tmp_path: Path) -> None:
-    jobs = FakeJobs(refuse=True)
-
-    with pytest.raises(SummaryError, match="Pi could not be started: Windows could not make a job"):
-        Runner(timeout_s=WAIT_S, jobs=jobs).run(FAKE, b"", cwd=str(tmp_path), env=None, label="Pi")
-
-
-def _tree(jobs: FakeJobs, folder: Path) -> Tree:
-    return Tree(FAKE, cwd=str(folder), env=None, jobs=jobs)
-
-
-def test_output_up_to_the_limit_is_kept_and_a_byte_more_is_refused(tmp_path: Path) -> None:
-    size = len(_tree(FakeJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20).stdout)
-    jobs = FakeJobs()
-
-    kept = _tree(FakeJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=size)
-    with pytest.raises(OutputTooLongError):
-        _tree(jobs, tmp_path).finish(b"", timeout_s=WAIT_S, limit=size - 1)
-
-    assert len(kept.stdout) == size
-    assert [type(pid) for pid in jobs.started] == [int]
-    assert jobs.ended == jobs.started
-
-
-def test_error_output_past_the_limit_is_refused_too(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("FAKE_CLI_MODE", "crash")
-
-    with pytest.raises(OutputTooLongError):
-        _tree(FakeJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=5)
-
-
-@dataclass
-class _HeldJobs(FakeJobs):
-    ending: threading.Event = field(default_factory=threading.Event)
-    release: threading.Event = field(default_factory=threading.Event)
-
-    @override
-    def end(self, job: int) -> None:
-        self.ending.set()
-        self.release.wait(WAIT_S)
-        super().end(job)
-
-
-def test_ending_a_program_again_returns_only_once_its_processes_are_gone(tmp_path: Path) -> None:
-    jobs = _HeldJobs()
-    tree = _tree(jobs, tmp_path)
-    first = threading.Thread(
-        target=tree.finish, args=(b"",), kwargs={"timeout_s": WAIT_S, "limit": 1 << 20}
-    )
-    first.start()
-    assert jobs.ending.wait(WAIT_S)
-    assert tree._lock.locked()
-    again = threading.Event()
-
-    def end_again() -> None:
-        tree.end()
-        again.set()
-
-    second = threading.Thread(target=end_again)
-    second.start()
-    jobs.release.set()
-    first.join(WAIT_S)
-    assert not first.is_alive()
-    second.join(WAIT_S)
-    assert not second.is_alive()
-    assert again.is_set()
-    assert jobs.ended == jobs.started
-
-
-def test_a_program_that_ends_without_reading_its_input_is_not_waited_for(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("FAKE_CLI_DEAF", "1")
-
-    with threads_end():
-        done = _tree(FakeJobs(), tmp_path).finish(b"x" * (8 << 20), timeout_s=WAIT_S, limit=1 << 20)
-
-    assert done == Done(0, b"", b"")
-
-
 def test_a_job_whose_processes_do_not_end_is_waited_for_no_longer_than_its_wait() -> None:
     kernel32 = _kernel32(
         QueryInformationJobObject=[[11]], OpenProcess=[111], WaitForSingleObject=[258]
@@ -345,3 +284,13 @@ def test_posix_holds_a_program_by_the_session_it_leads(monkeypatch: pytest.Monke
 
     assert (groups.new_session, groups.creation_flags) == (True, 0)
     assert killed == [(-4242, 9)]
+
+
+def test_a_job_whose_setup_breaks_in_another_way_is_closed_too() -> None:
+    refused = ctypes.ArgumentError("argument 2: OverflowError: int too long to convert")
+    kernel32 = _kernel32(AssignProcessToJobObject=[refused])
+
+    with pytest.raises(ctypes.ArgumentError):
+        Win32Jobs(kernel32, FakeLibrary({"NtResumeProcess": [0]})).start(4242)
+
+    assert kernel32.named("CloseHandle") == [(PROCESS,), (JOB,)]

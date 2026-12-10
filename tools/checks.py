@@ -7,6 +7,7 @@ from tools.imports import dependencies, domain
 from tools.limits import limits
 from tools.patches import patches
 from tools.prose import prose
+from tools.semaphores import semaphores
 from tools.settings import settings
 from tools.suppressions import suppressions
 from tools.twins import twins
@@ -20,6 +21,7 @@ CHECKS: dict[str, Check] = {
     "domain": domain,
     "limits": limits,
     "waits": waits,
+    "semaphores": semaphores,
     "prose": prose,
     "patches": patches,
 }

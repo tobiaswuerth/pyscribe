@@ -15,7 +15,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, Protocol
 
 WAIT_S = 20.0
 """The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a
@@ -44,6 +44,21 @@ def thread_stacks() -> str:
 def _give_up(what: str) -> NoReturn:
     msg = f"{what}; every thread then:\n{thread_stacks()}"
     raise AssertionError(msg)
+
+
+class Sending[T](Protocol):
+    def send(self, sent: T, /) -> None: ...
+
+
+class Receiving[T](Protocol):
+    def poll(self, timeout: float, /) -> bool: ...
+    def recv(self) -> T: ...
+
+
+def received[T](pipe: Receiving[T]) -> T:
+    if not pipe.poll(WAIT_S):
+        _give_up("the other process sent nothing")
+    return pipe.recv()
 
 
 def eventually(predicate: Callable[[], bool], *, clock: Clock = time.monotonic) -> bool:

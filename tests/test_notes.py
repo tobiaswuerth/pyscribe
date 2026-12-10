@@ -182,8 +182,8 @@ def test_the_note_heading_and_front_matter_use_the_clean_title() -> None:
     assert TITLE_MAX == 200
 
 
-NOON = datetime(2026, 11, 26, 12, tzinfo=UTC)
-"""Noon in UTC is 26 November in every time zone CI and users run in, bar the far Pacific."""
+NOON = datetime(2026, 11, 26, 12).astimezone()
+"""Noon where the tests run: 26 November in every time zone."""
 
 
 def test_a_note_file_is_named_by_its_date_and_title() -> None:

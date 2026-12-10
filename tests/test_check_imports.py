@@ -149,3 +149,10 @@ def test_the_domain_of_a_repository_is_read_from_its_folder(tmp_path: Path) -> N
 
     [problem] = domain(root)
     assert "domain/a.py imports httpx2" in problem
+
+
+def test_a_domain_package_named_like_a_generated_folder_is_read_too(tmp_path: Path) -> None:
+    root = write_repo(tmp_path, {"src/pyscribe/domain/build/a.py": "import httpx2\n"})
+
+    [problem] = domain(root)
+    assert "domain/build/a.py imports httpx2" in problem

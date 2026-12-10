@@ -116,6 +116,15 @@ class Win32Jobs:
     def start(self, pid: int) -> int:
         kernel32 = self._kernel32
         job = self._checked(kernel32.CreateJobObjectW(None, None), "make a job")
+        try:
+            self._admit(job, pid)
+        except BaseException:
+            kernel32.CloseHandle(job)
+            raise
+        return job
+
+    def _admit(self, job: int, pid: int) -> None:
+        kernel32 = self._kernel32
         limits = _ExtendedLimits(basic=_Limits(flags=_KILL_ON_JOB_CLOSE))
         info = (_EXTENDED_LIMIT_INFORMATION, ctypes.pointer(limits), ctypes.sizeof(limits))
         self._checked(kernel32.SetInformationJobObject(job, *info), "set up a job")
@@ -125,7 +134,6 @@ class Win32Jobs:
             self._checked(self._ntdll.NtResumeProcess(process) == 0, "start")
         finally:
             kernel32.CloseHandle(process)
-        return job
 
     def end(self, job: int) -> None:
         """Until each process is gone it holds its folder.
@@ -148,8 +156,8 @@ class Win32Jobs:
         if not process:
             return None
         inside = ctypes.c_int()
-        kernel32.IsProcessInJob(process, job, ctypes.pointer(inside))
-        if inside.value:
+        told = kernel32.IsProcessInJob(process, job, ctypes.pointer(inside))
+        if inside.value or not told:  # its id came from the job: waiting for a stranger costs less
             return process
         kernel32.CloseHandle(process)
         return None
@@ -256,7 +264,7 @@ class Tree:
         self._ended = False
         try:
             self._end_all = partial(jobs.end, jobs.start(self._process.pid))
-        except OSError:
+        except BaseException:
             self._process.kill()
             self._process.communicate(timeout=_REAP_S)  # closes its pipes too
             raise
@@ -265,10 +273,21 @@ class Tree:
         self, data: bytes, *, timeout_s: float, limit: int, wait: ExitWait = wait_for_exit
     ) -> Done:
         process = self._process
-        out = _Reader(process.stdout or io.BytesIO(), limit, self.end)
-        err = _Reader(process.stderr or io.BytesIO(), limit, self.end)
-        feeding = (process.stdin or io.BytesIO(), data)
-        threading.Thread(target=_feed, args=feeding, daemon=True).start()
+        stdin, stdout, stderr = (
+            s or io.BytesIO() for s in (process.stdin, process.stdout, process.stderr)
+        )
+        untaken: list[IO[bytes]] = [stdin, stdout, stderr]  # each thread closes the pipe it takes
+        try:
+            out = _Reader(stdout, limit, self.end)
+            untaken.remove(stdout)
+            err = _Reader(stderr, limit, self.end)
+            untaken.remove(stderr)
+            threading.Thread(target=_feed, args=(stdin, data), daemon=True).start()
+        except BaseException:
+            self.end()
+            for pipe in untaken:
+                pipe.close()
+            raise
         try:
             returncode = wait(process, timeout_s)
         finally:

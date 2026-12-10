@@ -6,7 +6,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path, PurePath
 
-from tools.files import PACKAGE, Toml, python_files, read_sources, toml_list, toml_table
+from tools.files import PACKAGE, Toml, read_sources, toml_list, toml_table
 
 IMPORT_NAMES = {
     "webview": "pywebview",
@@ -42,6 +42,21 @@ def _requirement_name(requirement: str) -> str:
 def declared_dependencies(config: Toml) -> set[str]:
     requirements = toml_list(config, ("project", "dependencies"))
     return {_requirement_name(str(requirement)) for requirement in requirements}
+
+
+def imported_names(tree: ast.AST) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {
+                alias.asname or alias.name.split(".")[0]: alias.name
+                if alias.asname
+                else alias.name.split(".")[0]
+                for alias in node.names
+            }
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names |= {a.asname or a.name: f"{node.module}.{a.name}" for a in node.names}
+    return names
 
 
 def _imported_modules(source: str) -> set[str]:
@@ -137,10 +152,4 @@ def domain_imports(sources: Mapping[str, str]) -> list[str]:
 
 
 def domain(root: Path) -> list[str]:
-    folder = root / "src" / PACKAGE / "domain"
-    sources = {
-        p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
-        for p in python_files(folder)
-        if p.suffix == ".py"
-    }
-    return domain_imports(sources)
+    return domain_imports(read_sources(root, [f"src/{PACKAGE}/domain"]))

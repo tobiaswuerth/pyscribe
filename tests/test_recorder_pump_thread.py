@@ -11,6 +11,7 @@ from recorder_harness import NOW, RATE
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.recorder import PumpTiming, Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.audio.session import LOST_AFTER_S
 from pyscribe.domain.devices import DeviceKind, RecorderState
 from pyscribe.domain.runs import RecordingState, RunInfo
@@ -22,7 +23,7 @@ def _crashing(tmp_path: Path) -> tuple[Recorder, CrashingBackend, FakeClock, Run
     backend = CrashingBackend(devices=[mic])
     clock = FakeClock()
     store = RunStore(tmp_path)
-    recorder = Recorder(backend, store, clock=clock, wall_clock=lambda: NOW)
+    recorder = Recorder(backend, RunFiles(store, wall_clock=lambda: NOW, clock=clock))
     return recorder, backend, clock, store
 
 
@@ -85,12 +86,14 @@ def test_a_recording_left_running_does_not_keep_python_from_exiting(
         from fakes import FakeBackend, make_device
 
         from pyscribe.audio.recorder import Recorder
+        from pyscribe.audio.run_files import RunFiles
         from pyscribe.domain.devices import DeviceKind
         from pyscribe.storage.runs import RunStore
 
         mic = make_device("Mic A", DeviceKind.INPUT, 1000)
         backend = FakeBackend(devices=[mic])
-        recorder = Recorder(backend, RunStore(Path("runs")), wall_clock=lambda: datetime.now(UTC))
+        files = RunFiles(RunStore(Path("runs")), wall_clock=lambda: datetime.now(UTC))
+        recorder = Recorder(backend, files)
         recorder.start([mic])
         print("left a recording running")
         """
@@ -125,7 +128,9 @@ def test_a_pump_still_reopening_a_device_does_not_outlive_its_recording(
     backend = FakeBackend(devices=[mic])
     clock = FakeClock()
     pump = PumpTiming(join_s=0)
-    recorder = Recorder(backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: NOW, pump=pump)
+    recorder = Recorder(
+        backend, RunFiles(RunStore(tmp_path), wall_clock=lambda: NOW, clock=clock), pump=pump
+    )
     recorder.start([mic])
     backend.streams[mic.id].active = False
     backend.slow_open = release = threading.Event()

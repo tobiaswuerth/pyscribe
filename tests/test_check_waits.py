@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from sample_repo import write_repo
 
 from tools.checks import CHECKS
@@ -63,3 +64,52 @@ def test_the_waits_of_a_repository_are_read_beside_the_tests_only(tmp_path: Path
         "src/pyscribe/a.py:2",
     ]
     assert CHECKS["waits"] is waits
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "event.wait(None)\n",
+        "thread.join(timeout=None)\n",
+        "queue.get(True)\n",
+        "queue.get(block=True)\n",
+        "lock.acquire(True)\n",
+        "future.result(None)\n",
+        "lock.acquire(timeout=-1)\n",
+        "lock.acquire(True, -1)\n",
+        "condition.wait_for(ready, None)\n",
+        "import subprocess as sp\nsp.run(['x'])\n",
+        "from subprocess import run\nrun(['x'])\n",
+        "from subprocess import check_output as out\nout(['x'])\n",
+        "futures.wait(pending, timeout=None)\n",
+        "queue.put(item, timeout=None)\n",
+        "queue.get(block=1)\n",
+        "future.exception()\n",
+        "selector.select()\n",
+        "import select\nselect.select(r, w, x)\n",
+        "import select\nselect.select(r, w, x, None)\n",
+        "import subprocess\nsubprocess.getoutput('x')\n",
+    ],
+)
+def test_a_wait_told_outright_to_block_is_found(source: str) -> None:
+    assert len(unbounded_waits({"src/a.py": source})) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "queue.get(False)\n",
+        "lock.acquire(False)\n",
+        "settings.get('key', None)\n",
+        "parser.get(raw=True)\n",
+        "from subprocess import run\nrun(['x'], timeout=3)\n",
+        "import subprocess as sp\nsp.Popen(['x'])\n",
+        "process.communicate(data, 5)\n",
+        "import select\nselect.select(r, w, x, 1.0)\n",
+        "selector.select(0.5)\n",
+        "logger.exception('failed')\n",
+        "ui.notification('Adding a file', timeout=None)\n",
+    ],
+)
+def test_a_wait_that_cannot_block_for_ever_is_not_found(source: str) -> None:
+    assert unbounded_waits({"src/a.py": source}) == []

@@ -54,3 +54,13 @@ def test_model_must_support_the_language() -> None:
 def test_unknown_language_lists_the_choices() -> None:
     with pytest.raises(ValidationError, match="de, en"):
         TranscriptionOptions(language="fr")
+
+
+def test_options_without_a_model_take_the_default_model_of_their_language() -> None:
+    assert TranscriptionOptions(language="en").model == default_preset("en")
+
+
+def test_options_without_a_language_take_the_first_their_model_lists() -> None:
+    model = "multilingual-large-v3"
+
+    assert TranscriptionOptions(model=model).language == preset(model).languages[0] == "de"

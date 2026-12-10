@@ -79,12 +79,19 @@ class _Cleanup:
         now = self.now()
         known = self.manager.watch.statuses()
         for run_id, current in known.items():
-            done_at = current.finished_at
-            if current.state in FINISHED and done_at is not None and now - done_at > RETENTION:
-                self._purge(run_id, partial(self.remove, run_id))
+            if current.state in FINISHED:
+                self._purge(run_id, partial(self._remove_if_done_long_ago, run_id, current, now))
         for run_id in self.store.folders.ids():
             if run_id not in known:
                 self._purge(run_id, partial(self._remove_if_old, run_id, now))
+
+    def _remove_if_done_long_ago(self, run_id: str, current: JobStatus, now: datetime) -> None:
+        done_at = current.finished_at
+        # No usable finish time: unreadable, without a time zone, or from a clock that was ahead.
+        if done_at is None or done_at.tzinfo is None or done_at > now:
+            done_at = self.store.folders.modified_at(run_id)
+        if now - done_at > RETENTION:
+            self.remove(run_id)
 
     def _remove_if_old(self, run_id: str, now: datetime) -> None:
         # A folder that no job owns is an upload killed before it was queued.
@@ -158,9 +165,14 @@ class _Worker:
     def transcript(self, run_id: str) -> Transcript:
         if self.status(run_id).state is not JobState.DONE:
             raise HTTPException(status.HTTP_409_CONFLICT, "The job has not finished.")
-        result = self.store.load_transcript(run_id)
+        try:
+            result = self.store.load_transcript(run_id)
+        except (UnicodeDecodeError, ValidationError):
+            logger.warning("The transcript of %s cannot be read", run_id, exc_info=True)
+            result = None
         if result is None:
-            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Transcript file missing.")
+            msg = "This job's transcript is missing or damaged on the worker; transcribe again."
+            raise HTTPException(status.HTTP_410_GONE, msg)
         return result
 
     def delete(self, run_id: str) -> None:
@@ -294,7 +306,7 @@ def main(
     )
     try:
         lock = hold_lock(args.data_dir / "worker.lock", already_running=already_running)
-    except AlreadyRunningError as error:
+    except (AlreadyRunningError, OSError) as error:
         parser.exit(1, f"{error}\n")
     with lock:
         _serve(args, token, serve, outside)

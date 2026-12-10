@@ -35,12 +35,17 @@ def _sort_key(entry: "RunEntry") -> tuple[datetime, str, int]:
     # change and carried across time zones. The number tells runs of the same second apart (-2 after
     # the first).
     stamp = entry.id[:_STAMP_LENGTH]
-    if entry.info:
-        began = entry.info.created
-    else:
-        began = datetime.strptime(stamp, _STAMP_FORMAT).astimezone()
     number = entry.id[_STAMP_LENGTH + 1 :]
-    return began.astimezone(UTC), stamp, int(number or 1)
+    return _began(entry, stamp), stamp, int(number or 1)
+
+
+def _began(entry: "RunEntry", stamp: str) -> datetime:
+    try:
+        info = entry.info
+        began = info.created if info else datetime.strptime(stamp, _STAMP_FORMAT).astimezone()
+        return began.astimezone(UTC)
+    except (ValueError, OverflowError, OSError):  # no clock gives it, or Windows cannot place it
+        return datetime.min.replace(tzinfo=UTC)
 
 
 class RunStoreError(RuntimeError):

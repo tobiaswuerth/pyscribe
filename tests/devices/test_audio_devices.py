@@ -23,6 +23,7 @@ import soundfile as sf
 from pyscribe.audio.backend import AudioBackend, Block
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import AudioDevice
 from pyscribe.storage.runs import RunStore
 
@@ -48,7 +49,9 @@ def _play_tone() -> None:
     process = mp.get_context("spawn").Process(target=player.play, args=arguments)
     process.start()
     process.join(PLAYER_TIMEOUT_S)
-    assert not process.is_alive(), f"the tone player still runs after {PLAYER_TIMEOUT_S} s"
+    if process.is_alive():
+        process.kill()
+        pytest.fail(f"the tone player still ran after {PLAYER_TIMEOUT_S} s and was ended")
     assert process.exitcode == 0, f"the tone player ended with {process.exitcode}"
 
 
@@ -62,7 +65,7 @@ def test_a_tone_played_into_the_device_is_recorded(device_id: str, tmp_path: Pat
     backend = default_backend()
     device = _device(backend, device_id)
     store = RunStore(tmp_path / "runs")
-    recorder = Recorder(backend, store, wall_clock=lambda: RECORDED_AT)
+    recorder = Recorder(backend, RunFiles(store, wall_clock=lambda: RECORDED_AT))
 
     run_id = recorder.start([device])
     try:

@@ -79,13 +79,16 @@ def test_a_weekly_audit_looks_up_advisories_at_the_locked_lowest_and_newest_vers
         assert needed in session, f"the audit session misses {needed}"
 
 
-@pytest.mark.parametrize("session", ["lint", "types", "tests", "alone", "package", "lowest"])
+def _gate_sessions() -> list[str]:
+    gate = re.search(r"nox\.options\.sessions = \[([^\]]*)\]", read_text("noxfile.py"))
+    assert gate is not None
+    return re.findall(r'"(\w+)"', gate[1])
+
+
+@pytest.mark.parametrize("session", [*_gate_sessions(), "lowest"])
 def test_ci_runs_every_gate_session_and_the_lowest_versions_on_every_os(session: str) -> None:
     ci = read_text(".github", "workflows", "ci.yml").replace("\r\n", "\n")
-    gate = re.search(r"nox\.options\.sessions = \[([^\]]*)\]", read_text("noxfile.py"))
 
-    assert gate is not None
-    assert session in {"lowest", *re.findall(r'"(\w+)"', gate[1])}
     assert "os: [ubuntu-latest, windows-latest, macos-latest]" in ci
     matrix = re.search(r"session: \[([^\]]*)\]", ci)
     assert matrix is not None

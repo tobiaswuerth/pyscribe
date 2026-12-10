@@ -16,6 +16,7 @@ from pyscribe.storage.atomic import write_text_atomic
 logger = logging.getLogger(__name__)
 _UNKNOWN_VALUE = frozenset({"value_error", "literal_error", "enum"})
 """Validation errors for a well-formed value this version does not offer (a model, a language)."""
+_DEVICES = frozenset(device.value for device in ComputeDevice)
 
 
 def default_settings_path() -> Path:
@@ -94,8 +95,9 @@ class SettingsStore:
 
 
 def _stores_a_device(text: str) -> bool:
+    # One this version does not know was dropped: then this computer's default takes its place.
     options = (json.loads(text).get("transcription") or {}).get("options")
-    return isinstance(options, dict) and "device" in options
+    return isinstance(options, dict) and options.get("device") in _DEVICES
 
 
 type _JsonObject = MutableMapping[str, _JsonObject]
@@ -109,32 +111,29 @@ def _load_tolerantly(text: str, path: Path) -> Settings:
     try:
         return Settings.model_validate_json(text)
     except ValidationError as error:
-        failure = error
-    data: _JsonObject | None = None
-    while True:
-        problems = failure.errors()
-        if not all(_from_a_newer_version(p["type"], p["loc"]) for p in problems):
-            raise failure
-        data = json.loads(text) if data is None else data  # valid JSON, or it raised above
-        for problem in problems:
-            where = ".".join(str(part) for part in problem["loc"])
-            logger.warning(
-                "Ignoring %s = %r in %s (%s); using the default.",
-                where,
-                problem["input"],
-                path,
-                problem["msg"],
-            )
-            _drop(data, problem["loc"])
-        try:
-            return Settings.model_validate(data)
-        except ValidationError as error:
-            failure = error
+        problems = error.errors()
+        if not all(_from_a_newer_version(p["type"], p["loc"], p["input"]) for p in problems):
+            raise
+    data: _JsonObject = json.loads(text)  # valid JSON, or it raised above
+    for problem in problems:
+        where = ".".join(str(part) for part in problem["loc"])
+        logger.warning(
+            "Ignoring %s = %r in %s (%s); using the default.",
+            where,
+            problem["input"],
+            path,
+            problem["msg"],
+        )
+        _drop(data, problem["loc"])
+    return Settings.model_validate(data)
 
 
-def _from_a_newer_version(kind: str, location: tuple[int | str, ...]) -> bool:
-    """Whether a setting holds a value a later 2.x added; the file's own version never does."""
-    return kind in _UNKNOWN_VALUE and location[-1] != "version"
+def _from_a_newer_version(kind: str, location: tuple[int | str, ...], value: object) -> bool:
+    """Whether a setting holds a value a later 2.x added; the file's own version never does.
+
+    Every such value is text: a list or a number where a model or device belongs is damage.
+    """
+    return kind in _UNKNOWN_VALUE and isinstance(value, str) and location[-1] != "version"
 
 
 def _drop(data: _JsonObject, location: tuple[int | str, ...]) -> None:

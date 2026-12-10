@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Literal, TypedDict, Unpack
 
@@ -14,13 +14,14 @@ from fake_services import (
     SwitchSettingsStore,
     SwitchStore,
 )
-from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, make_device
+from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, SwitchDisk, make_device
 from hang_guards import poll
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
@@ -36,7 +37,7 @@ from pyscribe.ui.control.services import Services
 from pyscribe.ui.view.describe import device_marker
 from pyscribe.ui.view.page import Page
 
-NOW = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
+NOW = datetime(2026, 11, 26, 9, 30).astimezone()
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
 SPEAKERS = make_device("Speakers B", DeviceKind.OUTPUT, 1000)
 
@@ -81,6 +82,7 @@ class Env:
     settings_store: SwitchSettingsStore
     recorder: SwitchRecorder
     summarizer: FakeSummarizer
+    disk: SwitchDisk
 
     @property
     def page(self) -> Page:
@@ -112,7 +114,9 @@ async def page_env(
     store = SwitchStore(tmp_path / "runs")
     backend = FakeBackend(devices=[MIC, SPEAKERS])
     clock = FakeClock()
-    recorder = SwitchRecorder(backend, store, clock=clock, wall_clock=lambda: NOW, pump=None)
+    disk = SwitchDisk()
+    files = RunFiles(store, wall_clock=lambda: NOW, clock=clock, open_track=disk)
+    recorder = SwitchRecorder(backend, files, pump=None)
     jobs = SwitchJobs(store, now=lambda: NOW, clock=clock.now)
     summarizer = FakeSummarizer()
     folder_lock = SwitchFolderLock(tmp_path / "runs")
@@ -136,17 +140,17 @@ async def page_env(
         clock=clock.now,
         search=search,
     )
-    controller = AppController(services, settings_store.load())
-    controller.devices.refresh()
-    jobs.start()
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
     PAGES.clear()
-
-    async def build() -> None:
-        PAGES.append(Page(controller, dialogs, clipboard))
-        await PAGES[-1].render()
-
     try:
+        controller = AppController(services, settings_store.load())
+        controller.devices.refresh()
+        jobs.start()
+
+        async def build() -> None:
+            PAGES.append(Page(controller, dialogs, clipboard))
+            await PAGES[-1].render()
+
         async with user_simulation(build) as user:
             await user.open("/")
             yield Env(
@@ -161,6 +165,7 @@ async def page_env(
                 settings_store,
                 recorder,
                 summarizer,
+                disk,
             )
     finally:
         jobs.shutdown()

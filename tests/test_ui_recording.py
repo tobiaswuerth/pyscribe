@@ -3,7 +3,6 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from fakes import FullDiskWriter
 from hang_guards import poll
 from nicegui import ui
 from ui_checks import button_of
@@ -106,11 +105,8 @@ async def test_the_entry_of_a_paused_recording_says_paused(env: Env) -> None:
 
 async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
     user = env.user
-    await start_recording(env)
-    session = env.recorder._session
-    assert session is not None
-    session.tracks[0].writer.close()
-    session.tracks[0].writer = FullDiskWriter()
+    run_id = await start_recording(env)
+    env.disk.files[0].fill()
 
     env.clock.advance(1.0)
     env.backend.emit(MIC.id, 1.0, at=env.clock.now())
@@ -118,7 +114,6 @@ async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
 
     await until(lambda: user.notify.contains("cannot write the audio files"))
     await sees(user, "STOPPED")
-    run_id = session.run_id
     user.find(marker="stop").click()
     await settle()
     await hides(user, "STOPPED")

@@ -8,7 +8,7 @@ from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import ComputeDevice, ModelPreset
 from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
-from pyscribe.engine.tokens import words_from_tokens
+from pyscribe.engine.tokens import clamped, words_from_tokens
 
 _CPU = ["CPUExecutionProvider"]
 
@@ -74,11 +74,24 @@ class ParakeetRecognizer:
         if duration == 0:
             return []
         words: list[Word] = []
+        earliest = 0.0
         for segment in self._asr.recognize(audio, sample_rate=SAMPLE_RATE):
-            words.extend(
-                words_from_tokens(
-                    segment.tokens or [], segment.timestamps or [], segment.start, segment.end
-                )
+            # A segment lies in the audio and starts no earlier than the last word before it.
+            start = clamped(segment.start, earliest, duration)
+            end = clamped(segment.end, start, duration)
+            tokens = segment.tokens or []
+            found = words_from_tokens(
+                tokens, _starts(segment, len(tokens), end - start), start, end
             )
-            on_progress(min(segment.end / duration, 1.0))
+            words.extend(found)
+            earliest = found[-1].start if found else start
+            on_progress(end / duration)
         return words
+
+
+def _starts(segment: _Segment, count: int, span: float) -> list[float]:
+    # Without a time for each token, the words are spread over the segment.
+    timestamps = segment.timestamps or []
+    if len(timestamps) == count:
+        return timestamps
+    return [span * index / count for index in range(count)]

@@ -2,6 +2,7 @@ import gc
 import os
 import shutil
 import sys
+import textwrap
 from pathlib import Path
 
 import platformdirs
@@ -313,3 +314,38 @@ def test_property_tests_draw_the_same_examples_in_every_gate_run() -> None:
     assert current.derandomize
     assert current.database is None
     assert os.environ.get(HYPOTHESIS_PROFILE_VARIABLE, "gate") == "gate"
+
+
+def test_a_store_reached_through_a_link_in_tmp_path_fails_the_run(
+    pytester: pytest.Pytester,
+) -> None:
+    tests = pytester.mkdir("tests")  # the conftest takes the folder above it for the repository
+    (tests / "conftest.py").write_text(CONFTEST, encoding="utf-8")
+    store = pytester.mkdir("recordings")
+    (tests / "test_link.py").write_text(
+        textwrap.dedent(
+            f"""
+            import os
+            import sys
+            from pathlib import Path
+
+
+            def test_writes_through_a_link(tmp_path):
+                link = tmp_path / "link"
+                if sys.platform == "win32":
+                    import _winapi
+
+                    _winapi.CreateJunction({str(store)!r}, str(link))
+                else:
+                    os.symlink({str(store)!r}, link)
+                (link / "kept").write_text("x")
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    result = pytester.runpytest_subprocess("tests", timeout=WAIT_S)
+
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["*opened*kept*outside*"])
+    assert not (store / "kept").exists()

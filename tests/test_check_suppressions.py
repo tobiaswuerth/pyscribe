@@ -61,6 +61,11 @@ def test_every_kind_of_suppression_is_found_with_its_code(tmp_path: Path) -> Non
         ("pyright: ignore[reportGeneralTypeIssues]", "pyright: ignore[reportGeneralTypeIssues]"),
         ("nosec", "nosec"),
         ("nosec B101", "nosec"),
+        ("isort: skip", "isort: skip"),
+        ("isort: skip_file", "isort: skip_file"),
+        ("isort: off", "isort: off"),
+        ("complexipy: ignore", "complexipy: ignore"),
+        ("codespell:ignore", "codespell:ignore"),
     ],
 )
 def test_every_way_to_switch_a_check_off_is_found_in_any_case(

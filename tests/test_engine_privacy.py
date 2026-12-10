@@ -2,20 +2,16 @@ import importlib
 import multiprocessing as mp
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 from engine_targets import say_telemetry
-from hang_guards import WAIT_S
+from hang_guards import WAIT_S, Sending, received
 from jobs_harness import events_until_finished
 
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
 from pyscribe.engine.api import Done, EngineRequest
 from pyscribe.engine.process import EngineJob
-
-if TYPE_CHECKING:
-    from multiprocessing.queues import Queue
 
 REQUEST = EngineRequest(tracks=("a.flac",), options=TranscriptionOptions())
 
@@ -46,19 +42,19 @@ def test_an_explicit_telemetry_choice_is_kept(monkeypatch: pytest.MonkeyPatch) -
     assert _switches_in_engine() == "ORT_DISABLE_TELEMETRY=0,PYANNOTE_METRICS_ENABLED=0"
 
 
-def _import_what_the_app_imports(result: "Queue[list[str]]") -> None:
+def _import_what_the_app_imports(result: Sending[list[str]]) -> None:
     importlib.import_module("pyscribe.engine")
     importlib.import_module("pyscribe.engine.api")
     importlib.import_module("pyscribe.engine.process")
-    result.put([name for name in process.TELEMETRY_OFF if name in os.environ])
+    result.send([name for name in process.TELEMETRY_OFF if name in os.environ])
 
 
 def test_importing_the_engine_leaves_the_environment_of_the_app_alone() -> None:
     context = mp.get_context("spawn")  # a fresh interpreter: this one has imported the engine
-    result: Queue[list[str]] = context.Queue()
+    answers, result = context.Pipe(duplex=False)
     child = context.Process(target=_import_what_the_app_imports, args=(result,))
     child.start()
-    changed = result.get(timeout=WAIT_S)
+    changed: list[str] = received(answers)
     child.join(timeout=WAIT_S)
     assert not child.is_alive()
 

@@ -18,6 +18,7 @@ from pyscribe.audio.importer import recover_interrupted
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device
 from pyscribe.jobs.manager import JobManager
@@ -85,6 +86,17 @@ def port_number(text: str) -> int:
     return port
 
 
+def settings_file(text: str) -> Path:
+    if "\x00" in text:
+        msg = "cannot hold a NUL character"
+        raise argparse.ArgumentTypeError(msg)
+    path = Path(text)
+    if not path.name:
+        msg = "must name a file, such as settings.json"
+        raise argparse.ArgumentTypeError(msg)
+    return path
+
+
 def port_is_free(port: int) -> bool:
     try:
         socket.create_server((HOST, port)).close()
@@ -136,7 +148,14 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     # Raises AlreadyRunningError if another PyScribe records into their save folder.
     settings_store = SettingsStore(settings_path, default_device=outside.device())
     settings = settings_store.load()
-    folder_lock = FolderLock(settings.save_dir)
+    try:
+        folder_lock = FolderLock(settings.save_dir)
+    except (OSError, ValueError) as error:  # ValueError: a name with a NUL, which no system takes
+        msg = (
+            f"PyScribe cannot use its save folder {settings.save_dir} ({error}). Reconnect its "
+            f'drive, or set "save_dir" in {settings_path} to another folder.'
+        )
+        raise OSError(msg) from error
     store = RunStore(settings.save_dir)
     backend = outside.backend()
     clock = outside.clock()
@@ -144,7 +163,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend, clock=clock),
-        recorder=Recorder(backend, store, clock=clock, wall_clock=local_now),
+        recorder=Recorder(backend, RunFiles(store, wall_clock=local_now, clock=clock)),
         store=store,
         jobs=JobManager(store, now=local_now, clock=clock.now),
         settings_store=settings_store,
@@ -173,7 +192,7 @@ def main(argv: list[str] | None = None, *, outside: Outside = Outside()) -> None
     parser.add_argument("--version", action="version", version=f"pyscribe {__version__}")
     parser.add_argument(
         "--settings",
-        type=Path,
+        type=settings_file,
         default=default_settings_path(),
         help="Settings file to use (default: %(default)s)",
     )
@@ -197,14 +216,14 @@ def main(argv: list[str] | None = None, *, outside: Outside = Outside()) -> None
     configure_logging(default_log_path())
     try:
         lock = hold_instance_lock(args.settings)
-    except AlreadyRunningError as error:
+    except (AlreadyRunningError, OSError) as error:
         parser.exit(1, f"{error}\n")
     with lock:
         if port is not None and not outside.port_is_free(port):
             parser.exit(1, PORT_BUSY.format(port=port))
         try:
             controller = create_controller(args.settings, outside)
-        except (SettingsError, AlreadyRunningError) as error:
+        except (SettingsError, AlreadyRunningError, OSError) as error:
             parser.exit(1, f"{error}\n")
         _serve(controller, args.mode, port, outside)
 

@@ -36,9 +36,6 @@ class ClaudeCli:
         self._command = list(command) if command is not None else None
         self._runner = runner
 
-    def shutdown(self) -> None:
-        self._runner.shutdown()
-
     def summarize(self, transcript: str, model: str, *, language: str) -> Notes:
         """`language` is a name, such as German; `model` an alias, such as haiku."""
         problem = (

@@ -16,9 +16,8 @@ import logging
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 
-from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend, Clock, MonotonicClock
+from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend
 from pyscribe.audio.lanes import Lanes
 from pyscribe.audio.run_files import RunFiles
 from pyscribe.audio.session import (
@@ -35,7 +34,6 @@ from pyscribe.audio.track_writer import TrackWriter
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.runs import RecordingState, RunInfo
-from pyscribe.storage.runs import RunStore
 
 SILENT_AFTER_S = 60.0
 logger = logging.getLogger(__name__)
@@ -102,24 +100,17 @@ class _PumpLoop:
 
 class Recorder:
     def __init__(
-        self,
-        backend: AudioBackend,
-        store: RunStore,
-        *,
-        clock: Clock | None = None,
-        wall_clock: Callable[[], datetime],
-        pump: PumpTiming | None = PumpTiming(),
+        self, backend: AudioBackend, files: RunFiles, *, pump: PumpTiming | None = PumpTiming()
     ) -> None:
         """Without `pump` no background thread pumps the devices: the owner calls `pump()`."""
         self._backend = backend
-        self._clock = clock or MonotonicClock()
-        self._wall_clock = wall_clock
+        self._clock = files.clock
         self._pump_timing = pump
         self._session: Session | None = None
         self._starting = False
         self._lock = threading.RLock()
         self._loop: _PumpLoop | None = None
-        self._files = RunFiles(store, self._clock)
+        self._files = files
         self._writer = TrackWriter(self._clock)
         self._streams = TrackStreams(
             backend, self._files, self._lock, self._clock, lambda: self._session
@@ -158,21 +149,28 @@ class Recorder:
             self._starting = True
         try:
             session = self._open_session(devices)
+            loop = None
+            try:
+                if self._pump_timing is not None:
+                    loop = _PumpLoop(self.pump, self._streams.fail, self._pump_timing)
+                    loop.start()  # it pumps nothing until the recording is set below
+            except BaseException:
+                self._files.abort(session)
+                raise
             with self._lock:
-                self._session = session
+                # The recording and its loop come and go together, so a Stop takes the loop of
+                # the recording it ends, whatever starts in the meantime.
+                self._session, self._loop = session, loop
         finally:
             with self._lock:
                 self._starting = False
-        if self._pump_timing is not None:
-            self._loop = _PumpLoop(self.pump, self._streams.fail, self._pump_timing)
-            self._loop.start()
         return session.run_id
 
     def _open_session(self, devices: Sequence[AudioDevice]) -> Session:
         # A device that cannot be opened gets a lost track that is opened again every
         # RECONNECT_EVERY_S, so one unplugged headset does not cost the start of a meeting; only
         # when no device opens is the start refused.
-        session = self._files.create(self._wall_clock())
+        session = self._files.create()
         try:
             for device in devices:
                 self._streams.open_track(session, device)
@@ -251,8 +249,9 @@ class Recorder:
                 )
                 raise OSError(msg) from error
             self._session = None
-        if self._loop is not None:
-            self._loop.stop()
+            loop, self._loop = self._loop, None
+        if loop is not None:
+            loop.stop()
         return info
 
     def pump(self) -> None:

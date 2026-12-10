@@ -3,10 +3,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 from engine_pipeline_helpers import write_tone
-from hypothesis import given
+from fake_engine_libs import FakeAsr, FakeOnnxAsr, FakeSegment
+from hypothesis import example, given
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 
+from pyscribe.domain.transcript import Word
+from pyscribe.domain.transcription import ComputeDevice, preset
+from pyscribe.engine import parakeet
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio, AudioDecodeError, decode_mono_16k, mix_down
 from pyscribe.engine.tokens import words_from_tokens
 
@@ -89,3 +93,71 @@ def test_mix_adds_quiet_tracks_without_scaling() -> None:
     b = np.full(2, 0.5, dtype=np.float32)
 
     np.testing.assert_allclose(mix_down([a, b]), [0.75, 0.75, 0.25, 0.25])
+
+
+@given(
+    st.lists(
+        st.tuples(st.sampled_from([" a", "b", " c", "d"]), st.floats(allow_subnormal=False)),
+        max_size=12,
+    ),
+    st.floats(-1e6, 1e6),
+    st.floats(-1e6, 1e6),
+)
+def test_words_lie_in_their_segment_in_order_whatever_times_the_model_gives(
+    tokens: list[tuple[str, float]], segment_start: float, segment_end: float
+) -> None:
+    words = words_from_tokens(
+        [token for token, _ in tokens], [at for _, at in tokens], segment_start, segment_end
+    )
+
+    low, high = sorted((segment_start, segment_end))
+    assert all(low <= word.start <= word.end <= high for word in words)
+    assert [word.start for word in words] == sorted(word.start for word in words)
+
+
+_ANY_TIME = st.floats(allow_subnormal=False)
+
+
+@given(
+    st.lists(
+        st.tuples(
+            _ANY_TIME, _ANY_TIME, st.lists(st.tuples(st.sampled_from([" a", "b"]), _ANY_TIME))
+        ),
+        max_size=6,
+    )
+)
+@example([(0.0, 3.0, [(" a", 0.0), (" a", 2.5)]), (1.0, 4.0, [(" a", 0.0)])])  # segments overlap
+def test_parakeet_words_lie_in_the_audio_in_order_whatever_times_the_model_gives(
+    segments: list[tuple[float, float, list[tuple[str, float]]]],
+) -> None:
+    progress: list[float] = []
+
+    words = _parakeet_words(
+        [
+            FakeSegment(start, end, [text for text, _ in tokens], [at for _, at in tokens])
+            for start, end, tokens in segments
+        ],
+        progress,
+    )
+
+    assert all(0.0 <= word.start <= word.end <= 4.0 for word in words)
+    assert [word.start for word in words] == sorted(word.start for word in words)
+    assert all(0.0 <= fraction <= 1.0 for fraction in progress)
+
+
+def test_parakeet_spreads_untimed_words_over_the_part_of_a_segment_in_the_audio() -> None:
+    words = _parakeet_words([FakeSegment(-2.0, 2.0, [" a", " b"], None)], [])
+
+    assert [(word.start, word.end) for word in words] == [(0.0, 1.0), (1.0, 2.0)]
+
+
+def _parakeet_words(segments: list[FakeSegment], progress: list[float]) -> list[Word]:
+    fake = FakeOnnxAsr(FakeAsr(segments))
+    recognizer = parakeet.ParakeetRecognizer(
+        preset("parakeet-cpu"),
+        ComputeDevice.CPU,
+        lambda _stage, _fraction: None,
+        load=parakeet.asr_loader(fake.load_model, fake.load_vad),
+    )
+    audio = np.zeros(4 * SAMPLE_RATE, dtype=np.float32)
+    return recognizer.transcribe(audio, "en", progress.append)

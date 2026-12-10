@@ -1,3 +1,4 @@
+import json
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -179,3 +180,31 @@ def test_runs_created_in_the_same_second_sort_by_their_number(tmp_path: Path) ->
 
     assert listed == [later, *reversed(ids), earlier]
     assert listed[1] == "2026-11-26_09-30-00-12"
+
+
+@pytest.mark.parametrize("name", ["2026-02-30_10-00-00", "1000-01-01_00-00-00"])
+def test_an_unreadable_run_whose_name_no_clock_gave_is_listed_last(
+    tmp_path: Path, name: str
+) -> None:
+    store = RunStore(tmp_path)
+    readable = _run(store)
+    (tmp_path / name).mkdir()
+    (tmp_path / name / "recording.json").write_text("{broken", encoding="utf-8")
+
+    entries = store.listing.runs()
+
+    assert [entry.id for entry in entries] == [readable, name]
+    assert entries[1].problem is not None
+
+
+@pytest.mark.parametrize(
+    "created", ["9999-12-31T23:59:59-05:00", "0001-01-01T00:00:00+05:00", "0001-01-01T00:00:00"]
+)
+def test_a_run_started_at_the_edge_of_time_is_listed_last(tmp_path: Path, created: str) -> None:
+    store = RunStore(tmp_path)
+    readable = _run(store)
+    edge, path = store.folders.create(CREATED.replace(minute=31))
+    info = _info(edge).model_dump(mode="json") | {"created": created}
+    (path / "recording.json").write_text(json.dumps(info), encoding="utf-8")
+
+    assert [entry.id for entry in store.listing.runs()] == [readable, edge]

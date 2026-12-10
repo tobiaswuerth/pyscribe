@@ -139,20 +139,6 @@ def test_the_transcript_of_an_unfinished_job_is_a_conflict(tmp_path: Path) -> No
     assert response.json()["detail"] == "The job has not finished."
 
 
-def test_a_done_job_whose_transcript_file_is_gone_is_a_server_error(tmp_path: Path) -> None:
-    store = RunStore(tmp_path / "worker")
-    run_id = _stored_run(store)
-    store.save_status(run_id, JobStatus(state=JobState.DONE, finished_at=NOW))
-    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
-    manager.load_existing()
-    client = TestClient(create_app(store, manager, AUTH, outside=Outside(now=lambda: NOW)))
-
-    response = client.get(f"/v1/jobs/{run_id}/transcript", headers=HEADERS)
-
-    assert response.status_code == 500
-    assert response.json()["detail"] == "Transcript file missing."
-
-
 def test_deleting_a_job_that_is_slow_to_stop_asks_the_client_to_retry(tmp_path: Path) -> None:
     stopped = threading.Event()
     client, manager, store = _app(

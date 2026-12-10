@@ -142,7 +142,7 @@ def step_app(smoke: Smoke) -> None:
     SettingsStore(settings).save(Settings(save_dir=smoke.root / "app-runs"))
     port = free_port()
     argv = ["--mode", "server", "--port", str(port), "--settings", str(settings)]
-    process = launch_app(argv)
+    apps = [launch_app(argv)]
 
     def page_built() -> bool:
         try:
@@ -153,11 +153,12 @@ def step_app(smoke: Smoke) -> None:
 
     try:
         wait_for(page_built, 60, "the app page with its device rows and recordings")
-        second = launch_app(argv)
+        apps.append(second := launch_app(argv))
         _, error = second.communicate(timeout=60)
         if second.returncode != 1 or "already running" not in error:
             msg = f"a second app on the same settings was not refused: {second.returncode} {error}"
             raise RuntimeError(msg)
     finally:
-        process.terminate()
-        process.communicate(timeout=10)
+        for app in apps:
+            app.terminate()
+            app.communicate(timeout=10)

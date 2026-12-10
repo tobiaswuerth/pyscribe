@@ -1,7 +1,7 @@
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import Self
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, ValidationInfo, field_validator, model_validator
 
 from pyscribe.domain.formats import STORED
 
@@ -110,6 +110,7 @@ PRESETS: tuple[ModelPreset, ...] = (
 )
 DEFAULT_PRESET = "german-turbo"
 _DEFAULT_PRESETS = {"de": DEFAULT_PRESET, "en": "english-distil"}
+_PRESET_IDS = frozenset(p.id for p in PRESETS)
 
 
 def default_preset(language: str) -> str:
@@ -128,16 +129,36 @@ def preset(preset_id: str) -> ModelPreset:
 class TranscriptionOptions(BaseModel):
     model_config = STORED
 
+    language: str = "de"
     model: str = DEFAULT_PRESET
     device: ComputeDevice = ComputeDevice.CUDA
-    language: str = "de"
     diarize: bool = True
     """The number of voices is always found automatically."""
 
+    @model_validator(mode="before")
+    @classmethod
+    def _missing_from_the_other(cls, data: object) -> object:
+        # The defaults of the two depend on each other: a setting of a newer version that is left
+        # out must not make the other one unusable.
+        if not isinstance(data, Mapping):
+            return data
+        language, model = data.get("language"), data.get("model")
+        if "model" not in data and isinstance(language, str) and language in _DEFAULT_PRESETS:
+            return {**data, "model": default_preset(language)}
+        if "language" not in data and isinstance(model, str) and model in _PRESET_IDS:
+            return {**data, "language": preset(model).languages[0]}
+        return data
+
     @field_validator("model")
     @classmethod
-    def _known_model(cls, value: str) -> str:
-        preset(value)
+    def _known_model_of_the_language(cls, value: str, info: ValidationInfo[None]) -> str:
+        # Here, not on the whole, so that a model that cannot take the language is the setting a
+        # loader drops; `language` is declared first for it.
+        chosen = preset(value)
+        language = info.data.get("language")
+        if language is not None and language not in chosen.languages:
+            msg = f"{chosen.label} does not transcribe {LANGUAGES[language]}."
+            raise ValueError(msg)
         return value
 
     @field_validator("language")
@@ -147,11 +168,3 @@ class TranscriptionOptions(BaseModel):
             msg = f"Unknown language {value!r}. Choose one of: {', '.join(LANGUAGES)}."
             raise ValueError(msg)
         return value
-
-    @model_validator(mode="after")
-    def _model_speaks_language(self) -> Self:
-        chosen = preset(self.model)
-        if self.language not in chosen.languages:
-            msg = f"{chosen.label} does not transcribe {LANGUAGES[self.language]}."
-            raise ValueError(msg)
-        return self

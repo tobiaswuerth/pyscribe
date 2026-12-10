@@ -110,6 +110,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: semaphores
+        name: no multiprocessing object holds a named semaphore
+        entry: uv run --no-sync python -m tools semaphores
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: prose
         name: every comment and docstring is accepted under its kind
         entry: uv run --no-sync python -m tools prose

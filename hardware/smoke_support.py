@@ -16,6 +16,7 @@ from pyscribe.audio.importer import import_audio
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
@@ -101,7 +102,7 @@ class Smoke:
             Services(
                 backend=backend,
                 monitor=LevelMonitor(backend),
-                recorder=Recorder(backend, self.store, wall_clock=now),
+                recorder=Recorder(backend, RunFiles(self.store, wall_clock=now)),
                 store=self.store,
                 jobs=self.jobs,
                 settings_store=settings_store,
@@ -126,11 +127,7 @@ class Smoke:
     ) -> set[str]:
         run_id = run_id or self.run_id
         self.jobs.enqueue(run_id, options, runner)
-        if not self.jobs.watch.wait_finished(run_id, JOB_DEADLINE_S):
-            fail(f"transcription did not finish in {JOB_DEADLINE_S:.0f} s")
-        status = self.jobs.watch.status(run_id)
-        if status is None or status.state is not JobState.DONE:
-            fail(f"transcription ended as {status}")
+        wait_done(self, run_id)
         transcript = self.store.load_transcript(run_id)
         if transcript is None or not transcript.utterances:
             fail("no transcript written")

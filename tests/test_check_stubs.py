@@ -4,16 +4,12 @@ import os
 import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
-from hang_guards import WAIT_S
+from hang_guards import WAIT_S, Sending, received
 from sample_repo import write_repo
 
 from tools.stubs import stubbed_modules, stubs, stubtest_output
-
-if TYPE_CHECKING:
-    from multiprocessing.queues import Queue
 
 
 def test_stubs_are_found_by_library_name_with_namespace_packages_spelled_out(
@@ -106,11 +102,11 @@ def test_the_real_stubtest_compares_a_stub_with_the_installed_library(
     assert os.environ.get("MYPYPATH") == before
 
 
-def _objects_left_by_comparing(typings: Path, result: "Queue[int]") -> None:
+def _objects_left_by_comparing(typings: Path, result: Sending[int]) -> None:
     before = len(gc.get_objects())
     stubtest_output(["stubbed_demo"], typings, timeout_s=WAIT_S)
     gc.collect()
-    result.put(len(gc.get_objects()) - before)
+    result.send(len(gc.get_objects()) - before)
 
 
 def test_comparing_stubs_leaves_mypys_model_of_the_libraries_out_of_the_asking_process(
@@ -119,10 +115,10 @@ def test_comparing_stubs_leaves_mypys_model_of_the_libraries_out_of_the_asking_p
     """About two million objects: in the test run they slowed every later garbage collection."""
     typings = _demo_library(tmp_path, monkeypatch)
     context = mp.get_context("spawn")  # a fresh interpreter, unaffected by other tests' imports
-    result: Queue[int] = context.Queue()
+    answers, result = context.Pipe(duplex=False)
     process = context.Process(target=_objects_left_by_comparing, args=(typings, result))
     process.start()
-    left = result.get(timeout=WAIT_S)
+    left: int = received(answers)
     process.join(timeout=WAIT_S)
     assert not process.is_alive()
 

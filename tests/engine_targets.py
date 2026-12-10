@@ -3,18 +3,14 @@
 import importlib
 import os
 import threading
-from typing import TYPE_CHECKING
 
-from hang_guards import WAIT_S
+from hang_guards import WAIT_S, Sending
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import EngineRequest, Progress, Report
 from pyscribe.engine.process import EngineJob
-
-if TYPE_CHECKING:
-    from multiprocessing.queues import Queue
 
 
 def echo(request: EngineRequest, report: Report) -> Transcript:
@@ -74,10 +70,10 @@ def die(request: EngineRequest, report: Report) -> Transcript:
     os._exit(3)
 
 
-def app_running_a_hanging_job(engine_pids: "Queue[int]") -> None:
+def app_running_a_hanging_job(engine_pids: Sending[int]) -> None:
     request = EngineRequest(tracks=("never-read.flac",), options=TranscriptionOptions())
     job = EngineJob(request, "engine_targets:hang")
     while not isinstance(job.poll(WAIT_S), Progress):
         pass
-    engine_pids.put(job._process.pid or 0)
+    engine_pids.send(job._process.pid or 0)
     threading.Event().wait(600)

@@ -324,3 +324,16 @@ def test_a_status_answered_by_a_server_error_counts_as_an_outage_and_is_asked_ag
     assert job.poll(0.0) == Progress("Waiting on the remote worker", 0.0)
 
     assert not job.finished
+
+
+def test_a_transcript_from_a_newer_worker_is_reported_with_the_side_to_update() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/transcript"):
+            return httpx2.Response(200, json={"utterances": "spoken words"})
+        return status_answer(JobState.DONE)
+
+    wire = Wire(handler)
+    job = RemoteJob(wire.client, JOB_URL, update_hint="Update this app.", timing=FAST)
+
+    with pytest.raises(RemoteError, match=r"does not understand.*Update this app\.$"):
+        job.poll(0.0)

@@ -57,6 +57,53 @@ def test_a_second_pyscribe_on_the_same_save_folder_exits_with_an_explanation(
     assert f"Another PyScribe already uses the folder {runs}" in capsys.readouterr().err
 
 
+def test_a_save_folder_that_cannot_be_made_exits_with_an_explanation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    not_a_folder = tmp_path / "a-file"
+    not_a_folder.write_text("x", encoding="utf-8")
+    SettingsStore(tmp_path / "settings.json").save(Settings(save_dir=not_a_folder / "runs"))
+
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", str(tmp_path / "settings.json")])
+
+    assert exited.value.code == 1
+    error = capsys.readouterr().err
+    assert f"PyScribe cannot use its save folder {not_a_folder / 'runs'}" in error
+    assert "Reconnect its drive" in error
+
+
+def test_a_save_folder_no_system_can_name_exits_with_an_explanation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    SettingsStore(tmp_path / "settings.json").save(Settings(save_dir=tmp_path / "a\x00b"))
+
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", str(tmp_path / "settings.json")])
+
+    assert exited.value.code == 1
+    assert "PyScribe cannot use its save folder" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("settings", [".", "", str(Path.cwd().anchor)])
+def test_settings_that_name_no_file_are_an_argument_error(
+    settings: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", settings])
+
+    assert exited.value.code == 2
+    assert "--settings: must name a file, such as settings.json" in capsys.readouterr().err
+
+
+def test_settings_with_a_nul_are_an_argument_error(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", "settings\0.json"])
+
+    assert exited.value.code == 2
+    assert "--settings: cannot hold a NUL character" in capsys.readouterr().err
+
+
 @pytest.fixture
 def launch(tmp_path: Path) -> Iterator[Launch]:
     with launched(tmp_path) as started:
@@ -204,3 +251,16 @@ def test_the_help_states_the_default_port_and_where_it_applies(
 def _log_into_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     with log_into(tmp_path, monkeypatch):
         yield
+
+
+def test_settings_whose_lock_cannot_be_taken_exit_with_an_explanation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = tmp_path / "settings.json"
+    settings.with_suffix(".lock").mkdir()
+
+    with pytest.raises(SystemExit) as exited:
+        main(["--settings", str(settings)])
+
+    assert exited.value.code == 1
+    assert "settings.lock" in capsys.readouterr().err

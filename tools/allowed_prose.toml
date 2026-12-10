@@ -43,6 +43,7 @@ why = [
 ["noxfile.py"]
 why = [
     "A test keeps them equal to pyscribe.engine.process.TELEMETRY_OFF.",
+    "A worktree's .git file names a Windows path, which git in WSL cannot follow.",
     "Each file's run gets a temporary folder of its own here: runs side by side that share pytest's default one delete each other's old folders and fail on Windows.",
     "Name the failures only: nox shows the output of each that failed.",
     "One test file's run; without the cache, runs side by side do not write the same files.",
@@ -73,7 +74,7 @@ shown = [
     "Run the property tests with fresh random examples, many of them: once before a release. The gate draws the same examples every time, so that a failure reproduces; this run looks further. A failure prints the blob that reproduces it.",
     "Run the tests at the lowest versions the dependency bounds allow.",
     "Run the tests, and the real models, at the newest versions the bounds allow (not uv.lock).",
-    "Run what must pass before a push, side by side; each check writes .nox/push-<name>.log.",
+    "Run the push checks one after the other; each writes .nox/push-<name>.log.",
     "Strict types, checked as on each OS, so OS-only APIs cannot slip through. Each OS has its own cache: one shared cache is thrown away whenever the OS changes.",
     "Word error rate and speed of the model presets; arguments go to hardware/bench.py.",
 ]
@@ -88,6 +89,7 @@ shown = [
 
 ["src/pyscribe/app.py"]
 why = [
+    "ValueError: a name with a NUL, which no system takes",
     "Raises AlreadyRunningError if another PyScribe records into their save folder.",
     "main ran before in this process",
     "one line per poll of a worker",
@@ -120,6 +122,8 @@ outside = [
 
 ["src/pyscribe/audio/importer.py"]
 why = [
+    "Of a track named after the file it imports: a longer extension would make a name too long.",
+    "Letters and digits only: a trailing space or a `?` in the extension, which POSIX allows, would make a name the remote worker refuses.",
     "A video is stored as its sound alone (16 kHz FLAC, the rate the models use), because its header duration is the picture's and only the sound is used.",
     "Without recording.json the folder is unlisted, and holds a copy of the whole audio.",
 ]
@@ -136,7 +140,8 @@ why = [
 
 ["src/pyscribe/audio/mixdown.py"]
 why = [
-    "Mono and stereo are averaged, the usual fold-down. With more channels an average would record a microphone on one input of an 8-channel interface 18 dB down, so there each channel is weighted by its loudness in the block: a signal on one channel keeps its level (silent inputs weigh nothing), and channels carrying the same signal give that signal, not the sum. The weights add up to one, so the mix cannot clip. Stereo is not weighted, because the weights change from block to block as sound pans, which would be heard as a wavering level.",
+    "A driver glitch can deliver NaN, infinity or values far past full scale, whose squares would turn the whole block into NaN; the level meters read them as silence and full scale, and so does the mix.",
+    "Mono and stereo are averaged, the usual fold-down. With more channels an average would record a microphone on one input of an 8-channel interface 18 dB down, so there each channel is weighted by its loudness in the block: a signal on one channel keeps its level (silent inputs weigh nothing), and channels carrying the same signal give that signal, not the sum. The weights add up to one, so the mix cannot clip, but in float32 their sum can be a rounding step above one. Stereo is not weighted, because the weights change from block to block as sound pans, which would be heard as a wavering level.",
     "also: a silent block has no weights",
 ]
 
@@ -190,6 +195,8 @@ outside = [
 
 ["src/pyscribe/audio/recorder.py"]
 why = [
+    "it pumps nothing until the recording is set below",
+    "The recording and its loop come and go together, so a Stop takes the loop of the recording it ends, whatever starts in the meantime.",
     "A dead pump would leave the UI showing a recording that captures nothing.",
     "A device that cannot be opened gets a lost track that is opened again every RECONNECT_EVERY_S, so one unplugged headset does not cost the start of a meeting; only when no device opens is the start refused.",
     "Audio callbacks only enqueue blocks. `pump` (run every 50 ms by a background thread, or directly by tests) writes them where the clock says they belong, because loopback devices deliver nothing while nothing plays and a callback can be delayed. Alignment bound: the audio a track has received is within ALIGN_TOLERANCE_S (40 ms) of the clock. A device that starts late or goes quiet gets silence for the gap (written GAP_SETTLE_S after the gap began, when no burst can follow); a stalled callback that delivers its audio in a burst adds neither silence nor time; a device clock that runs fast or slow is corrected by dropping or inserting frames as soon as it is ALIGN_TOLERANCE_S off (see `pyscribe.domain.timeline.align`). Stop fills each track up to the clock, so every track ends within ALIGN_TOLERANCE_S of the recording's duration: exactly, unless the clock of its device runs fast. Opening or closing a device can take seconds, so streams are opened and closed outside the lock that `status` takes. A track that receives nothing is padded up to QUIET_PAD_LAG_S behind the clock on every pump, so no write is long.",
@@ -235,7 +242,7 @@ outside = [
 ["src/pyscribe/audio/run_files.py"]
 why = [
     "A re-added device does not count twice.",
-    "A start that fails takes all of it away again, so it leaves nothing behind.",
+    "Where and when a recording's files are made. A start that fails takes all of it away again, so it leaves nothing behind.",
     "Runs while the start's error propagates, so clean-up problems are logged instead of replacing that error.",
 ]
 
@@ -389,7 +396,9 @@ why = [
 
 ["src/pyscribe/domain/transcription.py"]
 why = [
+    "Here, not on the whole, so that a model that cannot take the language is the setting a loader drops; `language` is declared first for it.",
     "Languages from LANGUAGES this model transcribes well.",
+    "The defaults of the two depend on each other: a setting of a newer version that is left out must not make the other one unusable.",
     "The keys are Whisper language codes.",
     "The number of voices is always found automatically.",
 ]
@@ -472,6 +481,8 @@ outside = [
 
 ["src/pyscribe/engine/parakeet.py"]
 why = [
+    "A segment lies in the audio and starts no earlier than the last word before it.",
+    "Without a time for each token, the words are spread over the segment.",
     "Each Parakeet model knows its languages; the language option is ignored.",
 ]
 outside = [
@@ -550,13 +561,16 @@ why = [
 
 ["src/pyscribe/jobs/protocol.py"]
 why = [
+    "a lone surrogate, which no file system stores",
+    "What ext4 and APFS hold; NTFS holds 255 UTF-16 units, never more than the UTF-8 bytes.",
     "Empty from a worker that predates this field.",
     "Fields only get added: an older worker sends fewer.",
     "Speaker separation needs the token; None if the worker does not say.",
+    "Windows writes `a.json.` and `a.json::$DATA` into `a.json`, and `nul.flac` to no file.",
 ]
 outside = [
     "Unassigned at IANA and below the Windows dynamic port range (49152 and up).",
-    "Wire format shared by the worker server and the app's remote runner (version 1). POST /v1/jobs multipart: `manifest` (JSON Manifest) + one `files` part per track GET /v1/jobs/{id} -> JobStatus POST /v1/jobs/{id}/cancel -> 202 GET /v1/jobs/{id}/transcript -> Transcript (409 until done) DELETE /v1/jobs/{id} -> 204, cancels and removes the job's files GET /v1/health -> Health (no token needed) Every other request needs `Authorization: Bearer <token>`.",
+    "Wire format shared by the worker server and the app's remote runner (version 1). POST /v1/jobs multipart: `manifest` (JSON Manifest) + one `files` part per track GET /v1/jobs/{id} -> JobStatus POST /v1/jobs/{id}/cancel -> 202 GET /v1/jobs/{id}/transcript -> Transcript (409 until done, 410 if it is missing or damaged) DELETE /v1/jobs/{id} -> 204, cancels and removes the job's files GET /v1/health -> Health (no token needed) Every other request needs `Authorization: Bearer <token>`.",
 ]
 
 ["src/pyscribe/jobs/remote.py"]
@@ -641,6 +655,7 @@ outside = [
 
 ["src/pyscribe/storage/instance.py"]
 why = [
+    "What locking answers while another process holds the lock: msvcrt EACCES, flock EWOULDBLOCK.",
     "Keep the returned file open while the lock is needed; closing it releases the lock.",
     "Raises AlreadyRunningError, before the block runs, if another PyScribe uses `folder`. If the block fails, the new folder is freed and the old one stays locked.",
 ]
@@ -653,6 +668,7 @@ why = [
     "A newer PyScribe may add job states. The run stays visible, with a message that says why it cannot be shown as it is, instead of being reported as damaged.",
     "Also those without metadata (an upload that was killed).",
     "Finish the deletions that a crash or a locked file interrupted.",
+    "no clock gives it, or Windows cannot place it",
     "Remove what killed processes left of atomic writes.",
     "The folder is renamed first, which fails cleanly while another program (a player) holds a file in it; the renamed folder is then emptied. What cannot be removed from it is left for the next start to sweep; the run is gone either way.",
     "The only writer of the metadata files.",
@@ -667,6 +683,7 @@ outside = [
 
 ["src/pyscribe/storage/settings.py"]
 why = [
+    "One this version does not know was dropped: then this computer's default takes its place.",
     "Claude Code's model for summaries.",
     "Latest first.",
     "The JSON objects on the way to a value pydantic rejected, which it locates inside objects.",
@@ -674,7 +691,7 @@ why = [
     "The model of each tool other than Claude Code, by tool; none for the tool's own default.",
     "Validation errors for a well-formed value this version does not offer (a model, a language).",
     "Where jobs run: this PC, or the remote worker (on the device the options choose).",
-    "Whether a setting holds a value a later 2.x added; the file's own version never does.",
+    "Whether a setting holds a value a later 2.x added; the file's own version never does. Every such value is text: a list or a number where a model or device belongs is damage.",
     "Within a major version the file only grows, so a value this version does not know comes from a newer one: the setting returns to its default (with a warning) instead of blocking the start. Anything else wrong with the file is an error.",
     "`default_device` is the device a computer that stored none gets (the model's default if None): the first start chooses it once, and from then on the stored choice rules.",
     "valid JSON, or it raised above",
@@ -699,8 +716,10 @@ outside = [
 
 ["src/pyscribe/summary/process_tree.py"]
 why = [
+    "each thread closes the pipe it takes",
     "kill-on-close ends what terminating the job did not",
     "Also ends the job's processes if PyScribe itself ends without ending them.",
+    "its id came from the job: waiting for a stranger costs less",
     "How the program is started, so that it starts nothing before it is in its job.",
     "Process ids asked of a job at most: a summarizer starts a handful.",
     "Put the program into a new job, let it run, and return the job.",
@@ -962,6 +981,7 @@ why = [
 why = [
     "A folder that no job owns is an upload killed before it was queued.",
     "False if a concurrent call already did.",
+    "No usable finish time: unreadable, without a time zone, or from a clock that was ahead.",
     "Runs before routing parses (and spools) an upload body.",
     "only now: a folder that could not be deleted is retried",
 ]
@@ -971,6 +991,7 @@ outside = [
 
 ["tests/conftest.py"]
 why = [
+    "A link in an allowed folder can lead into a denied one: either spelling denies.",
     "Real audio devices deliver their blocks by the real clock.",
     "The one temporary folder of a test run, which every process of the run puts its folders in: the process that starts the run makes it, its xdist workers inherit it, and it goes at the end of the run with all they left, also a worker that ended abruptly.",
     "after xdist ended its workers, whose folders are in the run's",
@@ -989,6 +1010,7 @@ why = [
     "only the controller's report reaches the user",
 ]
 outside = [
+    "The tests are over: pytest's own clean-up of earlier runs follows, and on POSIX it removes entries by names relative to a folder, which the guard would take for the repository's.",
     "Font files, read wherever a program installed them by libraries that draw text: no store.",
     "Libraries keep files of their own: the engine's a cache, libpulse (audio device tests on Linux) its cookie.",
     "Older pytest spells a parameter out in the test's id, which it keeps in an environment variable, and Windows caps those at 32767 characters.",
@@ -1068,6 +1090,8 @@ outside = [
     "A driver can take seconds to open.",
 ]
 why = [
+    "Opens a recording's track files as PyScribe does, for a test to fill the disk of one.",
+    "From now on its writes and its close fail, as on a full disk.",
     "Set by close() only; `active` also drops when a test unplugs the device.",
     "Switch threads as often as possible, so stress tests hit narrow race windows.",
 ]
@@ -1377,7 +1401,7 @@ outside = [
 
 ["tests/test_notes.py"]
 why = [
-    "Noon in UTC is 26 November in every time zone CI and users run in, bar the far Pacific.",
+    "Noon where the tests run: 26 November in every time zone.",
     "What a note's file name may take, numbered \" (99)\" too, so that the temporary name of its atomic write (14 more) stays within the 255 bytes (Linux, macOS) or units (Windows) of a name.",
 ]
 outside = [
@@ -1445,6 +1469,7 @@ outside = [
 
 ["tests/test_repo_gate.py"]
 why = [
+    "Side by side, the two fresh clones load the machine as two test runs at once.",
     "A name that only the tests use is dead: the second vulture run reads no test.",
     "it downloads about 0.8 GB",
     "smoke, bench and the models tests load the libraries outside the engine process.",
@@ -1548,6 +1573,7 @@ why = ["Coverage measures a module named like PyScribe's: each sample runs whole
 
 ["tests/test_test_home.py"]
 why = [
+    "the conftest takes the folder above it for the repository",
     "The real one sends the transcript out and costs money.",
     "`nox -s models` and `nox -s audio` name their folders; other runs need not import them.",
     "Not the settings of a checkout around its temporary folder (`nox -s fresh` puts it in one). With those it collects from that checkout down, through other tests' temporary folders.",
@@ -1726,11 +1752,12 @@ why = [
 
 ["tools/waits.py"]
 why = [
+    "Calls that wait, so that a timeout of None tells them to wait for ever; a notice's does not.",
     "The tests have checks of their own (tests/test_repo_waits.py). Their waits end before the test's time limit, and each join that may time out is checked.",
 ]
 outside = [
     "A join or get with an argument is the string or mapping method of that name.",
-    "Where Condition.wait_for takes its timeout: after the predicate.",
+    "Where the method takes its timeout among its positional arguments.",
 ]
 
 ["typings/catap/__init__.pyi"]
@@ -1776,4 +1803,43 @@ outside = [
 ["typings/soundfile.pyi"]
 outside = [
     "python-soundfile ships no types.",
+]
+
+["tools/semaphores.py"]
+outside = [
+    "Holders built from multiprocessing's objects in other modules: its queues and locks.",
+]
+why = [
+    "a name of the module's own, taken for a multiprocessing context",
+    "What multiprocessing builds on named semaphores, which Python's garbage collector releases at a moment of its own: inside a call into the resource tracker that breaks it (ReentrantCallError).",
+]
+
+["tests/test_repo_cleanup.py"]
+why = [
+    "A try around the yield whose finally, or whose handler of every error, does something says what an error undoes.",
+    "Each yield of the function, with the nodes that lead from the function down to it.",
+]
+
+["tests/test_test_run_folder.py"]
+why = [
+    "as in the repository, whose root the run starts in",
+]
+outside = [
+    "pytester gives its runs a temporary root of their own; pytest's usual one is wanted here.",
+]
+
+["tests/test_summary_tree.py"]
+why = [
+    "The system's own jobs, which end processes for real, noting what they were given.",
+]
+
+["src/pyscribe/engine/tokens.py"]
+why = [
+    "Return the time within [earliest, latest], or earliest for no number (NaN or infinite).",
+    "A model's times can stray: each word starts within its segment, and not before the one before.",
+]
+
+["tests/test_engine_decode.py"]
+why = [
+    "segments overlap",
 ]

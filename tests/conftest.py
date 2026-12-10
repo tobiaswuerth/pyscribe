@@ -90,15 +90,15 @@ class _StoreGuard:
             return
         if listing and os.path.normcase(_absolute(path)) in self._above:
             return
-        if self._allows(_absolute(path)) or self._allows(_absolute(str(Path(path).resolve()))):
+        # A link in an allowed folder can lead into a denied one: either spelling denies.
+        spellings = {os.path.normcase(_absolute(p)) for p in (path, str(Path(path).resolve()))}
+        if any(_within(s, self._allowed) for s in spellings) and not any(
+            _within(s, self._denied) for s in spellings
+        ):
             return
         self.refused.append(path)
         msg = f"A test opened {path}, outside its tmp_path and the repository: tests own no store."
         raise StoreGuardError(msg)
-
-    def _allows(self, path: str) -> bool:
-        spelled = os.path.normcase(path)
-        return _within(spelled, self._allowed) and not _within(spelled, self._denied)
 
 
 def _spellings(folders: Iterable[str]) -> tuple[str, ...]:
@@ -294,8 +294,12 @@ def _run_folder(config: pytest.Config) -> Path:
     return folder
 
 
-@pytest.hookimpl(trylast=True)  # after xdist ended its workers, whose folders are in the run's
-def pytest_sessionfinish(session: pytest.Session) -> None:
+@pytest.hookimpl(wrapper=True)
+def pytest_sessionfinish(session: pytest.Session) -> Iterator[None]:
+    # The tests are over: pytest's own clean-up of earlier runs follows, and on POSIX it removes
+    # entries by names relative to a folder, which the guard would take for the repository's.
+    session.config.stash[_GUARD].active = False
+    yield  # after xdist ended its workers, whose folders are in the run's
     home = session.config.stash[_HOME]
     used = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
     if used:
@@ -324,10 +328,6 @@ def pytest_testnodedown(node: _Worker, error: object) -> None:
     output: dict[str, list[str]] = getattr(node, "workeroutput", {})  # none from a crashed one
     refused = output.get(_REFUSED, [])
     node.config.stash[_GUARD].refused.extend(refused)
-
-
-def pytest_unconfigure(config: pytest.Config) -> None:
-    config.stash[_GUARD].active = False
 
 
 def _fail_run(session: pytest.Session, problem: str, paths: list[str]) -> None:

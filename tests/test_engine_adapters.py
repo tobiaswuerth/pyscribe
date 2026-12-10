@@ -71,10 +71,29 @@ def test_parakeet_turns_token_segments_into_words_and_reports_progress() -> None
     assert words == [
         Word(start=0.0, end=0.5, text="Hallo"),
         Word(start=0.5, end=1.0, text="Welt"),
-        Word(start=2.25, end=8.0, text="Schluss"),
+        Word(start=2.25, end=4.0, text="Schluss"),
     ]
     assert progress == [0.25, 0.5, 1.0]
     assert asr.calls == [(audio, SAMPLE_RATE)]
+
+
+def test_parakeet_spreads_the_words_of_a_segment_without_timestamps_over_the_segment() -> None:
+    segments = [
+        FakeSegment(0.0, 1.0, [" Hallo", " Welt"], None),
+        FakeSegment(1.0, 2.0, None, [0.5]),
+        FakeSegment(2.0, 3.0, [" Schluss"], [0.1, 0.2]),
+    ]
+    recognizer = _parakeet(FakeAsr(segments))
+
+    words = recognizer.transcribe(
+        np.zeros(3 * SAMPLE_RATE, dtype=np.float32), "de", lambda _f: None
+    )
+
+    assert words == [
+        Word(start=0.0, end=0.5, text="Hallo"),
+        Word(start=0.5, end=1.0, text="Welt"),
+        Word(start=2.0, end=3.0, text="Schluss"),
+    ]
 
 
 def test_parakeet_does_not_run_on_empty_audio() -> None:

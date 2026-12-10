@@ -9,6 +9,7 @@ from wasapi_harness import LOOPBACK, MIC, headset, wasapi_backend
 from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.recorder import Recorder
 from pyscribe.audio.restarting import RESTART_WAIT_MAX_S
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.storage.runs import RunStore
 
 
@@ -64,7 +65,9 @@ def test_a_recording_reports_a_headset_that_came_back_at_another_rate(
     clock = FakeClock()
     backend = wasapi_backend(monkeypatch, world, clock)
     now = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
-    recorder = Recorder(backend, RunStore(tmp_path), clock=clock, wall_clock=lambda: now, pump=None)
+    recorder = Recorder(
+        backend, RunFiles(RunStore(tmp_path), wall_clock=lambda: now, clock=clock), pump=None
+    )
     recorder.start(backend.list_devices())
 
     _back_at(16_000.0, world, MIC)

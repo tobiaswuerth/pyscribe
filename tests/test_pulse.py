@@ -19,6 +19,7 @@ from hang_guards import WAIT_S, guarded, wait_until
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend, InputStream
 from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.runs import RecordingState
 from pyscribe.storage.runs import RunStore
@@ -206,9 +207,9 @@ def test_a_sound_server_restart_loses_one_track_not_the_recording(
     )
     recorder = Recorder(
         backend,
-        RunStore(tmp_path),
-        clock=clock,
-        wall_clock=lambda: datetime(2026, 11, 26, tzinfo=UTC),
+        RunFiles(
+            RunStore(tmp_path), wall_clock=lambda: datetime(2026, 11, 26, tzinfo=UTC), clock=clock
+        ),
         pump=None,
     )
     mic, other = backend.list_devices()
