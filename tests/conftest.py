@@ -90,15 +90,15 @@ class _StoreGuard:
             return
         if listing and os.path.normcase(_absolute(path)) in self._above:
             return
-        if self._allows(_absolute(path)) or self._allows(_absolute(str(Path(path).resolve()))):
+        # A link in an allowed folder can lead into a denied one: either spelling denies.
+        spellings = {os.path.normcase(_absolute(p)) for p in (path, str(Path(path).resolve()))}
+        if any(_within(s, self._allowed) for s in spellings) and not any(
+            _within(s, self._denied) for s in spellings
+        ):
             return
         self.refused.append(path)
         msg = f"A test opened {path}, outside its tmp_path and the repository: tests own no store."
         raise StoreGuardError(msg)
-
-    def _allows(self, path: str) -> bool:
-        spelled = os.path.normcase(path)
-        return _within(spelled, self._allowed) and not _within(spelled, self._denied)
 
 
 def _spellings(folders: Iterable[str]) -> tuple[str, ...]:

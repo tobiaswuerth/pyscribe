@@ -990,6 +990,7 @@ outside = [
 
 ["tests/conftest.py"]
 why = [
+    "A link in an allowed folder can lead into a denied one: either spelling denies.",
     "Real audio devices deliver their blocks by the real clock.",
     "The one temporary folder of a test run, which every process of the run puts its folders in: the process that starts the run makes it, its xdist workers inherit it, and it goes at the end of the run with all they left, also a worker that ended abruptly.",
     "after xdist ended its workers, whose folders are in the run's",
@@ -1570,6 +1571,7 @@ why = ["Coverage measures a module named like PyScribe's: each sample runs whole
 
 ["tests/test_test_home.py"]
 why = [
+    "the conftest takes the folder above it for the repository",
     "The real one sends the transcript out and costs money.",
     "`nox -s models` and `nox -s audio` name their folders; other runs need not import them.",
     "Not the settings of a checkout around its temporary folder (`nox -s fresh` puts it in one). With those it collects from that checkout down, through other tests' temporary folders.",
