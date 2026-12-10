@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -17,6 +18,8 @@ from pyscribe.storage.settings import Backend, TranscriptionSettings
 from pyscribe.ui.control.state import SettingsKeeper
 from pyscribe.ui.control.views import Setup
 
+logger = logging.getLogger(__name__)
+
 NEEDS_WORKER_URL = "Enter the worker's URL under Settings, or transcribe on this PC."
 
 
@@ -32,9 +35,37 @@ def runner_for(settings: TranscriptionSettings, local: Callable[[], Runner]) -> 
     return local()
 
 
-class TranscriptionChoices:
+class AppleGpu:
     def __init__(self, settings: SettingsKeeper) -> None:
         self._settings = settings
+
+    def on(self) -> bool:
+        return self._settings.current.transcription.apple_gpu
+
+    def failed(self, reason: str) -> None:
+        # An error can name a path with bytes no codec reads, which no settings file can hold.
+        storable = reason.encode("utf-8", "replace").decode("utf-8")
+        # The transcript the processor made is what counts: a setting that cannot be saved leaves
+        # the GPU on, to be tried again next time.
+        try:
+            self._settings.edit(
+                lambda s: {
+                    "transcription": s.transcription.model_copy(
+                        update={"apple_gpu": False, "apple_gpu_off_because": storable}
+                    )
+                }
+            )
+        except OSError:
+            logger.warning("Could not turn the Apple GPU off after: %s", reason, exc_info=True)
+
+
+class TranscriptionChoices:
+    def __init__(self, settings: SettingsKeeper, *, apple_silicon: bool) -> None:
+        self._settings = settings
+        self.offers_apple_gpu = apple_silicon
+
+    def set_apple_gpu(self, *, enabled: bool) -> None:
+        self._update(settings={"apple_gpu": enabled, "apple_gpu_off_because": ""})
 
     def set_backend(self, backend: Backend) -> None:
         if backend == "remote" and not self._settings.current.transcription.remote_url:

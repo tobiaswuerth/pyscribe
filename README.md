@@ -35,8 +35,12 @@ Without an NVIDIA GPU, use `--torch-backend cpu`: where `auto` finds Intel or AM
 picks PyTorch's build for them, which PyScribe does not use, and the install fails on Windows
 with Intel graphics and on Linux with AMD graphics. On Windows and Linux, PyScribe also brings NVIDIA's cuBLAS for CUDA 12, which
 the Whisper models need on the GPU. PyScribe starts with the GPU where an NVIDIA driver is
-installed and with the processor elsewhere (on every Mac); **Device** in the settings changes it,
-and a [remote worker](https://github.com/tobiaswuerth/pyscribe#remote-worker) lends a GPU.
+installed and with the processor elsewhere; **Device** in the settings changes it, and a
+[remote worker](https://github.com/tobiaswuerth/pyscribe#remote-worker) lends a GPU. On a Mac,
+`--torch-backend cpu` is the only build there is, and it includes Apple's GPU backend: PyScribe
+runs the Whisper models and speaker separation on the Mac's GPU first (*Transcribe on the Apple
+GPU*, experimental, on by default). If that fails, the job runs again on the processor, and the
+setting turns itself off and says why.
 
 | OS | Microphones | Speakers (system audio) | Needs |
 |---|---|---|---|
@@ -170,6 +174,7 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 | Notes folders | the folders notes were saved in, offered beside **Copy Markdown**, the latest first; listed under *Notes folders* in the settings, where **Add folder** adds one and the x takes one off the list (its notes stay) |
 | Transcribe on | *This PC* or *Remote worker* (URL and token) |
 | Device | *Graphics card (GPU)* or *Processor (CPU)* of the computer that transcribes; Parakeet always uses the CPU |
+| Transcribe on the Apple GPU | Apple Silicon Macs only, on by default and experimental: Whisper and speaker separation run on the Mac's GPU (Metal); a job that fails there runs again on the processor, and the setting turns off, saying why |
 | Language, Model | German or English and one of its models, see below |
 | Separate speakers | name voices Speaker 1, 2, … (pyannote counts them) |
 | Transcribe automatically after recording | start a job when a recording stops or a file is added |
@@ -258,6 +263,9 @@ in the settings file.
   the computer has an NVIDIA GPU, PyTorch may be the CPU build (for example after a plain
   `pip install`, or an upgrade that lost the backend): run the install line again with
   `--reinstall` at the end.
+- **The Apple GPU turned itself off:** a transcription failed on the Mac's GPU and succeeded on
+  the processor. The settings show the error; turn it on again to retry, for example after an
+  update of PyScribe.
 - **"cuBLAS 12 ... not installed"** (or `cublas64_12.dll` / `libcublas.so.12` not found): run the
   install line again with `--reinstall` at the end.
 - **"Setup needed" in the header:** speaker separation lacks its Hugging Face token; follow the

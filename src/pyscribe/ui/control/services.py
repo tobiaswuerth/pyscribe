@@ -10,7 +10,7 @@ from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import HuggingFace
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.runners import LocalRunner, Runner
+from pyscribe.jobs.runners import GpuSwitch, LocalRunner, Runner
 from pyscribe.storage.instance import FolderLock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import SettingsStore
@@ -20,6 +20,10 @@ from pyscribe.ui.control.search import RunSearch
 
 class Summarizer(Protocol):
     def summarize(self, transcript: str, choice: SummaryChoice, *, language: str) -> Notes: ...
+
+
+class LocalRunners(Protocol):
+    def __call__(self, *, gpu: GpuSwitch | None = None) -> Runner: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +38,9 @@ class Services:
     summarizer: Summarizer
     stop_summaries: Callable[[], None]
     folder_lock: FolderLock
-    local_runner: Callable[[], Runner] = LocalRunner
+    local_runner: LocalRunners = LocalRunner
+    apple_silicon: bool = False
+    """False unless the app finds a Mac whose GPU runs the models, so tests run alike anywhere."""
     hub: HuggingFace = field(default_factory=HuggingFace)
     clock: Callable[[], float] = time.monotonic
     search: Callable[[RunStore], RunSearch] = RunSearch

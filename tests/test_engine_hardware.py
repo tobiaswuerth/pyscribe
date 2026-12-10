@@ -4,7 +4,7 @@ import shutil
 import pytest
 
 from pyscribe.domain.transcription import ComputeDevice
-from pyscribe.engine.hardware import default_device, has_nvidia_driver
+from pyscribe.engine.hardware import default_device, has_nvidia_driver, on_apple_silicon
 
 
 @pytest.mark.parametrize(
@@ -39,3 +39,13 @@ def test_a_driver_is_found_by_its_tool_or_its_library(
     monkeypatch.setattr(ctypes.util, "find_library", lambda _name: library)
 
     assert has_nvidia_driver() is expected
+
+
+@pytest.mark.parametrize(
+    ("platform", "machine", "expected"),
+    [("darwin", "arm64", True), ("darwin", "x86_64", False), ("linux", "arm64", False)],
+)
+def test_only_a_mac_with_apple_silicon_has_an_apple_gpu(
+    platform: str, machine: str, *, expected: bool
+) -> None:
+    assert on_apple_silicon(platform, machine) is expected

@@ -1,11 +1,25 @@
 """Found without loading PyTorch."""
 
 import ctypes.util
+import platform as platforms
 import shutil
 import sys
 from collections.abc import Callable
+from enum import StrEnum
 
 from pyscribe.domain.transcription import ComputeDevice
+
+
+class Processor(StrEnum):
+    """What a model runs on. The Apple GPU is a switch of this computer, not a device choice."""
+
+    CPU = "cpu"
+    CUDA = "cuda"
+    APPLE_GPU = "mps"
+
+
+def on_apple_silicon(platform: str = sys.platform, machine: str = platforms.machine()) -> bool:
+    return platform == "darwin" and machine == "arm64"
 
 
 def has_nvidia_driver() -> bool:

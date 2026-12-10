@@ -449,6 +449,9 @@ outside = [
 ]
 
 ["src/pyscribe/engine/hardware.py"]
+why = [
+    "What a model runs on. The Apple GPU is a switch of this computer, not a device choice.",
+]
 outside = [
     "A Mac has no CUDA at all, and a computer without the driver would fail its first transcription on the GPU the settings otherwise start with.",
     "Found without loading PyTorch.",
@@ -594,6 +597,9 @@ outside = [
 
 ["src/pyscribe/jobs/runners.py"]
 why = [
+    "The transcript the processor made is what the user waits for, not the switch.",
+    "Turn the GPU off, saying why; never raises.",
+    "Run a job on a Mac's GPU first, and again on its processor where the GPU fails. The models' Metal backends are new: one can fail, or end the engine process. Only if the processor then succeeds was the GPU the cause, and it is turned off.",
     "Return False if this runner does not own the job.",
     "Tell the backend the transcript was saved, so it may delete what it kept for it.",
     "What a later PyScribe needs to delete this job from its backend, if it left one.",
@@ -683,6 +689,7 @@ outside = [
 
 ["src/pyscribe/storage/settings.py"]
 why = [
+    "On a Mac with Apple Silicon, transcribe on its GPU first; elsewhere it has no effect.",
     "One this version does not know was dropped: then this computer's default takes its place.",
     "Claude Code's model for summaries.",
     "Latest first.",
@@ -845,6 +852,8 @@ outside = [
 
 ["src/pyscribe/ui/control/transcription.py"]
 why = [
+    "An error can name a path with bytes no codec reads, which no settings file can hold.",
+    "The transcript the processor made is what counts: a setting that cannot be saved leaves the GPU on, to be tried again next time.",
     "A remote worker transcribes on the device chosen here too.",
 ]
 
@@ -1102,8 +1111,10 @@ outside = [
     "signal 0 only checks that the process exists",
 ]
 why = [
+    "What pytest-timeout gives a test that runs an inner pytest session.",
+    "The longest a test waits for a whole inner pytest session, which starts several Python processes: a busy machine slowed one from 5 s past WAIT_S (test_repo_waits.py keeps it there).",
     "Call function on a thread of its own, so a call that hangs fails the test, naming itself. An error of the type the test expects is raised again here; any other fails the test as an error on a thread.",
-    "How long a fake program that never answers runs: past every hang guard, and then it ends, so a test that failed to stop it leaves nothing for long.",
+    "How long a fake program that never answers runs: past the hang guard of every wait for one thing, and then it ends, so a test that failed to stop it leaves nothing for long.",
     "The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the whole xdist worker, and CI shows only \"worker crashed\" (test_repo_hygiene.py checks this).",
     "The one module of the tests that reads the real clock (test_repo_time.py checks this). Tests wait for events, never for time. A hang guard gives up on a wait that should have ended long before, so that a hang fails as an assertion that names what was awaited.",
     "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
@@ -1500,6 +1511,7 @@ why = [
 
 ["tests/test_repo_waits.py"]
 why = [
+    "The hang guards by name, as the tests give them.",
     "A join that times out returns silently; the test then goes on as if the work had ended.",
     "Its positionals are the inner run's arguments: without a timeout it waits for good.",
     "Runs only in spawned engine processes, where a long wait stands for work that never ends: the test process never waits for it.",
@@ -1690,6 +1702,8 @@ outside = [
 
 ["tests/ui_harness.py"]
 why = [
+    "NiceGUI serves a root function with 3 s to build its page, on the real clock; a page of the harness's own may take as long as any other wait of the tests.",
+    "the played transcription runs on no processor at all",
     "One condition, not two in turn: a call that ends starts its folder read in the same step.",
     "Wait for the folder reads it starts, not for a slow recorder call (a test may hold one).",
 ]
@@ -1842,4 +1856,36 @@ why = [
 ["tests/test_engine_decode.py"]
 why = [
     "segments overlap",
+]
+
+["src/pyscribe/ui/control/services.py"]
+why = [
+    "False unless the app finds a Mac whose GPU runs the models, so tests run alike anywhere.",
+]
+
+["tests/test_controller_apple_gpu.py"]
+why = [
+    "a path with a byte no codec reads",
+    "queued: its runner is chosen",
+]
+
+["tests/test_ui_apple_gpu.py"]
+why = [
+    "a settings file edited by hand: on, with a reason",
+]
+
+["tests/test_jobs_apple_gpu.py"]
+why = [
+    "as the settings' JSON encoder does",
+]
+
+["tests/test_test_ui_page.py"]
+why = [
+    "NiceGUI gives a page 3 s by default, on the real clock: a busy machine took longer.",
+]
+
+["tests/test_repo_session_waits.py"]
+why = [
+    "A whole inner pytest session may take longer than one event: nothing else may wait as long.",
+    "A session starts several Python processes, which a busy machine slows several-fold.",
 ]

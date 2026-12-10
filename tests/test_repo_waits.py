@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterator, Sequence
 from typing import cast
 
+import hang_guards
 import pytest
 from hang_guards import WAIT_S
 from repo_files import ROOT, read_pyproject
@@ -91,6 +92,23 @@ ENGINE_PROCESS_ONLY = {"engine_targets.py"}
 test process never waits for it."""
 
 
+GUARDS = {
+    "WAIT_S": hang_guards.WAIT_S,
+    "SESSION_WAIT_S": hang_guards.SESSION_WAIT_S,
+    "SESSION_TIMEOUT_S": hang_guards.SESSION_TIMEOUT_S,
+}
+"""The hang guards by name, as the tests give them."""
+
+
+def _seconds(value: ast.expr) -> float | None:
+    match value:
+        case ast.Constant(value=int() | float() as seconds):
+            return float(seconds)
+        case ast.Name(id=name) if name in GUARDS:
+            return GUARDS[name]
+    return None
+
+
 def _wait_seconds(call: ast.Call) -> float | None:
     func = call.func
     name = func.attr if isinstance(func, ast.Attribute) else ast.unparse(func)
@@ -103,17 +121,14 @@ def _wait_seconds(call: ast.Call) -> float | None:
         return math.inf
     if name in _FIRST_IS_TIME and call.args:
         given.append(call.args[0])
-    numbers = [v.value for v in given if isinstance(v, ast.Constant)]
-    return next((float(n) for n in numbers if isinstance(n, int | float)), None)
+    return next((s for v in given if (s := _seconds(v)) is not None), None)
 
 
 def _marked_timeout(node: ast.AST) -> float | None:
     for decorator in getattr(node, "decorator_list", []):
         match decorator:
-            case ast.Call(args=[ast.Constant(value=int() | float() as seconds)]) if (
-                ast.unparse(decorator.func) == "pytest.mark.timeout"
-            ):
-                return float(seconds)
+            case ast.Call(args=[seconds]) if ast.unparse(decorator.func) == "pytest.mark.timeout":
+                return _seconds(seconds)
     return None
 
 
@@ -189,6 +204,14 @@ def _waited(node: ast.expr) -> float | None:
         ("def test():\n    future.result(timeout=WAIT_S)\n", []),
         ("def test():\n    done.wait(timeout=WAIT_S)\n", []),
         ("def test():\n    names = registry.get()\n", []),
+        ("def test():\n    pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)\n", [2]),
+        (
+            (
+                "@pytest.mark.timeout(SESSION_TIMEOUT_S)\n"
+                "def test():\n    pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)\n"
+            ),
+            [],
+        ),
     ],
 )
 def test_long_waits_are_found(source: str, flagged: list[int]) -> None:
@@ -209,6 +232,7 @@ def test_every_wait_in_the_tests_ends_before_the_test_timeout() -> None:
 
 def test_the_longest_wait_leaves_the_test_time_to_report() -> None:
     assert WAIT_S <= TEST_TIMEOUT_S - 10
+    assert hang_guards.SESSION_WAIT_S <= hang_guards.SESSION_TIMEOUT_S - 10
 
 
 def _module_constants(tree: ast.Module) -> dict[str, object]:

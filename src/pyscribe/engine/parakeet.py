@@ -5,9 +5,10 @@ import onnx_asr
 from onnx_asr.utils import SampleRates
 
 from pyscribe.domain.transcript import Word
-from pyscribe.domain.transcription import ComputeDevice, ModelPreset
+from pyscribe.domain.transcription import ModelPreset
 from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
+from pyscribe.engine.hardware import Processor
 from pyscribe.engine.tokens import clamped, words_from_tokens
 
 _CPU = ["CPUExecutionProvider"]
@@ -57,7 +58,7 @@ class ParakeetRecognizer:
     def __init__(
         self,
         preset: ModelPreset,
-        device: ComputeDevice,
+        device: Processor,
         report: Report,
         *,
         load: Callable[[str], _Asr] = _ONNX_ASR,

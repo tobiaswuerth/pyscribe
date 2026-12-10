@@ -6,7 +6,7 @@ from types import ModuleType
 
 import conftest
 import pytest
-from hang_guards import WAIT_S
+from hang_guards import SESSION_TIMEOUT_S, SESSION_WAIT_S
 
 from pyscribe.engine.models import ensure_converted
 from pyscribe.jobs.manager import JobManager
@@ -77,6 +77,7 @@ def test_the_clocks_pyscribe_takes_by_default_are_the_guarded_ones() -> None:
     assert all(default in conftest.GUARDED_CLOCKS for default in defaults)
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_test_in_which_pyscribe_s_code_reads_the_real_clock_fails(
     pytester: pytest.Pytester,
 ) -> None:
@@ -96,12 +97,13 @@ def test_a_test_in_which_pyscribe_s_code_reads_the_real_clock_fails(
         """
     )
 
-    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
 
     result.assert_outcomes(passed=1, errors=1)
     result.stdout.fnmatch_lines(["*PyScribe's code read the real clock*pyscribe.late.late*"])
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_test_of_real_audio_devices_may_read_the_real_clock(pytester: pytest.Pytester) -> None:
     pytester.makeconftest(CONFTEST)
     devices = pytester.mkdir("devices")
@@ -117,6 +119,6 @@ def test_a_test_of_real_audio_devices_may_read_the_real_clock(pytester: pytest.P
         encoding="utf-8",
     )
 
-    result = pytester.runpytest_subprocess("devices", timeout=WAIT_S)
+    result = pytester.runpytest_subprocess("devices", timeout=SESSION_WAIT_S)
 
     result.assert_outcomes(passed=1)

@@ -12,7 +12,7 @@ from pyscribe.ui.control.outcome import REFUSALS, Outcome, each
 from pyscribe.ui.control.runs import RunReader
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.control.state import SettingsKeeper, WorkGuard
-from pyscribe.ui.control.transcription import SpeakerSetup, runner_for
+from pyscribe.ui.control.transcription import AppleGpu, SpeakerSetup, runner_for
 from pyscribe.ui.control.views import Saved
 
 STOP_FIRST = "Stop the recording first."
@@ -52,7 +52,9 @@ class RunActions:
                 options = TranscriptionOptions.model_validate(
                     options.model_dump() | {"model": model}
                 )
-            self._s.jobs.enqueue(run_id, options, runner_for(transcription, self._s.local_runner))
+            gpu = AppleGpu(self._settings) if self._s.apple_silicon else None
+            runner = runner_for(transcription, lambda: self._s.local_runner(gpu=gpu))
+            self._s.jobs.enqueue(run_id, options, runner)
 
     def queued(self, info: RunInfo) -> Saved:
         if not self._settings.current.transcription.auto_transcribe:

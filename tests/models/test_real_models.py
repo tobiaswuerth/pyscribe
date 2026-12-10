@@ -17,9 +17,10 @@ from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
 from pyannote.core import Annotation, Segment
 
 from pyscribe.domain.transcript import Word
-from pyscribe.domain.transcription import AsrEngine, ComputeDevice, ModelPreset, preset
+from pyscribe.domain.transcription import AsrEngine, ModelPreset, preset
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.diarize import DiarizationUnavailableError, PyannoteDiarizer
+from pyscribe.engine.hardware import Processor
 from pyscribe.engine.parakeet import ParakeetRecognizer
 from pyscribe.engine.whisper import WhisperRecognizer, convert_whisper
 
@@ -57,13 +58,13 @@ def _assert_words(words: list[Word]) -> None:
 
 
 def test_whisper_adapter_transcribes_with_the_real_faster_whisper() -> None:
-    recognizer = WhisperRecognizer(TINY_WHISPER, ComputeDevice.CPU, lambda *_: None)
+    recognizer = WhisperRecognizer(TINY_WHISPER, Processor.CPU, lambda *_: None)
 
     _assert_words(_transcribe(recognizer))
 
 
 def test_whisper_adapter_answers_silence_with_no_words() -> None:
-    recognizer = WhisperRecognizer(TINY_WHISPER, ComputeDevice.CPU, lambda *_: None)
+    recognizer = WhisperRecognizer(TINY_WHISPER, Processor.CPU, lambda *_: None)
 
     silence = np.zeros(CLIP_SECONDS * SAMPLE_RATE, dtype=np.float32)
 
@@ -84,7 +85,7 @@ def test_a_transformers_checkpoint_converts_to_a_model_faster_whisper_loads(
 
 
 def test_parakeet_adapter_transcribes_with_the_real_onnx_asr() -> None:
-    recognizer = ParakeetRecognizer(PARAKEET, ComputeDevice.CPU, lambda *_: None)
+    recognizer = ParakeetRecognizer(PARAKEET, Processor.CPU, lambda *_: None)
 
     _assert_words(_transcribe(recognizer))
 
@@ -107,9 +108,7 @@ def test_diarization_output_has_the_fields_the_adapter_reads() -> None:
     annotation[Segment(0.5, 2.0)] = "SPEAKER_00"
     output = DiarizeOutput(speaker_diarization=annotation, exclusive_speaker_diarization=annotation)
 
-    diarizer = PyannoteDiarizer(
-        ComputeDevice.CPU, load_pipeline=lambda _repo: _FixedPipeline(output)
-    )
+    diarizer = PyannoteDiarizer(Processor.CPU, load_pipeline=lambda _repo: _FixedPipeline(output))
 
     [turn] = diarizer.diarize(_clip())
     assert (turn.start, turn.end, turn.speaker) == (0.5, 2.0, "SPEAKER_00")
@@ -117,4 +116,4 @@ def test_diarization_output_has_the_fields_the_adapter_reads() -> None:
 
 def test_loading_the_gated_pipeline_without_a_token_raises_what_the_adapter_catches() -> None:
     with pytest.raises(DiarizationUnavailableError, match="Accept the model's terms"):
-        PyannoteDiarizer(ComputeDevice.CPU)
+        PyannoteDiarizer(Processor.CPU)

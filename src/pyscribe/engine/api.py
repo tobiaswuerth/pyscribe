@@ -13,6 +13,7 @@ class EngineRequest(BaseModel):
     tracks: tuple[str, ...] = Field(min_length=1)
     """They are mixed into one before transcription."""
     options: TranscriptionOptions
+    apple_gpu: bool = False
 
 
 @dataclass(frozen=True, slots=True)

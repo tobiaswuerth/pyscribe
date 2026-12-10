@@ -16,11 +16,13 @@ from pyscribe.domain.transcription import (
 from pyscribe.engine import tensors  # before whisper: CTranslate2 uses the cuDNN that torch loads
 from pyscribe.engine.api import EngineRequest, Report
 from pyscribe.engine.diarize import PyannoteDiarizer
+from pyscribe.engine.hardware import Processor
 from pyscribe.engine.parakeet import ParakeetRecognizer
 from pyscribe.engine.pipeline import (
     DiarizerFactory,
     Recognizer,
     RecognizerFactory,
+    processor_for,
     transcribe_tracks,
 )
 from pyscribe.engine.whisper import WhisperRecognizer
@@ -31,7 +33,7 @@ _CHOOSE_CPU = "choose Processor (CPU) as the device in the transcription setting
 
 def load_recognizer(
     preset: ModelPreset,
-    device: ComputeDevice,
+    device: Processor,
     report: Report,
     *,
     whisper: RecognizerFactory = WhisperRecognizer,
@@ -51,6 +53,7 @@ class Gpu:
     available: Callable[[], bool] = tensors.cuda_available
     built_with_cuda: Callable[[], bool] = tensors.built_with_cuda
     platform: str = sys.platform
+    mps_available: Callable[[], bool] = tensors.mps_available
 
 
 def _no_cuda(gpu: Gpu) -> UserError:
@@ -76,4 +79,8 @@ def run(
     if options.device is ComputeDevice.CUDA and _uses_the_device(options) and not gpu.available():
         # Checked before any model loads; on a worker the message reaches the client.
         raise _no_cuda(gpu)
+    apple_gpu = processor_for(request) is Processor.APPLE_GPU
+    if apple_gpu and _uses_the_device(options) and not gpu.mps_available():
+        msg = "This Mac's GPU cannot be used: PyTorch finds no Metal device on it."
+        raise UserError(msg)
     return transcribe(request, report, load_recognizer, PyannoteDiarizer)

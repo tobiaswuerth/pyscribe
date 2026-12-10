@@ -20,3 +20,12 @@ def test_a_build_with_cuda_names_its_cuda_version(
     monkeypatch.setattr(torch.version, "cuda", version)
 
     assert tensors.built_with_cuda() is built
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_the_apple_gpu_is_there_when_pytorch_finds_metal(
+    monkeypatch: pytest.MonkeyPatch, *, available: bool
+) -> None:
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: available)
+
+    assert tensors.mps_available() is available

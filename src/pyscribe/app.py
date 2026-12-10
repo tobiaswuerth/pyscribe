@@ -20,7 +20,7 @@ from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
 from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.transcription import ComputeDevice
-from pyscribe.engine.hardware import default_device
+from pyscribe.engine.hardware import default_device, on_apple_silicon
 from pyscribe.jobs.manager import JobManager
 from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_instance_lock
 from pyscribe.storage.runs import RunStore
@@ -172,6 +172,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
         stop_summaries=summarizer.shutdown,
         folder_lock=folder_lock,
         clock=clock.now,
+        apple_silicon=on_apple_silicon(),
     )
     controller = AppController(services, settings)
     for run_id in recover_interrupted(store):

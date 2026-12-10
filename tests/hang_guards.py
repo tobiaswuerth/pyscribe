@@ -21,9 +21,14 @@ WAIT_S = 20.0
 """The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a
 hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the
 whole xdist worker, and CI shows only "worker crashed" (test_repo_hygiene.py checks this)."""
+SESSION_WAIT_S = 60.0
+"""The longest a test waits for a whole inner pytest session, which starts several Python
+processes: a busy machine slowed one from 5 s past WAIT_S (test_repo_waits.py keeps it there)."""
+SESSION_TIMEOUT_S = 90.0
+"""What pytest-timeout gives a test that runs an inner pytest session."""
 HANG_S = 3 * WAIT_S
-"""How long a fake program that never answers runs: past every hang guard, and then it ends, so a
-test that failed to stop it leaves nothing for long."""
+"""How long a fake program that never answers runs: past the hang guard of every wait for one
+thing, and then it ends, so a test that failed to stop it leaves nothing for long."""
 POLL_S = 0.01
 PAGE_POLL_S = 0.05
 

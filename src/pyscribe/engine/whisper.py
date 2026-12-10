@@ -8,14 +8,15 @@ from faster_whisper import BatchedInferencePipeline, WhisperModel
 from transformers import WhisperFeatureExtractor, WhisperTokenizer
 
 from pyscribe.domain.transcript import Word
-from pyscribe.domain.transcription import ComputeDevice, ModelPreset
+from pyscribe.domain.transcription import ModelPreset
 from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.cuda_libs import load_cublas
+from pyscribe.engine.hardware import Processor
 from pyscribe.engine.models import Converter, ensure_converted
 
-_BATCH = {ComputeDevice.CUDA: 16, ComputeDevice.CPU: 4}
-_COMPUTE_TYPE = {ComputeDevice.CUDA: "float16", ComputeDevice.CPU: "int8"}
+_BATCH = {Processor.CUDA: 16, Processor.CPU: 4, Processor.APPLE_GPU: 8}
+_COMPUTE_TYPE = {Processor.CUDA: "float16", Processor.CPU: "int8", Processor.APPLE_GPU: "float16"}
 
 
 class _Word(Protocol):
@@ -80,7 +81,7 @@ class WhisperRecognizer:
     def __init__(
         self,
         preset: ModelPreset,
-        device: ComputeDevice,
+        device: Processor,
         report: Report,
         *,
         libs: WhisperLibs = _REAL_LIBS,
@@ -88,7 +89,7 @@ class WhisperRecognizer:
         if preset.needs_conversion:
             report("Preparing model (first use downloads and converts it)", 0.0)
         path = libs.ensure_converted(preset, convert_whisper)
-        if device is ComputeDevice.CUDA:
+        if device is Processor.CUDA:
             libs.load_cublas()
         self._device = device
         self._pipeline = libs.load(path, device=device.value, compute_type=_COMPUTE_TYPE[device])

@@ -8,7 +8,7 @@ from pathlib import Path
 import platformdirs
 import pytest
 from conftest import HYPOTHESIS_PROFILE_VARIABLE, MODELS_CACHE_VARIABLE, RUN_FOLDER_VARIABLE
-from hang_guards import WAIT_S
+from hang_guards import SESSION_TIMEOUT_S, SESSION_WAIT_S, WAIT_S
 from hypothesis import settings
 
 from pyscribe.engine.models import models_dir
@@ -62,6 +62,7 @@ def test_the_claude_command_tests_could_reach_only_fails() -> None:
         )
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pytester) -> None:
     pytester.makeconftest(CONFTEST)
     pytester.makepyfile(
@@ -76,12 +77,13 @@ def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pyt
         """
     )
 
-    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*wrote into the default home*settings.json*"])
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_the_models_tests_keep_their_downloads_in_the_folder_they_are_given(
     pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -98,11 +100,12 @@ def test_the_models_tests_keep_their_downloads_in_the_folder_they_are_given(
     )
     monkeypatch.setenv(MODELS_CACHE_VARIABLE, str(tmp_path / "downloads"))
 
-    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
 
     assert result.ret == pytest.ExitCode.OK
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 @pytest.mark.parametrize(("named", "passed"), [((), 1), (("models", "devices"), 2)])
 def test_tests_that_need_downloads_or_audio_devices_run_only_when_named(
     pytester: pytest.Pytester, named: tuple[str, ...], passed: int
@@ -114,11 +117,12 @@ def test_tests_that_need_downloads_or_audio_devices_run_only_when_named(
         (pytester.path / folder).mkdir()
         (pytester.path / folder / f"test_{folder}.py").write_text("def test_it():\n    pass\n")
 
-    result = pytester.runpytest_subprocess(*named, timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(*named, timeout=SESSION_WAIT_S)
 
     result.assert_outcomes(passed=passed)
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_pytester_run_reads_only_its_own_configuration(pytester: pytest.Pytester) -> None:
     """Not the settings of a checkout around its temporary folder (`nox -s fresh` puts it in one).
 
@@ -137,7 +141,7 @@ def test_a_pytester_run_reads_only_its_own_configuration(pytester: pytest.Pytest
         """
     )
 
-    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
 
     result.assert_outcomes(passed=1)
 
@@ -151,6 +155,7 @@ def test_what_collection_built_is_left_out_of_garbage_collection() -> None:
     assert gc.get_freeze_count() > len(gc.get_objects())
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_test_that_opens_a_file_outside_its_folders_fails_the_run(
     pytester: pytest.Pytester,
 ) -> None:
@@ -169,12 +174,13 @@ def test_a_test_that_opens_a_file_outside_its_folders_fails_the_run(
         """
     )
 
-    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*opened*pyscribe-store-guard-probe*outside*"])
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_the_guard_ends_with_the_run_in_a_process_that_goes_on(
     pytester: pytest.Pytester,
 ) -> None:
@@ -195,12 +201,13 @@ def test_the_guard_ends_with_the_run_in_a_process_that_goes_on(
         encoding="utf-8",
     )
 
-    result = pytester.run(sys.executable, "run.py", timeout=WAIT_S)
+    result = pytester.run(sys.executable, "run.py", timeout=SESSION_WAIT_S)
 
     assert result.ret == 0
     result.stdout.fnmatch_lines(["read after the run"])
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 @pytest.mark.parametrize("workers", [[], ["-n", "2"]], ids=["one-process", "parallel"])
 def test_a_store_opened_by_code_that_hides_the_error_fails_the_run(
     pytester: pytest.Pytester, workers: list[str]
@@ -221,12 +228,13 @@ def test_a_store_opened_by_code_that_hides_the_error_fails_the_run(
         """
     )
 
-    result = pytester.runpytest_subprocess(*workers, timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(*workers, timeout=SESSION_WAIT_S)
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*opened*outside*pyscribe-store-guard-probe*"])
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_font_is_read_wherever_it_was_installed(pytester: pytest.Pytester) -> None:
     """A program may install its fonts in its own folder; libraries that draw text read them.
 
@@ -253,11 +261,12 @@ def test_a_font_is_read_wherever_it_was_installed(pytester: pytest.Pytester) -> 
         """
     )
 
-    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
 
     assert result.ret == pytest.ExitCode.OK
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_the_folders_above_the_repository_may_be_listed_but_no_other(
     pytester: pytest.Pytester,
 ) -> None:
@@ -281,12 +290,13 @@ def test_the_folders_above_the_repository_may_be_listed_but_no_other(
         """
     )
 
-    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
 
     result.assert_outcomes(passed=1, failed=1)
     result.stdout.fnmatch_lines(["*test_lists_a_folder_beside_it*StoreGuard*"])
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_test_given_a_text_too_long_for_its_id_is_refused(pytester: pytest.Pytester) -> None:
     """Older pytest spells a parameter out in the id it keeps in an environment variable."""
     pytester.makeconftest(CONFTEST)
@@ -301,7 +311,7 @@ def test_a_test_given_a_text_too_long_for_its_id_is_refused(pytester: pytest.Pyt
         """
     )
 
-    result = pytester.runpytest_subprocess(timeout=WAIT_S)
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
 
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     result.stderr.fnmatch_lines(["*Build the long texts*test_with_a_long_value*"])
@@ -316,6 +326,7 @@ def test_property_tests_draw_the_same_examples_in_every_gate_run() -> None:
     assert os.environ.get(HYPOTHESIS_PROFILE_VARIABLE, "gate") == "gate"
 
 
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_store_reached_through_a_link_in_tmp_path_fails_the_run(
     pytester: pytest.Pytester,
 ) -> None:
@@ -344,7 +355,7 @@ def test_a_store_reached_through_a_link_in_tmp_path_fails_the_run(
         encoding="utf-8",
     )
 
-    result = pytester.runpytest_subprocess("tests", timeout=WAIT_S)
+    result = pytester.runpytest_subprocess("tests", timeout=SESSION_WAIT_S)
 
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     result.stdout.fnmatch_lines(["*opened*kept*outside*"])

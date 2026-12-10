@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.4.0 - 2026-12-10
+
+- On a Mac with Apple Silicon, the Whisper models and speaker separation run on the Mac's GPU
+  (Metal) instead of its processor: *Transcribe on the Apple GPU* in the settings, on by default
+  and experimental. A transcription that fails on the GPU runs again on the processor; if it
+  succeeds there, the setting turns itself off and the settings show the error. Parakeet stays on
+  the processor, where it is fastest. Remote workers are not affected.
+
+### Project
+
+- A test that runs a whole inner pytest session waits up to 60 s for it (a test limit of 90 s)
+  instead of the 20 s meant for single events: such a session starts several Python processes,
+  and a busy machine slowed one from 5 s past 20 s. A check keeps the longer wait to those runs.
+- The UI tests' page may take as long to build as any other wait of the tests, instead of
+  NiceGUI's 3 s on the real clock.
+
 ## 2.3.3 - 2026-12-10
 
 - One odd recording no longer keeps the whole list from loading: a folder whose name no clock

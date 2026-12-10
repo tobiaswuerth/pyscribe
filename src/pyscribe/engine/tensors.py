@@ -5,12 +5,12 @@ import numpy as np
 import numpy.typing as npt
 import torch
 
-from pyscribe.domain.transcription import ComputeDevice
+from pyscribe.engine.hardware import Processor
 
 Device = torch.device
 
 
-def device(choice: ComputeDevice) -> Device:
+def device(choice: Processor) -> Device:
     return torch.device(choice.value)
 
 
@@ -21,6 +21,10 @@ def waveform(audio: npt.NDArray[np.float32]) -> torch.Tensor:
 
 def cuda_available() -> bool:
     return torch.cuda.is_available()
+
+
+def mps_available() -> bool:
+    return torch.backends.mps.is_available()
 
 
 def built_with_cuda() -> bool:

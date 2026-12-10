@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "2.3.3"
+version = "2.4.0"
 description = "Record microphones and system audio, transcribe meetings on your own machine, summarize with Claude."
 readme = "README.md"
 license = "MIT"

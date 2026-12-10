@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "save_dir": "\\srv\\recordings",
+  "selected_devices": [
+    "input:Example Headset"
+  ],
+  "transcription": {
+    "backend": "remote",
+    "options": {
+      "language": "de",
+      "model": "german-turbo",
+      "device": "cpu",
+      "diarize": true
+    },
+    "remote_url": "http://gpu-box.example:41738",
+    "remote_token": "fixture-token",
+    "auto_transcribe": false
+  },
+  "summary_model": "sonnet",
+  "notes_dir": "\\srv\\vault",
+  "notes_dirs": [
+    "\\srv\\vault",
+    "\\srv\\vault-2"
+  ],
+  "summary_tool": "pi",
+  "summary_tool_models": {
+    "pi": "anthropic/sonnet"
+  },
+  "summary_command": "my-summarizer --fast"
+}

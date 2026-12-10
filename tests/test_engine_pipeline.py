@@ -5,9 +5,10 @@ import pytest
 from engine_pipeline_helpers import FakeDiarizer, FakeRecognizer, cut_flac, write_tone
 
 from pyscribe.domain.transcript import Word
-from pyscribe.domain.transcription import ComputeDevice, ModelPreset, TranscriptionOptions
+from pyscribe.domain.transcription import ModelPreset, TranscriptionOptions
 from pyscribe.engine.api import EngineRequest, Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, AudioDecodeError
+from pyscribe.engine.hardware import Processor
 from pyscribe.engine.pipeline import Diarizer, Recognizer, transcribe_tracks
 
 
@@ -20,12 +21,12 @@ def test_tracks_are_mixed_and_transcribed_once(tmp_path: Path) -> None:
     progress: list[tuple[str, float]] = []
     request = EngineRequest(tracks=(str(mic), str(system)), options=TranscriptionOptions())
 
-    def load_recognizer(p: ModelPreset, d: ComputeDevice, report: Report) -> Recognizer:
-        assert (p.id, d) == ("german-turbo", ComputeDevice.CUDA)
+    def load_recognizer(p: ModelPreset, d: Processor, report: Report) -> Recognizer:
+        assert (p.id, d) == ("german-turbo", Processor.CUDA)
         del report
         return recognizer
 
-    def load_diarizer(d: ComputeDevice) -> Diarizer:
+    def load_diarizer(d: Processor) -> Diarizer:
         del d
         return diarizer
 
@@ -52,7 +53,7 @@ def test_pipeline_without_diarization_never_loads_it(tmp_path: Path) -> None:
     write_tone(mic, 2.0)
     request = EngineRequest(tracks=(str(mic),), options=TranscriptionOptions(diarize=False))
 
-    def no_diarizer(d: ComputeDevice) -> Diarizer:
+    def no_diarizer(d: Processor) -> Diarizer:
         raise AssertionError(d)
 
     transcript = transcribe_tracks(
@@ -71,7 +72,7 @@ def test_speaker_model_problems_surface_before_the_long_recognition(tmp_path: Pa
     request = EngineRequest(tracks=(str(mic),), options=TranscriptionOptions())
     recognizer = FakeRecognizer([Word(start=0, end=1, text="Hallo")])
 
-    def gated_diarizer(d: ComputeDevice) -> Diarizer:
+    def gated_diarizer(d: Processor) -> Diarizer:
         del d
         msg = "Accept the model's terms first"
         raise PermissionError(msg)

@@ -9,9 +9,10 @@ from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import SpeakerTurn
-from pyscribe.domain.transcription import DIARIZATION_REPO, ComputeDevice
+from pyscribe.domain.transcription import DIARIZATION_REPO
 from pyscribe.engine import tensors
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
+from pyscribe.engine.hardware import Processor
 from pyscribe.engine.hub import HUB_ERRORS, http_status
 
 _ACCESS_HELP = (
@@ -46,7 +47,7 @@ class _Pipeline(Protocol):
 class PyannoteDiarizer:
     def __init__(
         self,
-        device: ComputeDevice,
+        device: Processor,
         *,
         load_pipeline: Callable[[str], _Pipeline | None] = Pipeline.from_pretrained,
     ) -> None:

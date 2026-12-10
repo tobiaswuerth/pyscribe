@@ -9,9 +9,10 @@ from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
 
 from pyscribe.domain.transcript import Word
-from pyscribe.domain.transcription import ComputeDevice, preset
+from pyscribe.domain.transcription import preset
 from pyscribe.engine import parakeet
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio, AudioDecodeError, decode_mono_16k, mix_down
+from pyscribe.engine.hardware import Processor
 from pyscribe.engine.tokens import words_from_tokens
 
 
@@ -155,7 +156,7 @@ def _parakeet_words(segments: list[FakeSegment], progress: list[float]) -> list[
     fake = FakeOnnxAsr(FakeAsr(segments))
     recognizer = parakeet.ParakeetRecognizer(
         preset("parakeet-cpu"),
-        ComputeDevice.CPU,
+        Processor.CPU,
         lambda _stage, _fraction: None,
         load=parakeet.asr_loader(fake.load_model, fake.load_vad),
     )

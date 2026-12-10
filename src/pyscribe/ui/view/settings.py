@@ -148,6 +148,22 @@ class SpeakerSetupView:
         self._ready()
 
 
+def apple_gpu_switch(w: Window, change: Change) -> None:
+    transcription = w.c.settings.transcription
+    ui.switch(
+        "Transcribe on the Apple GPU (experimental)",
+        value=transcription.apple_gpu,
+        on_change=lambda e: change(
+            lambda: w.c.transcription.set_apple_gpu(enabled=e.value), rerender=True
+        ),
+    ).mark("apple-gpu")
+    if not transcription.apple_gpu and transcription.apple_gpu_off_because:
+        ui.label(
+            "PyScribe turned it off after it failed, and transcribed on the processor: "
+            f"{transcription.apple_gpu_off_because}. Turn it on to try the GPU again."
+        ).classes("text-xs ps-muted").mark("apple-gpu-off")
+
+
 class SettingsDialog:
     def __init__(
         self, w: Window, detail: Callable[[], None], choose_notes_dir: Callable[[], object]
@@ -227,6 +243,8 @@ class SettingsDialog:
                 label="Worker device" if remote else "Device",
                 on_change=lambda e: self.change(lambda: c.transcription.set_device(e.value)),
             ).classes("w-48").mark("compute-device")
+        if c.transcription.offers_apple_gpu and not remote:
+            apple_gpu_switch(self._w, self.change)
         with ui.row().classes("w-full gap-4 items-end"):
             ui.select(
                 dict(LANGUAGES),
