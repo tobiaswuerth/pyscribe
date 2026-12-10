@@ -2,7 +2,15 @@ from pathlib import Path
 
 from sample_repo import write_repo
 
-from tools.files import python_files, toml_list, toml_table, toml_tables, toml_value
+from tools.files import (
+    files_under,
+    python_files,
+    read_sources,
+    toml_list,
+    toml_table,
+    toml_tables,
+    toml_value,
+)
 
 PYPROJECT = {
     "project": {"name": "x", "dependencies": ["a>=1"]},
@@ -35,6 +43,34 @@ def test_a_package_named_like_a_generated_folder_is_checked(tmp_path: Path) -> N
         root / "src" / "pyscribe" / "build" / "a.py",
         root / "src" / "pyscribe" / "dist" / "b.py",
         root / "tests" / "recordings" / "c.py",
+    ]
+
+
+def test_a_folder_read_on_its_own_skips_no_folder_named_like_a_generated_one(
+    tmp_path: Path,
+) -> None:
+    root = write_repo(tmp_path, {"tests/recordings/c.py": "x = 1\n", "tests/__pycache__/d.py": ""})
+
+    assert read_sources(root, ("tests",)) == {"tests/recordings/c.py": "x = 1\n"}
+
+
+def test_text_files_include_the_checked_hidden_folders_and_nested_generated_names(
+    tmp_path: Path,
+) -> None:
+    root = write_repo(
+        tmp_path,
+        {
+            ".github/ci.yml": "",
+            ".venv/x.yml": "",
+            "dist/y.yml": "",
+            "docs/build/z.yml": "",
+            "docs/a.txt": "",
+        },
+    )
+
+    assert files_under(root, {".yml"}, checked_hidden={".github"}) == [
+        root / ".github" / "ci.yml",
+        root / "docs" / "build" / "z.yml",
     ]
 
 

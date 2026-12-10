@@ -1,10 +1,11 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "pyscribe"
 SKIPPED = {"__pycache__"}
 SKIPPED_AT_THE_ROOT = {"recordings", "build", "dist"}
+PYTHON_SUFFIXES = {".py", ".pyi"}
 Check = Callable[[Path], list[str]]
 Toml = Mapping[str, object]
 
@@ -28,20 +29,38 @@ def listed_problems(
     return problems
 
 
-def python_files(root: Path) -> list[Path]:
+def files_under(
+    root: Path,
+    suffixes: Collection[str],
+    *,
+    checked_hidden: Collection[str] = (),
+    generated: Collection[str] = SKIPPED_AT_THE_ROOT,
+) -> list[Path]:
     found: list[Path] = []
     for folder, subfolders, files in root.walk():
-        skipped = SKIPPED | (SKIPPED_AT_THE_ROOT if folder == root else set())
-        subfolders[:] = sorted(d for d in subfolders if not d.startswith(".") and d not in skipped)
-        found += [folder / f for f in sorted(files) if f.endswith((".py", ".pyi"))]
+        skipped = SKIPPED | (set(generated) if folder == root else set())
+        subfolders[:] = sorted(
+            d
+            for d in subfolders
+            if d not in skipped and (not d.startswith(".") or d in checked_hidden)
+        )
+        found += [folder / f for f in sorted(files) if Path(f).suffix in suffixes]
     return found
+
+
+def python_files(root: Path) -> list[Path]:
+    return files_under(root, PYTHON_SUFFIXES)
 
 
 def read_sources(root: Path, paths: Sequence[str]) -> dict[str, str]:
     files = [
         file
         for path in paths
-        for file in ([root / path] if path.endswith(".py") else python_files(root / path))
+        for file in (
+            [root / path]
+            if path.endswith(".py")
+            else files_under(root / path, {".py"}, generated=())
+        )
         if file.suffix == ".py" and file.is_file()
     ]
     return {f.relative_to(root).as_posix(): f.read_text(encoding="utf-8") for f in files}
