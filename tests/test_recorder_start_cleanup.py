@@ -44,9 +44,12 @@ def _devices() -> list[AudioDevice]:
 
 def test_a_start_that_fails_at_any_step_leaves_no_run_behind(tmp_path: Path) -> None:
     counting = _ClockFailingAt(0)
-    _recorder(tmp_path / "counted", counting, FakeBackend(devices=_devices()))[0].start(_devices())
+    counted, _ = _recorder(tmp_path / "counted", counting, FakeBackend(devices=_devices()))
+    counted.start(_devices())
+    reads = counting.reads
+    counted.stop()
 
-    for failing_read in range(1, counting.reads + 1):
+    for failing_read in range(1, reads + 1):
         backend = FakeBackend(devices=_devices())
         recorder, root = _recorder(
             tmp_path / str(failing_read), _ClockFailingAt(failing_read), backend
