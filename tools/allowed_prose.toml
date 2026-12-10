@@ -1797,6 +1797,7 @@ outside = [
 
 ["tools/semaphores.py"]
 why = [
+    "a name of the module's own, taken for a multiprocessing context",
     "What multiprocessing builds on named semaphores, which Python's garbage collector releases at a moment of its own: inside a call into the resource tracker that breaks it (ReentrantCallError).",
 ]
 

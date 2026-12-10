@@ -18,27 +18,33 @@ HOLDERS = frozenset(
         "Condition",
         "Event",
         "Barrier",
+        "Value",
+        "Array",
+        "Pool",
     }
 )
 """What multiprocessing builds on named semaphores, which Python's garbage collector releases at a
 moment of its own: inside a call into the resource tracker that breaks it (ReentrantCallError)."""
-WITHOUT_SEMAPHORES = frozenset({"threading", "queue", "asyncio"})
+MULTIPROCESSING = "multiprocessing"
+ON_THREADS = "multiprocessing.dummy"
 
 
-def _maker(call: ast.Call, imported: Mapping[str, str]) -> str | None:
-    function = call.func
-    if isinstance(function, ast.Attribute) and function.attr in HOLDERS:
-        owner = ast.unparse(function.value)
-        return imported.get(owner, owner)
-    if isinstance(function, ast.Name):
-        module, _, name = imported.get(function.id, "").rpartition(".")
-        return module if name in HOLDERS else None
-    return None
+def _from_multiprocessing(module: str) -> bool:
+    path = f"{module}."
+    return path.startswith(f"{MULTIPROCESSING}.") and not path.startswith(f"{ON_THREADS}.")
 
 
 def _holds_a_semaphore(call: ast.Call, imported: Mapping[str, str]) -> bool:
-    maker = _maker(call, imported)
-    return maker is not None and maker.split(".")[0] not in WITHOUT_SEMAPHORES
+    function = call.func
+    if isinstance(function, ast.Name):
+        module, _, name = imported.get(function.id, "").rpartition(".")
+        return name in HOLDERS and _from_multiprocessing(module)
+    if not (isinstance(function, ast.Attribute) and function.attr in HOLDERS):
+        return False
+    head, dot, rest = ast.unparse(function.value).partition(".")
+    if head not in imported:
+        return True  # a name of the module's own, taken for a multiprocessing context
+    return _from_multiprocessing(imported[head] + dot + rest)
 
 
 def semaphore_holders(sources: Mapping[str, str]) -> list[str]:
