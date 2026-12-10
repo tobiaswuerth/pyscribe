@@ -81,7 +81,7 @@ def test_parakeet_spreads_the_words_of_a_segment_without_timestamps_over_the_seg
     segments = [
         FakeSegment(0.0, 1.0, [" Hallo", " Welt"], None),
         FakeSegment(1.0, 2.0, None, [0.5]),
-        FakeSegment(2.0, 3.0, [" Ende"], [0.1, 0.2]),
+        FakeSegment(2.0, 3.0, [" Schluss"], [0.1, 0.2]),
     ]
     recognizer = _parakeet(FakeAsr(segments))
 
@@ -92,7 +92,7 @@ def test_parakeet_spreads_the_words_of_a_segment_without_timestamps_over_the_seg
     assert words == [
         Word(start=0.0, end=0.5, text="Hallo"),
         Word(start=0.5, end=1.0, text="Welt"),
-        Word(start=2.0, end=3.0, text="Ende"),
+        Word(start=2.0, end=3.0, text="Schluss"),
     ]
 
 
