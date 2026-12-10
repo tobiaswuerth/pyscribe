@@ -28,6 +28,15 @@ def say_device(request: EngineRequest, report: Report) -> Transcript:
     return Transcript(utterances=(utterance,), model=request.options.model, language="de")
 
 
+def fails_on_the_apple_gpu(request: EngineRequest, report: Report) -> Transcript:
+    del report
+    if request.apple_gpu:
+        msg = "Metal ran out of memory"
+        raise RuntimeError(msg)
+    utterance = Utterance(start=0, end=1, speaker="Speaker 1", text="on the processor")
+    return Transcript(utterances=(utterance,), model=request.options.model, language="de")
+
+
 def boom(request: EngineRequest, report: Report) -> Transcript:
     del request, report
     msg = "Grafikkarte überhitzt"

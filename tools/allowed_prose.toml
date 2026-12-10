@@ -597,6 +597,8 @@ outside = [
 
 ["src/pyscribe/jobs/runners.py"]
 why = [
+    "Turn the GPU off, saying why; never raises.",
+    "Run a job on a Mac's GPU first, and again on its processor where the GPU fails. The models' Metal backends are new: one can fail, or end the engine process. Only if the processor then succeeds was the GPU the cause, and it is turned off.",
     "Return False if this runner does not own the job.",
     "Tell the backend the transcript was saved, so it may delete what it kept for it.",
     "What a later PyScribe needs to delete this job from its backend, if it left one.",

@@ -6,7 +6,7 @@ from typing import Protocol
 
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.engine.api import RUNTIME_TARGET, EngineEvent, EngineRequest
+from pyscribe.engine.api import RUNTIME_TARGET, Done, EngineEvent, EngineRequest, Failed, Progress
 from pyscribe.engine.process import EngineJob
 
 
@@ -77,9 +77,63 @@ class Runner(Protocol):
         ...
 
 
+ON_THE_PROCESSOR = "The Apple GPU failed; transcribing on the processor"
+
+
+class GpuSwitch(Protocol):
+    def on(self) -> bool: ...
+
+    def failed(self, reason: str) -> None:
+        """Turn the GPU off, saying why; never raises."""
+        ...
+
+
+class EngineStart(Protocol):
+    def __call__(self, *, apple_gpu: bool) -> RunningJob: ...
+
+
+class GpuFirstJob:
+    """Run a job on a Mac's GPU first, and again on its processor where the GPU fails.
+
+    The models' Metal backends are new: one can fail, or end the engine process. Only if the
+    processor then succeeds was the GPU the cause, and it is turned off.
+    """
+
+    def __init__(self, start: EngineStart, switch: GpuSwitch) -> None:
+        self._start = start
+        self._switch = switch
+        self._job = start(apple_gpu=True)
+        self._gpu_error: str | None = None
+
+    @property
+    def finished(self) -> bool:
+        return self._job.finished
+
+    @property
+    def reference(self) -> str | None:
+        return self._job.reference
+
+    def poll(self, timeout: float) -> EngineEvent | None:
+        event = self._job.poll(timeout)
+        if isinstance(event, Failed) and self._gpu_error is None:
+            self._gpu_error = event.error
+            self._job = self._start(apple_gpu=False)
+            return Progress(ON_THE_PROCESSOR, 0.0)
+        if isinstance(event, Done) and self._gpu_error is not None:
+            self._switch.failed(self._gpu_error)
+        return event
+
+    def acknowledge(self) -> None:
+        self._job.acknowledge()
+
+    def cancel(self) -> None:
+        self._job.cancel()
+
+
 class LocalRunner:
-    def __init__(self, target: str = RUNTIME_TARGET) -> None:
+    def __init__(self, target: str = RUNTIME_TARGET, *, gpu: GpuSwitch | None = None) -> None:
         self._target = target
+        self._gpu = gpu
 
     @property
     def name(self) -> str:
@@ -87,10 +141,17 @@ class LocalRunner:
 
     def start(
         self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
-    ) -> EngineJob:
+    ) -> RunningJob:
         del cancel  # starting a local engine takes a moment, not a network
         tracks = tuple(str(run_dir / t.file) for t in info.tracks)
-        return EngineJob(EngineRequest(tracks=tracks, options=options), self._target)
+
+        def engine(*, apple_gpu: bool) -> RunningJob:
+            request = EngineRequest(tracks=tracks, options=options, apple_gpu=apple_gpu)
+            return EngineJob(request, self._target)
+
+        if self._gpu is not None and self._gpu.on():
+            return GpuFirstJob(engine, self._gpu)
+        return engine(apple_gpu=False)
 
     def release(self, reference: str) -> bool:
         del reference  # an engine process leaves nothing behind
