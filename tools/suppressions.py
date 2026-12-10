@@ -8,7 +8,8 @@ from tools.files import listed_problems, python_files
 
 SUPPRESSION = re.compile(
     r"#\s*(?P<keyword>(?:ruff:\s*|flake8:\s*)?noqa|type:\s*ignore|pyright:\s*[a-z]+"
-    r"|pragma:?\s*no\s*(?:cover|branch)|mypy:\s*[a-z][a-z-]*|fmt:\s*(?:off|skip)|nosec)\b"
+    r"|pragma:?\s*no\s*(?:cover|branch)|mypy:\s*[a-z][a-z-]*|fmt:\s*(?:off|skip)|nosec"
+    r"|isort:\s*(?:skip_file|skip|off)|complexipy:\s*ignore|codespell:\s*ignore)\b"
     r"(?P<detail>:\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*|\[[^\]]*\])?",
     re.IGNORECASE,
 )
