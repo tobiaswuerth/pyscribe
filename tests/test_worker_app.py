@@ -1,15 +1,16 @@
 import asyncio
 import json
+import os
 import shutil
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx2
 import pytest
 from fake_core import stored_run
-from fakes import FakeClock
+from fakes import FakeClock, make_old
 from fastapi.testclient import TestClient
 from hang_guards import wait_until
 from starlette.types import Message
@@ -267,3 +268,67 @@ def test_a_finished_job_without_a_readable_transcript_says_it_is_gone(
     assert response.json() == {
         "detail": "This job's transcript is missing or damaged on the worker; transcribe again."
     }
+
+
+def _worker_app(root: Path, now: datetime) -> tuple[RunStore, JobManager]:
+    store = RunStore(root)
+    manager = JobManager(store, now=lambda: now, clock=FakeClock().now)
+    manager.load_existing()
+    create_app(
+        store, manager, AUTH, outside=Outside(now=lambda: now, runner=lambda: LocalRunner("x"))
+    )
+    return store, manager
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        JobStatus(state=JobState.DONE),
+        JobStatus(state=JobState.DONE, finished_at=NOW + timedelta(days=30)),
+        "{broken",
+    ],
+    ids=["without a finish time", "finished in the future", "unreadable status"],
+)
+def test_a_finished_job_without_a_usable_finish_time_goes_once_its_folder_is_old(
+    tmp_path: Path, status: JobStatus | str
+) -> None:
+    root = tmp_path / "worker"
+    store, run_id = stored_run(root, NOW)
+    if isinstance(status, JobStatus):
+        store.save_status(run_id, status)
+    else:
+        (store.folders.run_dir(run_id) / "transcription.json").write_text(status, encoding="utf-8")
+    make_old(store.folders.run_dir(run_id))
+
+    store, manager = _worker_app(root, NOW + timedelta(days=2))
+
+    assert not store.folders.run_dir(run_id).exists()
+    assert manager.watch.status(run_id) is None
+
+
+def test_a_job_whose_status_cannot_be_read_is_kept_while_its_folder_is_new(tmp_path: Path) -> None:
+    root = tmp_path / "worker"
+    store, run_id = stored_run(root, NOW)
+    (store.folders.run_dir(run_id) / "transcription.json").write_text("{broken", encoding="utf-8")
+    an_hour_ago = (NOW - timedelta(hours=1)).timestamp()
+    os.utime(store.folders.run_dir(run_id), (an_hour_ago, an_hour_ago))
+
+    store, _ = _worker_app(root, NOW)
+
+    assert store.folders.run_dir(run_id).exists()
+
+
+def test_a_finish_time_without_a_time_zone_does_not_keep_the_worker_from_starting(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "worker"
+    store, run_id = stored_run(root, NOW)
+    status = {"state": "done", "finished_at": "2020-01-01T00:00:00"}
+    (store.folders.run_dir(run_id) / "transcription.json").write_text(
+        json.dumps(status), encoding="utf-8"
+    )
+    make_old(store.folders.run_dir(run_id))
+
+    store, _ = _worker_app(root, NOW + timedelta(days=2))
+
+    assert not store.folders.run_dir(run_id).exists()

@@ -79,12 +79,19 @@ class _Cleanup:
         now = self.now()
         known = self.manager.watch.statuses()
         for run_id, current in known.items():
-            done_at = current.finished_at
-            if current.state in FINISHED and done_at is not None and now - done_at > RETENTION:
-                self._purge(run_id, partial(self.remove, run_id))
+            if current.state in FINISHED:
+                self._purge(run_id, partial(self._remove_if_done_long_ago, run_id, current, now))
         for run_id in self.store.folders.ids():
             if run_id not in known:
                 self._purge(run_id, partial(self._remove_if_old, run_id, now))
+
+    def _remove_if_done_long_ago(self, run_id: str, current: JobStatus, now: datetime) -> None:
+        done_at = current.finished_at
+        # No usable finish time: unreadable, without a time zone, or from a clock that was ahead.
+        if done_at is None or done_at.tzinfo is None or done_at > now:
+            done_at = self.store.folders.modified_at(run_id)
+        if now - done_at > RETENTION:
+            self.remove(run_id)
 
     def _remove_if_old(self, run_id: str, now: datetime) -> None:
         # A folder that no job owns is an upload killed before it was queued.

@@ -965,6 +965,7 @@ why = [
 why = [
     "A folder that no job owns is an upload killed before it was queued.",
     "False if a concurrent call already did.",
+    "No usable finish time: unreadable, without a time zone, or from a clock that was ahead.",
     "Runs before routing parses (and spools) an upload body.",
     "only now: a folder that could not be deleted is retried",
 ]
