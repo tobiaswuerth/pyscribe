@@ -121,6 +121,7 @@ outside = [
 
 ["src/pyscribe/audio/importer.py"]
 why = [
+    "Of a track named after the file it imports: a longer extension would make a name too long.",
     "Letters and digits only: a trailing space or a `?` in the extension, which POSIX allows, would make a name the remote worker refuses.",
     "A video is stored as its sound alone (16 kHz FLAC, the rate the models use), because its header duration is the picture's and only the sound is used.",
     "Without recording.json the folder is unlisted, and holds a copy of the whole audio.",

@@ -18,6 +18,8 @@ from pyscribe.engine.audio_io import (
 from pyscribe.storage.runs import RunStore
 
 logger = logging.getLogger(__name__)
+MAX_EXTENSION = 16
+"""Of a track named after the file it imports: a longer extension would make a name too long."""
 
 
 def import_audio(store: RunStore, source: Path, created: datetime) -> RunInfo:
@@ -65,7 +67,7 @@ def import_audio(store: RunStore, source: Path, created: datetime) -> RunInfo:
 def _track_file(source: Path) -> str:
     # Letters and digits only: a trailing space or a `?` in the extension, which POSIX allows,
     # would make a name the remote worker refuses.
-    extension = "".join(c for c in source.suffix.lower() if c.isalnum())
+    extension = "".join(c for c in source.suffix.lower() if c.isalnum())[:MAX_EXTENSION]
     return f"01-audio.{extension}" if extension else "01-audio"
 
 

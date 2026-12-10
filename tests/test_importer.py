@@ -10,7 +10,7 @@ import soundfile as sf
 from av.stream import Disposition
 from fake_services import SwitchStore
 
-from pyscribe.audio.importer import import_audio, recover_interrupted
+from pyscribe.audio.importer import MAX_EXTENSION, import_audio, recover_interrupted
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.audio_io import AudioDecodeError
@@ -258,7 +258,14 @@ def test_recovery_leaves_finished_and_unreadable_runs_alone(tmp_path: Path) -> N
     assert store.load_info(imported.id) == imported
 
 
-@pytest.mark.parametrize(("name", "file"), [("talk.WAV ", "01-audio.wav"), ("talk", "01-audio")])
+@pytest.mark.parametrize(
+    ("name", "file"),
+    [
+        ("talk.WAV ", "01-audio.wav"),
+        ("talk", "01-audio"),
+        ("talk." + "x" * 200, "01-audio." + "x" * MAX_EXTENSION),
+    ],
+)
 def test_an_extension_some_system_cannot_store_is_cleaned_out_of_the_track_name(
     tmp_path: Path, name: str, file: str
 ) -> None:
