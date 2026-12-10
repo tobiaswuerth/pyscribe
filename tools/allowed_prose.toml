@@ -1005,6 +1005,7 @@ why = [
     "only the controller's report reaches the user",
 ]
 outside = [
+    "The tests are over: pytest's own clean-up of earlier runs follows, and on POSIX it removes entries by names relative to a folder, which the guard would take for the repository's.",
     "Font files, read wherever a program installed them by libraries that draw text: no store.",
     "Libraries keep files of their own: the engine's a cache, libpulse (audio device tests on Linux) its cookie.",
     "Older pytest spells a parameter out in the test's id, which it keeps in an environment variable, and Windows caps those at 32767 characters.",
@@ -1807,4 +1808,12 @@ why = [
 why = [
     "A try around the yield with a finally, or catching everything, says what an error undoes.",
     "Each yield of the function, with the nodes that lead from the function down to it.",
+]
+
+["tests/test_test_run_folder.py"]
+why = [
+    "as in the repository, whose root the run starts in",
+]
+outside = [
+    "pytester gives its runs a temporary root of their own; pytest's usual one is wanted here.",
 ]

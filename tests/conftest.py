@@ -294,8 +294,12 @@ def _run_folder(config: pytest.Config) -> Path:
     return folder
 
 
-@pytest.hookimpl(trylast=True)  # after xdist ended its workers, whose folders are in the run's
-def pytest_sessionfinish(session: pytest.Session) -> None:
+@pytest.hookimpl(wrapper=True)
+def pytest_sessionfinish(session: pytest.Session) -> Iterator[None]:
+    # The tests are over: pytest's own clean-up of earlier runs follows, and on POSIX it removes
+    # entries by names relative to a folder, which the guard would take for the repository's.
+    session.config.stash[_GUARD].active = False
+    yield  # after xdist ended its workers, whose folders are in the run's
     home = session.config.stash[_HOME]
     used = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
     if used:
@@ -324,10 +328,6 @@ def pytest_testnodedown(node: _Worker, error: object) -> None:
     output: dict[str, list[str]] = getattr(node, "workeroutput", {})  # none from a crashed one
     refused = output.get(_REFUSED, [])
     node.config.stash[_GUARD].refused.extend(refused)
-
-
-def pytest_unconfigure(config: pytest.Config) -> None:
-    config.stash[_GUARD].active = False
 
 
 def _fail_run(session: pytest.Session, problem: str, paths: list[str]) -> None:

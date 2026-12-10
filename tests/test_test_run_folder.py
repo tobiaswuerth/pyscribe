@@ -1,4 +1,6 @@
+import getpass
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -102,3 +104,24 @@ def test_a_file_a_worker_keeps_open_until_it_ends_does_not_fail_the_run(
 
     assert result.ret == pytest.ExitCode.OK
     assert [entry.name for entry in temp.iterdir() if entry.name.startswith("pyscribe-")] == []
+
+
+def test_pytest_removing_an_old_run_with_a_folder_named_like_a_store_does_not_fail_the_run(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    tests = pytester.mkdir("tests")  # as in the repository, whose root the run starts in
+    (tests / "conftest.py").write_text(CONFTEST, encoding="utf-8")
+    (tests / "test_nothing.py").write_text("def test_nothing(tmp_path):\n    pass\n", "utf-8")
+    temp = _temp_of_its_own(monkeypatch, tmp_path)
+    old_run = temp / f"pytest-of-{getpass.getuser()}" / "garbage-old-run"
+    (old_run / "recordings").mkdir(parents=True)
+    (old_run / "recordings" / "kept").write_text("x", encoding="utf-8")
+
+    # pytester gives its runs a temporary root of their own; pytest's usual one is wanted here.
+    monkeypatch.delenv("PYTEST_DEBUG_TEMPROOT", raising=False)
+    result = pytester.run(
+        sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "tests", timeout=WAIT_S
+    )
+
+    assert result.ret == pytest.ExitCode.OK
+    assert not old_run.exists()
