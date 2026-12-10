@@ -104,3 +104,14 @@ def test_samples_a_driver_garbled_are_silence_or_full_scale_and_spare_the_rest(
     assert np.abs(mono).max() <= 1.0
     assert mono[10] == 0.0
     assert mono[100] == pytest.approx(TONE[100], abs=1e-6)
+
+
+@pytest.mark.parametrize("channels", range(1, 65))
+def test_channels_at_full_scale_mix_to_full_scale_and_no_further(channels: int) -> None:
+    frames = np.ones((4, channels), dtype=np.float32)
+    frames[2:] = -1.0
+
+    mono = downmix(frames)
+
+    assert np.abs(mono).max() <= 1.0
+    assert mono.tolist() == pytest.approx([1.0, 1.0, -1.0, -1.0], abs=1e-6)
