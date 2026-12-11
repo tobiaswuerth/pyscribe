@@ -85,6 +85,18 @@ def test_a_new_state_leaves_no_measure_or_time_left_of_the_stage_before(
     assert (after.stage_progress, after.remaining_s) == (None, None)
 
 
+def test_a_job_cut_off_by_a_restart_keeps_no_measure_or_time_left_of_its_stage() -> None:
+    running = JobStatus(state=JobState.RUNNING, stage_progress=0.5, remaining_s=600.0)
+
+    recovered = recover_after_restart(running, at=NOW)
+
+    assert (recovered.state, recovered.stage_progress, recovered.remaining_s) == (
+        JobState.FAILED,
+        None,
+        None,
+    )
+
+
 def test_a_stage_carries_how_far_it_is_and_its_time_left() -> None:
     status = JobStatus(state=JobState.RUNNING).with_progress(
         "Finding speakers", 0.9, stage_fraction=0.4, remaining_s=75.0

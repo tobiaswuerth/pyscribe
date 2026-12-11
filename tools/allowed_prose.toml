@@ -1282,6 +1282,7 @@ outside = [
 
 ["tests/test_core_manager.py"]
 why = [
+    "As when the Apple GPU failed and the job transcribes again on the processor.",
     "queued, running, the first progress, done",
 ]
 

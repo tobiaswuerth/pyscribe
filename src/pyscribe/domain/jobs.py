@@ -127,5 +127,7 @@ def recover_after_restart(
             "state": JobState.FAILED,
             "finished_at": at,
             "error": message,
+            "stage_progress": None,
+            "remaining_s": None,
         }
     )

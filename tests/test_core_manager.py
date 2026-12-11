@@ -179,6 +179,32 @@ def test_a_job_is_starting_until_its_engine_reports_and_then_shows_its_time_left
     assert (second.stage_progress, second.remaining_s) == (0.5, 60.0)
 
 
+def test_a_stage_that_runs_again_after_a_notice_counts_its_pace_from_its_new_start(
+    tmp_path: Path,
+) -> None:
+    """As when the Apple GPU failed and the job transcribes again on the processor."""
+    store = _CountingStore(tmp_path)
+    run_id = _run(store)
+    manager = JobManager(store, now=lambda: NOW, clock=partial(next, count(0.0, 60.0)))
+    manager.start()
+    events: list[EngineEvent] = [
+        Progress("Transcribing", 0.0, 0.0),
+        Progress("Transcribing", 0.4, 0.4),
+        Progress("The Apple GPU failed; transcribing on the processor", 0.0),
+        Progress("Transcribing", 0.0, 0.0),
+        Progress("Transcribing", 0.5, 0.5),
+        Done(Transcript(utterances=(), model="tiny", language="de")),
+    ]
+    try:
+        manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
+        assert wait_idle(manager)
+    finally:
+        manager.shutdown()
+
+    *_, last_progress, _done = store.saved
+    assert (last_progress.stage_progress, last_progress.remaining_s) == (0.5, 60.0)
+
+
 def test_shutting_down_a_manager_that_never_started_does_nothing(tmp_path: Path) -> None:
     manager = JobManager(RunStore(tmp_path), now=lambda: NOW, clock=FakeClock().now)
 

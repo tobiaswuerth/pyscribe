@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 def _paced(pace: Pace | None, event: Progress, now: float) -> tuple[Pace | None, float | None]:
     if event.stage_fraction is None:
-        return pace, None
+        return None, None
     pace = pace_after(pace, event.stage, now, event.stage_fraction)
     return pace, pace.remaining_s(now, event.stage_fraction)
 
