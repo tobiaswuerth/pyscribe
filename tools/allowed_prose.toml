@@ -88,6 +88,9 @@ shown = [
 ]
 
 ["src/pyscribe/app.py"]
+outside = [
+    "NiceGUI gives a Windows window the favicon; pywebview needs it elsewhere.",
+]
 why = [
     "ValueError: a name with a NUL, which no system takes",
     "Raises AlreadyRunningError if another PyScribe records into their save folder.",
@@ -1172,6 +1175,9 @@ why = [
 ]
 
 ["tests/test_app_launch.py"]
+outside = [
+    "NiceGUI sets the title bar's and the taskbar's icon from a favicon file on Windows.",
+]
 why = [
     "Even with its own settings file: it would mark the first one's work as interrupted.",
 ]
@@ -1952,4 +1958,21 @@ outside = [
 why = [
     "Records each download and reports it half and then fully done, as the Hub's bars would.",
     "A model a job has to download first shows how far the download is.",
+]
+
+["tests/test_tools_icon.py"]
+why = [
+    "Regenerate them with `python -m tools.icon` after changing it.",
+    "PyScribe's icon, made by tools/icon.py: as the window, the taskbar and a tab show it.",
+]
+
+["tools/icon.py"]
+outside = [
+    "Windows icons hold PNG images since Vista.",
+    "What Windows picks from for the title bar, Alt+Tab, the taskbar and its zoom levels.",
+]
+why = [
+    "Distance to a rounded box's edge, down to -radius inside: all a pixel's coverage needs.",
+    "PyScribe's icon: a sound wave that turns into lines of text, on a rounded blue square. `python -m tools.icon` writes the files; tests/test_tools_icon.py checks that they hold what `render` draws.",
+    "Centre x and y, half width and height, corner radius, in units of the icon's side.",
 ]
