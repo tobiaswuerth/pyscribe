@@ -59,8 +59,8 @@ def _child(target: str, request_json: str, events: _Sending) -> None:
         os.environ.setdefault(name, value)
     threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
 
-    def report(stage: str, fraction: float) -> None:
-        events.send(Progress(stage, fraction))
+    def report(stage: str, fraction: float, stage_fraction: float | None = None, /) -> None:
+        events.send(Progress(stage, fraction, stage_fraction))
 
     try:
         transcript = _resolve(target)(EngineRequest.model_validate_json(request_json), report)

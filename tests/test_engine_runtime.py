@@ -23,8 +23,8 @@ def _never_transcribe(*args: object) -> Transcript:
     raise AssertionError(msg)
 
 
-def _ignore_progress(stage: str, fraction: float) -> None:
-    del stage, fraction
+def _ignore_progress(stage: str, fraction: float, stage_fraction: float | None = None, /) -> None:
+    del stage, fraction, stage_fraction
 
 
 def _no_gpu(*, platform: str, cuda_build: bool) -> Gpu:

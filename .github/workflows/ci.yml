@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
-          version: "0.13.9"
+          version: "0.13.12"
           enable-cache: true
       - name: A PulseAudio server, which soundcard connects to when the stub check imports it (Linux)
         if: runner.os == 'Linux'
@@ -72,7 +72,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
-          version: "0.13.9"
+          version: "0.13.12"
           enable-cache: true
       - name: Virtual audio device (BlackHole)
         if: runner.os == 'macOS'
@@ -144,7 +144,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
-          version: "0.13.9"
+          version: "0.13.12"
           enable-cache: false  # what is published is built without restored caches
       - name: What is left to release? (CHANGELOG dates the version; PyPI or GitHub lack it)
         id: plan

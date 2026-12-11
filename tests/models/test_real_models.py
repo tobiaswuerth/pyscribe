@@ -7,13 +7,20 @@ about 0.8 GB into PYSCRIBE_TEST_MODELS_CACHE (see conftest.py) and need no Huggi
 """
 
 import math
+from functools import partial
 from pathlib import Path
 
+import huggingface_hub
 import numpy as np
 import pytest
 import torch
 from faster_whisper import WhisperModel
+from pyannote.audio.models.embedding.wespeaker import BaseWeSpeakerResNet
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
+from pyannote.audio.pipelines.speaker_verification import (
+    PretrainedSpeakerEmbedding,
+    PyannoteAudioPretrainedSpeakerEmbedding,
+)
 from pyannote.core import Annotation, Segment
 
 from pyscribe.domain.transcript import Word
@@ -21,6 +28,7 @@ from pyscribe.domain.transcription import AsrEngine, ModelPreset, preset
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.diarize import DiarizationUnavailableError, PyannoteDiarizer
 from pyscribe.engine.hardware import Processor
+from pyscribe.engine.hub import download_weights
 from pyscribe.engine.parakeet import ParakeetRecognizer
 from pyscribe.engine.whisper import WhisperRecognizer, convert_whisper
 
@@ -35,6 +43,11 @@ TINY_WHISPER = ModelPreset(
 )
 TINY_CHECKPOINT = "hf-internal-testing/tiny-random-WhisperForConditionalGeneration"
 PARAKEET = preset("english-parakeet")
+COMMUNITY_EMBEDDING = "pyannote/wespeaker-voxceleb-resnet34-LM"
+"""The network inside community-1, which is gated; this copy is not."""
+SEGMENTATION_FRAMES = 589
+"""Of a 10 s window: what the speaker masks of community-1 have."""
+SPEAKING = 0.4
 
 
 def _clip() -> Audio:
@@ -98,8 +111,8 @@ class _FixedPipeline:
         del device
         return self
 
-    def __call__(self, inputs: dict[str, object]) -> object:
-        del inputs
+    def __call__(self, inputs: dict[str, object], hook: object) -> object:
+        del inputs, hook
         return self._output
 
 
@@ -108,12 +121,45 @@ def test_diarization_output_has_the_fields_the_adapter_reads() -> None:
     annotation[Segment(0.5, 2.0)] = "SPEAKER_00"
     output = DiarizeOutput(speaker_diarization=annotation, exclusive_speaker_diarization=annotation)
 
-    diarizer = PyannoteDiarizer(Processor.CPU, load_pipeline=lambda _repo: _FixedPipeline(output))
+    diarizer = PyannoteDiarizer(
+        Processor.CPU,
+        lambda *_: None,
+        fetch=lambda _report: None,
+        load_pipeline=lambda _repo: _FixedPipeline(output),
+    )
 
-    [turn] = diarizer.diarize(_clip())
+    [turn] = diarizer.diarize(_clip(), lambda _fraction: None)
     assert (turn.start, turn.end, turn.speaker) == (0.5, 2.0, "SPEAKER_00")
 
 
 def test_loading_the_gated_pipeline_without_a_token_raises_what_the_adapter_catches() -> None:
     with pytest.raises(DiarizationUnavailableError, match="Accept the model's terms"):
-        PyannoteDiarizer(Processor.CPU)
+        PyannoteDiarizer(Processor.CPU, lambda *_: None)
+
+
+def test_the_embedding_network_pools_the_speakers_of_a_window_as_one_at_a_time() -> None:
+    """What PerWindowDiarization relies on: one pass for all speakers of a window."""
+    embedding = PretrainedSpeakerEmbedding(COMMUNITY_EMBEDDING, device=torch.device("cpu"))
+    rng = np.random.default_rng(0)
+    waveforms = torch.from_numpy(rng.standard_normal((2, 1, 10 * SAMPLE_RATE)).astype(np.float32))
+    speaking = rng.random((2, 3, SEGMENTATION_FRAMES)) < SPEAKING
+    masks = torch.from_numpy(speaking.astype(np.float32))
+
+    together = embedding(waveforms, masks=masks)
+    apart = np.stack([embedding(waveforms, masks=masks[:, s]) for s in range(3)], axis=1)
+
+    assert isinstance(embedding, PyannoteAudioPretrainedSpeakerEmbedding)
+    assert isinstance(embedding.model_, BaseWeSpeakerResNet)
+    assert together.shape == apart.shape
+    np.testing.assert_allclose(together, apart, rtol=1e-4, atol=1e-5)
+
+
+def test_a_download_from_the_hub_reports_its_bytes_until_done(tmp_path: Path) -> None:
+    fractions: list[float] = []
+    snapshot = partial(huggingface_hub.snapshot_download, cache_dir=tmp_path)
+
+    download_weights(TINY_CHECKPOINT, "pytorch_model.bin", fractions.append, snapshot=snapshot)
+
+    assert fractions
+    assert fractions[-1] == 1.0
+    assert next(tmp_path.rglob("pytorch_model.bin")).stat().st_size > 0

@@ -6,7 +6,7 @@ from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.search import Snippet
 from pyscribe.ui.control.views import RunView
-from pyscribe.ui.formatting import count_label, running_text, status_text
+from pyscribe.ui.formatting import count_label, running_text, status_kind, status_text
 from pyscribe.ui.theme import badge_class
 from pyscribe.ui.view.describe import counts, snippet_parts, when
 from pyscribe.ui.view.elements import listbox, mark_selected, operable
@@ -112,7 +112,7 @@ class RunList:
             self.badges[view.id] = (
                 ui.badge(text, color=None)
                 .props("rounded")
-                .classes(badge_class(text.split()[0]))
+                .classes(badge_class(status_kind(view.info, view.status, recording=view.recording)))
                 .mark(f"status:{view.id}")
             )
 
@@ -134,7 +134,7 @@ class RunList:
         for run_id, current in statuses.items():
             badge = self.badges.get(run_id)
             if badge is not None and current.state is JobState.RUNNING:
-                badge.set_text(running_text(current.progress))
+                badge.set_text(running_text(current))
 
     @ui.refreshable_method
     def folder(self) -> None:

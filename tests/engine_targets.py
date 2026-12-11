@@ -14,7 +14,7 @@ from pyscribe.engine.process import EngineJob
 
 
 def echo(request: EngineRequest, report: Report) -> Transcript:
-    report("Working", 0.5)
+    report("Working", 0.5, 0.25)
     utterances = tuple(
         Utterance(start=i, end=i + 1, speaker=f"Speaker {i + 1}", text=f"Hallo aus {path}")
         for i, path in enumerate(request.tracks)

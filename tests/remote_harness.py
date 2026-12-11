@@ -43,9 +43,15 @@ class Wire:
 
 
 def status_answer(
-    state: JobState, stage: str = "", progress: float = 0.0, error: str | None = None
+    state: JobState,
+    stage: str = "",
+    progress: float = 0.0,
+    error: str | None = None,
+    stage_progress: float | None = None,
 ) -> httpx2.Response:
-    status = JobStatus(state=state, stage=stage, progress=progress, error=error)
+    status = JobStatus(
+        state=state, stage=stage, progress=progress, error=error, stage_progress=stage_progress
+    )
     return httpx2.Response(200, content=status.model_dump_json())
 
 

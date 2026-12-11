@@ -10,7 +10,7 @@ from pyscribe.ui.formatting import (
     format_bytes,
     format_created,
     stage_text,
-    status_text,
+    status_kind,
     transcript_html,
 )
 from pyscribe.ui.view.bulk import BulkView
@@ -42,8 +42,9 @@ def heading(view: RunView, details: RunDetails | None) -> None:
     with ui.column().classes("w-full gap-1"):
         ui.label(meta(view)).classes("text-sm ps-muted")
         with ui.row().classes("gap-2 pt-1"):
-            text = status_text(view.info, view.status, recording=view.recording)
-            stat("radio_button_checked", text)
+            # The state alone: the line under the title follows the stage of a running job.
+            kind = status_kind(view.info, view.status, recording=view.recording)
+            stat("radio_button_checked", kind.capitalize())
             if details is not None and details.transcript is not None:
                 stat("notes", count_label(details.words, "word"))
                 stat("group", count_label(details.speakers, "speaker"))

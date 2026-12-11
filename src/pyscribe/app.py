@@ -1,6 +1,7 @@
 import argparse
 import logging
 import socket
+import sys
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import datetime
@@ -38,6 +39,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_PORT = 8080
 MAX_PORT = 65535
 HOST = "127.0.0.1"
+ICON = Path(__file__).parent / "ui" / "assets" / "pyscribe.ico"
+WINDOW_ICON = ICON.with_suffix(".png")
 LOG_FILE = "pyscribe.log"
 LOG_BYTES = 1_000_000
 LOG_BACKUPS = 3
@@ -132,6 +135,10 @@ class RunUi(Protocol):
 _PROTECT_APP = partial(protect, app)
 
 
+def _set_window_icon(path: str) -> None:
+    app.native.start_args["icon"] = path
+
+
 @dataclass(frozen=True)
 class Outside:
     backend: Callable[[], AudioBackend] = default_backend
@@ -142,6 +149,8 @@ class Outside:
     on_shutdown: Callable[[Callable[[], None]], None] = app.on_shutdown
     protect: Callable[[], None] = _PROTECT_APP
     clock: Callable[[], Clock] = MonotonicClock
+    platform: str = sys.platform
+    window_icon: Callable[[str], None] = _set_window_icon
 
 
 def create_controller(settings_path: Path, outside: Outside) -> AppController:
@@ -236,6 +245,9 @@ def _serve(controller: AppController, mode: str, port: int | None, outside: Outs
     if port is not None:
         logger.info(SERVING.format(host=HOST, port=port))
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
+    if native and outside.platform != "win32":
+        # NiceGUI gives a Windows window the favicon; pywebview needs it elsewhere.
+        outside.window_icon(str(WINDOW_ICON))
 
     async def root() -> None:
         await outside.page(controller, dialogs, BrowserClipboard()).render()
@@ -250,6 +262,6 @@ def _serve(controller: AppController, mode: str, port: int | None, outside: Outs
         dark=None,
         reload=False,
         show_welcome_message=False,
-        favicon="🎙️",
+        favicon=str(ICON),
     )
     outside.run(root, **options)

@@ -15,6 +15,9 @@ LANGUAGES = {"de": "German", "en": "English"}
 """The keys are Whisper language codes."""
 DIARIZATION_REPO = "pyannote/speaker-diarization-community-1"
 """Gated on Hugging Face (free account, accepted terms, token)."""
+DIARIZATION_WEIGHTS = "*.bin"
+DIARIZATION_FILE = "embedding/pytorch_model.bin"
+"""Its presence in the Hugging Face cache means the speaker model is downloaded."""
 
 
 class ComputeDevice(StrEnum):
@@ -38,6 +41,8 @@ class ModelPreset(BaseModel):
     cache_file: str = "model.bin"
     """A file whose presence in the Hugging Face cache means the model is downloaded."""
     needs_conversion: bool = False
+    weights: str = "model.bin"
+    """The files of the repo that make up the download, as a glob: what its library loads."""
     note: str = ""
 
 
@@ -50,6 +55,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         languages=("de",),
         download_gb=1.6,
         needs_conversion=True,
+        weights="*.safetensors",
         note="Best German accuracy measured (FLEURS); about 90x real time on a GPU, 3x on a "
         "desktop CPU. Writes 'ss' for 'ß'.",
     ),
@@ -61,6 +67,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         languages=("de",),
         download_gb=6.2,
         needs_conversion=True,
+        weights="*.safetensors",
         note="Dialect speech written as Standard German. Expect rougher output.",
     ),
     ModelPreset(
@@ -72,6 +79,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         download_gb=0.7,
         cache_repo="istupakov/parakeet-tdt-0.6b-v3-onnx",
         cache_file="encoder-model.int8.onnx",
+        weights="*.int8.onnx",
         note="About 14x real time on a CPU but less accurate; for slow machines. Always runs "
         "on the CPU.",
     ),
@@ -94,6 +102,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         download_gb=0.7,
         cache_repo="istupakov/parakeet-tdt-0.6b-v2-onnx",
         cache_file="encoder-model.int8.onnx",
+        weights="*.int8.onnx",
         note="About 12x real time on a CPU but less accurate; writes numbers as words and keeps "
         "filler words. Always runs on the CPU.",
     ),

@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from engine_pipeline_helpers import write_tone
-from fake_engine_libs import FakeAsr, FakeOnnxAsr, FakeSegment
+from fake_engine_libs import FakeAsr, FakeOnnxAsr, FakeSegment, no_fetch
 from hypothesis import example, given
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
@@ -157,8 +157,9 @@ def _parakeet_words(segments: list[FakeSegment], progress: list[float]) -> list[
     recognizer = parakeet.ParakeetRecognizer(
         preset("parakeet-cpu"),
         Processor.CPU,
-        lambda _stage, _fraction: None,
+        lambda *_: None,
         load=parakeet.asr_loader(fake.load_model, fake.load_vad),
+        fetch=no_fetch,
     )
     audio = np.zeros(4 * SAMPLE_RATE, dtype=np.float32)
     return recognizer.transcribe(audio, "en", progress.append)

@@ -88,6 +88,9 @@ shown = [
 ]
 
 ["src/pyscribe/app.py"]
+outside = [
+    "NiceGUI gives a Windows window the favicon; pywebview needs it elsewhere.",
+]
 why = [
     "ValueError: a name with a NUL, which no system takes",
     "Raises AlreadyRunningError if another PyScribe records into their save folder.",
@@ -321,6 +324,9 @@ why = [
 
 ["src/pyscribe/domain/jobs.py"]
 why = [
+    "The stage's time left at its pace so far, once that says something.",
+    "The stage of a job before its engine reports one: starting up, loading libraries.",
+    "How far the stage itself is, where it can tell; `progress` is the whole job's.",
     "A job left queued or running when its process exited can never finish.",
     "Of the run's saved transcript, which decides: a status without them is counted from it.",
     "So a list of runs need not read the saved transcript.",
@@ -396,6 +402,7 @@ why = [
 
 ["src/pyscribe/domain/transcription.py"]
 why = [
+    "The files of the repo that make up the download, as a glob: what its library loads.",
     "Here, not on the whole, so that a model that cannot take the language is the setting a loader drops; `language` is declared first for it.",
     "Languages from LANGUAGES this model transcribes well.",
     "The defaults of the two depend on each other: a setting of a newer version that is left out must not make the other one unusable.",
@@ -403,6 +410,7 @@ why = [
     "The number of voices is always found automatically.",
 ]
 outside = [
+    "Its presence in the Hugging Face cache means the speaker model is downloaded.",
     "A file whose presence in the Hugging Face cache means the model is downloaded.",
     "Gated on Hugging Face (free account, accepted terms, token).",
     "Hugging Face repo (Whisper, converted to CTranslate2 on first use) or onnx-asr model name.",
@@ -419,7 +427,7 @@ outside = [
 
 ["src/pyscribe/engine/api.py"]
 why = [
-    "Called with a human-readable stage and overall progress 0..1.",
+    "Called with a human-readable stage, the whole job's progress 0..1 and the stage's own.",
     "Imported inside the engine process only.",
     "They are mixed into one before transcription.",
 ]
@@ -443,7 +451,16 @@ outside = [
 ]
 
 ["src/pyscribe/engine/diarize.py"]
+why = [
+    "Of the time speaker finding takes; the embeddings take the rest (3.6 s and 37.5 s of 41 s on the processor, with one embedding pass per window).",
+    "Run community-1's embedding network once per window for all its speakers. pyannote runs the embedding network on each window once for every speaker it may hold (three), on the same audio, and pools the frames of one speaker each time: three times the work of one pass. Its WeSpeaker networks take the masks of all speakers at once and pool each of them, so one pass gives the same embeddings (test_engine_embeddings.py and the real-model tests).",
+]
 outside = [
+    "How pyannote reports its steps: those that take long also with their batches done.",
+    "from_pretrained makes the class that the model's config names.",
+    "What torch says when pyannote finds the shortest audio its network takes, by trying inputs of a few samples: one frame has no deviation. It says nothing about the user's audio.",
+    "Speakers in one frame from which pyannote counts it as overlapped speech.",
+    "Pyannote pools the frames where a speaker speaks alone, or all theirs when too few.",
     "Passing a waveform instead of a path avoids torchcodec, which fails to load its FFmpeg DLLs on many Windows machines.",
     "The rest of a Hugging Face error is request ids and advice that the text above repeats.",
 ]
@@ -459,11 +476,15 @@ outside = [
 
 ["src/pyscribe/engine/hub.py"]
 why = [
+    "The bytes the byte bars of one download count, from all its threads.",
+    "A download reports each hundredth it has done: enough for a percentage.",
     "Tests replace the functions that touch the network.",
     "The token is not valid (mistyped, revoked or expired).",
     "Where converted models live; the default user cache folder if None.",
 ]
 outside = [
+    "snapshot_download counts its files and bytes with bars of the class it is given.",
+    "huggingface_hub's own, untyped.",
     "GatedRepoError is one; 401 means a bad token",
     "Light on purpose (no torch): the app asks this before it starts an engine. The token is kept where Hugging Face's own tools keep it (huggingface_hub's token file), so the engine process and the `hf` command use it too.",
     "The token Hugging Face's own tools use (`hf auth login`, HF_TOKEN).",
@@ -913,6 +934,7 @@ outside = [
 
 ["src/pyscribe/ui/view/detail.py"]
 why = [
+    "The state alone: the line under the title follows the stage of a running job.",
     "A title field in use keeps its text and focus.",
     "The model's own sections ('Summary', 'Decisions', ...) follow, so no second one.",
     "the size of a growing file would be stale",
@@ -1128,7 +1150,12 @@ why = [
 ]
 
 ["tests/models/test_real_models.py"]
+outside = [
+    "The network inside community-1, which is gated; this copy is not.",
+    "Of a 10 s window: what the speaker masks of community-1 have.",
+]
 why = [
+    "What PerWindowDiarization relies on: one pass for all speakers of a window.",
     "The model adapters against the real libraries, on the CPU with the smallest models. The other tests run the adapters against fakes, so a changed keyword, return type or output class in faster-whisper, CTranslate2, onnx-asr or pyannote would pass them. These tests fail instead. Run with `nox -s models`; the weekly workflow runs them at the newest versions. They download about 0.8 GB into PYSCRIBE_TEST_MODELS_CACHE (see conftest.py) and need no Hugging Face token.",
 ]
 
@@ -1148,6 +1175,9 @@ why = [
 ]
 
 ["tests/test_app_launch.py"]
+outside = [
+    "NiceGUI sets the title bar's and the taskbar's icon from a favicon file on Windows.",
+]
 why = [
     "Even with its own settings file: it would mark the first one's work as interrupted.",
 ]
@@ -1252,6 +1282,7 @@ outside = [
 
 ["tests/test_core_manager.py"]
 why = [
+    "As when the Apple GPU failed and the job transcribes again on the processor.",
     "queued, running, the first progress, done",
 ]
 
@@ -1723,6 +1754,9 @@ outside = [
 ]
 
 ["tests/vulture_whitelist_framework.py"]
+why = [
+    "The class of the pipeline pyannote loads, given its subclass in pyscribe.engine.diarize.",
+]
 outside = [
     "The second vulture run (`nox -s lint`) reads the code without the tests and this file only. A name only the tests use is therefore reported.",
     "Audio adapters loaded per OS by dotted path in pyscribe.audio.platform.ADAPTERS.",
@@ -1888,4 +1922,61 @@ why = [
 why = [
     "A whole inner pytest session may take longer than one event: nothing else may wait as long.",
     "A session starts several Python processes, which a busy machine slows several-fold.",
+]
+
+["tests/test_engine_embeddings.py"]
+why = [
+    "Speaker embeddings of community-1: one pass of the network per window, as pyannote's own loop.",
+]
+outside = [
+    "pyannote's own, untyped: sets up the tables its attribute access reads.",
+    "Pool a feature of each frame as pyannote's WeSpeaker networks do. A weighted mean and mean square over the frames, for each speaker when the masks have a speaker dimension.",
+    "Masks of (windows, speakers, frames), against (windows, frames).",
+    "Torch warns while pyannote tries inputs of a few samples: one frame has no deviation.",
+]
+
+["src/pyscribe/domain/progress.py"]
+why = [
+    "Before a stage has run this long, its pace says little: a model warming up, a first batch.",
+]
+
+["tests/fake_core.py"]
+why = [
+    "Events to report in turn; at an Event, the job waits until a test sets it.",
+]
+
+["tests/test_progress_pace.py"]
+why = [
+    "The time a stage has left, at the pace it has had so far.",
+]
+
+["tests/fake_engine_libs.py"]
+why = [
+    "Fetch nothing, as for a model already on this computer.",
+]
+
+["tests/test_engine_downloads.py"]
+outside = [
+    "Drives a progress class as snapshot_download does: a bar of files and bars of bytes.",
+]
+why = [
+    "Records each download and reports it half and then fully done, as the Hub's bars would.",
+    "A model a job has to download first shows how far the download is.",
+]
+
+["tests/test_tools_icon.py"]
+why = [
+    "Regenerate them with `python -m tools.icon` after changing it.",
+    "PyScribe's icon, made by tools/icon.py: as the window, the taskbar and a tab show it.",
+]
+
+["tools/icon.py"]
+outside = [
+    "Windows icons hold PNG images since Vista.",
+    "What Windows picks from for the title bar, Alt+Tab, the taskbar and its zoom levels.",
+]
+why = [
+    "Distance to a rounded box's edge, down to -radius inside: all a pixel's coverage needs.",
+    "PyScribe's icon: a sound wave that turns into lines of text, on a rounded blue square. `python -m tools.icon [folder]` writes the files (into the checkout by default); tests/test_tools_icon.py checks that they hold what `render` draws.",
+    "Centre x and y, half width and height, corner radius, in units of the icon's side.",
 ]

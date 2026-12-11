@@ -108,10 +108,12 @@ class _CountingStore(RunStore):
     def __init__(self, root: Path) -> None:
         super().__init__(root)
         self.saved_progress: list[float] = []
+        self.saved: list[JobStatus] = []
 
     @override
     def save_status(self, run_id: str, status: JobStatus) -> None:
         self.saved_progress.append(status.progress)
+        self.saved.append(status)
         super().save_status(run_id, status)
 
 
@@ -151,6 +153,56 @@ def test_progress_a_second_after_the_last_saved_is_saved(tmp_path: Path) -> None
     saved = _saved_progress(tmp_path, partial(next, count(0.0, 1.0)))
 
     assert saved == [0.0, 0.0, pytest.approx(0.25), pytest.approx(0.5), 1.0]
+
+
+def test_a_job_is_starting_until_its_engine_reports_and_then_shows_its_time_left(
+    tmp_path: Path,
+) -> None:
+    store = _CountingStore(tmp_path)
+    run_id = _run(store)
+    manager = JobManager(store, now=lambda: NOW, clock=partial(next, count(0.0, 60.0)))
+    manager.start()
+    events: list[EngineEvent] = [
+        Progress("Transcribing", 0.0, 0.0),
+        Progress("Transcribing", 0.4, 0.5),
+        Done(Transcript(utterances=(), model="tiny", language="de")),
+    ]
+    try:
+        manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
+        assert wait_idle(manager)
+    finally:
+        manager.shutdown()
+
+    running, first, second = store.saved[1:4]
+    assert (running.state, running.stage) == (JobState.RUNNING, "Starting")
+    assert (first.stage_progress, first.remaining_s) == (0.0, None)
+    assert (second.stage_progress, second.remaining_s) == (0.5, 60.0)
+
+
+def test_a_stage_that_runs_again_after_a_notice_counts_its_pace_from_its_new_start(
+    tmp_path: Path,
+) -> None:
+    """As when the Apple GPU failed and the job transcribes again on the processor."""
+    store = _CountingStore(tmp_path)
+    run_id = _run(store)
+    manager = JobManager(store, now=lambda: NOW, clock=partial(next, count(0.0, 60.0)))
+    manager.start()
+    events: list[EngineEvent] = [
+        Progress("Transcribing", 0.0, 0.0),
+        Progress("Transcribing", 0.4, 0.4),
+        Progress("The Apple GPU failed; transcribing on the processor", 0.0),
+        Progress("Transcribing", 0.0, 0.0),
+        Progress("Transcribing", 0.5, 0.5),
+        Done(Transcript(utterances=(), model="tiny", language="de")),
+    ]
+    try:
+        manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
+        assert wait_idle(manager)
+    finally:
+        manager.shutdown()
+
+    *_, last_progress, _done = store.saved
+    assert (last_progress.stage_progress, last_progress.remaining_s) == (0.5, 60.0)
 
 
 def test_shutting_down_a_manager_that_never_started_does_nothing(tmp_path: Path) -> None:

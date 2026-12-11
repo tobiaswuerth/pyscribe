@@ -5,15 +5,18 @@ from pathlib import Path
 
 import pytest
 from app_harness import Launch, launched, log_into
+from nicegui import app
+from repo_files import ROOT
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from pyscribe import app as app_module
-from pyscribe.app import local_now, main
+from pyscribe.app import ICON, WINDOW_ICON, Outside, local_now, main
 from pyscribe.storage.instance import hold_folder_lock, hold_instance_lock
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
 from pyscribe.ui.security import ContentSecurityPolicy
+from tools import icon
 
 
 def test_second_instance_exits_with_an_explanation(
@@ -135,6 +138,43 @@ def test_window_mode_opens_a_native_window_with_native_dialogs(launch: Launch) -
     assert isinstance(dialogs, NativeDialogs)
     assert isinstance(clipboard, BrowserClipboard)
     assert launch.rendered == 1
+
+
+@pytest.mark.parametrize("mode", ["window", "browser", "server"])
+def test_every_mode_shows_pyscribes_icon(launch: Launch, mode: str) -> None:
+    options = launch.start("--mode", mode)
+
+    assert options["favicon"] == str(ICON)
+    assert ICON.read_bytes() == (ROOT / icon.ICO).read_bytes()
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_a_window_elsewhere_than_on_windows_gets_the_icon_from_pywebview(
+    launch: Launch, platform: str
+) -> None:
+    launch.platform = platform
+
+    launch.start()
+
+    assert launch.window_icons == [str(WINDOW_ICON)]
+    assert WINDOW_ICON.read_bytes() == (ROOT / icon.PNG).read_bytes()
+
+
+def test_a_window_on_windows_gets_its_icon_from_nicegui(launch: Launch) -> None:
+    """NiceGUI sets the title bar's and the taskbar's icon from a favicon file on Windows."""
+    launch.platform = "win32"
+
+    launch.start()
+
+    assert launch.window_icons == []
+
+
+def test_a_browser_tab_needs_no_window_icon(launch: Launch) -> None:
+    launch.platform = "linux"
+
+    launch.start("--mode", "browser")
+
+    assert launch.window_icons == []
 
 
 def test_browser_mode_opens_the_browser_with_typed_path_dialogs(launch: Launch) -> None:
@@ -264,3 +304,12 @@ def test_settings_whose_lock_cannot_be_taken_exit_with_an_explanation(
 
     assert exited.value.code == 1
     assert "settings.lock" in capsys.readouterr().err
+
+
+def test_the_window_icon_goes_to_pywebview_through_nicegui(monkeypatch: pytest.MonkeyPatch) -> None:
+    start_args: dict[str, object] = {}
+    monkeypatch.setattr(app.native, "start_args", start_args)
+
+    Outside().window_icon(str(WINDOW_ICON))
+
+    assert start_args == {"icon": str(WINDOW_ICON)}

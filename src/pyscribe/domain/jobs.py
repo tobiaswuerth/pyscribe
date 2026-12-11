@@ -52,14 +52,42 @@ class JobStatus(BaseModel):
     """Written by the app so that the next start can clean up after a crash."""
     counts: TranscriptCounts | None = None
     """Of the run's saved transcript, which decides: a status without them is counted from it."""
+    stage_progress: float | None = None
+    """How far the stage itself is, where it can tell; `progress` is the whole job's."""
+    remaining_s: float | None = None
+    """The stage's time left at its pace so far, once that says something."""
 
-    def with_progress(self, stage: str, fraction: float) -> "JobStatus":
-        progress = 0.0 if math.isnan(fraction) else min(max(fraction, 0.0), 1.0)
-        return self.model_copy(update={"stage": stage, "progress": progress})
+    def with_progress(
+        self,
+        stage: str,
+        fraction: float,
+        *,
+        stage_fraction: float | None = None,
+        remaining_s: float | None = None,
+    ) -> "JobStatus":
+        update = {
+            "stage": stage,
+            "progress": _fraction(fraction) or 0.0,
+            "stage_progress": _fraction(stage_fraction),
+            "remaining_s": remaining_s
+            if remaining_s is not None and 0 <= remaining_s < math.inf
+            else None,
+        }
+        return self.model_copy(update=update)
 
     def counting(self, transcript: Transcript) -> "JobStatus":
         counts = TranscriptCounts(words=word_count(transcript), speakers=speaker_count(transcript))
         return self.model_copy(update={"counts": counts})
+
+
+STARTING = "Starting"
+"""The stage of a job before its engine reports one: starting up, loading libraries."""
+
+
+def _fraction(value: float | None) -> float | None:
+    if value is None or math.isnan(value):
+        return None
+    return min(max(value, 0.0), 1.0)
 
 
 def transition(
@@ -68,11 +96,16 @@ def transition(
     if target not in _ALLOWED[status.state]:
         msg = f"A {status.state} job cannot become {target}."
         raise InvalidTransitionError(msg)
-    update: dict[str, object] = {"state": target, "error": error}
+    update: dict[str, object] = {
+        "state": target,
+        "error": error,
+        "stage_progress": None,
+        "remaining_s": None,
+    }
     if target is JobState.QUEUED:
         update |= {"stage": "", "progress": 0.0, "started_at": None, "finished_at": None}
     elif target is JobState.RUNNING:
-        update |= {"started_at": at, "stage": "Starting"}
+        update |= {"started_at": at, "stage": STARTING}
     else:
         update["finished_at"] = at
         if target is JobState.DONE:
@@ -94,5 +127,7 @@ def recover_after_restart(
             "state": JobState.FAILED,
             "finished_at": at,
             "error": message,
+            "stage_progress": None,
+            "remaining_s": None,
         }
     )

@@ -5,7 +5,13 @@ import numpy as np
 import pytest
 import torch
 from engine_pipeline_helpers import write_tone
-from fake_engine_libs import FakeWhisperModel, FakeWhisperPipeline, fake_whisper_libs
+from fake_engine_libs import (
+    FakeWhisperModel,
+    FakeWhisperPipeline,
+    fake_whisper_libs,
+    no_fetch,
+    no_report,
+)
 
 from pyscribe.domain.transcript import SpeakerTurn, Word
 from pyscribe.domain.transcription import ComputeDevice, ModelPreset, TranscriptionOptions, preset
@@ -33,8 +39,8 @@ class _NoWords:
 
 
 class _NoTurns:
-    def diarize(self, audio: Audio) -> list[SpeakerTurn]:
-        del audio
+    def diarize(self, audio: Audio, on_progress: Callable[[float], None]) -> list[SpeakerTurn]:
+        del audio, on_progress
         return []
 
 
@@ -59,12 +65,13 @@ def test_the_apple_gpu_runs_the_models_only_where_the_processor_was_chosen(
         loaded.append(on)
         return _NoWords()
 
-    def load_diarizer(on: Processor) -> Diarizer:
+    def load_diarizer(on: Processor, report: Report) -> Diarizer:
+        del report
         loaded.append(on)
         return _NoTurns()
 
     request = _request((str(track),), device=device, apple_gpu=apple_gpu)
-    transcribe_tracks(request, lambda _stage, _fraction: None, load_recognizer, load_diarizer)
+    transcribe_tracks(request, lambda *_: None, load_recognizer, load_diarizer)
 
     assert loaded == [processor, processor]
 
@@ -77,7 +84,7 @@ def test_whisper_on_the_apple_gpu_runs_in_half_precision_without_cublas() -> Non
     recognizer = whisper.WhisperRecognizer(
         german,
         Processor.APPLE_GPU,
-        lambda _stage, _fraction: None,
+        lambda *_: None,
         libs=fake_whisper_libs([], created, load_cublas=lambda: cublas.append("loaded")),
     )
 
@@ -96,14 +103,16 @@ class _Movable:
         self.moved_to.append(device)
         return self
 
-    def __call__(self, inputs: dict[str, object]) -> object:
-        del inputs
+    def __call__(self, inputs: dict[str, object], hook: object) -> object:
+        del inputs, hook
         return None
 
 
 def test_speakers_are_separated_on_the_apple_gpu_when_it_was_chosen() -> None:
     pipeline = _Movable()
 
-    PyannoteDiarizer(Processor.APPLE_GPU, load_pipeline=lambda _repo: pipeline)
+    PyannoteDiarizer(
+        Processor.APPLE_GPU, no_report, fetch=no_fetch, load_pipeline=lambda _repo: pipeline
+    )
 
     assert pipeline.moved_to == [torch.device("mps")]

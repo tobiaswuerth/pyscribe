@@ -28,6 +28,11 @@ _ = (
     mock.output_dir,
     mock.save_directory,
     mock.json_file_path,
+    mock.allow_patterns,
+    mock.repo_id,
+    mock.tqdm_class,
+    # The class of the pipeline pyannote loads, given its subclass in pyscribe.engine.diarize.
+    mock.__class__,
     mock.__call__,
     # Options of NiceGUI's ui.run, passed by keyword.
     mock.window_size,

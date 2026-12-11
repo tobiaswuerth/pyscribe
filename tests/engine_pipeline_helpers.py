@@ -33,8 +33,9 @@ class FakeDiarizer:
     def __init__(self) -> None:
         self.heard: list[Audio] = []
 
-    def diarize(self, audio: Audio) -> list[SpeakerTurn]:
+    def diarize(self, audio: Audio, on_progress: Callable[[float], None]) -> list[SpeakerTurn]:
         self.heard.append(audio)
+        on_progress(0.5)
         return [
             SpeakerTurn(start=0, end=1, speaker="SPEAKER_04"),
             SpeakerTurn(start=1, end=3, speaker="SPEAKER_01"),

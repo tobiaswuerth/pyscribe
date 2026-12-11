@@ -14,6 +14,8 @@ from fake_engine_libs import (
     FakeWhisperModel,
     FakeWhisperPipeline,
     fake_whisper_libs,
+    no_fetch,
+    no_report,
 )
 from huggingface_hub.errors import HfHubHTTPError
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
@@ -35,8 +37,9 @@ def test_parakeet_loads_int8_on_the_cpu_with_silero_vad() -> None:
     parakeet.ParakeetRecognizer(
         preset("parakeet-cpu"),
         Processor.CUDA,
-        lambda s, f: stages.append((s, f)),
+        lambda s, f, _stage=None: stages.append((s, f)),
         load=parakeet.asr_loader(fake.load_model, fake.load_vad),
+        fetch=no_fetch,
     )
 
     source = preset("parakeet-cpu").source
@@ -51,7 +54,7 @@ def _parakeet(asr: FakeAsr) -> parakeet.ParakeetRecognizer:
     fake = FakeOnnxAsr(asr)
     load = parakeet.asr_loader(fake.load_model, fake.load_vad)
     return parakeet.ParakeetRecognizer(
-        preset("parakeet-cpu"), Processor.CPU, lambda _s, _f: None, load=load
+        preset("parakeet-cpu"), Processor.CPU, lambda *_: None, load=load, fetch=no_fetch
     )
 
 
@@ -119,7 +122,7 @@ def test_whisper_loads_the_model_for_the_device_and_returns_timed_words(
     recognizer = whisper.WhisperRecognizer(
         german,
         device,
-        lambda s, f: stages.append((s, f)),
+        lambda s, f, _stage=None: stages.append((s, f)),
         libs=fake_whisper_libs(converted, created),
     )
     (pipeline,) = created
@@ -132,9 +135,9 @@ def test_whisper_loads_the_model_for_the_device_and_returns_timed_words(
     progress: list[float] = []
     words = recognizer.transcribe(audio, "de", progress.append)
 
-    assert converted == [(german, whisper.convert_whisper)]
+    assert [wanted for wanted, _ in converted] == [german]
     assert pipeline.model == FakeWhisperModel(f"/models/{german.id}", device.value, compute_type)
-    assert stages == [("Preparing model (first use downloads and converts it)", 0.0)]
+    assert stages == []
     assert pipeline.calls == [
         (audio, {"language": "de", "batch_size": batch, "word_timestamps": True})
     ]
@@ -151,7 +154,7 @@ def test_whisper_stays_quiet_when_the_model_needs_no_conversion() -> None:
     whisper.WhisperRecognizer(
         preset("multilingual-large-v3"),
         Processor.CPU,
-        lambda s, f: stages.append((s, f)),
+        lambda s, f, _stage=None: stages.append((s, f)),
         libs=fake_whisper_libs([], []),
     )
 
@@ -163,7 +166,7 @@ def test_whisper_does_not_run_on_empty_audio() -> None:
     recognizer = whisper.WhisperRecognizer(
         preset("german-turbo"),
         Processor.CPU,
-        lambda _s, _f: None,
+        lambda *_: None,
         libs=fake_whisper_libs([], created),
     )
 
@@ -180,7 +183,7 @@ def test_whisper_loads_cublas_12_before_the_model_on_the_gpu_only() -> None:
 
     libs = fake_whisper_libs([], [], load_cublas=lambda: events.append("cuBLAS 12"), model=model)
     for device in (Processor.CUDA, Processor.CPU):
-        whisper.WhisperRecognizer(preset("german-turbo"), device, lambda _s, _f: None, libs=libs)
+        whisper.WhisperRecognizer(preset("german-turbo"), device, lambda *_: None, libs=libs)
 
     assert events == ["cuBLAS 12", "model on cuda", "model on cpu"]
 
@@ -233,8 +236,9 @@ def test_conversion_writes_ctranslate2_model_tokenizer_and_preprocessor(tmp_path
 
 
 class FakePipeline:
-    def __init__(self, result: object) -> None:
+    def __init__(self, result: object, steps: tuple[tuple[str, int, int], ...] = ()) -> None:
         self.result = result
+        self.steps = steps
         self.devices: list[torch.device] = []
         self.inputs: list[dict[str, object]] = []
 
@@ -242,8 +246,11 @@ class FakePipeline:
         self.devices.append(device)
         return self
 
-    def __call__(self, inputs: dict[str, object]) -> object:
+    def __call__(self, inputs: dict[str, object], hook: diarize.Hook) -> object:
         self.inputs.append(inputs)
+        for step, completed, total in self.steps:
+            hook(step, None, file=inputs, completed=completed, total=total)
+            hook("speaker_counting", 2, file=inputs)
         return self.result
 
 
@@ -277,6 +284,10 @@ def _diarization(tracks: list[tuple[float, float, str]]) -> DiarizeOutput:
     return DiarizeOutput(speaker_diarization=annotation, exclusive_speaker_diarization=annotation)
 
 
+def _ignore(fraction: float) -> None:
+    del fraction
+
+
 class _Stranger:
     pass
 
@@ -287,7 +298,9 @@ def test_diarizer_returns_the_exclusive_turns_of_the_model() -> None:
     repos, load = _loading(pipeline)
     audio = np.full(SAMPLE_RATE, 0.5, dtype=np.float32)
 
-    turns = diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load).diarize(audio)
+    turns = diarize.PyannoteDiarizer(
+        Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load
+    ).diarize(audio, _ignore)
 
     assert repos == [DIARIZATION_REPO]
     assert pipeline.devices == [torch.device("cpu")]
@@ -303,12 +316,37 @@ def test_diarizer_returns_the_exclusive_turns_of_the_model() -> None:
     ]
 
 
+def test_diarizer_reports_how_far_its_segmentation_and_embeddings_are() -> None:
+    steps = (
+        ("segmentation", 0, 0),
+        ("segmentation", 16, 32),
+        ("segmentation", 40, 32),
+        ("embeddings", 5, 10),
+    )
+    pipeline = FakePipeline(_diarization([(0.0, 1.0, "SPEAKER_00")]), steps)
+    _, load = _loading(pipeline)
+    fractions: list[float] = []
+
+    diarize.PyannoteDiarizer(Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load).diarize(
+        SECOND, fractions.append
+    )
+
+    share = diarize.SEGMENTATION_SHARE
+    assert fractions == [
+        pytest.approx(share / 2),
+        pytest.approx(share),
+        pytest.approx(share + (1 - share) / 2),
+    ]
+
+
 def test_diarizer_rejects_unexpected_model_output() -> None:
     _, load = _loading(FakePipeline(_Stranger()))
-    diarizer = diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load)
+    diarizer = diarize.PyannoteDiarizer(
+        Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load
+    )
 
     with pytest.raises(TypeError, match=r"returned _Stranger, expected DiarizeOutput"):
-        diarizer.diarize(SECOND)
+        diarizer.diarize(SECOND, _ignore)
 
 
 def _hub_error() -> HfHubHTTPError:
@@ -338,7 +376,7 @@ def test_diarizer_explains_how_to_get_access_when_loading_fails(
     _, load = _loading(error)
 
     with pytest.raises(diarize.DiarizationUnavailableError) as raised:
-        diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load)
+        diarize.PyannoteDiarizer(Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load)
 
     message = str(raised.value)
     assert message.startswith("Accept the model's terms")
@@ -356,4 +394,4 @@ def test_diarizer_explains_how_to_get_access_when_the_model_is_withheld() -> Non
     _, load = _loading(None)
 
     with pytest.raises(diarize.DiarizationUnavailableError, match="Accept the model's terms"):
-        diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load)
+        diarize.PyannoteDiarizer(Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load)

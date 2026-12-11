@@ -45,10 +45,14 @@ class PlainRunner:
         return False
 
 
+Script = Sequence[EngineEvent | threading.Event]
+"""Events to report in turn; at an Event, the job waits until a test sets it."""
+
+
 class ScriptedJob(PlainJob):
     def __init__(
         self,
-        events: Sequence[EngineEvent] = (),
+        events: Script = (),
         hold_cancel: threading.Event | None = None,
         reference: str | None = None,
     ) -> None:
@@ -60,10 +64,16 @@ class ScriptedJob(PlainJob):
         self.acknowledged = False
 
     def poll(self, timeout: float) -> EngineEvent | None:
-        if self._events:
-            return self._events.pop(0)
-        self.release.wait(timeout)
-        return None
+        if not self._events:
+            self.release.wait(timeout)
+            return None
+        event = self._events[0]
+        if isinstance(event, threading.Event):
+            if event.wait(timeout):
+                self._events.pop(0)
+            return None
+        self._events.pop(0)
+        return event
 
     @override
     def acknowledge(self) -> None:
@@ -92,7 +102,7 @@ class ScriptedRunner(PlainRunner):
 
 
 class PlayingRunner(PlainRunner):
-    def __init__(self, play: Callable[[EngineRequest], Sequence[EngineEvent]]) -> None:
+    def __init__(self, play: Callable[[EngineRequest], Script]) -> None:
         self._play = play
 
     @property

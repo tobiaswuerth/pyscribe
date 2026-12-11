@@ -10,7 +10,9 @@ from pyscribe.domain.transcript import Transcript, Utterance, format_duration
 from pyscribe.ui.formatting import (
     count_label,
     format_bytes,
+    remaining_text,
     stage_text,
+    status_kind,
     status_text,
     transcript_html,
 )
@@ -32,20 +34,77 @@ def test_format_duration(seconds: float, text: str) -> None:
     assert format_duration(seconds) == text
 
 
-def test_a_running_badge_carries_the_percentage_once_there_is_one() -> None:
-    assert status_text(INFO, JobStatus(state=JobState.RUNNING), recording=None) == "Transcribing"
-    running = JobStatus(state=JobState.RUNNING, progress=0.42)
+def test_a_running_badge_names_its_stage_and_how_far_it_is() -> None:
+    running = JobStatus(state=JobState.RUNNING, stage="Finding speakers", progress=0.9)
 
-    assert status_text(INFO, running, recording=None) == "Transcribing 42 %"
+    assert status_text(INFO, running, recording=None) == "Finding speakers 90 %"
+    assert status_text(
+        INFO, running.model_copy(update={"stage_progress": 0.4}), recording=None
+    ) == ("Finding speakers 40 %")
 
 
-def test_a_stage_shows_how_far_it_is_when_that_is_known() -> None:
-    assert stage_text(JobStatus(state=JobState.RUNNING, stage="Finding speakers")) == (
-        "Finding speakers"
-    )
+@pytest.mark.parametrize(
+    ("info", "recording", "text"),
+    [(INFO, RecorderState.RECORDING, "Recording"), (None, None, "Unreadable")],
+)
+def test_a_recording_or_an_unreadable_one_shows_that_over_its_running_job(
+    info: RunInfo | None, recording: RecorderState | None, text: str
+) -> None:
+    running = JobStatus(state=JobState.RUNNING, stage="Transcribing", progress=0.5)
+
+    assert status_text(info, running, recording=recording) == text
+
+
+def test_a_job_that_has_reported_nothing_yet_is_starting() -> None:
+    assert status_text(INFO, JobStatus(state=JobState.RUNNING), recording=None) == "Starting"
+    assert stage_text(JobStatus(state=JobState.RUNNING)) == "Starting"
+
+
+def test_a_stage_without_a_measure_shows_its_name_alone() -> None:
+    status = JobStatus(state=JobState.RUNNING, stage="Loading speech model")
+
+    assert stage_text(status) == "Loading speech model"
+    assert status_text(INFO, status, recording=None) == "Loading speech model"
+
+
+def test_a_stage_shows_how_far_it_is_and_its_time_left_when_known() -> None:
     stage = JobStatus(state=JobState.RUNNING, stage="Transcribing", progress=0.5)
 
-    assert stage_text(stage) == "Transcribing (50 %)"
+    assert stage_text(stage) == "Transcribing \u00b7 50 %"
+    assert stage_text(stage.model_copy(update={"stage_progress": 0.6, "remaining_s": 150.0})) == (
+        "Transcribing \u00b7 60 % \u00b7 about 3 min left"
+    )
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"),
+    [
+        (0.0, "less than a minute left"),
+        (59.0, "less than a minute left"),
+        (60.0, "about 1 min left"),
+        (89.0, "about 1 min left"),
+        (3540.0, "about 59 min left"),
+        (3600.0, "about 1 h left"),
+        (4500.0, "about 1 h 15 min left"),
+        (10 * 3600.0 + 59.0, "about 10 h 1 min left"),
+    ],
+)
+def test_remaining_text(seconds: float, text: str) -> None:
+    assert remaining_text(seconds) == text
+
+
+@pytest.mark.parametrize(
+    ("status", "kind"),
+    [
+        (JobStatus(state=JobState.QUEUED), "queued"),
+        (JobStatus(state=JobState.RUNNING, stage="Finding speakers"), "transcribing"),
+        (JobStatus(state=JobState.DONE), "transcribed"),
+        (JobStatus(state=JobState.FAILED), "failed"),
+        (JobStatus(state=JobState.CANCELLED), "aborted"),
+    ],
+)
+def test_a_badge_is_coloured_by_the_state_of_its_job(status: JobStatus, kind: str) -> None:
+    assert status_kind(INFO, status, recording=None) == kind
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,6 +21,7 @@ class EngineRequest(BaseModel):
 class Progress:
     stage: str
     fraction: float
+    stage_fraction: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +38,14 @@ RUNTIME_TARGET = "pyscribe.engine.runtime:run"
 """Imported inside the engine process only."""
 
 EngineEvent = Progress | Done | Failed
-Report = Callable[[str, float], None]
-"""Called with a human-readable stage and overall progress 0..1."""
+
+
+class Report(Protocol):
+    """Called with a human-readable stage, the whole job's progress 0..1 and the stage's own."""
+
+    def __call__(
+        self, stage: str, fraction: float, stage_fraction: float | None = None, /
+    ) -> None: ...
+
+
 EngineTarget = Callable[[EngineRequest, Report], Transcript]

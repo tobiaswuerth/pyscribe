@@ -35,6 +35,8 @@ class Launch:
     device: ComputeDevice | None = None
     busy_ports: set[int] = field(default_factory=set)
     asked_ports: list[int] = field(default_factory=list)
+    platform: str = "win32"
+    window_icons: list[str] = field(default_factory=list)
 
     def main(self, *args: str) -> None:
         main(["--settings", str(self.settings), *args], outside=self._outside())
@@ -74,6 +76,8 @@ class Launch:
             on_shutdown=self.shutdown_handlers.append,
             protect=lambda: protect(self.web),
             clock=FakeClock,
+            platform=self.platform,
+            window_icon=self.window_icons.append,
         )
 
 

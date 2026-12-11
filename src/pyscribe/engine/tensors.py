@@ -1,6 +1,8 @@
 # Imported only inside the engine process. Importing it loads the cuDNN that CTranslate2 uses too,
 # so the engine imports it before the Whisper adapter.
 
+from collections.abc import Sequence
+
 import numpy as np
 import numpy.typing as npt
 import torch
@@ -8,6 +10,15 @@ import torch
 from pyscribe.engine.hardware import Processor
 
 Device = torch.device
+Tensor = torch.Tensor
+
+
+def stacked(tensors: Sequence[torch.Tensor]) -> torch.Tensor:
+    return torch.stack(list(tensors))
+
+
+def from_array(array: npt.NDArray[np.float32]) -> torch.Tensor:
+    return torch.from_numpy(np.ascontiguousarray(array))
 
 
 def device(choice: Processor) -> Device:

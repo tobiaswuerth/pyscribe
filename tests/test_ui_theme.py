@@ -5,7 +5,7 @@ import pytest
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo
-from pyscribe.ui.formatting import status_text
+from pyscribe.ui.formatting import status_kind
 from pyscribe.ui.theme import (
     BADGE_TEXT,
     BADGES,
@@ -77,17 +77,17 @@ def test_white_text_is_readable_on_every_status_badge() -> None:
 
 def test_every_status_the_window_can_show_has_a_badge_colour() -> None:
     shown = {
-        status_text(INFO, None, recording=RecorderState.RECORDING),
-        status_text(INFO, None, recording=RecorderState.PAUSED),
-        status_text(None, None, recording=None),
-        status_text(
+        status_kind(INFO, None, recording=RecorderState.RECORDING),
+        status_kind(INFO, None, recording=RecorderState.PAUSED),
+        status_kind(None, None, recording=None),
+        status_kind(
             INFO.model_copy(update={"state": RecordingState.INTERRUPTED}), None, recording=None
         ),
-        status_text(INFO, None, recording=None),
-        *(status_text(INFO, JobStatus(state=state), recording=None) for state in JobState),
+        status_kind(INFO, None, recording=None),
+        *(status_kind(INFO, JobStatus(state=state), recording=None) for state in JobState),
     }
 
-    assert {text.lower() for text in shown} == set(BADGES)
+    assert shown == set(BADGES)
 
 
 def test_there_is_a_speaker_colour_for_each_speaker_class() -> None:

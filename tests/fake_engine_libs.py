@@ -137,12 +137,22 @@ def fake_whisper_libs(
         created.append(FakeWhisperPipeline(wrapped))
         return created[-1]
 
-    def ensure_converted(wanted: ModelPreset, convert: Converter) -> str:
-        converted.append((wanted, convert))
+    def ensure_converted(wanted: ModelPreset, converter: Converter) -> str:
+        converted.append((wanted, converter))
         return f"/models/{wanted.id}"
 
     return WhisperLibs(
         load=pipeline_loader(model, pipeline),
         ensure_converted=ensure_converted,
         load_cublas=load_cublas,
+        fetch=no_fetch,
+        convert=no_fetch,
     )
+
+
+def no_fetch(*_: object) -> None:
+    """Fetch nothing, as for a model already on this computer."""
+
+
+def no_report(*_: object) -> None:
+    pass

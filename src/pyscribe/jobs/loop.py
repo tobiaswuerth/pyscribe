@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pyscribe.domain.errors import describe
 from pyscribe.domain.jobs import JobState, transition
+from pyscribe.domain.progress import Pace, pace_after
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, Failed, Progress
@@ -17,6 +18,13 @@ POLL_S = 0.2
 SAVE_PROGRESS_EVERY_S = 1.0
 IDLE_WAKE_S = 5.0
 logger = logging.getLogger(__name__)
+
+
+def _paced(pace: Pace | None, event: Progress, now: float) -> tuple[Pace | None, float | None]:
+    if event.stage_fraction is None:
+        return None, None
+    pace = pace_after(pace, event.stage, now, event.stage_fraction)
+    return pace, pace.remaining_s(now, event.stage_fraction)
 
 
 class JobLoop:
@@ -91,6 +99,7 @@ class JobLoop:
 
     def _follow(self, run_id: str, job: RunningJob, cancel: CancelSignal) -> None:
         last_save: float | None = None
+        pace: Pace | None = None
         while True:
             if cancel.is_set():
                 job.cancel()
@@ -98,11 +107,18 @@ class JobLoop:
                 return
             event = job.poll(POLL_S)
             if isinstance(event, Progress):
+                now = self._clock()
+                pace, remaining_s = _paced(pace, event, now)
                 with self._table.lock:
-                    status = self._table.statuses[run_id].with_progress(event.stage, event.fraction)
+                    status = self._table.statuses[run_id].with_progress(
+                        event.stage,
+                        event.fraction,
+                        stage_fraction=event.stage_fraction,
+                        remaining_s=remaining_s,
+                    )
                     self._table.statuses[run_id] = status
-                if last_save is None or self._clock() - last_save >= SAVE_PROGRESS_EVERY_S:
-                    last_save = self._clock()
+                if last_save is None or now - last_save >= SAVE_PROGRESS_EVERY_S:
+                    last_save = now
                     save_quietly(self._store, run_id, status, "the progress")
             elif isinstance(event, Done):
                 started_at = self._table.statuses[run_id].started_at

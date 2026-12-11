@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "2.4.0"
+version = "2.5.0"
 description = "Record microphones and system audio, transcribe meetings on your own machine, summarize with Claude."
 readme = "README.md"
 license = "MIT"
@@ -120,7 +120,7 @@ gpu = [
 cpu = ["torch>=2.13", "torchaudio>=2.11", "torchcodec"]
 
 [build-system]
-requires = ["uv_build==0.13.9"]  # the uv that CI installs (a test keeps them equal)
+requires = ["uv_build==0.13.12"]  # the uv that CI installs (a test keeps them equal)
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
