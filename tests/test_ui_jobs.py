@@ -267,6 +267,8 @@ async def test_the_list_follows_a_running_job_from_stage_to_stage(
     await until(lambda: _badge_text(env, run_id) == "Finding speakers 30 %")
     badge = element_of(env.user, f"status:{run_id}", ui.badge)
     assert "ps-badge-transcribing" in badge.classes
+    await sees(env.user, "Finding speakers \u00b7 30 %")
+    assert "Transcribing" in label_texts(env.user)
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()
 

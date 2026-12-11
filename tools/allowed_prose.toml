@@ -925,6 +925,7 @@ outside = [
 
 ["src/pyscribe/ui/view/detail.py"]
 why = [
+    "The state alone: the line under the title follows the stage of a running job.",
     "A title field in use keeps its text and focus.",
     "The model's own sections ('Summary', 'Decisions', ...) follow, so no second one.",
     "the size of a growing file would be stale",
