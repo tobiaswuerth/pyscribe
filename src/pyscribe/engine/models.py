@@ -84,4 +84,8 @@ def _move_into_place(staging: Path, target: Path, sleep: Callable[[float], None]
 def _move_unless_done(staging: Path, target: Path) -> None:
     if (target / "model.bin").exists():
         return  # another engine converted the same model meanwhile; its result is as good as ours
+    if target.exists():
+        # Engines rename only complete models into place: a folder without one is a broken
+        # leftover, which would block every rename onto it.
+        shutil.rmtree(target)
     staging.replace(target)

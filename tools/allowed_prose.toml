@@ -502,6 +502,7 @@ outside = [
 
 ["src/pyscribe/engine/models.py"]
 why = [
+    "Engines rename only complete models into place: a folder without one is a broken leftover, which would block every rename onto it.",
     "A staging folder nothing was written to for this long was left by an engine that is gone.",
     "another engine converted the same model meanwhile; its result is as good as ours",
     "Conversion writes to a staging folder that is renamed into place only when complete, so an interrupted conversion never leaves a half-written model behind.",

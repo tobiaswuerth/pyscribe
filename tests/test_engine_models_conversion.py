@@ -207,6 +207,20 @@ def test_a_model_another_engine_moved_into_place_at_the_same_moment_is_used(
     assert waits == []
 
 
+def test_a_model_folder_left_without_its_model_is_replaced(tmp_path: Path) -> None:
+    german = preset("german-turbo")
+    target = Path(whisper_model_path(german, root=tmp_path))
+    target.mkdir(parents=True)
+    (target / "config.json").write_text("{}", encoding="utf-8")
+    waits: list[float] = []
+
+    path = ensure_converted(german, _convert, root=tmp_path, now=_now, sleep=waits.append)
+
+    assert (Path(path) / "model.bin").read_bytes() == b"x"
+    assert not (Path(path) / "config.json").exists()
+    assert sorted(p.name for p in target.parent.iterdir()) == [target.name]
+
+
 def test_ready_ctranslate2_repos_are_used_directly(tmp_path: Path) -> None:
     def convert(repo: str, out: Path) -> None:
         raise AssertionError((repo, out))
