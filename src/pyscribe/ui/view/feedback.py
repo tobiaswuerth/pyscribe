@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.engine.audio_io import AudioDecodeError
 from pyscribe.engine.hub import HubError
-from pyscribe.jobs.remote import RemoteError
+from pyscribe.jobs.remote_job import RemoteError
 from pyscribe.storage.runs import RunStoreError
 from pyscribe.storage.settings import SettingsError
 from pyscribe.summary.prompt import SummaryError

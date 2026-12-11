@@ -608,21 +608,13 @@ outside = [
 
 ["src/pyscribe/jobs/remote.py"]
 why = [
-    "A failed request is either an outage the job may wait out (`UnreachableError`) or an answer the user has to act on (`RemoteError`).",
-    "Abort ends a status request that is still waiting for the worker.",
+    "A job followed again after a restart is not waited for long: the next start asks again.",
     "Before the (possibly huge) upload. Only a worker that says it has no Hugging Face token stops the job here; whatever else goes wrong with the question is reported by the upload itself.",
-    "Between upload attempts that failed before the worker could have the whole upload.",
     "Clean up after an upload that ended after Abort: nobody will ever follow its job.",
-    "Fails type checking once JobState gains a state not handled above.",
     "Only this worker's own job addresses are followed: the token never goes anywhere else, whatever a stored file says.",
     "Without this an aborted upload would run on to its end, with the track files held open.",
-    "a worker that does not answer will not delete either",
-    "deleted on the worker only once the app has saved it",
-    "the job thread sees the signal on its next turn",
-    "the transcript stays on the worker, for the day it keeps it",
 ]
 outside = [
-    "The worker no longer has the job: there is nothing left to ask it for, or to delete.",
     "it logs every request at INFO",
 ]
 
@@ -2053,4 +2045,20 @@ outside = [
 ["tests/test_cli.py"]
 why = [
     "`python -m` runs the module fresh; an import of it by an earlier test must not count.",
+]
+
+["src/pyscribe/jobs/remote_job.py"]
+outside = [
+    "The worker no longer has the job: there is nothing left to ask it for, or to delete.",
+]
+why = [
+    "The job, perhaps with its transcript, stays on the worker: once the token or this app is fixed, the next start fetches it. Only a job the worker lost is forgotten.",
+    "the transcript stays on the worker, for the day it keeps it",
+    "the job thread sees the signal on its next turn",
+    "deleted on the worker only once the app has saved it",
+    "a worker that does not answer will not delete either",
+    "Fails type checking once JobState gains a state not handled above.",
+    "Between upload attempts that failed before the worker could have the whole upload.",
+    "Abort ends a status request that is still waiting for the worker.",
+    "A failed request is either an outage the job may wait out (`UnreachableError`) or an answer the user has to act on (`RemoteError`).",
 ]

@@ -9,7 +9,8 @@ from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.jobs.protocol import Created
-from pyscribe.jobs.remote import RemoteJob, RemoteRunner, RemoteTiming
+from pyscribe.jobs.remote import RemoteRunner
+from pyscribe.jobs.remote_job import RemoteJob, RemoteTiming
 from pyscribe.jobs.runners import CancelSignal
 
 URL = "http://worker.example"

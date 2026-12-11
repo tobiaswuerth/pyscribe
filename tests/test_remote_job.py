@@ -1,4 +1,5 @@
 import logging
+import re
 from dataclasses import replace
 
 import httpx2
@@ -17,7 +18,7 @@ from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcript import Transcript
 from pyscribe.engine.api import Done, Failed, Progress
 from pyscribe.jobs import transport
-from pyscribe.jobs.remote import RemoteError, RemoteJob
+from pyscribe.jobs.remote_job import RemoteJob
 
 
 @pytest.mark.parametrize(
@@ -316,12 +317,21 @@ def test_cancelling_after_the_worker_refused_does_not_try_to_delete() -> None:
     assert wire.sent == ["POST /v1/jobs/run-1/cancel"]
 
 
-def test_a_status_from_a_newer_worker_is_reported_with_the_side_to_update() -> None:
+def test_a_status_from_a_newer_worker_is_reported_and_the_job_stays_on_the_worker() -> None:
     wire = Wire(lambda _request: httpx2.Response(200, json={"state": "paused"}))
     job = RemoteJob(wire.client, JOB_URL, update_hint="Update this app.", timing=FAST)
 
-    with pytest.raises(RemoteError, match=r"does not understand.*Update this app"):
-        job.poll(0.0)
+    event = job.poll(0.0)
+
+    assert isinstance(event, Failed)
+    assert re.search(r"does not understand.*Update this app", event.error)
+    _kept_on_the_worker(job, wire)
+
+
+def _kept_on_the_worker(job: RemoteJob, wire: Wire) -> None:
+    assert job.finished
+    assert job.reference == JOB_URL
+    assert all(not sent.startswith(("DELETE", "POST")) for sent in wire.sent)
 
 
 def test_a_status_answered_by_a_server_error_counts_as_an_outage_and_is_asked_again() -> None:
@@ -335,7 +345,7 @@ def test_a_status_answered_by_a_server_error_counts_as_an_outage_and_is_asked_ag
     assert not job.finished
 
 
-def test_a_transcript_from_a_newer_worker_is_reported_with_the_side_to_update() -> None:
+def test_a_transcript_from_a_newer_worker_is_reported_and_the_job_stays_on_the_worker() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path.endswith("/transcript"):
             return httpx2.Response(200, json={"utterances": "spoken words"})
@@ -344,5 +354,23 @@ def test_a_transcript_from_a_newer_worker_is_reported_with_the_side_to_update() 
     wire = Wire(handler)
     job = RemoteJob(wire.client, JOB_URL, update_hint="Update this app.", timing=FAST)
 
-    with pytest.raises(RemoteError, match=r"does not understand.*Update this app\.$"):
-        job.poll(0.0)
+    event = job.poll(0.0)
+
+    assert isinstance(event, Failed)
+    assert re.search(r"does not understand.*Update this app\.$", event.error)
+    _kept_on_the_worker(job, wire)
+
+
+def test_a_finished_transcript_the_worker_refuses_to_hand_out_stays_on_the_worker() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/transcript"):
+            return httpx2.Response(403, json={"detail": "Forbidden"})
+        return status_answer(JobState.DONE)
+
+    wire = Wire(handler)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+
+    event = job.poll(0.0)
+
+    assert isinstance(event, Failed)
+    _kept_on_the_worker(job, wire)

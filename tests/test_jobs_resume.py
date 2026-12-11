@@ -2,22 +2,24 @@
 
 import logging
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx2
 import pytest
 from fake_core import ResumingRunner, ScriptedJob, stored_run
 from fakes import FakeClock
 from jobs_harness import wait_idle
-from remote_harness import FAST
+from remote_harness import FAST, Wire, status_answer, unreachable
 from worker_harness import AUTH, Worker, echo_worker
 
 from pyscribe.domain.jobs import RESTARTED_BY_APP, JobState, JobStatus
 from pyscribe.domain.transcript import Transcript, Utterance, Word
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.engine.api import Done, Progress, Recognized
+from pyscribe.engine.api import Done, Failed, Progress, Recognized
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.remote import RemoteRunner
+from pyscribe.jobs.remote import RESUME_OUTAGE_S, RemoteRunner
 from pyscribe.jobs.runners import CancelSignal, Resuming
 from pyscribe.jobs.workers import worker_runner
 from pyscribe.storage.runs import RECOGNITION_FILE, RunStore
@@ -104,6 +106,46 @@ def test_a_job_the_worker_no_longer_knows_fails_once_and_is_not_asked_for_again(
     assert second == first
 
 
+def test_a_transcript_this_app_cannot_read_stays_on_the_worker_for_the_next_start(
+    tmp_path: Path,
+) -> None:
+    store, run_id = _app_run(tmp_path / "app")
+    reference = f"{WORKER}/v1/jobs/run-7"
+    _left_on_the_worker(store, run_id, reference)
+
+    def newer_worker(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/transcript"):
+            return httpx2.Response(200, json={"utterances": "in a newer format"})
+        return status_answer(JobState.DONE)
+
+    wire = Wire(newer_worker)
+    runner = RemoteRunner(WORKER, AUTH, client=lambda: wire.client, timing=FAST)
+
+    status = _restarted(store, runner)
+
+    assert status.state is JobState.FAILED
+    assert status.remote_job == reference
+    assert all(not sent.startswith(("DELETE", "POST")) for sent in wire.sent)
+
+
+def test_a_worker_that_cannot_be_reached_is_not_waited_for_long_after_a_restart() -> None:
+    readings = iter(range(0, 1000, 5))
+    timing = replace(FAST, clock=lambda: float(next(readings)))
+    wire = Wire(unreachable)
+    runner = RemoteRunner(WORKER, AUTH, client=lambda: wire.client, timing=timing)
+    reference = f"{WORKER}/v1/jobs/run-7"
+    job = runner.resume(reference, CancelSignal())
+
+    events = [job.poll(0.0) for _ in range(5)]
+
+    failed = [e for e in events if isinstance(e, Failed)]
+    assert failed == [
+        Failed(f"Lost the remote worker for {RESUME_OUTAGE_S:.0f} s: connection refused")
+    ]
+    assert timing.outage_limit_s > RESUME_OUTAGE_S
+    assert job.reference == reference
+
+
 def test_a_job_on_another_worker_is_left_for_that_worker(tmp_path: Path) -> None:
     store, run_id = _app_run(tmp_path / "app")
     elsewhere = "http://other.example/v1/jobs/run-7"
@@ -181,6 +223,14 @@ def test_the_worker_the_settings_send_to_is_asked_for_its_own_jobs_only() -> Non
     assert runner is not None
     assert runner.owns("http://worker.example:8765/v1/jobs/run-7")
     assert not runner.owns("http://other.example:8765/v1/jobs/run-7")
+
+
+def test_a_job_address_no_worker_hands_out_is_not_the_workers() -> None:
+    runner = RemoteRunner(WORKER, AUTH)
+
+    assert runner.owns(f"{WORKER}/v1/jobs/{'7' * 64}")
+    assert not runner.owns(f"{WORKER}/v1/jobs/{'7' * 65}")
+    assert not runner.owns(f"{WORKER}/v1/jobs/")
 
 
 @pytest.mark.parametrize(

@@ -19,7 +19,8 @@ from remote_harness import (
 
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.jobs.remote import RemoteError, RemoteJob, RemoteRunner
+from pyscribe.jobs.remote import RemoteRunner
+from pyscribe.jobs.remote_job import RemoteError, RemoteJob
 from pyscribe.jobs.runners import CancelSignal
 from pyscribe.jobs.transport import UnreachableError, get_unless_aborted
 
