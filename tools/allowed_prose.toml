@@ -2028,6 +2028,11 @@ why = [
     "Transcribing tells the user about the address; the app still starts.",
 ]
 
+["tests/test_check_private_writes.py"]
+why = [
+    "Code that writes another object's private attribute reaches into its internals.",
+]
+
 ["tests/test_jobs_resume.py"]
 why = [
     "A job the app's crash or an outage left on the worker is followed again, not thrown away.",
@@ -2037,4 +2042,9 @@ why = [
 why = [
     "Opens track files as PyScribe does; once stuck, a write waits until the disk answers.",
     "A disk that stops answering (a network drive, a sleeping USB disk) must not freeze the window.",
+]
+
+["tools/files.py"]
+outside = [
+    "Read an allowlist: each entry names a path, the `item` allowed there, a count and why.",
 ]

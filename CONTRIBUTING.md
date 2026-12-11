@@ -34,7 +34,9 @@ What it enforces:
   person outside this code behaves) or `shown` (text the program shows, such as the session list
   of `nox --list`). Everything else is said in the code: a name, a type, a test or a check.
 - Tests pass fakes through the code's own interfaces (a constructor or function parameter, the
-  test harness): `monkeypatch.setattr` reaches only third-party and standard-library modules.
+  test harness): `monkeypatch.setattr` reaches only third-party and standard-library modules, and
+  no code writes another object's private attribute (`job._process = fake`) unless
+  `tools/allowed_patches.toml` lists it with its reason.
 - No function body written twice (renamed variables do not hide a copy).
 - Every wait outside the tests has a timeout; no multiprocessing object that holds a named
   semaphore (a queue, lock, event, value, array or pool): processes pass data through
