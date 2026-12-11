@@ -13,7 +13,12 @@ import numpy as np
 import pytest
 import torch
 from faster_whisper import WhisperModel
+from pyannote.audio.models.embedding.wespeaker import BaseWeSpeakerResNet
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
+from pyannote.audio.pipelines.speaker_verification import (
+    PretrainedSpeakerEmbedding,
+    PyannoteAudioPretrainedSpeakerEmbedding,
+)
 from pyannote.core import Annotation, Segment
 
 from pyscribe.domain.transcript import Word
@@ -35,6 +40,11 @@ TINY_WHISPER = ModelPreset(
 )
 TINY_CHECKPOINT = "hf-internal-testing/tiny-random-WhisperForConditionalGeneration"
 PARAKEET = preset("english-parakeet")
+COMMUNITY_EMBEDDING = "pyannote/wespeaker-voxceleb-resnet34-LM"
+"""The network inside community-1, which is gated; this copy is not."""
+SEGMENTATION_FRAMES = 589
+"""Of a 10 s window: what the speaker masks of community-1 have."""
+SPEAKING = 0.4
 
 
 def _clip() -> Audio:
@@ -117,3 +127,20 @@ def test_diarization_output_has_the_fields_the_adapter_reads() -> None:
 def test_loading_the_gated_pipeline_without_a_token_raises_what_the_adapter_catches() -> None:
     with pytest.raises(DiarizationUnavailableError, match="Accept the model's terms"):
         PyannoteDiarizer(Processor.CPU)
+
+
+def test_the_embedding_network_pools_the_speakers_of_a_window_as_one_at_a_time() -> None:
+    """What PerWindowDiarization relies on: one pass for all speakers of a window."""
+    embedding = PretrainedSpeakerEmbedding(COMMUNITY_EMBEDDING, device=torch.device("cpu"))
+    rng = np.random.default_rng(0)
+    waveforms = torch.from_numpy(rng.standard_normal((2, 1, 10 * SAMPLE_RATE)).astype(np.float32))
+    speaking = rng.random((2, 3, SEGMENTATION_FRAMES)) < SPEAKING
+    masks = torch.from_numpy(speaking.astype(np.float32))
+
+    together = embedding(waveforms, masks=masks)
+    apart = np.stack([embedding(waveforms, masks=masks[:, s]) for s in range(3)], axis=1)
+
+    assert isinstance(embedding, PyannoteAudioPretrainedSpeakerEmbedding)
+    assert isinstance(embedding.model_, BaseWeSpeakerResNet)
+    assert together.shape == apart.shape
+    np.testing.assert_allclose(together, apart, rtol=1e-4, atol=1e-5)

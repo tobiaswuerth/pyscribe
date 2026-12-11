@@ -443,7 +443,14 @@ outside = [
 ]
 
 ["src/pyscribe/engine/diarize.py"]
+why = [
+    "Run community-1's embedding network once per window for all its speakers. pyannote runs the embedding network on each window once for every speaker it may hold (three), on the same audio, and pools the frames of one speaker each time: three times the work of one pass. Its WeSpeaker networks take the masks of all speakers at once and pool each of them, so one pass gives the same embeddings (test_engine_embeddings.py and the real-model tests).",
+]
 outside = [
+    "from_pretrained makes the class that the model's config names.",
+    "What torch says when pyannote finds the shortest audio its network takes, by trying inputs of a few samples: one frame has no deviation. It says nothing about the user's audio.",
+    "Speakers in one frame from which pyannote counts it as overlapped speech.",
+    "Pyannote pools the frames where a speaker speaks alone, or all theirs when too few.",
     "Passing a waveform instead of a path avoids torchcodec, which fails to load its FFmpeg DLLs on many Windows machines.",
     "The rest of a Hugging Face error is request ids and advice that the text above repeats.",
 ]
@@ -1128,7 +1135,12 @@ why = [
 ]
 
 ["tests/models/test_real_models.py"]
+outside = [
+    "The network inside community-1, which is gated; this copy is not.",
+    "Of a 10 s window: what the speaker masks of community-1 have.",
+]
 why = [
+    "What PerWindowDiarization relies on: one pass for all speakers of a window.",
     "The model adapters against the real libraries, on the CPU with the smallest models. The other tests run the adapters against fakes, so a changed keyword, return type or output class in faster-whisper, CTranslate2, onnx-asr or pyannote would pass them. These tests fail instead. Run with `nox -s models`; the weekly workflow runs them at the newest versions. They download about 0.8 GB into PYSCRIBE_TEST_MODELS_CACHE (see conftest.py) and need no Hugging Face token.",
 ]
 
@@ -1888,4 +1900,15 @@ why = [
 why = [
     "A whole inner pytest session may take longer than one event: nothing else may wait as long.",
     "A session starts several Python processes, which a busy machine slows several-fold.",
+]
+
+["tests/test_engine_embeddings.py"]
+why = [
+    "Speaker embeddings of community-1: one pass of the network per window, as pyannote's own loop.",
+]
+outside = [
+    "pyannote's own, untyped: sets up the tables its attribute access reads.",
+    "Pool a feature of each frame as pyannote's WeSpeaker networks do. A weighted mean and mean square over the frames, for each speaker when the masks have a speaker dimension.",
+    "Masks of (windows, speakers, frames), against (windows, frames).",
+    "Torch warns while pyannote tries inputs of a few samples: one frame has no deviation.",
 ]
