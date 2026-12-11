@@ -569,6 +569,7 @@ outside = [
 
 ["src/pyscribe/jobs/loop.py"]
 why = [
+    "a job followed again after a restart has no options to keep its words with",
     "The kept words only spare time: losing them is not worth failing the job over.",
     "Even saving the failure can fail (disk full); keep serving the queue regardless.",
     "Leaving the queue and becoming RUNNING is one step, so `cancel` never sees a job that is QUEUED but no longer in the queue.",
@@ -579,7 +580,7 @@ why = [
 
 ["src/pyscribe/jobs/manager.py"]
 why = [
-    "Also used after the save folder changed.",
+    "Also used after the save folder changed. The jobs a crash or an outage left on the worker of `resuming` are followed again.",
     "Jobs run one at a time because GPU memory is the limit.",
     "first, so a failed write changes nothing",
     "outside the lock: it writes a file, or interrupts what the runner waits for",
@@ -621,11 +622,13 @@ why = [
     "the transcript stays on the worker, for the day it keeps it",
 ]
 outside = [
+    "The worker no longer has the job: there is nothing left to ask it for, or to delete.",
     "it logs every request at INFO",
 ]
 
 ["src/pyscribe/jobs/runners.py"]
 why = [
+    "A runner whose jobs outlive the app: a worker goes on while the app is closed.",
     "Read at each start: a retry on the processor uses what the Apple GPU recognized.",
     "The transcript the processor made is what the user waits for, not the switch.",
     "Turn the GPU off, saying why; never raises.",
@@ -650,6 +653,7 @@ outside = [
 
 ["src/pyscribe/jobs/table.py"]
 why = [
+    "A job a crash or an outage left on a worker, followed again.",
     "Jobs left on a worker (by a crash or an outage): address -> run id.",
     "Runs whose first status is being written by `enqueue`.",
     "The abort signal of the running job.",
@@ -1958,6 +1962,7 @@ why = [
 
 ["tests/fake_core.py"]
 why = [
+    "Follows again the jobs of one worker, as the remote runner does after a restart.",
     "Events to report in turn; at an Event, the job waits until a test sets it.",
 ]
 
@@ -2016,6 +2021,16 @@ why = [
 ["src/pyscribe/domain/held.py"]
 outside = [
     "Retries for files that another program holds for a moment. On Windows a file or folder that a virus scanner, an indexer or a player has open cannot be replaced or renamed. That lasts moments, so the operation is tried again.",
+]
+
+["src/pyscribe/jobs/workers.py"]
+why = [
+    "Transcribing tells the user about the address; the app still starts.",
+]
+
+["tests/test_jobs_resume.py"]
+why = [
+    "A job the app's crash or an outage left on the worker is followed again, not thrown away.",
 ]
 
 ["tests/test_recorder_stuck_disk.py"]

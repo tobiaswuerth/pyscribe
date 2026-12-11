@@ -10,9 +10,9 @@ from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED, RESTARTED_BY_APP, JobState, JobStatus, transition
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.jobs.loop import JobLoop
-from pyscribe.jobs.runners import Runner
+from pyscribe.jobs.runners import Resuming, Runner
 from pyscribe.jobs.status_files import StatusRecovery, save_quietly
-from pyscribe.jobs.table import JobTable
+from pyscribe.jobs.table import Fresh, JobTable, Resumed
 from pyscribe.jobs.watch import JobWatch
 from pyscribe.storage.runs import RunStore
 
@@ -34,8 +34,11 @@ class JobManager:
         self._thread: threading.Thread | None = None
         self.watch = JobWatch(self._table)
 
-    def load_existing(self) -> None:
-        """Also used after the save folder changed."""
+    def load_existing(self, resuming: Resuming | None = None) -> None:
+        """Also used after the save folder changed.
+
+        The jobs a crash or an outage left on the worker of `resuming` are followed again.
+        """
         table = self._table
         with table.lock:
             if table.queue or table.running is not None:
@@ -51,6 +54,23 @@ class JobManager:
                 table.statuses[entry.id] = recovered
                 if recovered.remote_job is not None:
                     table.orphans[recovered.remote_job] = entry.id
+        if resuming is not None:
+            self._resume(resuming)
+
+    def _resume(self, runner: Resuming) -> None:
+        table = self._table
+        with table.lock:
+            for run_id, status in list(table.statuses.items()):
+                reference = status.remote_job
+                if status.state is not JobState.FAILED or reference is None:
+                    continue
+                if not runner.owns(reference):
+                    continue
+                table.orphans.pop(reference, None)
+                table.statuses[run_id] = transition(status, JobState.QUEUED, at=self._now())
+                table.pending[run_id] = Resumed(reference, runner)
+                table.queue.append(run_id)
+            table.lock.notify_all()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop.run, name="jobs", daemon=True)
@@ -88,7 +108,7 @@ class JobManager:
             if current.remote_job is not None:
                 table.orphans[current.remote_job] = run_id
             table.statuses[run_id] = status
-            table.pending[run_id] = (options, runner)
+            table.pending[run_id] = Fresh(options, runner)
             table.queue.append(run_id)
             table.lock.notify_all()
 

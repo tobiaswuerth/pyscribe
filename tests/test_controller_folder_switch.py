@@ -2,6 +2,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -9,11 +10,13 @@ import numpy as np
 import pytest
 import soundfile as sf
 from controller_harness import fakes_of, rebuilt, running_controller, transcribed_run
+from fake_core import ResumingRunner, ScriptedJob, stored_run
 from fake_services import Hold
 from fakes import FakeBackend, FakeClock, frequent_thread_switches
 from hang_guards import WAIT_S, threads_end
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.storage.runs import RunStore
@@ -22,6 +25,8 @@ from pyscribe.ui.control.controller import AppController
 
 if TYPE_CHECKING:
     from pyscribe.ui.control.views import Saved
+
+NOW = datetime(2026, 12, 11, 15, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -279,3 +284,23 @@ def test_the_folder_cannot_change_while_a_transcription_is_being_queued(
         assert not queuer.is_alive()
 
     assert controller.folder.path == tmp_path / "runs"
+
+
+def test_jobs_left_on_the_worker_in_the_new_folder_are_queued_to_be_followed_again(
+    tmp_path: Path,
+) -> None:
+    reference = "http://worker.example/v1/jobs/run-7"
+    store, run_id = stored_run(tmp_path / "other", NOW)
+    store.save_status(
+        run_id, JobStatus(state=JobState.FAILED, started_at=NOW, remote_job=reference)
+    )
+    runner = ResumingRunner(ScriptedJob(reference=reference))
+
+    with running_controller(tmp_path, FakeClock()) as base:
+        controller = rebuilt(replace(base._s, worker_runner=lambda _settings: runner))
+        controller.folder.change(tmp_path / "other")
+        status = controller._s.jobs.watch.status(run_id)
+
+    assert status is not None
+    assert status.state is JobState.QUEUED
+    assert status.remote_job == reference

@@ -11,6 +11,7 @@ from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import HuggingFace
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import GpuSwitch, LocalRunner, Runner
+from pyscribe.jobs.workers import WorkerRunner, worker_runner
 from pyscribe.storage.instance import FolderLock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import SettingsStore
@@ -39,6 +40,7 @@ class Services:
     stop_summaries: Callable[[], None]
     folder_lock: FolderLock
     local_runner: LocalRunners = LocalRunner
+    worker_runner: WorkerRunner = worker_runner
     apple_silicon: bool = False
     """False unless the app finds a Mac whose GPU runs the models, so tests run alike anywhere."""
     hub: HuggingFace = field(default_factory=HuggingFace)

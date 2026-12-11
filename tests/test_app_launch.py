@@ -1,22 +1,31 @@
 import re
 import socket
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from app_harness import Launch, launched, log_into
+from fake_core import ResumingRunner, ScriptedJob, stored_run
+from hang_guards import wait_until
 from nicegui import app
 from repo_files import ROOT
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from pyscribe import app as app_module
 from pyscribe.app import ICON, WINDOW_ICON, Outside, local_now, main
+from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.transcript import Transcript
+from pyscribe.engine.api import Done
 from pyscribe.storage.instance import hold_folder_lock, hold_instance_lock
-from pyscribe.storage.settings import Settings, SettingsStore
+from pyscribe.storage.runs import RunStore
+from pyscribe.storage.settings import Settings, SettingsStore, TranscriptionSettings
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
 from pyscribe.ui.security import ContentSecurityPolicy
 from tools import icon
+
+NOW = datetime(2026, 12, 11, 15, tzinfo=UTC)
 
 
 def test_second_instance_exits_with_an_explanation(
@@ -313,3 +322,31 @@ def test_the_window_icon_goes_to_pywebview_through_nicegui(monkeypatch: pytest.M
     Outside().window_icon(str(WINDOW_ICON))
 
     assert start_args == {"icon": str(WINDOW_ICON)}
+
+
+def test_jobs_left_on_the_worker_are_followed_again_when_the_app_starts(tmp_path: Path) -> None:
+    reference = "http://worker.example/v1/jobs/run-7"
+    said = Transcript(utterances=(), model="german-turbo", language="de")
+    runner = ResumingRunner(ScriptedJob([Done(said)], reference=reference))
+    asked: list[TranscriptionSettings] = []
+
+    def worker(settings: TranscriptionSettings) -> ResumingRunner:
+        asked.append(settings)
+        return runner
+
+    with launched(tmp_path) as started:
+        store, run_id = stored_run(tmp_path / "runs", NOW)
+        store.save_status(
+            run_id, JobStatus(state=JobState.RUNNING, started_at=NOW, remote_job=reference)
+        )
+        started.worker_runner = worker
+        started.start()
+        wait_until(lambda: _state(store, run_id) is JobState.DONE)
+
+    assert runner.resumed == [reference]
+    assert asked == [TranscriptionSettings()]
+
+
+def _state(store: RunStore, run_id: str) -> JobState | None:
+    status = store.load_status(run_id)
+    return None if status is None else status.state

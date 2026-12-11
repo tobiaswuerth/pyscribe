@@ -270,14 +270,17 @@ def test_a_worker_that_lost_the_job_says_so_and_what_to_do() -> None:
     wire = Wire(lambda _request: httpx2.Response(404, json={"detail": "No job run-1."}))
     job = RemoteJob(wire.client, JOB_URL, timing=FAST)
 
-    with pytest.raises(RemoteError) as raised:
-        job.poll(0.0)
+    event = job.poll(0.0)
 
-    message = str(raised.value)
+    assert isinstance(event, Failed)
+    message = event.error
     assert "restarted or cleaned up" in message
     assert "Transcribe again" in message
     assert "HTTP 404" not in message
     assert "No job run-1" not in message
+    assert job.finished
+    assert job.reference is None
+    assert wire.sent == ["GET /v1/jobs/run-1"]
 
 
 def test_cancelling_bounds_its_requests_so_abort_never_waits_for_the_normal_timeouts() -> None:

@@ -6,7 +6,24 @@ from time import monotonic
 
 from pyscribe.domain.jobs import JobStatus
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.jobs.runners import CancelSignal, Runner
+from pyscribe.jobs.runners import CancelSignal, Resuming, Runner
+
+
+@dataclass(frozen=True, slots=True)
+class Fresh:
+    options: TranscriptionOptions
+    runner: Runner
+
+
+@dataclass(frozen=True, slots=True)
+class Resumed:
+    """A job a crash or an outage left on a worker, followed again."""
+
+    reference: str
+    runner: Resuming
+
+
+type Task = Fresh | Resumed
 
 
 @dataclass(eq=False)
@@ -16,7 +33,7 @@ class JobTable:
 
     lock: threading.Condition = field(default_factory=threading.Condition)
     statuses: dict[str, JobStatus] = field(default_factory=dict)
-    pending: dict[str, tuple[TranscriptionOptions, Runner]] = field(default_factory=dict)
+    pending: dict[str, Task] = field(default_factory=dict)
     queue: deque[str] = field(default_factory=deque)
     cancels: dict[str, CancelSignal] = field(default_factory=dict)
     """The abort signal of the running job."""

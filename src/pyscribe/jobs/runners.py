@@ -81,6 +81,14 @@ class Runner(Protocol):
         ...
 
 
+class Resuming(Runner, Protocol):
+    """A runner whose jobs outlive the app: a worker goes on while the app is closed."""
+
+    def owns(self, reference: str) -> bool: ...
+
+    def resume(self, reference: str, cancel: CancelSignal) -> RunningJob: ...
+
+
 ON_THE_PROCESSOR = "The Apple GPU failed; transcribing on the processor"
 
 

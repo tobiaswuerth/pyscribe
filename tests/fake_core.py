@@ -101,6 +101,23 @@ class ScriptedRunner(PlainRunner):
         return self.job
 
 
+class ResumingRunner(ScriptedRunner):
+    """Follows again the jobs of one worker, as the remote runner does after a restart."""
+
+    def __init__(self, job: RunningJob, worker: str = "http://worker.example") -> None:
+        super().__init__(job)
+        self._worker = worker
+        self.resumed: list[str] = []
+
+    def owns(self, reference: str) -> bool:
+        return reference.startswith(f"{self._worker}/")
+
+    def resume(self, reference: str, cancel: CancelSignal) -> RunningJob:
+        del cancel
+        self.resumed.append(reference)
+        return self.job
+
+
 class PlayingRunner(PlainRunner):
     def __init__(self, play: Callable[[EngineRequest], Script]) -> None:
         self._play = play
