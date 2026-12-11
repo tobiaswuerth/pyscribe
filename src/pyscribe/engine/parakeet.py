@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterable
+from functools import partial
 from typing import Final, Protocol
 
 import onnx_asr
@@ -9,6 +10,7 @@ from pyscribe.domain.transcription import ModelPreset
 from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.hardware import Processor
+from pyscribe.engine.hub import HuggingFace, fetch_model
 from pyscribe.engine.tokens import clamped, words_from_tokens
 
 _CPU = ["CPUExecutionProvider"]
@@ -52,6 +54,9 @@ def asr_loader[V](model: ModelLoader[V], vad: VadLoader[V]) -> Callable[[str], _
 _ONNX_ASR: Final = asr_loader(onnx_asr.load_model, onnx_asr.load_vad)
 
 
+_FETCH = partial(fetch_model, HuggingFace())
+
+
 class ParakeetRecognizer:
     """Each Parakeet model knows its languages; the language option is ignored."""
 
@@ -62,8 +67,10 @@ class ParakeetRecognizer:
         report: Report,
         *,
         load: Callable[[str], _Asr] = _ONNX_ASR,
+        fetch: Callable[[ModelPreset, Report], None] = _FETCH,
     ) -> None:
         del device  # onnxruntime's CPU build is what PyScribe installs; this engine is the CPU path
+        fetch(preset, report)
         report("Loading speech model", 0.0)
         self._asr = load(preset.source)
 

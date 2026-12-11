@@ -5,7 +5,13 @@ import numpy as np
 import pytest
 import torch
 from engine_pipeline_helpers import write_tone
-from fake_engine_libs import FakeWhisperModel, FakeWhisperPipeline, fake_whisper_libs
+from fake_engine_libs import (
+    FakeWhisperModel,
+    FakeWhisperPipeline,
+    fake_whisper_libs,
+    no_fetch,
+    no_report,
+)
 
 from pyscribe.domain.transcript import SpeakerTurn, Word
 from pyscribe.domain.transcription import ComputeDevice, ModelPreset, TranscriptionOptions, preset
@@ -59,7 +65,8 @@ def test_the_apple_gpu_runs_the_models_only_where_the_processor_was_chosen(
         loaded.append(on)
         return _NoWords()
 
-    def load_diarizer(on: Processor) -> Diarizer:
+    def load_diarizer(on: Processor, report: Report) -> Diarizer:
+        del report
         loaded.append(on)
         return _NoTurns()
 
@@ -104,6 +111,8 @@ class _Movable:
 def test_speakers_are_separated_on_the_apple_gpu_when_it_was_chosen() -> None:
     pipeline = _Movable()
 
-    PyannoteDiarizer(Processor.APPLE_GPU, load_pipeline=lambda _repo: pipeline)
+    PyannoteDiarizer(
+        Processor.APPLE_GPU, no_report, fetch=no_fetch, load_pipeline=lambda _repo: pipeline
+    )
 
     assert pipeline.moved_to == [torch.device("mps")]

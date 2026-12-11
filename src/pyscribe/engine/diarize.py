@@ -20,9 +20,10 @@ from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import SpeakerTurn
 from pyscribe.domain.transcription import DIARIZATION_REPO
 from pyscribe.engine import tensors
+from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.hardware import Processor
-from pyscribe.engine.hub import HUB_ERRORS, http_status
+from pyscribe.engine.hub import HUB_ERRORS, HuggingFace, fetch_speaker_model, http_status
 
 _ACCESS_HELP = (
     f"Accept the model's terms at https://huggingface.co/{DIARIZATION_REPO}, then set your "
@@ -182,14 +183,20 @@ class PerWindowDiarization(SpeakerDiarization):
         return np.concatenate(found)
 
 
+_FETCH = partial(fetch_speaker_model, HuggingFace())
+
+
 class PyannoteDiarizer:
     def __init__(
         self,
         device: Processor,
+        report: Report,
         *,
         load_pipeline: Callable[[str], _Pipeline | None] = Pipeline.from_pretrained,
+        fetch: Callable[[Report], None] = _FETCH,
     ) -> None:
         try:
+            fetch(report)
             pipeline = load_pipeline(DIARIZATION_REPO)
         except _LOAD_ERRORS as error:
             msg = f"{_ACCESS_HELP}\n(Cannot load {DIARIZATION_REPO}: {_cause(error)})"

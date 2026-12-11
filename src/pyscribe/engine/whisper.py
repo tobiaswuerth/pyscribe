@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
@@ -13,6 +14,7 @@ from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.cuda_libs import load_cublas
 from pyscribe.engine.hardware import Processor
+from pyscribe.engine.hub import HuggingFace, fetch_model
 from pyscribe.engine.models import Converter, ensure_converted
 
 _BATCH = {Processor.CUDA: 16, Processor.CPU: 4, Processor.APPLE_GPU: 8}
@@ -68,13 +70,13 @@ class WhisperLibs:
     load: _PipelineLoader
     ensure_converted: Callable[[ModelPreset, Converter], str]
     load_cublas: Callable[[], None]
+    fetch: Callable[[ModelPreset, Report], None]
+    convert: Converter
 
 
-_REAL_LIBS = WhisperLibs(
-    load=pipeline_loader(WhisperModel, BatchedInferencePipeline),
-    ensure_converted=ensure_converted,
-    load_cublas=load_cublas,
-)
+def _converting(report: Report, convert: Converter, repo: str, out: Path) -> None:
+    report("Converting speech model", 0.0)
+    convert(repo, out)
 
 
 class WhisperRecognizer:
@@ -84,11 +86,11 @@ class WhisperRecognizer:
         device: Processor,
         report: Report,
         *,
-        libs: WhisperLibs = _REAL_LIBS,
+        libs: WhisperLibs | None = None,
     ) -> None:
-        if preset.needs_conversion:
-            report("Preparing model (first use downloads and converts it)", 0.0)
-        path = libs.ensure_converted(preset, convert_whisper)
+        libs = libs or _REAL_LIBS
+        libs.fetch(preset, report)
+        path = libs.ensure_converted(preset, partial(_converting, report, libs.convert))
         if device is Processor.CUDA:
             libs.load_cublas()
         self._device = device
@@ -142,3 +144,12 @@ def convert_whisper(
     converter(repo, load_as_float16=True).convert(str(out), quantization="float16", force=True)
     tokenizer(repo).save_pretrained(str(out))
     extractor(repo).to_json_file(str(out / "preprocessor_config.json"))
+
+
+_REAL_LIBS = WhisperLibs(
+    load=pipeline_loader(WhisperModel, BatchedInferencePipeline),
+    ensure_converted=ensure_converted,
+    load_cublas=load_cublas,
+    fetch=partial(fetch_model, HuggingFace()),
+    convert=convert_whisper,
+)

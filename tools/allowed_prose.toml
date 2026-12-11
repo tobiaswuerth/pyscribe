@@ -399,6 +399,7 @@ why = [
 
 ["src/pyscribe/domain/transcription.py"]
 why = [
+    "The files of the repo that make up the download, as a glob: what its library loads.",
     "Here, not on the whole, so that a model that cannot take the language is the setting a loader drops; `language` is declared first for it.",
     "Languages from LANGUAGES this model transcribes well.",
     "The defaults of the two depend on each other: a setting of a newer version that is left out must not make the other one unusable.",
@@ -406,6 +407,7 @@ why = [
     "The number of voices is always found automatically.",
 ]
 outside = [
+    "Its presence in the Hugging Face cache means the speaker model is downloaded.",
     "A file whose presence in the Hugging Face cache means the model is downloaded.",
     "Gated on Hugging Face (free account, accepted terms, token).",
     "Hugging Face repo (Whisper, converted to CTranslate2 on first use) or onnx-asr model name.",
@@ -471,11 +473,15 @@ outside = [
 
 ["src/pyscribe/engine/hub.py"]
 why = [
+    "The bytes the byte bars of one download count, from all its threads.",
+    "A download reports each hundredth it has done: enough for a percentage.",
     "Tests replace the functions that touch the network.",
     "The token is not valid (mistyped, revoked or expired).",
     "Where converted models live; the default user cache folder if None.",
 ]
 outside = [
+    "snapshot_download counts its files and bytes with bars of the class it is given.",
+    "huggingface_hub's own, untyped.",
     "GatedRepoError is one; 401 means a bad token",
     "Light on purpose (no torch): the app asks this before it starts an engine. The token is kept where Hugging Face's own tools keep it (huggingface_hub's token file), so the engine process and the `hf` command use it too.",
     "The token Hugging Face's own tools use (`hf auth login`, HF_TOKEN).",
@@ -1932,4 +1938,18 @@ why = [
 ["tests/test_progress_pace.py"]
 why = [
     "The time a stage has left, at the pace it has had so far.",
+]
+
+["tests/fake_engine_libs.py"]
+why = [
+    "Fetch nothing, as for a model already on this computer.",
+]
+
+["tests/test_engine_downloads.py"]
+outside = [
+    "Drives a progress class as snapshot_download does: a bar of files and bars of bytes.",
+]
+why = [
+    "Records each download and reports it half and then fully done, as the Hub's bars would.",
+    "A model a job has to download first shows how far the download is.",
 ]

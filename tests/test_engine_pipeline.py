@@ -26,8 +26,8 @@ def test_tracks_are_mixed_and_transcribed_once(tmp_path: Path) -> None:
         del report
         return recognizer
 
-    def load_diarizer(d: Processor) -> Diarizer:
-        del d
+    def load_diarizer(d: Processor, report: Report) -> Diarizer:
+        del d, report
         return diarizer
 
     transcript = transcribe_tracks(
@@ -57,9 +57,7 @@ def test_transcribing_and_finding_speakers_report_how_far_each_is(tmp_path: Path
     def report(stage: str, fraction: float, stage_fraction: float | None = None) -> None:
         reports.append((stage, fraction, stage_fraction))
 
-    transcribe_tracks(
-        request, report, lambda *_: FakeRecognizer(words), lambda _device: FakeDiarizer()
-    )
+    transcribe_tracks(request, report, lambda *_: FakeRecognizer(words), lambda *_: FakeDiarizer())
 
     measured = [r for r in reports if r[2] is not None]
     assert measured == [
@@ -70,13 +68,32 @@ def test_transcribing_and_finding_speakers_report_how_far_each_is(tmp_path: Path
     ]
 
 
+def test_the_speaker_models_download_reaches_the_jobs_report(tmp_path: Path) -> None:
+    write_tone(tmp_path / "mic.flac", 2.0)
+    request = EngineRequest(tracks=(str(tmp_path / "mic.flac"),), options=TranscriptionOptions())
+    reports: list[tuple[str, float | None]] = []
+
+    def report(stage: str, fraction: float, stage_fraction: float | None = None) -> None:
+        del fraction
+        reports.append((stage, stage_fraction))
+
+    def load_diarizer(device: Processor, diarizer_report: Report) -> Diarizer:
+        del device
+        diarizer_report("Downloading speaker model", 0.0, 0.5)
+        return FakeDiarizer()
+
+    transcribe_tracks(request, report, lambda *_: FakeRecognizer([]), load_diarizer)
+
+    assert ("Downloading speaker model", 0.5) in reports
+
+
 def test_pipeline_without_diarization_never_loads_it(tmp_path: Path) -> None:
     mic = tmp_path / "mic.flac"
     write_tone(mic, 2.0)
     request = EngineRequest(tracks=(str(mic),), options=TranscriptionOptions(diarize=False))
 
-    def no_diarizer(d: Processor) -> Diarizer:
-        raise AssertionError(d)
+    def no_diarizer(d: Processor, report: Report) -> Diarizer:
+        raise AssertionError(d, report)
 
     transcript = transcribe_tracks(
         request,
@@ -94,7 +111,8 @@ def test_speaker_model_problems_surface_before_the_long_recognition(tmp_path: Pa
     request = EngineRequest(tracks=(str(mic),), options=TranscriptionOptions())
     recognizer = FakeRecognizer([Word(start=0, end=1, text="Hallo")])
 
-    def gated_diarizer(d: Processor) -> Diarizer:
+    def gated_diarizer(d: Processor, report: Report) -> Diarizer:
+        del report
         del d
         msg = "Accept the model's terms first"
         raise PermissionError(msg)
@@ -121,7 +139,7 @@ def test_a_track_with_a_damaged_header_is_skipped_when_another_track_can_be_read
         request,
         lambda stage, _fraction, _stage_fraction=None: stages.append(stage),
         lambda _p, _d, _r: recognizer,
-        lambda _d: FakeDiarizer(),
+        lambda *_: FakeDiarizer(),
     )
 
     assert [u.text for u in transcript.utterances] == ["Hallo"]
@@ -139,5 +157,5 @@ def test_a_recording_without_any_readable_track_fails_naming_what_to_do(tmp_path
             request,
             lambda *_: None,
             lambda _p, _d, _r: FakeRecognizer([]),
-            lambda _d: FakeDiarizer(),
+            lambda *_: FakeDiarizer(),
         )

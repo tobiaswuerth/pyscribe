@@ -9,6 +9,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 import torch
+from fake_engine_libs import no_fetch, no_report
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pyannote.audio import Audio
@@ -204,7 +205,9 @@ def test_other_warnings_of_the_probe_still_reach_the_log() -> None:
 def test_the_diarizer_runs_community_1_with_one_pass_per_window() -> None:
     loaded = _pipeline(SpeakerDiarization, FakeEmbedding(), 32)
 
-    diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=lambda _repo: loaded)
+    diarize.PyannoteDiarizer(
+        Processor.CPU, no_report, fetch=no_fetch, load_pipeline=lambda _repo: loaded
+    )
 
     assert type(loaded) is diarize.PerWindowDiarization
 
@@ -215,6 +218,8 @@ def test_the_diarizer_leaves_a_pipeline_of_another_kind_as_it_is() -> None:
 
     loaded = _pipeline(OtherPipeline, FakeEmbedding(), 32)
 
-    diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=lambda _repo: loaded)
+    diarize.PyannoteDiarizer(
+        Processor.CPU, no_report, fetch=no_fetch, load_pipeline=lambda _repo: loaded
+    )
 
     assert type(loaded) is OtherPipeline

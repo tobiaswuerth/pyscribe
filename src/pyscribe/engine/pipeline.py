@@ -43,7 +43,7 @@ class Diarizer(Protocol):
 
 
 RecognizerFactory = Callable[[ModelPreset, Processor, Report], Recognizer]
-DiarizerFactory = Callable[[Processor], Diarizer]
+DiarizerFactory = Callable[[Processor, Report], Diarizer]
 
 
 def processor_for(request: EngineRequest) -> Processor:
@@ -84,7 +84,7 @@ def transcribe_tracks(
     if options.diarize:
         # Loaded first: a missing model licence or login then fails in seconds, not after hours.
         report("Loading speaker model", 0.0)
-        diarizer = load_diarizer(processor_for(request))
+        diarizer = load_diarizer(processor_for(request), report)
     report("Loading speech model", 0.0)
     recognizer = load_recognizer(preset(options.model), processor_for(request), report)
     report("Reading audio", 0.0)

@@ -14,6 +14,8 @@ from fake_engine_libs import (
     FakeWhisperModel,
     FakeWhisperPipeline,
     fake_whisper_libs,
+    no_fetch,
+    no_report,
 )
 from huggingface_hub.errors import HfHubHTTPError
 from pyannote.audio.pipelines.speaker_diarization import DiarizeOutput
@@ -37,6 +39,7 @@ def test_parakeet_loads_int8_on_the_cpu_with_silero_vad() -> None:
         Processor.CUDA,
         lambda s, f, _stage=None: stages.append((s, f)),
         load=parakeet.asr_loader(fake.load_model, fake.load_vad),
+        fetch=no_fetch,
     )
 
     source = preset("parakeet-cpu").source
@@ -51,7 +54,7 @@ def _parakeet(asr: FakeAsr) -> parakeet.ParakeetRecognizer:
     fake = FakeOnnxAsr(asr)
     load = parakeet.asr_loader(fake.load_model, fake.load_vad)
     return parakeet.ParakeetRecognizer(
-        preset("parakeet-cpu"), Processor.CPU, lambda *_: None, load=load
+        preset("parakeet-cpu"), Processor.CPU, lambda *_: None, load=load, fetch=no_fetch
     )
 
 
@@ -132,9 +135,9 @@ def test_whisper_loads_the_model_for_the_device_and_returns_timed_words(
     progress: list[float] = []
     words = recognizer.transcribe(audio, "de", progress.append)
 
-    assert converted == [(german, whisper.convert_whisper)]
+    assert [wanted for wanted, _ in converted] == [german]
     assert pipeline.model == FakeWhisperModel(f"/models/{german.id}", device.value, compute_type)
-    assert stages == [("Preparing model (first use downloads and converts it)", 0.0)]
+    assert stages == []
     assert pipeline.calls == [
         (audio, {"language": "de", "batch_size": batch, "word_timestamps": True})
     ]
@@ -295,7 +298,9 @@ def test_diarizer_returns_the_exclusive_turns_of_the_model() -> None:
     repos, load = _loading(pipeline)
     audio = np.full(SAMPLE_RATE, 0.5, dtype=np.float32)
 
-    turns = diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load).diarize(audio, _ignore)
+    turns = diarize.PyannoteDiarizer(
+        Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load
+    ).diarize(audio, _ignore)
 
     assert repos == [DIARIZATION_REPO]
     assert pipeline.devices == [torch.device("cpu")]
@@ -322,7 +327,9 @@ def test_diarizer_reports_how_far_its_segmentation_and_embeddings_are() -> None:
     _, load = _loading(pipeline)
     fractions: list[float] = []
 
-    diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load).diarize(SECOND, fractions.append)
+    diarize.PyannoteDiarizer(Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load).diarize(
+        SECOND, fractions.append
+    )
 
     share = diarize.SEGMENTATION_SHARE
     assert fractions == [
@@ -334,7 +341,9 @@ def test_diarizer_reports_how_far_its_segmentation_and_embeddings_are() -> None:
 
 def test_diarizer_rejects_unexpected_model_output() -> None:
     _, load = _loading(FakePipeline(_Stranger()))
-    diarizer = diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load)
+    diarizer = diarize.PyannoteDiarizer(
+        Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load
+    )
 
     with pytest.raises(TypeError, match=r"returned _Stranger, expected DiarizeOutput"):
         diarizer.diarize(SECOND, _ignore)
@@ -367,7 +376,7 @@ def test_diarizer_explains_how_to_get_access_when_loading_fails(
     _, load = _loading(error)
 
     with pytest.raises(diarize.DiarizationUnavailableError) as raised:
-        diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load)
+        diarize.PyannoteDiarizer(Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load)
 
     message = str(raised.value)
     assert message.startswith("Accept the model's terms")
@@ -385,4 +394,4 @@ def test_diarizer_explains_how_to_get_access_when_the_model_is_withheld() -> Non
     _, load = _loading(None)
 
     with pytest.raises(diarize.DiarizationUnavailableError, match="Accept the model's terms"):
-        diarize.PyannoteDiarizer(Processor.CPU, load_pipeline=load)
+        diarize.PyannoteDiarizer(Processor.CPU, no_report, fetch=no_fetch, load_pipeline=load)
