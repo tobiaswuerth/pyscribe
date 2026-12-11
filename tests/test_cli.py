@@ -27,6 +27,8 @@ def test_python_dash_m_pyscribe_runs_the_command(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(sys, "argv", ["pyscribe", "--version"])
+    # `python -m` runs the module fresh; an import of it by an earlier test must not count.
+    monkeypatch.delitem(sys.modules, "pyscribe.__main__", raising=False)
 
     with pytest.raises(SystemExit) as exited:
         runpy.run_module("pyscribe.__main__", run_name="__main__")

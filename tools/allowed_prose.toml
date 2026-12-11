@@ -2048,3 +2048,8 @@ why = [
 outside = [
     "Read an allowlist: each entry names a path, the `item` allowed there, a count and why.",
 ]
+
+["tests/test_cli.py"]
+why = [
+    "`python -m` runs the module fresh; an import of it by an earlier test must not count.",
+]
