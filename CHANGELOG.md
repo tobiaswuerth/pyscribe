@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.6.1 - 2026-12-11
+
+- A transcription that a remote worker went on with while PyScribe was closed (a crash, or an
+  outage of the connection) is no longer lost. When PyScribe starts, or the save folder changes,
+  it follows such a job on the worker set in the settings again: a finished transcript is fetched
+  and saved, a job still running shows its progress. A job the worker no longer has fails once,
+  saying so.
+- Without an internet connection, a speech or speaker model that is not downloaded yet fails with
+  one message that names the model and says to connect once; the speaker model no longer asks
+  for a Hugging Face token first, and the speech model no longer shows Hugging Face's own error.
+- A converted speech model that a virus scanner or indexer holds for a moment is moved into place
+  once it is free (for up to about 10 seconds), instead of failing the transcription.
+- While a recording's disk does not answer (a network drive, a sleeping USB disk), the window no
+  longer freezes: it shows the recording's last state and that saving waits for the disk.
+
 ## 2.6.0 - 2026-12-11
 
 - A transcription stopped or failed while it looked for speakers keeps the words it had
