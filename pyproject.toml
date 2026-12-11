@@ -1,7 +1,7 @@
 [project]
 name = "pyscribe-app"
 version = "2.6.1"
-description = "Record microphones and system audio, transcribe meetings on your own machine, summarize with Claude."
+description = "Local meeting recorder and transcriber: microphones and system audio to speaker-labelled transcripts, AI summaries and Obsidian notes."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -10,11 +10,21 @@ requires-python = ">=3.12,<3.13"
 keywords = [
     "transcription",
     "speech-to-text",
-    "whisper",
-    "speaker-diarization",
+    "meeting-recorder",
     "meeting-notes",
+    "speaker-diarization",
+    "whisper",
+    "faster-whisper",
+    "parakeet",
+    "pyannote",
     "audio-recording",
+    "system-audio",
+    "summarization",
+    "claude",
     "obsidian",
+    "offline",
+    "german",
+    "swiss-german",
     "apple-silicon",
 ]
 classifiers = [
