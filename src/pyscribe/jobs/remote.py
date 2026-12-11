@@ -261,7 +261,7 @@ class _JobReader:
             case JobState.QUEUED:
                 return Progress("Waiting on the remote worker", 0.0)
             case JobState.RUNNING:
-                return Progress(f"{status.stage} (remote)", status.progress)
+                return Progress(f"{status.stage} (remote)", status.progress, status.stage_progress)
             case JobState.DONE:
                 body = self._get(f"{self._url}/transcript", "send the transcript")
                 return Done(self._understood(Transcript, body.content))

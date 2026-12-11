@@ -47,10 +47,50 @@ def _cause(error: Exception) -> str:
     return lines[0][:200] if lines else type(error).__name__
 
 
+class Hook(Protocol):
+    """How pyannote reports its steps: those that take long also with their batches done."""
+
+    def __call__(
+        self,
+        step: str,
+        artefact: object,
+        /,
+        *,
+        file: object = None,
+        total: int | None = None,
+        completed: int | None = None,
+    ) -> object: ...
+
+
 class _Pipeline(Protocol):
     def to(self, device: tensors.Device) -> "_Pipeline": ...
 
-    def __call__(self, inputs: dict[str, object]) -> object: ...
+    def __call__(self, inputs: dict[str, object], hook: Hook) -> object: ...
+
+
+SEGMENTATION_SHARE = 0.1
+"""Of the time speaker finding takes; the embeddings take the rest (3.6 s and 37.5 s of 41 s on
+the processor, with one embedding pass per window)."""
+_STEPS = {"segmentation": (0.0, SEGMENTATION_SHARE), "embeddings": (SEGMENTATION_SHARE, 1.0)}
+
+
+def _reporting(on_progress: Callable[[float], None]) -> Hook:
+    def hook(
+        step: str,
+        artefact: object,
+        /,
+        *,
+        file: object = None,
+        total: int | None = None,
+        completed: int | None = None,
+    ) -> None:
+        del artefact, file
+        band = _STEPS.get(step)
+        if band is not None and total and completed is not None:
+            start, end = band
+            on_progress(start + (end - start) * min(completed / total, 1.0))
+
+    return hook
 
 
 OVERLAP = 2
@@ -70,10 +110,6 @@ class _Embedding(Protocol):
     def __call__(
         self, waveforms: tensors.Tensor, masks: tensors.Tensor | None = None
     ) -> npt.NDArray[np.float32]: ...
-
-
-class Hook(Protocol):
-    def __call__(self, step: str, artefact: object, /, *, total: int, completed: int) -> object: ...
 
 
 def _crop(audio: AudioReader, file: AudioFile, window: Segment) -> tensors.Tensor:
@@ -166,8 +202,12 @@ class PyannoteDiarizer:
             # from_pretrained makes the class that the model's config names.
             pipeline.__class__ = PerWindowDiarization
 
-    def diarize(self, audio: Audio) -> list[SpeakerTurn]:
-        output = self._pipeline({"waveform": tensors.waveform(audio), "sample_rate": SAMPLE_RATE})
+    def diarize(self, audio: Audio, on_progress: Callable[[float], None]) -> list[SpeakerTurn]:
+        inputs: dict[str, object] = {
+            "waveform": tensors.waveform(audio),
+            "sample_rate": SAMPLE_RATE,
+        }
+        output = self._pipeline(inputs, hook=_reporting(on_progress))
         if not isinstance(output, DiarizeOutput):
             msg = f"{DIARIZATION_REPO} returned {type(output).__name__}, expected DiarizeOutput."
             raise TypeError(msg)

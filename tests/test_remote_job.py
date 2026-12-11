@@ -28,6 +28,12 @@ from pyscribe.jobs.remote import RemoteError, RemoteJob
             status_answer(JobState.RUNNING, stage="Transcribing Mic", progress=0.4),
             Progress("Transcribing Mic (remote)", 0.4),
         ),
+        (
+            status_answer(
+                JobState.RUNNING, stage="Finding speakers", progress=0.9, stage_progress=0.3
+            ),
+            Progress("Finding speakers (remote)", 0.9, 0.3),
+        ),
     ],
 )
 def test_a_job_that_is_not_finished_reports_its_progress(

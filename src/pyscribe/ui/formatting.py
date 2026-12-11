@@ -1,8 +1,9 @@
 import html
+import math
 from datetime import datetime
 
 from pyscribe.domain.devices import RecorderState
-from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.jobs import STARTING, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, format_timestamp
 from pyscribe.ui.theme import SPEAKER_COLOURS
@@ -12,34 +13,61 @@ def format_created(created: datetime) -> str:
     return created.astimezone().strftime("%d %b %Y, %H:%M")
 
 
-def running_text(progress: float) -> str:
-    return f"Transcribing {round(progress * 100)} %" if progress > 0 else "Transcribing"
+_HOUR_S = 3600
+_MINUTE_S = 60
+
+
+def remaining_text(seconds: float) -> str:
+    if seconds < _MINUTE_S:
+        return "less than a minute left"
+    hours, minutes = divmod(math.floor(seconds / _MINUTE_S + 0.5), 60)
+    if not hours:
+        return f"about {minutes} min left"
+    return f"about {hours} h {minutes} min left" if minutes else f"about {hours} h left"
+
+
+def _stage_parts(status: JobStatus) -> list[str]:
+    fraction = status.progress if status.stage_progress is None else status.stage_progress
+    percent = [f"{round(fraction * 100)} %"] if fraction > 0 else []
+    return [status.stage or STARTING, *percent]
+
+
+def running_text(status: JobStatus) -> str:
+    return " ".join(_stage_parts(status))
 
 
 def stage_text(status: JobStatus) -> str:
-    return (
-        f"{status.stage} ({round(status.progress * 100)} %)"
-        if status.progress > 0
-        else status.stage
-    )
+    left = [] if status.remaining_s is None else [remaining_text(status.remaining_s)]
+    return " \u00b7 ".join([*_stage_parts(status), *left])
+
+
+_JOB_KINDS = {
+    JobState.QUEUED: "queued",
+    JobState.RUNNING: "transcribing",
+    JobState.DONE: "transcribed",
+    JobState.FAILED: "failed",
+    JobState.CANCELLED: "aborted",
+}
+
+
+def status_kind(
+    info: RunInfo | None, status: JobStatus | None, *, recording: RecorderState | None
+) -> str:
+    if recording is not None:
+        return "paused" if recording is RecorderState.PAUSED else "recording"
+    if info is None:
+        return "unreadable"
+    if status is None:
+        return "interrupted" if info.state is RecordingState.INTERRUPTED else "recorded"
+    return _JOB_KINDS[status.state]
 
 
 def status_text(
     info: RunInfo | None, status: JobStatus | None, *, recording: RecorderState | None
 ) -> str:
-    if recording is not None:
-        return "Paused" if recording is RecorderState.PAUSED else "Recording"
-    if info is None:
-        return "Unreadable"
-    if status is None:
-        return "Interrupted" if info.state is RecordingState.INTERRUPTED else "Recorded"
-    return {
-        JobState.QUEUED: "Queued",
-        JobState.RUNNING: running_text(status.progress),
-        JobState.DONE: "Transcribed",
-        JobState.FAILED: "Failed",
-        JobState.CANCELLED: "Aborted",
-    }[status.state]
+    if status is not None and status.state is JobState.RUNNING and recording is None and info:
+        return running_text(status)
+    return status_kind(info, status, recording=recording).capitalize()
 
 
 def count_label(count: int, noun: str) -> str:

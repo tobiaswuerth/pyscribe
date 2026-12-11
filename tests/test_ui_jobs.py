@@ -1,7 +1,9 @@
+import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from fake_core import Script
 from nicegui import ui
 from nicegui.testing.user import User
 from ui_harness import (
@@ -141,12 +143,12 @@ async def test_a_running_transcription_shows_progress_until_it_is_aborted(
     await settle()
 
     await until(lambda: _progress_bars(user) == bars + 1)
-    await until(lambda: "Hanging (10 %)" in label_texts(user))
+    await until(lambda: "Hanging \u00b7 10 %" in label_texts(user))
 
     user.find(marker=f"abort:{run_id}").click()
     await settle()
     await until(lambda: _progress_bars(user) == bars)
-    assert "Hanging (10 %)" not in label_texts(user)
+    assert "Hanging \u00b7 10 %" not in label_texts(user)
 
 
 async def test_a_finished_job_shows_no_progress_and_a_cancelled_one_no_error(env: Env) -> None:
@@ -229,7 +231,42 @@ async def test_a_running_job_shows_its_percentage_in_the_list_and_under_the_titl
     )
 
     await until(lambda: _badge_text(env, run_id) == "Transcribing 42 %")
-    await sees(env.user, "Transcribing (42 %)")
+    await sees(env.user, "Transcribing \u00b7 42 %")
+    env.user.find(marker=f"abort:{run_id}").click()
+    await settle()
+
+
+@pytest.fixture
+def step() -> threading.Event:
+    return threading.Event()
+
+
+@pytest.fixture
+async def stepping_env(tmp_path: Path, step: threading.Event) -> AsyncIterator[Env]:
+    def play(request: EngineRequest) -> Script:
+        del request
+        return [Progress("Loading speech model", 0.0), step, Progress("Finding speakers", 0.9, 0.3)]
+
+    async for e in page_env(tmp_path, play):
+        yield e
+
+
+async def test_the_list_follows_a_running_job_from_stage_to_stage(
+    stepping_env: Env, step: threading.Event
+) -> None:
+    env = stepping_env
+    run_id = await start_recording(env)
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+    env.user.find(marker="stop").click()
+    await settle()
+    await until(lambda: _badge_text(env, run_id) == "Loading speech model")
+
+    step.set()
+
+    await until(lambda: _badge_text(env, run_id) == "Finding speakers 30 %")
+    badge = element_of(env.user, f"status:{run_id}", ui.badge)
+    assert "ps-badge-transcribing" in badge.classes
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()
 

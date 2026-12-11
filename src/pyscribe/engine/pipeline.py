@@ -39,7 +39,7 @@ class Recognizer(Protocol):
 
 
 class Diarizer(Protocol):
-    def diarize(self, audio: Audio) -> list[SpeakerTurn]: ...
+    def diarize(self, audio: Audio, on_progress: Callable[[float], None]) -> list[SpeakerTurn]: ...
 
 
 RecognizerFactory = Callable[[ModelPreset, Processor, Report], Recognizer]
@@ -90,12 +90,18 @@ def transcribe_tracks(
     report("Reading audio", 0.0)
     audio = _read_tracks(request.tracks, report)
     words = recognizer.transcribe(
-        audio, options.language, lambda fraction: report("Transcribing", ASR_SHARE * fraction)
+        audio,
+        options.language,
+        lambda fraction: report("Transcribing", ASR_SHARE * fraction, fraction),
     )
     turns: list[SpeakerTurn] = []
     if diarizer is not None and words and len(audio) >= SAMPLE_RATE:
-        report("Finding speakers", ASR_SHARE)
-        turns = diarizer.diarize(audio)
+
+        def finding(fraction: float) -> None:
+            report("Finding speakers", ASR_SHARE + (1 - ASR_SHARE) * fraction, fraction)
+
+        finding(0.0)
+        turns = diarizer.diarize(audio, finding)
     report("Done", 1.0)
     return Transcript(
         utterances=tuple(build_utterances(words, assign_speakers(words, turns))),

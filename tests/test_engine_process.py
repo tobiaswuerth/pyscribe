@@ -24,7 +24,7 @@ REQUEST = EngineRequest(
 def test_successful_job_reports_progress_then_transcript() -> None:
     events = events_until_finished(EngineJob(REQUEST, "engine_targets:echo"))
 
-    assert events[0] == Progress("Working", 0.5)
+    assert events[0] == Progress("Working", 0.5, 0.25)
     assert isinstance(events[-1], Done)
     assert [u.speaker for u in events[-1].transcript.utterances] == ["Speaker 1", "Speaker 2"]
 

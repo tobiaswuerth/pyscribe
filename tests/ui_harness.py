@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal, TypedDict, Unpack
 
 from engine_targets import echo
-from fake_core import PlayingRunner
+from fake_core import PlayingRunner, Script
 from fake_services import (
     SwitchFolderLock,
     SwitchJobs,
@@ -89,7 +89,7 @@ class Env:
         return PAGES[-1]
 
 
-Play = Callable[[EngineRequest], list[EngineEvent]]
+Play = Callable[[EngineRequest], Script]
 
 
 def hang_play(request: EngineRequest) -> list[EngineEvent]:
@@ -99,7 +99,7 @@ def hang_play(request: EngineRequest) -> list[EngineEvent]:
 
 def echo_play(request: EngineRequest) -> list[EngineEvent]:
     events: list[EngineEvent] = []
-    transcript = echo(request, lambda stage, fraction: events.append(Progress(stage, fraction)))
+    transcript = echo(request, lambda *reported: events.append(Progress(*reported)))
     return [*events, Done(transcript)]
 
 

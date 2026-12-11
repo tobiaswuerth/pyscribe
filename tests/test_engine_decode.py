@@ -157,7 +157,7 @@ def _parakeet_words(segments: list[FakeSegment], progress: list[float]) -> list[
     recognizer = parakeet.ParakeetRecognizer(
         preset("parakeet-cpu"),
         Processor.CPU,
-        lambda _stage, _fraction: None,
+        lambda *_: None,
         load=parakeet.asr_loader(fake.load_model, fake.load_vad),
     )
     audio = np.zeros(4 * SAMPLE_RATE, dtype=np.float32)

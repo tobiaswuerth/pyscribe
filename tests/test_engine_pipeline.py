@@ -9,7 +9,7 @@ from pyscribe.domain.transcription import ModelPreset, TranscriptionOptions
 from pyscribe.engine.api import EngineRequest, Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, AudioDecodeError
 from pyscribe.engine.hardware import Processor
-from pyscribe.engine.pipeline import Diarizer, Recognizer, transcribe_tracks
+from pyscribe.engine.pipeline import ASR_SHARE, Diarizer, Recognizer, transcribe_tracks
 
 
 def test_tracks_are_mixed_and_transcribed_once(tmp_path: Path) -> None:
@@ -31,7 +31,7 @@ def test_tracks_are_mixed_and_transcribed_once(tmp_path: Path) -> None:
         return diarizer
 
     transcript = transcribe_tracks(
-        request, lambda s, f: progress.append((s, f)), load_recognizer, load_diarizer
+        request, lambda s, f, _stage=None: progress.append((s, f)), load_recognizer, load_diarizer
     )
 
     assert [(u.speaker, u.text) for u in transcript.utterances] == [
@@ -48,6 +48,28 @@ def test_tracks_are_mixed_and_transcribed_once(tmp_path: Path) -> None:
     assert progress[-1] == ("Done", 1.0)
 
 
+def test_transcribing_and_finding_speakers_report_how_far_each_is(tmp_path: Path) -> None:
+    write_tone(tmp_path / "mic.flac", 3.0)
+    words = [Word(start=0.1, end=0.5, text="Hallo")]
+    reports: list[tuple[str, float, float | None]] = []
+    request = EngineRequest(tracks=(str(tmp_path / "mic.flac"),), options=TranscriptionOptions())
+
+    def report(stage: str, fraction: float, stage_fraction: float | None = None) -> None:
+        reports.append((stage, fraction, stage_fraction))
+
+    transcribe_tracks(
+        request, report, lambda *_: FakeRecognizer(words), lambda _device: FakeDiarizer()
+    )
+
+    measured = [r for r in reports if r[2] is not None]
+    assert measured == [
+        ("Transcribing", ASR_SHARE * 0.5, 0.5),
+        ("Transcribing", ASR_SHARE * 1.0, 1.0),
+        ("Finding speakers", ASR_SHARE + (1 - ASR_SHARE) * 0.0, 0.0),
+        ("Finding speakers", ASR_SHARE + (1 - ASR_SHARE) * 0.5, 0.5),
+    ]
+
+
 def test_pipeline_without_diarization_never_loads_it(tmp_path: Path) -> None:
     mic = tmp_path / "mic.flac"
     write_tone(mic, 2.0)
@@ -58,7 +80,7 @@ def test_pipeline_without_diarization_never_loads_it(tmp_path: Path) -> None:
 
     transcript = transcribe_tracks(
         request,
-        lambda _s, _f: None,
+        lambda *_: None,
         lambda _p, _d, _r: FakeRecognizer([Word(start=0, end=1, text="Hallo")]),
         no_diarizer,
     )
@@ -78,9 +100,7 @@ def test_speaker_model_problems_surface_before_the_long_recognition(tmp_path: Pa
         raise PermissionError(msg)
 
     with pytest.raises(PermissionError, match="terms"):
-        transcribe_tracks(
-            request, lambda _s, _f: None, lambda _p, _d, _r: recognizer, gated_diarizer
-        )
+        transcribe_tracks(request, lambda *_: None, lambda _p, _d, _r: recognizer, gated_diarizer)
 
     assert recognizer.heard == []  # nobody waited hours for a transcript that is then thrown away
 
@@ -99,7 +119,7 @@ def test_a_track_with_a_damaged_header_is_skipped_when_another_track_can_be_read
 
     transcript = transcribe_tracks(
         request,
-        lambda stage, _fraction: stages.append(stage),
+        lambda stage, _fraction, _stage_fraction=None: stages.append(stage),
         lambda _p, _d, _r: recognizer,
         lambda _d: FakeDiarizer(),
     )
@@ -117,7 +137,7 @@ def test_a_recording_without_any_readable_track_fails_naming_what_to_do(tmp_path
     with pytest.raises(AudioDecodeError, match=r"mic\.flac"):
         transcribe_tracks(
             request,
-            lambda _s, _f: None,
+            lambda *_: None,
             lambda _p, _d, _r: FakeRecognizer([]),
             lambda _d: FakeDiarizer(),
         )

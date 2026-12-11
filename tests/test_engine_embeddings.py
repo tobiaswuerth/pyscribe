@@ -157,7 +157,18 @@ def test_the_progress_of_the_embeddings_counts_batches_of_windows() -> None:
     pipeline = _pipeline(diarize.PerWindowDiarization, FakeEmbedding(), 2)
     calls: list[tuple[str, int, int]] = []
 
-    def hook(step: str, _artefact: object, *, total: int, completed: int) -> None:
+    def hook(
+        step: str,
+        _artefact: object,
+        /,
+        *,
+        file: object = None,
+        total: int | None = None,
+        completed: int | None = None,
+    ) -> None:
+        assert file is None
+        assert total is not None
+        assert completed is not None
         calls.append((step, completed, total))
 
     pipeline.get_embeddings(audio, segmentations, hook=hook)

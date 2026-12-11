@@ -321,6 +321,9 @@ why = [
 
 ["src/pyscribe/domain/jobs.py"]
 why = [
+    "The stage's time left at its pace so far, once that says something.",
+    "The stage of a job before its engine reports one: starting up, loading libraries.",
+    "How far the stage itself is, where it can tell; `progress` is the whole job's.",
     "A job left queued or running when its process exited can never finish.",
     "Of the run's saved transcript, which decides: a status without them is counted from it.",
     "So a list of runs need not read the saved transcript.",
@@ -419,7 +422,7 @@ outside = [
 
 ["src/pyscribe/engine/api.py"]
 why = [
-    "Called with a human-readable stage and overall progress 0..1.",
+    "Called with a human-readable stage, the whole job's progress 0..1 and the stage's own.",
     "Imported inside the engine process only.",
     "They are mixed into one before transcription.",
 ]
@@ -444,9 +447,11 @@ outside = [
 
 ["src/pyscribe/engine/diarize.py"]
 why = [
+    "Of the time speaker finding takes; the embeddings take the rest (3.6 s and 37.5 s of 41 s on the processor, with one embedding pass per window).",
     "Run community-1's embedding network once per window for all its speakers. pyannote runs the embedding network on each window once for every speaker it may hold (three), on the same audio, and pools the frames of one speaker each time: three times the work of one pass. Its WeSpeaker networks take the masks of all speakers at once and pool each of them, so one pass gives the same embeddings (test_engine_embeddings.py and the real-model tests).",
 ]
 outside = [
+    "How pyannote reports its steps: those that take long also with their batches done.",
     "from_pretrained makes the class that the model's config names.",
     "What torch says when pyannote finds the shortest audio its network takes, by trying inputs of a few samples: one frame has no deviation. It says nothing about the user's audio.",
     "Speakers in one frame from which pyannote counts it as overlapped speech.",
@@ -1911,4 +1916,19 @@ outside = [
     "Pool a feature of each frame as pyannote's WeSpeaker networks do. A weighted mean and mean square over the frames, for each speaker when the masks have a speaker dimension.",
     "Masks of (windows, speakers, frames), against (windows, frames).",
     "Torch warns while pyannote tries inputs of a few samples: one frame has no deviation.",
+]
+
+["src/pyscribe/domain/progress.py"]
+why = [
+    "Before a stage has run this long, its pace says little: a model warming up, a first batch.",
+]
+
+["tests/fake_core.py"]
+why = [
+    "Events to report in turn; at an Event, the job waits until a test sets it.",
+]
+
+["tests/test_progress_pace.py"]
+why = [
+    "The time a stage has left, at the pace it has had so far.",
 ]

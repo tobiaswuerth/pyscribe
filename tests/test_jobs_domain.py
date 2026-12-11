@@ -67,6 +67,52 @@ def test_progress_is_clamped() -> None:
     assert status.with_progress("x", float("nan")).progress == 0.0
 
 
+@pytest.mark.parametrize(
+    ("start", "target"),
+    [
+        (JobState.RUNNING, JobState.FAILED),
+        (JobState.FAILED, JobState.QUEUED),
+        (JobState.RUNNING, JobState.DONE),
+    ],
+)
+def test_a_new_state_leaves_no_measure_or_time_left_of_the_stage_before(
+    start: JobState, target: JobState
+) -> None:
+    status = JobStatus(state=start, stage_progress=0.6, remaining_s=30.0)
+
+    after = transition(status, target, at=NOW)
+
+    assert (after.stage_progress, after.remaining_s) == (None, None)
+
+
+def test_a_stage_carries_how_far_it_is_and_its_time_left() -> None:
+    status = JobStatus(state=JobState.RUNNING).with_progress(
+        "Finding speakers", 0.9, stage_fraction=0.4, remaining_s=75.0
+    )
+
+    assert (status.stage_progress, status.remaining_s) == (0.4, 75.0)
+    assert status.with_progress("Finding speakers", 0.95).stage_progress is None
+
+
+@pytest.mark.parametrize(
+    ("stage_fraction", "remaining_s", "kept"),
+    [
+        (1.7, -3.0, (1.0, None)),
+        (-0.2, float("inf"), (0.0, None)),
+        (float("nan"), float("nan"), (None, None)),
+        (None, 0.0, (None, 0.0)),
+    ],
+)
+def test_how_far_a_stage_is_and_its_time_left_are_clamped_to_what_can_be_shown(
+    stage_fraction: float | None, remaining_s: float, kept: tuple[float | None, float | None]
+) -> None:
+    status = JobStatus(state=JobState.RUNNING).with_progress(
+        "x", 0.5, stage_fraction=stage_fraction, remaining_s=remaining_s
+    )
+
+    assert (status.stage_progress, status.remaining_s) == kept
+
+
 @pytest.mark.parametrize("state", [JobState.QUEUED, JobState.RUNNING])
 def test_unfinished_jobs_fail_after_restart(state: JobState) -> None:
     recovered = recover_after_restart(JobStatus(state=state), at=NOW)

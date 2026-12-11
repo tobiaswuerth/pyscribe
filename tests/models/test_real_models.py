@@ -108,8 +108,8 @@ class _FixedPipeline:
         del device
         return self
 
-    def __call__(self, inputs: dict[str, object]) -> object:
-        del inputs
+    def __call__(self, inputs: dict[str, object], hook: object) -> object:
+        del inputs, hook
         return self._output
 
 
@@ -120,7 +120,7 @@ def test_diarization_output_has_the_fields_the_adapter_reads() -> None:
 
     diarizer = PyannoteDiarizer(Processor.CPU, load_pipeline=lambda _repo: _FixedPipeline(output))
 
-    [turn] = diarizer.diarize(_clip())
+    [turn] = diarizer.diarize(_clip(), lambda _fraction: None)
     assert (turn.start, turn.end, turn.speaker) == (0.5, 2.0, "SPEAKER_00")
 
 
