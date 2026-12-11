@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.5.0 - 2026-12-11
+
+- Finding speakers takes about a third of the time on the processor: the speaker embeddings of
+  each 10 s window come from one pass of the network for all its speakers, where pyannote made
+  one pass per speaker, with the same result (8.4 minutes of audio: 41 s instead of 119 s). The
+  "degrees of freedom" warning that pyannote's model check printed into the console is gone.
+- The list shows what a transcription is doing: starting, downloading or loading a model,
+  transcribing, finding speakers, each with how far it is. The details add the time the stage has
+  left ("Finding speakers · 60 % · about 2 min left"). Speaker finding moves on to 100 %
+  instead of stopping at 85 %. A remote worker of this version reports the same; an older one as
+  before.
+- A model that is not yet on the computer shows its download as a stage of its own, with how far
+  it is and its time left, and a model to convert its conversion. Only the files the model's
+  library loads are downloaded, and a model already downloaded costs no request.
+- PyScribe has an icon of its own, in its window, the taskbar (Windows groups it apart from
+  Python) and a browser tab.
+
+### Project
+
+- Dependency updates: transformers 5.25.1, opentelemetry-api 1.45.3, rapidfuzz 3.14.7,
+  mutmut 3.10.0, and uv_build and the uv of CI 0.13.12.
+- The files 2.4.0 stores are kept for the upgrade tests.
+
 ## 2.4.0 - 2026-12-10
 
 - On a Mac with Apple Silicon, the Whisper models and speaker separation run on the Mac's GPU
