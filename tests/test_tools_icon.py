@@ -1,7 +1,10 @@
 """PyScribe's icon, made by tools/icon.py: as the window, the taskbar and a tab show it."""
 
+import runpy
 import struct
+import sys
 import zlib
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
@@ -89,3 +92,16 @@ def test_an_icon_file_holds_each_size_it_was_given() -> None:
     assert sorted(images) == [16, 256]
     for size in sizes:
         np.testing.assert_array_equal(images[size], icon.render(size))
+
+
+def test_the_generator_writes_the_icon_files_into_the_folder_it_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["icon.py", str(tmp_path)])
+
+    runpy.run_path(str(ROOT / "tools" / "icon.py"), run_name="__main__")
+
+    assert sorted(_ico_pixels((tmp_path / icon.ICO).read_bytes())) == sorted(icon.SIZES)
+    np.testing.assert_array_equal(
+        _png_pixels((tmp_path / icon.PNG).read_bytes()), icon.render(icon.PNG_SIZE)
+    )

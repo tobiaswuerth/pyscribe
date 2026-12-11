@@ -1,10 +1,11 @@
 """PyScribe's icon: a sound wave that turns into lines of text, on a rounded blue square.
 
-`python -m tools.icon` writes the files; tests/test_tools_icon.py checks that they hold what
-`render` draws.
+`python -m tools.icon [folder]` writes the files (into the checkout by default);
+tests/test_tools_icon.py checks that they hold what `render` draws.
 """
 
 import struct
+import sys
 import zlib
 from pathlib import Path
 
@@ -86,11 +87,12 @@ def ico(images: list[bytes], sizes: tuple[int, ...]) -> bytes:
     return struct.pack("<HHH", 0, 1, len(images)) + b"".join(entries) + b"".join(images)
 
 
-def main() -> None:
-    (ROOT / ASSETS).mkdir(parents=True, exist_ok=True)
-    (ROOT / ICO).write_bytes(ico([png(render(size)) for size in SIZES], SIZES))
-    (ROOT / PNG).write_bytes(png(render(PNG_SIZE)))
+def main(args: list[str]) -> None:
+    root = Path(args[0]) if args else ROOT
+    (root / ASSETS).mkdir(parents=True, exist_ok=True)
+    (root / ICO).write_bytes(ico([png(render(size)) for size in SIZES], SIZES))
+    (root / PNG).write_bytes(png(render(PNG_SIZE)))
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

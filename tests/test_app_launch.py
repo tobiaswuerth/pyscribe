@@ -5,11 +5,12 @@ from pathlib import Path
 
 import pytest
 from app_harness import Launch, launched, log_into
+from nicegui import app
 from repo_files import ROOT
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from pyscribe import app as app_module
-from pyscribe.app import ICON, WINDOW_ICON, local_now, main
+from pyscribe.app import ICON, WINDOW_ICON, Outside, local_now, main
 from pyscribe.storage.instance import hold_folder_lock, hold_instance_lock
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.dialogs import TypedPathDialogs
@@ -303,3 +304,12 @@ def test_settings_whose_lock_cannot_be_taken_exit_with_an_explanation(
 
     assert exited.value.code == 1
     assert "settings.lock" in capsys.readouterr().err
+
+
+def test_the_window_icon_goes_to_pywebview_through_nicegui(monkeypatch: pytest.MonkeyPatch) -> None:
+    start_args: dict[str, object] = {}
+    monkeypatch.setattr(app.native, "start_args", start_args)
+
+    Outside().window_icon(str(WINDOW_ICON))
+
+    assert start_args == {"icon": str(WINDOW_ICON)}

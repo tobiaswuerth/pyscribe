@@ -1976,6 +1976,6 @@ outside = [
 ]
 why = [
     "Distance to a rounded box's edge, down to -radius inside: all a pixel's coverage needs.",
-    "PyScribe's icon: a sound wave that turns into lines of text, on a rounded blue square. `python -m tools.icon` writes the files; tests/test_tools_icon.py checks that they hold what `render` draws.",
+    "PyScribe's icon: a sound wave that turns into lines of text, on a rounded blue square. `python -m tools.icon [folder]` writes the files (into the checkout by default); tests/test_tools_icon.py checks that they hold what `render` draws.",
     "Centre x and y, half width and height, corner radius, in units of the icon's side.",
 ]
