@@ -14,7 +14,7 @@ from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.cuda_libs import load_cublas
 from pyscribe.engine.hardware import Processor
-from pyscribe.engine.hub import HuggingFace, fetch_model
+from pyscribe.engine.hub import HuggingFace, fetch_model, offline_explained, speech_model_name
 from pyscribe.engine.models import Converter, ensure_converted
 
 _BATCH = {Processor.CUDA: 16, Processor.CPU: 4, Processor.APPLE_GPU: 8}
@@ -94,7 +94,10 @@ class WhisperRecognizer:
         if device is Processor.CUDA:
             libs.load_cublas()
         self._device = device
-        self._pipeline = libs.load(path, device=device.value, compute_type=_COMPUTE_TYPE[device])
+        with offline_explained(speech_model_name(preset)):
+            self._pipeline = libs.load(
+                path, device=device.value, compute_type=_COMPUTE_TYPE[device]
+            )
 
     def transcribe(
         self, audio: Audio, language: str, on_progress: Callable[[float], None]

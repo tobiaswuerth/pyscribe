@@ -483,6 +483,7 @@ outside = [
 
 ["src/pyscribe/engine/hub.py"]
 why = [
+    "A file the download must leave in the cache; None when the model is converted from it.",
     "The bytes the byte bars of one download count, from all its threads.",
     "A download reports each hundredth it has done: enough for a percentage.",
     "Tests replace the functions that touch the network.",
@@ -490,6 +491,8 @@ why = [
     "Where converted models live; the default user cache folder if None.",
 ]
 outside = [
+    "Offline, the hub hands back the part of the model it has without an error.",
+    "Libraries fetch missing parts of a model themselves while loading it.",
     "snapshot_download counts its files and bytes with bars of the class it is given.",
     "huggingface_hub's own, untyped.",
     "GatedRepoError is one; 401 means a bad token",
@@ -1975,7 +1978,6 @@ outside = [
     "Drives a progress class as snapshot_download does: a bar of files and bars of bytes.",
 ]
 why = [
-    "Records each download and reports it half and then fully done, as the Hub's bars would.",
     "A model a job has to download first shows how far the download is.",
 ]
 
@@ -2062,4 +2064,18 @@ why = [
     "Between upload attempts that failed before the worker could have the whole upload.",
     "Abort ends a status request that is still waiting for the worker.",
     "A failed request is either an outage the job may wait out (`UnreachableError`) or an answer the user has to act on (`RemoteError`).",
+]
+
+["tests/download_fakes.py"]
+why = [
+    "Downloads and loads that touch no network, for the engine's download tests.",
+    "Records each download and reports it half and then fully done, as the Hub's bars would.",
+]
+
+["tests/test_engine_offline.py"]
+why = [
+    "Offline, a model that is not on this computer fails with one message that says what to do.",
+]
+outside = [
+    "offline, the hub hands back the partial snapshot it has",
 ]
