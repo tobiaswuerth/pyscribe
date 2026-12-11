@@ -32,6 +32,12 @@ def recognize_then_fail(request: EngineRequest, report: Report, keep: Keep) -> T
     raise UserError(msg)
 
 
+def keep_unstorable_words(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    """Keep a word whose time is no number, then finish the job."""
+    keep([Word(start=float("nan"), end=1.0, text="Hallo")])
+    return echo(request, report, keep)
+
+
 def say_recognized(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
     """Transcribes into the words it was given, or says there were none."""
     del report, keep

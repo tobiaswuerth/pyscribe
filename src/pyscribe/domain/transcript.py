@@ -1,9 +1,10 @@
+import math
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 from fractions import Fraction
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from pyscribe.domain.formats import STORED
 
@@ -18,12 +19,29 @@ class Word(_Frozen):
     text: str
 
 
+class AudioStamp(_Frozen):
+    """A track file as it was when its words were recognized: a changed file has other words."""
+
+    file: str
+    size: int
+    modified_ns: int
+
+
 class Recognition(_Frozen):
     """Words a model recognized in a recording, kept until its transcript is saved."""
 
     model: str
     language: str
+    audio: tuple[AudioStamp, ...]
     words: tuple[Word, ...]
+
+    @field_validator("words")
+    @classmethod
+    def _finite_times(cls, words: tuple[Word, ...]) -> tuple[Word, ...]:
+        if not all(math.isfinite(w.start) and math.isfinite(w.end) for w in words):
+            msg = "Word times must be numbers; NaN and infinity cannot be stored."
+            raise ValueError(msg)
+        return words
 
 
 class SpeakerTurn(_Frozen):

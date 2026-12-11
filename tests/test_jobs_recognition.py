@@ -4,34 +4,25 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from jobs_harness import wait_idle
+from jobs_harness import TRACK, one_track_info, store_with_run, wait_idle
 
 from pyscribe.domain.jobs import JobState
-from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
-from pyscribe.domain.transcript import Recognition, Word
+from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner
-from pyscribe.storage.recognition import RECOGNITION_FILE, Recognitions, read_recognition
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.recognition import Recognitions, kept_words
+from pyscribe.storage.runs import RECOGNITION_FILE, RunStore
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 GERMAN = TranscriptionOptions(language="de", model="german-turbo")
 HALLO = Word(start=0.0, end=1.0, text="Hallo")
-TRACK = TrackInfo(
-    file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000
-)
 
 
-def _store_with_run(tmp_path: Path) -> tuple[RunStore, str]:
-    store = RunStore(tmp_path)
-    run_id, path = store.folders.create(NOW)
-    (path / TRACK.file).write_bytes(b"")
-    info = RunInfo(
-        id=run_id, created=NOW, duration_s=1, state=RecordingState.COMPLETE, tracks=(TRACK,)
-    )
-    store.save_info(info)
-    return store, run_id
+def _state(store: RunStore, run_id: str) -> JobState:
+    status = store.load_status(run_id)
+    assert status is not None
+    return status.state
 
 
 def _transcribe(store: RunStore, run_id: str, target: str, options: TranscriptionOptions) -> None:
@@ -51,21 +42,19 @@ def _said(store: RunStore, run_id: str) -> str:
 
 
 def test_a_job_that_fails_after_recognizing_the_speech_keeps_the_words(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
 
     _transcribe(store, run_id, "recognize_then_fail", GERMAN)
 
-    status = store.load_status(run_id)
-    assert status is not None
-    assert status.state is JobState.FAILED
-    kept = read_recognition(store.folders.run_dir(run_id))
-    assert kept == Recognition(model="german-turbo", language="de", words=(HALLO,))
+    assert _state(store, run_id) is JobState.FAILED
+    kept = kept_words(store.folders.run_dir(run_id), one_track_info(run_id, NOW), GERMAN)
+    assert kept == (HALLO,)
 
 
 def test_the_next_run_with_the_same_model_and_language_uses_the_kept_words(
     tmp_path: Path,
 ) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     _transcribe(store, run_id, "recognize_then_fail", GERMAN)
 
     _transcribe(store, run_id, "say_recognized", GERMAN)
@@ -84,7 +73,7 @@ def test_the_next_run_with_the_same_model_and_language_uses_the_kept_words(
 def test_words_of_another_model_or_language_are_not_used(
     tmp_path: Path, options: TranscriptionOptions
 ) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     _transcribe(store, run_id, "recognize_then_fail", GERMAN)
 
     _transcribe(store, run_id, "say_recognized", options)
@@ -93,7 +82,7 @@ def test_words_of_another_model_or_language_are_not_used(
 
 
 def test_damaged_kept_words_mean_a_full_transcription(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     (store.folders.run_dir(run_id) / RECOGNITION_FILE).write_text("{", encoding="utf-8")
 
     _transcribe(store, run_id, "say_recognized", GERMAN)
@@ -102,10 +91,9 @@ def test_damaged_kept_words_mean_a_full_transcription(tmp_path: Path) -> None:
 
 
 def test_a_finished_transcription_leaves_no_kept_words(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
-    Recognitions(store.folders).save(
-        run_id, Recognition(model="english-parakeet", language="en", words=(HALLO,))
-    )
+    store, run_id = store_with_run(tmp_path, NOW)
+    english = TranscriptionOptions(language="en", model="english-parakeet")
+    Recognitions(store.folders).save(run_id, one_track_info(run_id, NOW), english, (HALLO,))
 
     _transcribe(store, run_id, "echo", GERMAN)
 
@@ -113,19 +101,17 @@ def test_a_finished_transcription_leaves_no_kept_words(tmp_path: Path) -> None:
 
 
 def test_words_that_cannot_be_kept_do_not_stop_the_transcription(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     (store.folders.run_dir(run_id) / RECOGNITION_FILE).mkdir()
 
     _transcribe(store, run_id, "echo", GERMAN)
 
-    status = store.load_status(run_id)
-    assert status is not None
-    assert status.state is JobState.DONE
+    assert _state(store, run_id) is JobState.DONE
     assert store.has_transcript(run_id)
 
 
 def test_words_of_the_same_model_in_another_language_are_not_used(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     german = TranscriptionOptions(language="de", model="multilingual-large-v3")
     english = TranscriptionOptions(language="en", model="multilingual-large-v3")
     _transcribe(store, run_id, "recognize_then_fail", german)
@@ -133,3 +119,37 @@ def test_words_of_the_same_model_in_another_language_are_not_used(tmp_path: Path
     _transcribe(store, run_id, "say_recognized", english)
 
     assert _said(store, run_id) == "nothing recognized before"
+
+
+def test_kept_words_with_times_that_are_no_numbers_mean_a_full_transcription(
+    tmp_path: Path,
+) -> None:
+    store, run_id = store_with_run(tmp_path, NOW)
+    _transcribe(store, run_id, "recognize_then_fail", GERMAN)
+    path = store.folders.run_dir(run_id) / RECOGNITION_FILE
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace('"start":0.0', '"start":NaN'), encoding="utf-8")
+
+    _transcribe(store, run_id, "say_recognized", GERMAN)
+
+    assert _state(store, run_id) is JobState.DONE
+    assert _said(store, run_id) == "nothing recognized before"
+
+
+def test_kept_words_of_audio_replaced_since_are_not_used(tmp_path: Path) -> None:
+    store, run_id = store_with_run(tmp_path, NOW)
+    _transcribe(store, run_id, "recognize_then_fail", GERMAN)
+
+    (store.folders.run_dir(run_id) / TRACK.file).write_bytes(b"another recording")
+    _transcribe(store, run_id, "say_recognized", GERMAN)
+
+    assert _said(store, run_id) == "nothing recognized before"
+
+
+def test_words_that_cannot_be_stored_do_not_stop_the_transcription(tmp_path: Path) -> None:
+    store, run_id = store_with_run(tmp_path, NOW)
+
+    _transcribe(store, run_id, "keep_unstorable_words", GERMAN)
+
+    assert _state(store, run_id) is JobState.DONE
+    assert not (store.folders.run_dir(run_id) / RECOGNITION_FILE).exists()

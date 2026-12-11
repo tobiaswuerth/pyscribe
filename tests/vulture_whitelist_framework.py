@@ -34,6 +34,8 @@ _ = (
     # The class of the pipeline pyannote loads, given its subclass in pyscribe.engine.diarize.
     mock.__class__,
     mock.__call__,
+    # Kept with the recognized words and compared as a whole with the audio as it is now.
+    mock.modified_ns,
     # Options of NiceGUI's ui.run, passed by keyword.
     mock.window_size,
     mock.dark,

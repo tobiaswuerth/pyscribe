@@ -6,11 +6,10 @@ from pathlib import Path
 from typing import Protocol
 
 from pyscribe.domain.runs import RunInfo
-from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import RUNTIME_TARGET, Done, EngineEvent, EngineRequest, Failed, Progress
 from pyscribe.engine.process import EngineJob
-from pyscribe.storage.recognition import read_recognition
+from pyscribe.storage.recognition import kept_words
 
 logger = logging.getLogger(__name__)
 
@@ -139,13 +138,6 @@ class GpuFirstJob:
         self._job.cancel()
 
 
-def _kept_words(run_dir: Path, options: TranscriptionOptions) -> tuple[Word, ...] | None:
-    kept = read_recognition(run_dir)
-    if kept is None or (kept.model, kept.language) != (options.model, options.language):
-        return None
-    return kept.words
-
-
 class LocalRunner:
     def __init__(self, target: str = RUNTIME_TARGET, *, gpu: GpuSwitch | None = None) -> None:
         self._target = target
@@ -163,7 +155,7 @@ class LocalRunner:
 
         def engine(*, apple_gpu: bool) -> RunningJob:
             # Read at each start: a retry on the processor uses what the Apple GPU recognized.
-            recognized = _kept_words(run_dir, options)
+            recognized = kept_words(run_dir, info, options)
             request = EngineRequest(
                 tracks=tracks, options=options, apple_gpu=apple_gpu, recognized=recognized
             )

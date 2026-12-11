@@ -11,6 +11,7 @@ _ = (
     mock.hang,
     mock.die,
     mock.fails_on_the_apple_gpu,
+    mock.keep_unstorable_words,
     mock.recognize_then_fail,
     mock.say_recognized,
     # Read by pytest from tests/conftest.py by name.

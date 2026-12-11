@@ -1,11 +1,15 @@
 import logging
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
+
+from pydantic import ValidationError
 
 from pyscribe.domain.errors import describe
 from pyscribe.domain.jobs import JobState, transition
 from pyscribe.domain.progress import Pace, pace_after
-from pyscribe.domain.transcript import Recognition, Transcript
+from pyscribe.domain.runs import RunInfo
+from pyscribe.domain.transcript import Transcript, Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, Failed, Progress, Recognized
 from pyscribe.jobs.orphans import Orphans
@@ -79,11 +83,10 @@ class JobLoop:
         try:
             self._store.save_status(run_id, running)
             self._orphans.release(runner, cancel)
-            job = runner.start(
-                self._store.folders.run_dir(run_id), self._store.load_info(run_id), options, cancel
-            )
+            info = self._store.load_info(run_id)
+            job = runner.start(self._store.folders.run_dir(run_id), info, options, cancel)
             self._orphans.remember(run_id, job)
-            self._follow(run_id, job, cancel, options)
+            self._follow(run_id, job, cancel, partial(self._keep, run_id, info, options))
         except Exception as error:
             aborted = cancel.is_set()
             level = logging.INFO if aborted else logging.ERROR
@@ -100,7 +103,11 @@ class JobLoop:
                 self._finish(run_id, JobState.FAILED, describe(error), job)
 
     def _follow(
-        self, run_id: str, job: RunningJob, cancel: CancelSignal, options: TranscriptionOptions
+        self,
+        run_id: str,
+        job: RunningJob,
+        cancel: CancelSignal,
+        keep: Callable[[tuple[Word, ...]], None],
     ) -> None:
         last_save: float | None = None
         pace: Pace | None = None
@@ -125,12 +132,7 @@ class JobLoop:
                     last_save = now
                     save_quietly(self._store, run_id, status, "the progress")
             elif isinstance(event, Recognized):
-                recognition = Recognition(
-                    model=options.model, language=options.language, words=event.words
-                )
-                self._quietly(
-                    run_id, "keep the recognized words", self._recognitions.save, recognition
-                )
+                keep(event.words)
             elif isinstance(event, Done):
                 started_at = self._table.statuses[run_id].started_at
                 saved = event.transcript.model_copy(update={"job_started_at": started_at})
@@ -143,13 +145,19 @@ class JobLoop:
                 self._finish(run_id, JobState.FAILED, event.error, job)
                 return
 
+    def _keep(
+        self, run_id: str, info: RunInfo, options: TranscriptionOptions, words: tuple[Word, ...]
+    ) -> None:
+        save = self._recognitions.save
+        self._quietly(run_id, "keep the recognized words", save, info, options, words)
+
     def _quietly[*A](
         self, run_id: str, what: str, action: Callable[[str, *A], None], *args: *A
     ) -> None:
         # The kept words only spare time: losing them is not worth failing the job over.
         try:
             action(run_id, *args)
-        except (OSError, RunStoreError):
+        except (OSError, RunStoreError, ValidationError):
             logger.warning("Could not %s of %s", what, run_id, exc_info=True)
 
     def _acknowledge(self, run_id: str, job: RunningJob) -> None:

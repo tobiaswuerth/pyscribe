@@ -6,7 +6,8 @@
   recognized. The next transcription of the recording with the same model and language starts
   from them and goes straight to finding speakers, instead of recognizing the speech again
   (4.5 minutes on the processor: 34 s instead of about 60 s). The words are kept in the
-  recording's folder as `recognition.json` until a transcript is saved.
+  recording's folder as `recognition.json` until a transcript is saved or the audio is deleted,
+  and are used only while the audio files are unchanged.
 
 ## 2.5.0 - 2026-12-11
 

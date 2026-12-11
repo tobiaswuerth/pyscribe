@@ -393,6 +393,7 @@ why = [
 
 ["src/pyscribe/domain/transcript.py"]
 why = [
+    "A track file as it was when its words were recognized: a changed file has other words.",
     "Words a model recognized in a recording, kept until its transcript is saved.",
     "Every turn reaching the word starts no earlier than word.start - longest.",
     "Sorted by start, so each word only compares the few turns that can win.",
@@ -1082,6 +1083,7 @@ why = [
 
 ["tests/engine_targets.py"]
 why = [
+    "Keep a word whose time is no number, then finish the job.",
     "Transcribes into the words it was given, or says there were none.",
 ]
 outside = [
@@ -1763,6 +1765,7 @@ outside = [
 
 ["tests/vulture_whitelist_framework.py"]
 why = [
+    "Kept with the recognized words and compared as a whole with the audio as it is now.",
     "The class of the pipeline pyannote loads, given its subclass in pyscribe.engine.diarize.",
 ]
 outside = [
@@ -1991,6 +1994,7 @@ why = [
 
 ["src/pyscribe/storage/recognition.py"]
 why = [
+    "audio that cannot be read is the engine's to report",
     "Kept words only spare time: without them the job transcribes the recording again.",
 ]
 
