@@ -10,7 +10,9 @@ from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
+import pytest
 from hang_guards import WAIT_S, wait_until
+from jobs_harness import LOCKED
 
 from pyscribe.audio.backend import Block, BlockCallback
 from pyscribe.audio.run_files import open_flac
@@ -234,3 +236,20 @@ LONG_AGO = 1_000_000_000.0
 
 def make_old(path: Path) -> None:
     os.utime(path, (LONG_AGO, LONG_AGO))
+
+
+def held_briefly(monkeypatch: pytest.MonkeyPatch, times: int) -> list[PermissionError]:
+    """Make replacing a file fail `times` times, as while another program holds it, then work.
+
+    Returns the refusals still to come, so a test sees that all of them were met.
+    """
+    real_replace = Path.replace
+    refusals = [PermissionError(LOCKED)] * times
+
+    def replace(self: Path, destination: Path) -> Path:
+        if refusals:
+            raise refusals.pop()
+        return real_replace(self, destination)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    return refusals

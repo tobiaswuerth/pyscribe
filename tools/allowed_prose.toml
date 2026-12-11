@@ -497,12 +497,13 @@ outside = [
 ["src/pyscribe/engine/models.py"]
 why = [
     "A staging folder nothing was written to for this long was left by an engine that is gone.",
-    "Another engine converted the same model meanwhile; its result is as good as ours.",
+    "another engine converted the same model meanwhile; its result is as good as ours",
     "Conversion writes to a staging folder that is renamed into place only when complete, so an interrupted conversion never leaves a half-written model behind.",
     "Leftovers of engines that were aborted mid-conversion (terminated, so they never cleaned up), also once a retry has finished the model. The app's and a worker's engines share this folder: only stale ones are removed.",
     "its engine is changing it right now",
 ]
 outside = [
+    "A virus scanner reads a new model's gigabytes before it lets go of them.",
     "Converts the Hugging Face repo (first argument) into the given empty folder.",
     "Downloads go to the Hugging Face cache; Whisper fine-tunes published only in Transformers format are converted once to CTranslate2 under <user cache>/PyScribe/models.",
 ]
@@ -680,7 +681,7 @@ why = [
     "Only old ones go, so a write in progress in another process is never touched.",
 ]
 outside = [
-    "On Windows replacing a file fails while another process (a virus scanner, a player) has it open; that lasts moments, so the replacement is retried for about half a second.",
+    "A settings or status file is small: whoever holds it lets go within half a second.",
     "What `tempfile.mkstemp` makes of the prefix and suffix used below.",
     "Windows cannot open a folder to sync it, and its journal commits the rename.",
     "Without it a power loss can bring the old file back.",
@@ -1131,6 +1132,7 @@ outside = [
     "A driver can take seconds to open.",
 ]
 why = [
+    "Make replacing a file fail `times` times, as while another program holds it, then work. Returns the refusals still to come, so a test sees that all of them were met.",
     "Opens a recording's track files as PyScribe does, for a test to fill the disk of one.",
     "From now on its writes and its close fail, as on a full disk.",
     "Set by close() only; `active` also drops when a test unplugs the device.",
@@ -1349,6 +1351,7 @@ why = [
     "the worker and the app share this folder",
 ]
 outside = [
+    "Windows refuses to rename a folder onto one that holds files, as it refuses a held one.",
     "a virus scanner holds it",
 ]
 
@@ -2006,4 +2009,9 @@ why = [
 ["tests/test_storage_recognition.py"]
 why = [
     "The words a job recognized, kept in the run's folder until its transcript is saved.",
+]
+
+["src/pyscribe/domain/held.py"]
+outside = [
+    "Retries for files that another program holds for a moment. On Windows a file or folder that a virus scanner, an indexer or a player has open cannot be replaced or renamed. That lasts moments, so the operation is tried again.",
 ]

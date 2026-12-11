@@ -5,13 +5,18 @@ import os
 import shutil
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import platformdirs
 
+from pyscribe.domain.held import retry_while_held
 from pyscribe.domain.transcription import ModelPreset
 
 STALE_PARTIAL_S = 6 * 3600.0
+MOVE_ATTEMPTS = 20
+MOVE_DELAY_S = 0.5
+"""A virus scanner reads a new model's gigabytes before it lets go of them."""
 """A staging folder nothing was written to for this long was left by an engine that is gone."""
 Converter = Callable[[str, Path], None]
 """Converts the Hugging Face repo (first argument) into the given empty folder."""
@@ -33,6 +38,7 @@ def ensure_converted(
     *,
     root: Path | None = None,
     now: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> str:
     # Conversion writes to a staging folder that is renamed into place only when complete, so an
     # interrupted conversion never leaves a half-written model behind.
@@ -52,7 +58,7 @@ def ensure_converted(
     staging.mkdir(parents=True)
     try:
         convert(preset.source, staging)
-        _move_into_place(staging, target)
+        _move_into_place(staging, target, sleep)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return path
@@ -66,10 +72,16 @@ def _is_stale(folder: Path, now: float) -> bool:
     return now - newest > STALE_PARTIAL_S
 
 
-def _move_into_place(staging: Path, target: Path) -> None:
+def _move_into_place(staging: Path, target: Path, sleep: Callable[[float], None]) -> None:
+    move = partial(_move_unless_done, staging, target)
     try:
-        staging.replace(target)
+        retry_while_held(move, attempts=MOVE_ATTEMPTS, delay_s=MOVE_DELAY_S, sleep=sleep)
     except OSError:
         if not (target / "model.bin").exists():
             raise
-        # Another engine converted the same model meanwhile; its result is as good as ours.
+
+
+def _move_unless_done(staging: Path, target: Path) -> None:
+    if (target / "model.bin").exists():
+        return  # another engine converted the same model meanwhile; its result is as good as ours
+    staging.replace(target)

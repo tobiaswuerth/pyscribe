@@ -1,7 +1,9 @@
+import errno
 import os
 from pathlib import Path
 
 import pytest
+from fakes import held_briefly
 
 from pyscribe.domain.transcription import preset
 from pyscribe.engine import models
@@ -121,15 +123,88 @@ def test_a_model_that_a_concurrent_engine_finished_first_is_used(tmp_path: Path)
 def test_a_conversion_that_could_not_be_moved_into_place_still_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    attempts: list[Path] = []
+    waits: list[float] = []
+
     def refuse(self: Path, target: Path) -> Path:
-        del self, target
+        del target
+        attempts.append(self)
         msg = "access denied"
         raise PermissionError(msg)
 
     monkeypatch.setattr(Path, "replace", refuse)
 
     with pytest.raises(PermissionError, match="access denied"):
-        ensure_converted(preset("german-turbo"), _convert, root=tmp_path, now=_now)
+        ensure_converted(
+            preset("german-turbo"), _convert, root=tmp_path, now=_now, sleep=waits.append
+        )
+
+    assert len(attempts) == models.MOVE_ATTEMPTS
+    assert waits == [models.MOVE_DELAY_S] * (models.MOVE_ATTEMPTS - 1)
+
+
+def test_a_conversion_another_program_holds_briefly_is_moved_once_it_is_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refusals = held_briefly(monkeypatch, 3)
+    waits: list[float] = []
+
+    path = ensure_converted(
+        preset("german-turbo"), _convert, root=tmp_path, now=_now, sleep=waits.append
+    )
+
+    assert (Path(path) / "model.bin").exists()
+    assert refusals == []
+    assert waits == [models.MOVE_DELAY_S] * 3
+    assert sorted(p.name for p in Path(path).parent.iterdir()) == [Path(path).name]
+
+
+def test_a_model_another_engine_finished_while_ours_was_held_is_used_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    german = preset("german-turbo")
+    target = Path(whisper_model_path(german, root=tmp_path))
+    waits: list[float] = []
+
+    def held_while_the_other_engine_finishes(self: Path, destination: Path) -> Path:
+        # Windows refuses to rename a folder onto one that holds files, as it refuses a held one.
+        del self
+        if not destination.exists():
+            destination.mkdir(parents=True)
+            (destination / "model.bin").write_bytes(b"from the other engine")
+        msg = "Access is denied"
+        raise PermissionError(msg)
+
+    monkeypatch.setattr(Path, "replace", held_while_the_other_engine_finishes)
+
+    path = ensure_converted(german, _convert, root=tmp_path, now=_now, sleep=waits.append)
+
+    assert path == str(target)
+    assert (target / "model.bin").read_bytes() == b"from the other engine"
+    assert waits == [models.MOVE_DELAY_S]
+
+
+def test_a_model_another_engine_moved_into_place_at_the_same_moment_is_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    german = preset("german-turbo")
+    target = Path(whisper_model_path(german, root=tmp_path))
+    waits: list[float] = []
+
+    def taken_by_the_other_engine(self: Path, destination: Path) -> Path:
+        del self
+        destination.mkdir(parents=True)
+        (destination / "model.bin").write_bytes(b"from the other engine")
+        msg = "Directory not empty"
+        raise OSError(errno.ENOTEMPTY, msg)
+
+    monkeypatch.setattr(Path, "replace", taken_by_the_other_engine)
+
+    path = ensure_converted(german, _convert, root=tmp_path, now=_now, sleep=waits.append)
+
+    assert path == str(target)
+    assert (target / "model.bin").read_bytes() == b"from the other engine"
+    assert waits == []
 
 
 def test_ready_ctranslate2_repos_are_used_directly(tmp_path: Path) -> None:

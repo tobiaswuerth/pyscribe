@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fakes import make_old
+from fakes import held_briefly, make_old
+from jobs_harness import LOCKED
 from pydantic import ValidationError
 
 from pyscribe.domain.jobs import JobState
@@ -17,7 +18,6 @@ from pyscribe.storage.runs import RunStore, RunStoreError
 from pyscribe.storage.settings import SettingsError, SettingsStore
 
 CREATED = datetime(2026, 11, 26, 9, 30, 0, tzinfo=UTC)
-LOCKED = "The process cannot access the file because it is being used by another process"
 STALE_TEMP = ".recording.json.ab12cd34.tmp"
 FRESH_TEMP = ".transcription.json.ef56gh78.tmp"
 
@@ -59,15 +59,7 @@ def test_a_file_that_is_briefly_held_by_another_program_is_replaced_once_it_is_f
 ) -> None:
     target = tmp_path / "transcription.json"
     write_text_atomic(target, "old")
-    real_replace = Path.replace
-    refusals = [PermissionError(LOCKED)] * 3
-
-    def replace(self: Path, destination: Path) -> Path:
-        if refusals:
-            raise refusals.pop()
-        return real_replace(self, destination)
-
-    monkeypatch.setattr(Path, "replace", replace)
+    refusals = held_briefly(monkeypatch, 3)
 
     write_text_atomic(target, "new")
 

@@ -5,12 +5,14 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+
+from pyscribe.domain.held import retry_while_held
 
 REPLACE_ATTEMPTS = 10
 REPLACE_DELAY_S = 0.05
-"""On Windows replacing a file fails while another process (a virus scanner, a player) has it open;
-that lasts moments, so the replacement is retried for about half a second."""
+"""A settings or status file is small: whoever holds it lets go within half a second."""
 STALE_TEMP_S = 3600.0
 _TEMP_NAME = re.compile(r"\..+\.[a-z0-9_]{8}\.tmp")
 """What `tempfile.mkstemp` makes of the prefix and suffix used below."""
@@ -55,14 +57,8 @@ def _sync_folder(folder: Path) -> None:
 
 
 def _replace(tmp: Path, path: Path, sleep: Callable[[float], None]) -> None:
-    for _ in range(REPLACE_ATTEMPTS - 1):
-        try:
-            tmp.replace(path)
-        except PermissionError:
-            sleep(REPLACE_DELAY_S)
-        else:
-            return
-    tmp.replace(path)
+    move = partial(tmp.replace, path)
+    retry_while_held(move, attempts=REPLACE_ATTEMPTS, delay_s=REPLACE_DELAY_S, sleep=sleep)
 
 
 def sweep_stale_temps(folder: Path) -> None:
