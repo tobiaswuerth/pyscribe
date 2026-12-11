@@ -198,6 +198,7 @@ outside = [
 
 ["src/pyscribe/audio/recorder.py"]
 why = [
+    "The window asks this while it is drawn: a write to a network drive or a sleeping disk that holds the lock must not freeze it.",
     "it pumps nothing until the recording is set below",
     "The recording and its loop come and go together, so a Stop takes the loop of the recording it ends, whatever starts in the meantime.",
     "A dead pump would leave the UI showing a recording that captures nothing.",
@@ -212,6 +213,7 @@ why = [
     "Without `pump` no background thread pumps the devices: the owner calls `pump()`.",
 ]
 outside = [
+    "A pump writes its audio in milliseconds; a write that holds the lock longer waits for a disk.",
     "On a call this can mean the call uses another output of the same headset (a Bluetooth headset has a hands-free one).",
 ]
 
@@ -2014,4 +2016,10 @@ why = [
 ["src/pyscribe/domain/held.py"]
 outside = [
     "Retries for files that another program holds for a moment. On Windows a file or folder that a virus scanner, an indexer or a player has open cannot be replaced or renamed. That lasts moments, so the operation is tried again.",
+]
+
+["tests/test_recorder_stuck_disk.py"]
+why = [
+    "Opens track files as PyScribe does; once stuck, a write waits until the disk answers.",
+    "A disk that stops answering (a network drive, a sleeping USB disk) must not freeze the window.",
 ]
