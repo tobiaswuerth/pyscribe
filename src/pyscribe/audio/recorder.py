@@ -125,7 +125,7 @@ class Recorder:
         # The window asks this while it is drawn: a write to a network drive or a sleeping disk
         # that holds the lock must not freeze it.
         if not self._lock.acquire(timeout=STATUS_WAIT_S):
-            return replace(self._last_status, notice=DISK_STUCK)
+            return _while_stuck(self._last_status, self._session)
         try:
             status = _status_of(self._session, self._clock.now())
             self._last_status = status
@@ -269,6 +269,13 @@ class Recorder:
         for track in reopen:
             self._streams.reconnect(session, track)
         self._streams.close_failed()
+
+
+def _while_stuck(last: RecorderStatus, session: Session | None) -> RecorderStatus:
+    """Without the lock, only whether a recording runs, and which, is safe to read."""
+    if session is not None and last.run_id != session.run_id:
+        last = RecorderStatus(state=RecorderState.RECORDING, run_id=session.run_id)
+    return replace(last, notice=DISK_STUCK)
 
 
 def _status_of(session: Session | None, now: float) -> RecorderStatus:

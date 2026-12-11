@@ -198,6 +198,7 @@ outside = [
 
 ["src/pyscribe/audio/recorder.py"]
 why = [
+    "Without the lock, only whether a recording runs, and which, is safe to read.",
     "The window asks this while it is drawn: a write to a network drive or a sleeping disk that holds the lock must not freeze it.",
     "it pumps nothing until the recording is set below",
     "The recording and its loop come and go together, so a Stop takes the loop of the recording it ends, whatever starts in the meantime.",

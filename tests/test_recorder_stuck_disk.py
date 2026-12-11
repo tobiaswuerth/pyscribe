@@ -3,12 +3,13 @@
 import threading
 from pathlib import Path
 
+from fakes import FakeBackend, FakeClock
 from hang_guards import WAIT_S, guarded, threads_end
 from recorder_harness import recorder_env
 
 from pyscribe.audio import recorder as recorder_module
 from pyscribe.audio.backend import Block
-from pyscribe.audio.recorder import RecorderStatus
+from pyscribe.audio.recorder import Recorder, RecorderStatus
 from pyscribe.audio.run_files import open_flac
 from pyscribe.audio.session import TrackFile
 from pyscribe.domain.devices import RecorderState
@@ -41,6 +42,26 @@ class StuckDisk:
         return _StuckFile(open_flac(path, sample_rate), self)
 
 
+def _status_while_a_write_is_stuck(
+    recorder: Recorder, backend: FakeBackend, clock: FakeClock, disk: StuckDisk
+) -> RecorderStatus:
+    mic, _out = backend.devices
+    with threads_end():
+        disk.stuck = True
+        clock.advance(1.0)
+        backend.emit(mic.id, 1.0, at=clock.now())
+        pump = threading.Thread(target=recorder.pump, name="stuck pump")
+        pump.start()
+        try:
+            assert disk.waiting.wait(WAIT_S)
+            during: RecorderStatus = guarded(recorder.status)
+        finally:
+            disk.answers.set()
+        pump.join(WAIT_S)
+        assert not pump.is_alive()
+    return during
+
+
 def test_the_status_answers_while_a_write_waits_for_the_disk(tmp_path: Path) -> None:
     disk = StuckDisk()
     recorder, backend, clock, _store = recorder_env(tmp_path, disk)
@@ -51,20 +72,7 @@ def test_the_status_answers_while_a_write_waits_for_the_disk(tmp_path: Path) -> 
     recorder.pump()
     before = recorder.status()
 
-    with threads_end():
-        disk.stuck = True
-        clock.advance(1.0)
-        backend.emit(mic.id, 1.0, at=clock.now())
-        pump = threading.Thread(target=recorder.pump, name="stuck pump")
-        pump.start()
-        try:
-            assert disk.waiting.wait(WAIT_S)
-
-            during: RecorderStatus = guarded(recorder.status)
-        finally:
-            disk.answers.set()
-        pump.join(WAIT_S)
-        assert not pump.is_alive()
+    during = _status_while_a_write_is_stuck(recorder, backend, clock, disk)
 
     assert during.run_id == run_id
     assert during.state is RecorderState.RECORDING
@@ -73,6 +81,21 @@ def test_the_status_answers_while_a_write_waits_for_the_disk(tmp_path: Path) -> 
     after = recorder.status()
     assert after.notice is None
     assert after.elapsed_s > before.elapsed_s
+
+
+def test_a_recording_never_asked_about_shows_as_recording_while_the_disk_is_stuck(
+    tmp_path: Path,
+) -> None:
+    disk = StuckDisk()
+    recorder, backend, clock, _store = recorder_env(tmp_path, disk)
+    mic, _out = backend.devices
+    run_id = recorder.start([mic])
+
+    during = _status_while_a_write_is_stuck(recorder, backend, clock, disk)
+
+    assert during.state is RecorderState.RECORDING
+    assert during.run_id == run_id
+    assert during.notice == recorder_module.DISK_STUCK
 
 
 def test_a_recording_on_a_disk_that_answers_has_no_disk_notice(tmp_path: Path) -> None:
