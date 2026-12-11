@@ -25,6 +25,13 @@ def _test_file(body: str) -> str:
         ("job._a, b = env", "job._a"),
         ("env.job.__hidden = 1", "env.job.__hidden"),
         ("[job._x for job._x in env]", "job._x"),
+        ('setattr(job, "_process", env)', "job._process"),
+        ('delattr(job, "_process")', "job._process"),
+        ('object.__setattr__(job, "_process", env)', "job._process"),
+        ('object.__delattr__(job, "_process")', "job._process"),
+        ('job.__dict__["_process"] = env', "job._process"),
+        ('del job.__dict__["_process"]', "job._process"),
+        ('vars(job)["_process"] = env', "job._process"),
     ],
 )
 def test_writing_another_objects_private_attribute_is_refused(
@@ -46,6 +53,10 @@ def test_writing_another_objects_private_attribute_is_refused(
         "print(job._process)",
         "env.__class__ = type(job)",
         "env.table[job._index] = 1",
+        'setattr(job, "process", env)',
+        "setattr(job, env.name, env)",
+        'print(job.__dict__["_process"])',
+        'env.table["_process"] = 1',
     ],
 )
 def test_public_attributes_reads_and_special_names_may_be_written(
@@ -62,6 +73,8 @@ def test_an_object_may_write_its_own_private_state(tmp_path: Path) -> None:
         "    def __init__(self):\n"
         "        self._process = None\n"
         "        del self._process\n"
+        '        object.__setattr__(self, "_frozen", True)\n'
+        '        setattr(self, "_count", 0)\n'
         "\n"
         "    @classmethod\n"
         "    def reset(cls):\n"
