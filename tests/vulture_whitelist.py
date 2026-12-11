@@ -11,6 +11,8 @@ _ = (
     mock.hang,
     mock.die,
     mock.fails_on_the_apple_gpu,
+    mock.recognize_then_fail,
+    mock.say_recognized,
     # Read by pytest from tests/conftest.py by name.
     mock.collect_ignore,
     # Attributes of other libraries' objects that the tests assign.

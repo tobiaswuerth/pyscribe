@@ -1,11 +1,11 @@
 """Imported only inside the engine process by its dotted path, so the UI never loads torch."""
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from pyscribe.domain.errors import UserError
-from pyscribe.domain.transcript import Transcript
+from pyscribe.domain.transcript import Transcript, Word
 from pyscribe.domain.transcription import (
     AsrEngine,
     ComputeDevice,
@@ -14,7 +14,7 @@ from pyscribe.domain.transcription import (
     preset,
 )
 from pyscribe.engine import tensors  # before whisper: CTranslate2 uses the cuDNN that torch loads
-from pyscribe.engine.api import EngineRequest, Report
+from pyscribe.engine.api import EngineRequest, Keep, Report
 from pyscribe.engine.diarize import PyannoteDiarizer
 from pyscribe.engine.hardware import Processor
 from pyscribe.engine.parakeet import ParakeetRecognizer
@@ -27,7 +27,7 @@ from pyscribe.engine.pipeline import (
 )
 from pyscribe.engine.whisper import WhisperRecognizer
 
-Transcribe = Callable[[EngineRequest, Report, RecognizerFactory, DiarizerFactory], Transcript]
+Transcribe = Callable[[EngineRequest, Report, RecognizerFactory, DiarizerFactory, Keep], Transcript]
 _CHOOSE_CPU = "choose Processor (CPU) as the device in the transcription settings."
 
 
@@ -68,9 +68,14 @@ def _no_cuda(gpu: Gpu) -> UserError:
     return UserError(f"No CUDA GPU on this computer; {_CHOOSE_CPU}")
 
 
+def _keep_nothing(words: Sequence[Word]) -> None:
+    del words
+
+
 def run(
     request: EngineRequest,
     report: Report,
+    keep: Keep = _keep_nothing,
     *,
     transcribe: Transcribe = transcribe_tracks,
     gpu: Gpu = Gpu(),
@@ -83,4 +88,4 @@ def run(
     if apple_gpu and _uses_the_device(options) and not gpu.mps_available():
         msg = "This Mac's GPU cannot be used: PyTorch finds no Metal device on it."
         raise UserError(msg)
-    return transcribe(request, report, load_recognizer, PyannoteDiarizer)
+    return transcribe(request, report, load_recognizer, PyannoteDiarizer, keep)

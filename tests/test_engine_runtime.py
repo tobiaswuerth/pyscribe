@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import pytest
 
@@ -136,10 +136,13 @@ def test_run_transcribes_with_the_real_adapters_when_the_device_is_usable(
     gpu = Gpu(available=lambda: cuda_available)
     request = EngineRequest(tracks=("a.flac",), options=TranscriptionOptions(device=device))
 
-    result = runtime.run(request, _ignore_progress, transcribe=fake_transcribe, gpu=gpu)
+    def keep(words: Sequence[Word]) -> None:
+        del words
+
+    result = runtime.run(request, _ignore_progress, keep, transcribe=fake_transcribe, gpu=gpu)
 
     assert result is transcript
-    assert calls == [(request, _ignore_progress, runtime.load_recognizer, PyannoteDiarizer)]
+    assert calls == [(request, _ignore_progress, runtime.load_recognizer, PyannoteDiarizer, keep)]
 
 
 def test_an_apple_gpu_that_cannot_be_used_fails_before_any_model_loads() -> None:

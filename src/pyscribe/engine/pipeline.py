@@ -5,7 +5,7 @@
 # Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.
 
 import logging
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -17,7 +17,7 @@ from pyscribe.domain.transcript import (
     build_utterances,
 )
 from pyscribe.domain.transcription import ComputeDevice, ModelPreset, preset
-from pyscribe.engine.api import EngineRequest, Report
+from pyscribe.engine.api import EngineRequest, Keep, Report
 from pyscribe.engine.audio_io import (
     SAMPLE_RATE,
     Audio,
@@ -73,11 +73,37 @@ def _read_tracks(paths: Iterable[str], report: Report) -> Audio:
     return audio
 
 
+def _keep_nothing(words: Sequence[Word]) -> None:
+    del words
+
+
+def _recognized(
+    request: EngineRequest, report: Report, load_recognizer: RecognizerFactory, keep: Keep
+) -> tuple[Audio, list[Word]]:
+    if request.recognized is not None:
+        report("Reading audio", 0.0)
+        audio = _read_tracks(request.tracks, report)
+        report("Using the speech recognized before", ASR_SHARE, 1.0)
+        return audio, list(request.recognized)
+    report("Loading speech model", 0.0)
+    recognizer = load_recognizer(preset(request.options.model), processor_for(request), report)
+    report("Reading audio", 0.0)
+    audio = _read_tracks(request.tracks, report)
+    words = recognizer.transcribe(
+        audio,
+        request.options.language,
+        lambda fraction: report("Transcribing", ASR_SHARE * fraction, fraction),
+    )
+    keep(words)
+    return audio, words
+
+
 def transcribe_tracks(
     request: EngineRequest,
     report: Report,
     load_recognizer: RecognizerFactory,
     load_diarizer: DiarizerFactory,
+    keep: Keep = _keep_nothing,
 ) -> Transcript:
     options = request.options
     diarizer: Diarizer | None = None
@@ -85,15 +111,7 @@ def transcribe_tracks(
         # Loaded first: a missing model licence or login then fails in seconds, not after hours.
         report("Loading speaker model", 0.0)
         diarizer = load_diarizer(processor_for(request), report)
-    report("Loading speech model", 0.0)
-    recognizer = load_recognizer(preset(options.model), processor_for(request), report)
-    report("Reading audio", 0.0)
-    audio = _read_tracks(request.tracks, report)
-    words = recognizer.transcribe(
-        audio,
-        options.language,
-        lambda fraction: report("Transcribing", ASR_SHARE * fraction, fraction),
-    )
+    audio, words = _recognized(request, report, load_recognizer, keep)
     turns: list[SpeakerTurn] = []
     if diarizer is not None and words and len(audio) >= SAMPLE_RATE:
 

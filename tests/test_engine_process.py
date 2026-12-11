@@ -10,9 +10,10 @@ from engine_targets import app_running_a_hanging_job, explain, linger
 from hang_guards import WAIT_S, process_ends, received, wait_until
 from jobs_harness import events_until_finished
 
+from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
-from pyscribe.engine.api import Done, EngineRequest, Failed, Progress
+from pyscribe.engine.api import Done, EngineRequest, Failed, Progress, Recognized
 from pyscribe.engine.process import KILL_TIMEOUT_S, EngineJob
 
 REQUEST = EngineRequest(
@@ -25,6 +26,7 @@ def test_successful_job_reports_progress_then_transcript() -> None:
     events = events_until_finished(EngineJob(REQUEST, "engine_targets:echo"))
 
     assert events[0] == Progress("Working", 0.5, 0.25)
+    assert events[1] == Recognized((Word(start=0.0, end=1.0, text="Hallo"),))
     assert isinstance(events[-1], Done)
     assert [u.speaker for u in events[-1].transcript.utterances] == ["Speaker 1", "Speaker 2"]
 

@@ -1,13 +1,15 @@
+from collections.abc import Callable
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import pytest
 from engine_pipeline_helpers import FakeDiarizer, FakeRecognizer, cut_flac, write_tone
 
-from pyscribe.domain.transcript import Word
+from pyscribe.domain.transcript import SpeakerTurn, Word
 from pyscribe.domain.transcription import ModelPreset, TranscriptionOptions
 from pyscribe.engine.api import EngineRequest, Report
-from pyscribe.engine.audio_io import SAMPLE_RATE, AudioDecodeError
+from pyscribe.engine.audio_io import SAMPLE_RATE, Audio, AudioDecodeError
 from pyscribe.engine.hardware import Processor
 from pyscribe.engine.pipeline import ASR_SHARE, Diarizer, Recognizer, transcribe_tracks
 
@@ -85,6 +87,55 @@ def test_the_speaker_models_download_reaches_the_jobs_report(tmp_path: Path) -> 
     transcribe_tracks(request, report, lambda *_: FakeRecognizer([]), load_diarizer)
 
     assert ("Downloading speaker model", 0.5) in reports
+
+
+def test_the_recognized_words_are_kept_before_the_speakers_are_looked_for(tmp_path: Path) -> None:
+    write_tone(tmp_path / "mic.flac", 2.0)
+    words = [Word(start=0.1, end=0.5, text="Hallo")]
+    request = EngineRequest(tracks=(str(tmp_path / "mic.flac"),), options=TranscriptionOptions())
+    events: list[str] = []
+
+    class Noting(FakeDiarizer):
+        @override
+        def diarize(self, audio: Audio, on_progress: Callable[[float], None]) -> list[SpeakerTurn]:
+            events.append("speakers")
+            return super().diarize(audio, on_progress)
+
+    transcribe_tracks(
+        request,
+        lambda *_: None,
+        lambda *_: FakeRecognizer(words),
+        lambda *_: Noting(),
+        keep=lambda kept: events.append(f"kept {[w.text for w in kept]}"),
+    )
+
+    assert events == ["kept ['Hallo']", "speakers"]
+
+
+def test_words_recognized_before_are_used_without_the_speech_model(tmp_path: Path) -> None:
+    write_tone(tmp_path / "mic.flac", 2.0)
+    before = (Word(start=0.1, end=0.5, text="Hallo"), Word(start=1.5, end=2.0, text="Welt"))
+    options = TranscriptionOptions()
+    request = EngineRequest(
+        tracks=(str(tmp_path / "mic.flac"),), options=options, recognized=before
+    )
+    stages: list[str] = []
+
+    def no_recognizer(*_: object) -> Recognizer:
+        raise AssertionError
+
+    transcript = transcribe_tracks(
+        request,
+        lambda stage, *_: stages.append(stage),
+        no_recognizer,
+        lambda *_: FakeDiarizer(),
+        keep=lambda _kept: stages.append("kept again"),
+    )
+
+    assert [u.text for u in transcript.utterances] == ["Hallo", "Welt"]
+    assert "Loading speech model" not in stages
+    assert "kept again" not in stages
+    assert "Using the speech recognized before" in stages
 
 
 def test_pipeline_without_diarization_never_loads_it(tmp_path: Path) -> None:

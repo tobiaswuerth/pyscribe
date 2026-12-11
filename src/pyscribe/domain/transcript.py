@@ -18,6 +18,14 @@ class Word(_Frozen):
     text: str
 
 
+class Recognition(_Frozen):
+    """Words a model recognized in a recording, kept until its transcript is saved."""
+
+    model: str
+    language: str
+    words: tuple[Word, ...]
+
+
 class SpeakerTurn(_Frozen):
     start: float
     end: float

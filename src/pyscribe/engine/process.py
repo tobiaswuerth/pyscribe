@@ -9,11 +9,21 @@ import importlib
 import multiprocessing as mp
 import os
 import threading
+from collections.abc import Sequence
 from multiprocessing.context import SpawnContext
 from typing import TYPE_CHECKING, Protocol, cast
 
 from pyscribe.domain.errors import describe
-from pyscribe.engine.api import Done, EngineEvent, EngineRequest, EngineTarget, Failed, Progress
+from pyscribe.domain.transcript import Word
+from pyscribe.engine.api import (
+    Done,
+    EngineEvent,
+    EngineRequest,
+    EngineTarget,
+    Failed,
+    Progress,
+    Recognized,
+)
 
 if TYPE_CHECKING:
     from multiprocessing.process import BaseProcess
@@ -62,8 +72,12 @@ def _child(target: str, request_json: str, events: _Sending) -> None:
     def report(stage: str, fraction: float, stage_fraction: float | None = None, /) -> None:
         events.send(Progress(stage, fraction, stage_fraction))
 
+    def keep(words: Sequence[Word]) -> None:
+        events.send(Recognized(tuple(words)))
+
     try:
-        transcript = _resolve(target)(EngineRequest.model_validate_json(request_json), report)
+        request = EngineRequest.model_validate_json(request_json)
+        transcript = _resolve(target)(request, report, keep)
         events.send(Done(transcript))
     except BaseException as error:
         # Tell the parent why, then let the error end the process (traceback goes to stderr).
