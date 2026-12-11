@@ -9,6 +9,7 @@ from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import RUNTIME_TARGET, Done, EngineEvent, EngineRequest, Failed, Progress
 from pyscribe.engine.process import EngineJob
+from pyscribe.storage.recognition import kept_words
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +154,11 @@ class LocalRunner:
         tracks = tuple(str(run_dir / t.file) for t in info.tracks)
 
         def engine(*, apple_gpu: bool) -> RunningJob:
-            request = EngineRequest(tracks=tracks, options=options, apple_gpu=apple_gpu)
+            # Read at each start: a retry on the processor uses what the Apple GPU recognized.
+            recognized = kept_words(run_dir, info, options)
+            request = EngineRequest(
+                tracks=tracks, options=options, apple_gpu=apple_gpu, recognized=recognized
+            )
             return EngineJob(request, self._target)
 
         if self._gpu is not None and self._gpu.on():

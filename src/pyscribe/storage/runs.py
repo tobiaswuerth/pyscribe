@@ -22,6 +22,7 @@ TRANSCRIPT_JSON = "transcript.json"
 TRANSCRIPT_TXT = "transcript.txt"
 NOTES_FILE = "notes.json"
 """Title, summary and whether it is archived; written by the app only, never by the recorder."""
+RECOGNITION_FILE = "recognition.json"
 
 _TOMBSTONE = ".deleting-"
 _STAMP_FORMAT = "%Y-%m-%d_%H-%M-%S"
@@ -254,7 +255,8 @@ class AudioFiles:
         store = self._store
         with store.folders.lock:
             info = store.load_info(run_id)
-            stuck = [t.file for t in info.tracks if not self._unlink(run_id, t.file)]
+            files = (*(t.file for t in info.tracks), RECOGNITION_FILE)
+            stuck = [name for name in files if not self._unlink(run_id, name)]
             if stuck:
                 msg = (
                     f"Could not delete {', '.join(stuck)} in {store.folders.run_dir(run_id)}. "

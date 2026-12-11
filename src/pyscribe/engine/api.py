@@ -1,10 +1,10 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pyscribe.domain.transcript import Transcript
+from pyscribe.domain.transcript import Transcript, Word
 from pyscribe.domain.transcription import TranscriptionOptions
 
 
@@ -15,6 +15,8 @@ class EngineRequest(BaseModel):
     """They are mixed into one before transcription."""
     options: TranscriptionOptions
     apple_gpu: bool = False
+    recognized: tuple[Word, ...] | None = None
+    """Words recognized in these tracks by an earlier run with the same model and language."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +24,11 @@ class Progress:
     stage: str
     fraction: float
     stage_fraction: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Recognized:
+    words: tuple[Word, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +44,7 @@ class Failed:
 RUNTIME_TARGET = "pyscribe.engine.runtime:run"
 """Imported inside the engine process only."""
 
-EngineEvent = Progress | Done | Failed
+EngineEvent = Progress | Recognized | Done | Failed
 
 
 class Report(Protocol):
@@ -48,4 +55,6 @@ class Report(Protocol):
     ) -> None: ...
 
 
-EngineTarget = Callable[[EngineRequest, Report], Transcript]
+Keep = Callable[[Sequence[Word]], None]
+"""Called with the words recognized, before the speakers are looked for."""
+EngineTarget = Callable[[EngineRequest, Report, Keep], Transcript]

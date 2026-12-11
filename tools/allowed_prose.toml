@@ -393,6 +393,8 @@ why = [
 
 ["src/pyscribe/domain/transcript.py"]
 why = [
+    "A track file as it was when its words were recognized: a changed file has other words.",
+    "Words a model recognized in a recording, kept until its transcript is saved.",
     "Every turn reaching the word starts no earlier than word.start - longest.",
     "Sorted by start, so each word only compares the few turns that can win.",
     "Tells a restart whose transcript this is.",
@@ -427,6 +429,8 @@ outside = [
 
 ["src/pyscribe/engine/api.py"]
 why = [
+    "Words recognized in these tracks by an earlier run with the same model and language.",
+    "Called with the words recognized, before the speakers are looked for.",
     "Called with a human-readable stage, the whole job's progress 0..1 and the stage's own.",
     "Imported inside the engine process only.",
     "They are mixed into one before transcription.",
@@ -562,6 +566,7 @@ outside = [
 
 ["src/pyscribe/jobs/loop.py"]
 why = [
+    "The kept words only spare time: losing them is not worth failing the job over.",
     "Even saving the failure can fail (disk full); keep serving the queue regardless.",
     "Leaving the queue and becoming RUNNING is one step, so `cancel` never sees a job that is QUEUED but no longer in the queue.",
     "Saved before anyone waiting for the end can see it, so that they may delete the run. Not under the lock: a slow disk must not stop everybody who reads a status.",
@@ -618,6 +623,7 @@ outside = [
 
 ["src/pyscribe/jobs/runners.py"]
 why = [
+    "Read at each start: a retry on the processor uses what the Apple GPU recognized.",
     "The transcript the processor made is what the user waits for, not the switch.",
     "Turn the GPU off, saying why; never raises.",
     "Run a job on a Mac's GPU first, and again on its processor where the GPU fails. The models' Metal backends are new: one can fail, or end the engine process. Only if the processor then succeeds was the GPU the cause, and it is turned off.",
@@ -1076,6 +1082,10 @@ why = [
 ]
 
 ["tests/engine_targets.py"]
+why = [
+    "Keep a word whose time is no number, then finish the job.",
+    "Transcribes into the words it was given, or says there were none.",
+]
 outside = [
     "Engine targets for process tests; imported by dotted path inside the spawned child.",
     "Finish the job, then hang: a thread that is not a daemon keeps the process alive.",
@@ -1755,6 +1765,7 @@ outside = [
 
 ["tests/vulture_whitelist_framework.py"]
 why = [
+    "Kept with the recognized words and compared as a whole with the audio as it is now.",
     "The class of the pipeline pyannote loads, given its subclass in pyscribe.engine.diarize.",
 ]
 outside = [
@@ -1979,4 +1990,20 @@ why = [
     "Distance to a rounded box's edge, down to -radius inside: all a pixel's coverage needs.",
     "PyScribe's icon: a sound wave that turns into lines of text, on a rounded blue square. `python -m tools.icon [folder]` writes the files (into the checkout by default); tests/test_tools_icon.py checks that they hold what `render` draws.",
     "Centre x and y, half width and height, corner radius, in units of the icon's side.",
+]
+
+["src/pyscribe/storage/recognition.py"]
+why = [
+    "audio that cannot be read is the engine's to report",
+    "Kept words only spare time: without them the job transcribes the recording again.",
+]
+
+["tests/test_jobs_recognition.py"]
+why = [
+    "A job stopped after its speech was recognized keeps the words for the next run (issue #55).",
+]
+
+["tests/test_storage_recognition.py"]
+why = [
+    "The words a job recognized, kept in the run's folder until its transcript is saved.",
 ]

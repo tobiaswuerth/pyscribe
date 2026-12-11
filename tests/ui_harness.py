@@ -27,7 +27,7 @@ from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance
-from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress
+from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress, Recognized
 from pyscribe.jobs.runners import GpuSwitch, Runner
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings
@@ -99,7 +99,11 @@ def hang_play(request: EngineRequest) -> list[EngineEvent]:
 
 def echo_play(request: EngineRequest) -> list[EngineEvent]:
     events: list[EngineEvent] = []
-    transcript = echo(request, lambda *reported: events.append(Progress(*reported)))
+    transcript = echo(
+        request,
+        lambda *reported: events.append(Progress(*reported)),
+        lambda words: events.append(Recognized(tuple(words))),
+    )
     return [*events, Done(transcript)]
 
 

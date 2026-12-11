@@ -6,11 +6,11 @@ import pytest
 from fake_core import PlainJob, PlainRunner
 from fakes import FakeClock, frequent_thread_switches
 from hang_guards import wait_until
-from jobs_harness import wait_idle
+from jobs_harness import one_track_info, store_with_run, wait_idle
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
-from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Failed
 from pyscribe.jobs.manager import JobManager
@@ -24,25 +24,6 @@ BOOM = LocalRunner("engine_targets:boom")
 HANG = LocalRunner("engine_targets:hang")
 
 
-TRACK = TrackInfo(
-    file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000
-)
-
-
-def _info(run_id: str) -> RunInfo:
-    return RunInfo(
-        id=run_id, created=NOW, duration_s=1, state=RecordingState.COMPLETE, tracks=(TRACK,)
-    )
-
-
-def _store_with_run(tmp_path: Path) -> tuple[RunStore, str]:
-    store = RunStore(tmp_path)
-    run_id, path = store.folders.create(NOW)
-    (path / TRACK.file).write_bytes(b"")
-    store.save_info(_info(run_id))
-    return store, run_id
-
-
 def _manager(store: RunStore) -> JobManager:
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.start()
@@ -50,7 +31,7 @@ def _manager(store: RunStore) -> JobManager:
 
 
 def test_job_runs_and_saves_transcript(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, ECHO)
@@ -69,7 +50,7 @@ def test_job_runs_and_saves_transcript(tmp_path: Path) -> None:
 
 
 def test_failure_is_recorded_with_its_message(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, BOOM)
@@ -85,7 +66,7 @@ def test_failure_is_recorded_with_its_message(tmp_path: Path) -> None:
 
 
 def test_running_job_can_be_aborted(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, HANG)
@@ -101,8 +82,8 @@ def test_running_job_can_be_aborted(tmp_path: Path) -> None:
 
 
 def test_queued_job_is_cancelled_without_running(tmp_path: Path) -> None:
-    store, first = _store_with_run(tmp_path)
-    _, second = _store_with_run(tmp_path)
+    store, first = store_with_run(tmp_path, NOW)
+    _, second = store_with_run(tmp_path, NOW)
     manager = _manager(store)
     try:
         manager.enqueue(first, OPTIONS, HANG)
@@ -118,7 +99,7 @@ def test_queued_job_is_cancelled_without_running(tmp_path: Path) -> None:
 
 
 def test_cannot_enqueue_twice(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, HANG)
@@ -131,7 +112,7 @@ def test_cannot_enqueue_twice(tmp_path: Path) -> None:
 
 
 def test_finished_job_can_be_restarted(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, ECHO)
@@ -147,7 +128,7 @@ def test_finished_job_can_be_restarted(tmp_path: Path) -> None:
 
 
 def test_start_failure_fails_the_job(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
 
     class Broken(PlainRunner):
         @property
@@ -199,8 +180,8 @@ class _RunnerOfBrokenJobs(PlainRunner):
 
 
 def test_error_while_following_a_job_fails_it_and_the_queue_keeps_working(tmp_path: Path) -> None:
-    store, first = _store_with_run(tmp_path)
-    _, second = _store_with_run(tmp_path)
+    store, first = store_with_run(tmp_path, NOW)
+    _, second = store_with_run(tmp_path, NOW)
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.start()
     try:
@@ -259,7 +240,7 @@ class _MemoryStore(RunStore):
 
     @override
     def load_info(self, run_id: str) -> RunInfo:
-        return _info(run_id)
+        return one_track_info(run_id, NOW)
 
 
 def test_cancel_racing_the_worker_never_errors(tmp_path: Path) -> None:
@@ -298,7 +279,7 @@ class _RunnerOfUnstoppableJobs(_RunnerOfBrokenJobs):
 
 
 def test_job_that_breaks_and_cannot_be_stopped_still_fails(tmp_path: Path) -> None:
-    store, run_id = _store_with_run(tmp_path)
+    store, run_id = store_with_run(tmp_path, NOW)
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, _RunnerOfUnstoppableJobs())
