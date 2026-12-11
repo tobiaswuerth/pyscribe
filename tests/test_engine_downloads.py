@@ -1,13 +1,20 @@
 """A model a job has to download first shows how far the download is."""
 
 import dataclasses
-from collections.abc import Callable, Iterable
+import threading
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
 import numpy as np
 import pytest
-from fake_engine_libs import FakeAsr, FakeOnnxAsr, FakeWhisperPipeline, fake_whisper_libs
+from download_fakes import FakeDownloads, LoadedPipeline, Reported, fake_hub, recorder
+from fake_engine_libs import (
+    FakeAsr,
+    FakeOnnxAsr,
+    FakeWhisperPipeline,
+    fake_whisper_libs,
+)
 from huggingface_hub.utils.tqdm import tqdm as hub_tqdm
 
 from pyscribe.domain.transcription import (
@@ -19,38 +26,7 @@ from pyscribe.domain.transcription import (
     preset,
 )
 from pyscribe.engine import diarize, hub, parakeet, whisper
-from pyscribe.engine.api import Report
 from pyscribe.engine.hardware import Processor
-
-Reported = list[tuple[str, float, float | None]]
-
-
-def _recorder(reported: Reported) -> Report:
-    def report(stage: str, fraction: float, stage_fraction: float | None = None, /) -> None:
-        reported.append((stage, fraction, stage_fraction))
-
-    return report
-
-
-class FakeDownloads:
-    """Records each download and reports it half and then fully done, as the Hub's bars would."""
-
-    def __init__(self) -> None:
-        self.asked: list[tuple[str, str]] = []
-
-    def __call__(self, repo: str, weights: str, on_progress: Callable[[float], None], /) -> None:
-        self.asked.append((repo, weights))
-        on_progress(0.5)
-        on_progress(1.0)
-
-
-def _hub(
-    downloads: FakeDownloads, cached: Iterable[tuple[str, str]], root: Path
-) -> hub.HuggingFace:
-    files = set(cached)
-    return hub.HuggingFace(
-        cached=lambda repo, name: (repo, name) in files, models_root=root, download=downloads
-    )
 
 
 def test_a_speech_model_not_on_this_computer_is_downloaded_showing_how_far(
@@ -59,7 +35,7 @@ def test_a_speech_model_not_on_this_computer_is_downloaded_showing_how_far(
     downloads, reported = FakeDownloads(), Reported()
     large = preset("multilingual-large-v3")
 
-    hub.fetch_model(_hub(downloads, (), tmp_path), large, _recorder(reported))
+    hub.fetch_model(fake_hub(downloads, (), tmp_path), large, recorder(reported))
 
     assert downloads.asked == [(large.source, "model.bin")]
     assert reported == [
@@ -74,7 +50,7 @@ def test_a_speech_model_on_this_computer_is_not_downloaded_again(tmp_path: Path)
     parakeet_v3 = preset("parakeet-cpu")
     files = [(parakeet_v3.cache_repo, parakeet_v3.cache_file)]
 
-    hub.fetch_model(_hub(downloads, files, tmp_path), parakeet_v3, _recorder(reported))
+    hub.fetch_model(fake_hub(downloads, files, tmp_path), parakeet_v3, recorder(reported))
 
     assert (downloads.asked, reported) == ([], [])
 
@@ -83,7 +59,7 @@ def test_a_model_to_convert_downloads_its_weights_from_its_source(tmp_path: Path
     downloads = FakeDownloads()
     german = preset("german-turbo")
 
-    hub.fetch_model(_hub(downloads, (), tmp_path), german, _recorder(Reported()))
+    hub.fetch_model(fake_hub(downloads, (), tmp_path), german, recorder(Reported()))
 
     assert downloads.asked == [(german.source, "*.safetensors")]
 
@@ -115,11 +91,11 @@ def test_whisper_downloads_then_converts_a_model_it_has_not_got(tmp_path: Path) 
 
     libs = dataclasses.replace(
         fake_whisper_libs([], created),
-        fetch=partial(hub.fetch_model, _hub(downloads, (), tmp_path)),
+        fetch=partial(hub.fetch_model, fake_hub(downloads, (), tmp_path)),
         convert=convert,
         ensure_converted=ensure_converted,
     )
-    whisper.WhisperRecognizer(preset("german-turbo"), Processor.CPU, _recorder(reported), libs=libs)
+    whisper.WhisperRecognizer(preset("german-turbo"), Processor.CPU, recorder(reported), libs=libs)
 
     assert [stage for stage, _, _ in reported] == [
         "Downloading speech model",
@@ -137,23 +113,13 @@ def test_parakeet_downloads_a_model_it_has_not_got_before_loading_it(tmp_path: P
     parakeet.ParakeetRecognizer(
         preset("parakeet-cpu"),
         Processor.CPU,
-        _recorder(reported),
+        recorder(reported),
         load=parakeet.asr_loader(fake.load_model, fake.load_vad),
-        fetch=partial(hub.fetch_model, _hub(downloads, (), tmp_path)),
+        fetch=partial(hub.fetch_model, fake_hub(downloads, (), tmp_path)),
     )
 
     assert downloads.asked == [("istupakov/parakeet-tdt-0.6b-v3-onnx", "*.int8.onnx")]
     assert [stage for stage, _, _ in reported][-1] == "Loading speech model"
-
-
-class _Loaded:
-    def to(self, device: object) -> "_Loaded":
-        del device
-        return self
-
-    def __call__(self, inputs: dict[str, object], hook: object) -> object:
-        del inputs, hook
-        return None
 
 
 def test_the_speaker_model_is_downloaded_once_showing_how_far(tmp_path: Path) -> None:
@@ -162,9 +128,9 @@ def test_the_speaker_model_is_downloaded_once_showing_how_far(tmp_path: Path) ->
     for cached in ((), [(DIARIZATION_REPO, DIARIZATION_FILE)]):
         diarize.PyannoteDiarizer(
             Processor.CPU,
-            _recorder(reported),
-            load_pipeline=lambda _repo: _Loaded(),
-            fetch=partial(hub.fetch_speaker_model, _hub(downloads, cached, tmp_path)),
+            recorder(reported),
+            load_pipeline=lambda _repo: LoadedPipeline(),
+            fetch=partial(hub.fetch_speaker_model, fake_hub(downloads, cached, tmp_path)),
         )
 
     assert downloads.asked == [(DIARIZATION_REPO, DIARIZATION_WEIGHTS)]
@@ -182,8 +148,8 @@ def test_a_speaker_model_the_hub_withholds_explains_how_to_get_access(tmp_path: 
     with pytest.raises(diarize.DiarizationUnavailableError, match="Accept the model's terms"):
         diarize.PyannoteDiarizer(
             Processor.CPU,
-            _recorder(Reported()),
-            load_pipeline=lambda _repo: _Loaded(),
+            recorder(Reported()),
+            load_pipeline=lambda _repo: LoadedPipeline(),
             fetch=partial(hub.fetch_speaker_model, withheld),
         )
 
@@ -261,3 +227,20 @@ def test_a_download_reports_only_steps_large_enough_to_show() -> None:
     assert len(fractions) == 100
     assert fractions[-1] == 1.0
     assert np.all(np.diff(fractions) > 0)
+
+
+def test_the_bars_of_a_download_start_no_thread() -> None:
+    started: list[set[threading.Thread]] = []
+
+    def snapshot(repo: str, **options: object) -> str:
+        bar_class = options["tqdm_class"]
+        assert isinstance(bar_class, type)
+        before = set(threading.enumerate())
+        with bar_class(desc="Reconstructing", total=10, unit="B") as bar:
+            bar.update(10)
+            started.append(set(threading.enumerate()) - before)
+        return repo
+
+    hub.download_weights("org/model", "model.bin", lambda _fraction: None, snapshot=snapshot)
+
+    assert started == [set()]

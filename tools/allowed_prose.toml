@@ -198,6 +198,8 @@ outside = [
 
 ["src/pyscribe/audio/recorder.py"]
 why = [
+    "Without the lock, only whether a recording runs, and which, is safe to read.",
+    "The window asks this while it is drawn: a write to a network drive or a sleeping disk that holds the lock must not freeze it.",
     "it pumps nothing until the recording is set below",
     "The recording and its loop come and go together, so a Stop takes the loop of the recording it ends, whatever starts in the meantime.",
     "A dead pump would leave the UI showing a recording that captures nothing.",
@@ -212,6 +214,7 @@ why = [
     "Without `pump` no background thread pumps the devices: the owner calls `pump()`.",
 ]
 outside = [
+    "A pump writes its audio in milliseconds; a write that holds the lock longer waits for a disk.",
     "On a call this can mean the call uses another output of the same headset (a Bluetooth headset has a hands-free one).",
 ]
 
@@ -480,6 +483,7 @@ outside = [
 
 ["src/pyscribe/engine/hub.py"]
 why = [
+    "A file the download must leave in the cache; None when the model is converted from it.",
     "The bytes the byte bars of one download count, from all its threads.",
     "A download reports each hundredth it has done: enough for a percentage.",
     "Tests replace the functions that touch the network.",
@@ -487,6 +491,9 @@ why = [
     "Where converted models live; the default user cache folder if None.",
 ]
 outside = [
+    "tqdm starts its monitor thread while it holds its lock, which a bar finalized on that thread needs too: the lowest supported tqdm deadlocked so.",
+    "Offline, the hub hands back the part of the model it has without an error.",
+    "Libraries fetch missing parts of a model themselves while loading it.",
     "snapshot_download counts its files and bytes with bars of the class it is given.",
     "huggingface_hub's own, untyped.",
     "GatedRepoError is one; 401 means a bad token",
@@ -496,13 +503,15 @@ outside = [
 
 ["src/pyscribe/engine/models.py"]
 why = [
+    "Engines rename only complete models into place: a folder without one is a broken leftover, which would block every rename onto it.",
     "A staging folder nothing was written to for this long was left by an engine that is gone.",
-    "Another engine converted the same model meanwhile; its result is as good as ours.",
+    "another engine converted the same model meanwhile; its result is as good as ours",
     "Conversion writes to a staging folder that is renamed into place only when complete, so an interrupted conversion never leaves a half-written model behind.",
     "Leftovers of engines that were aborted mid-conversion (terminated, so they never cleaned up), also once a retry has finished the model. The app's and a worker's engines share this folder: only stale ones are removed.",
     "its engine is changing it right now",
 ]
 outside = [
+    "A virus scanner reads a new model's gigabytes before it lets go of them.",
     "Converts the Hugging Face repo (first argument) into the given empty folder.",
     "Downloads go to the Hugging Face cache; Whisper fine-tunes published only in Transformers format are converted once to CTranslate2 under <user cache>/PyScribe/models.",
 ]
@@ -566,6 +575,7 @@ outside = [
 
 ["src/pyscribe/jobs/loop.py"]
 why = [
+    "a job followed again after a restart has no options to keep its words with",
     "The kept words only spare time: losing them is not worth failing the job over.",
     "Even saving the failure can fail (disk full); keep serving the queue regardless.",
     "Leaving the queue and becoming RUNNING is one step, so `cancel` never sees a job that is QUEUED but no longer in the queue.",
@@ -576,7 +586,7 @@ why = [
 
 ["src/pyscribe/jobs/manager.py"]
 why = [
-    "Also used after the save folder changed.",
+    "Also used after the save folder changed. The jobs a crash or an outage left on the worker of `resuming` are followed again.",
     "Jobs run one at a time because GPU memory is the limit.",
     "first, so a failed write changes nothing",
     "outside the lock: it writes a file, or interrupts what the runner waits for",
@@ -604,18 +614,11 @@ outside = [
 
 ["src/pyscribe/jobs/remote.py"]
 why = [
-    "A failed request is either an outage the job may wait out (`UnreachableError`) or an answer the user has to act on (`RemoteError`).",
-    "Abort ends a status request that is still waiting for the worker.",
+    "A job followed again after a restart is not waited for long: the next start asks again.",
     "Before the (possibly huge) upload. Only a worker that says it has no Hugging Face token stops the job here; whatever else goes wrong with the question is reported by the upload itself.",
-    "Between upload attempts that failed before the worker could have the whole upload.",
     "Clean up after an upload that ended after Abort: nobody will ever follow its job.",
-    "Fails type checking once JobState gains a state not handled above.",
     "Only this worker's own job addresses are followed: the token never goes anywhere else, whatever a stored file says.",
     "Without this an aborted upload would run on to its end, with the track files held open.",
-    "a worker that does not answer will not delete either",
-    "deleted on the worker only once the app has saved it",
-    "the job thread sees the signal on its next turn",
-    "the transcript stays on the worker, for the day it keeps it",
 ]
 outside = [
     "it logs every request at INFO",
@@ -623,6 +626,7 @@ outside = [
 
 ["src/pyscribe/jobs/runners.py"]
 why = [
+    "A runner whose jobs outlive the app: a worker goes on while the app is closed.",
     "Read at each start: a retry on the processor uses what the Apple GPU recognized.",
     "The transcript the processor made is what the user waits for, not the switch.",
     "Turn the GPU off, saying why; never raises.",
@@ -647,6 +651,7 @@ outside = [
 
 ["src/pyscribe/jobs/table.py"]
 why = [
+    "A job a crash or an outage left on a worker, followed again.",
     "Jobs left on a worker (by a crash or an outage): address -> run id.",
     "Runs whose first status is being written by `enqueue`.",
     "The abort signal of the running job.",
@@ -680,7 +685,7 @@ why = [
     "Only old ones go, so a write in progress in another process is never touched.",
 ]
 outside = [
-    "On Windows replacing a file fails while another process (a virus scanner, a player) has it open; that lasts moments, so the replacement is retried for about half a second.",
+    "A settings or status file is small: whoever holds it lets go within half a second.",
     "What `tempfile.mkstemp` makes of the prefix and suffix used below.",
     "Windows cannot open a folder to sync it, and its journal commits the rename.",
     "Without it a power loss can bring the old file back.",
@@ -1131,6 +1136,7 @@ outside = [
     "A driver can take seconds to open.",
 ]
 why = [
+    "Make replacing a file fail `times` times, as while another program holds it, then work. Returns the refusals still to come, so a test sees that all of them were met.",
     "Opens a recording's track files as PyScribe does, for a test to fill the disk of one.",
     "From now on its writes and its close fail, as on a full disk.",
     "Set by close() only; `active` also drops when a test unplugs the device.",
@@ -1314,6 +1320,7 @@ outside = [
 
 ["tests/test_data_upgrades.py"]
 why = [
+    "the fixtures hold no audio: this stands in for it",
     "where 2.2 looks: the latest",
 ]
 outside = [
@@ -1349,6 +1356,7 @@ why = [
     "the worker and the app share this folder",
 ]
 outside = [
+    "Windows refuses to rename a folder onto one that holds files, as it refuses a held one.",
     "a virus scanner holds it",
 ]
 
@@ -1769,6 +1777,7 @@ why = [
     "The class of the pipeline pyannote loads, given its subclass in pyscribe.engine.diarize.",
 ]
 outside = [
+    "tqdm reads it from the bar class PyScribe hands to huggingface_hub.",
     "The second vulture run (`nox -s lint`) reads the code without the tests and this file only. A name only the tests use is therefore reported.",
     "Audio adapters loaded per OS by dotted path in pyscribe.audio.platform.ADAPTERS.",
     "nox reads its options from the noxfile.",
@@ -1953,6 +1962,7 @@ why = [
 
 ["tests/fake_core.py"]
 why = [
+    "Follows again the jobs of one worker, as the remote runner does after a restart.",
     "Events to report in turn; at an Event, the job waits until a test sets it.",
 ]
 
@@ -1971,7 +1981,6 @@ outside = [
     "Drives a progress class as snapshot_download does: a bar of files and bars of bytes.",
 ]
 why = [
-    "Records each download and reports it half and then fully done, as the Hub's bars would.",
     "A model a job has to download first shows how far the download is.",
 ]
 
@@ -2006,4 +2015,70 @@ why = [
 ["tests/test_storage_recognition.py"]
 why = [
     "The words a job recognized, kept in the run's folder until its transcript is saved.",
+]
+
+["src/pyscribe/domain/held.py"]
+outside = [
+    "Retries for files that another program holds for a moment. On Windows a file or folder that a virus scanner, an indexer or a player has open cannot be replaced or renamed. That lasts moments, so the operation is tried again.",
+]
+
+["src/pyscribe/jobs/workers.py"]
+why = [
+    "Transcribing tells the user about the address; the app still starts.",
+]
+
+["tests/test_check_private_writes.py"]
+why = [
+    "Code that writes another object's private attribute reaches into its internals.",
+]
+
+["tests/test_jobs_resume.py"]
+why = [
+    "A job the app's crash or an outage left on the worker is followed again, not thrown away.",
+]
+
+["tests/test_recorder_stuck_disk.py"]
+why = [
+    "Opens track files as PyScribe does; once stuck, a write waits until the disk answers.",
+    "A disk that stops answering (a network drive, a sleeping USB disk) must not freeze the window.",
+]
+
+["tools/files.py"]
+outside = [
+    "Read an allowlist: each entry names a path, the `item` allowed there, a count and why.",
+]
+
+["tests/test_cli.py"]
+why = [
+    "`python -m` runs the module fresh; an import of it by an earlier test must not count.",
+]
+
+["src/pyscribe/jobs/remote_job.py"]
+outside = [
+    "The worker no longer has the job: there is nothing left to ask it for, or to delete.",
+]
+why = [
+    "The job, perhaps with its transcript, stays on the worker: once the token or this app is fixed, the next start fetches it. Only a job the worker lost is forgotten.",
+    "the transcript stays on the worker, for the day it keeps it",
+    "the job thread sees the signal on its next turn",
+    "deleted on the worker only once the app has saved it",
+    "a worker that does not answer will not delete either",
+    "Fails type checking once JobState gains a state not handled above.",
+    "Between upload attempts that failed before the worker could have the whole upload.",
+    "Abort ends a status request that is still waiting for the worker.",
+    "A failed request is either an outage the job may wait out (`UnreachableError`) or an answer the user has to act on (`RemoteError`).",
+]
+
+["tests/download_fakes.py"]
+why = [
+    "Downloads and loads that touch no network, for the engine's download tests.",
+    "Records each download and reports it half and then fully done, as the Hub's bars would.",
+]
+
+["tests/test_engine_offline.py"]
+why = [
+    "Offline, a model that is not on this computer fails with one message that says what to do.",
+]
+outside = [
+    "offline, the hub hands back the partial snapshot it has",
 ]

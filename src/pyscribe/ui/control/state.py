@@ -108,5 +108,5 @@ class SaveFolder:
             except AlreadyRunningError as error:
                 raise ValueError(str(error)) from error
             self._s.store.folders.root = folder
-            self._s.jobs.load_existing()
+            self._s.jobs.load_existing(self._s.worker_runner(self._settings.current.transcription))
         self._guard.changed()

@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.6.1 - 2026-12-11
+
+- A transcription that a remote worker went on with while PyScribe was closed (a crash, or an
+  outage of the connection) is no longer lost. When PyScribe starts, or the save folder changes,
+  it follows such a job on the worker set in the settings again: a finished transcript is fetched
+  and saved, a job still running shows its progress. A job the worker no longer has fails once,
+  saying so. A worker that cannot be reached at that point is given 10 seconds per such job, not
+  2 minutes, and asked again at the next start.
+- A job whose transcript this PyScribe cannot fetch (a newer worker, a token the worker refuses)
+  now stays on the worker, to be fetched once that is fixed, instead of being deleted.
+- Without an internet connection, a speech or speaker model that is not downloaded yet fails with
+  one message that names the model and says to connect once; the speaker model no longer asks
+  for a Hugging Face token first, and the speech model no longer shows Hugging Face's own error.
+  This holds for parts that a library fetches itself and for a model only partly downloaded.
+- A converted speech model that a virus scanner or indexer holds for a moment is moved into place
+  once it is free (for up to about 10 seconds), instead of failing the transcription. A model
+  folder left behind without its model no longer blocks the conversion.
+- While a recording's disk does not answer (a network drive, a sleeping USB disk), the window no
+  longer freezes: it shows the recording's last state and that saving waits for the disk.
+- Downloading a model no longer starts a progress thread of its own each time, which with the
+  oldest supported tqdm could hang the download.
+
 ## 2.6.0 - 2026-12-11
 
 - A transcription stopped or failed while it looked for speakers keeps the words it had

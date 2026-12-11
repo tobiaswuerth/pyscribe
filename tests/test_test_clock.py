@@ -10,7 +10,7 @@ from hang_guards import SESSION_TIMEOUT_S, SESSION_WAIT_S
 
 from pyscribe.engine.models import ensure_converted
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.remote import RemoteTiming
+from pyscribe.jobs.remote_job import RemoteTiming
 from pyscribe.summary.process_tree import Win32Jobs
 from pyscribe.ui.control.services import Services
 

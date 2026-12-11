@@ -23,6 +23,7 @@ from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device, on_apple_silicon
 from pyscribe.jobs.manager import JobManager
+from pyscribe.jobs.workers import WorkerRunner, worker_runner
 from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_instance_lock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import SettingsError, SettingsStore, default_settings_path
@@ -151,6 +152,7 @@ class Outside:
     clock: Callable[[], Clock] = MonotonicClock
     platform: str = sys.platform
     window_icon: Callable[[str], None] = _set_window_icon
+    worker_runner: WorkerRunner = worker_runner
 
 
 def create_controller(settings_path: Path, outside: Outside) -> AppController:
@@ -182,11 +184,12 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
         folder_lock=folder_lock,
         clock=clock.now,
         apple_silicon=on_apple_silicon(),
+        worker_runner=outside.worker_runner,
     )
     controller = AppController(services, settings)
     for run_id in recover_interrupted(store):
         logger.warning("Recording %s was interrupted; its audio up to the crash was kept.", run_id)
-    services.jobs.load_existing()
+    services.jobs.load_existing(services.worker_runner(settings.transcription))
     services.jobs.start()
     try:
         controller.devices.refresh()

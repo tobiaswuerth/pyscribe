@@ -1,10 +1,9 @@
 import re
-import tomllib
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from tools.files import listed_problems, python_files
+from tools.files import allowed_entries, listed_problems, python_files
 
 SUPPRESSION = re.compile(
     r"#\s*(?P<keyword>(?:ruff:\s*|flake8:\s*)?noqa|type:\s*ignore|pyright:\s*[a-z]+"
@@ -32,13 +31,7 @@ def found_suppressions(root: Path, files: Iterable[Path]) -> Counter[tuple[str, 
 
 
 def allowed_suppressions(text: str) -> Counter[tuple[str, str]]:
-    allowed: Counter[tuple[str, str]] = Counter()
-    for entry in tomllib.loads(text).get("allowed", []):
-        if not str(entry.get("reason", "")).strip():
-            msg = f"{entry.get('path')}: give each allowed suppression a reason."
-            raise ValueError(msg)
-        allowed[(entry["path"], entry["code"])] += int(entry.get("count", 1))
-    return allowed
+    return allowed_entries(text, "code", "suppression")
 
 
 def compare_suppressions(

@@ -1,3 +1,5 @@
+import tomllib
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 
@@ -8,6 +10,17 @@ SKIPPED_AT_THE_ROOT = {"recordings", "build", "dist"}
 PYTHON_SUFFIXES = {".py", ".pyi"}
 Check = Callable[[Path], list[str]]
 Toml = Mapping[str, object]
+
+
+def allowed_entries(text: str, item: str, what: str) -> Counter[tuple[str, str]]:
+    """Read an allowlist: each entry names a path, the `item` allowed there, a count and why."""
+    allowed: Counter[tuple[str, str]] = Counter()
+    for entry in tomllib.loads(text).get("allowed", []):
+        if not str(entry.get("reason", "")).strip():
+            msg = f"{entry.get('path')}: give each allowed {what} a reason."
+            raise ValueError(msg)
+        allowed[(entry["path"], entry[item])] += int(entry.get("count", 1))
+    return allowed
 
 
 def listed_problems(

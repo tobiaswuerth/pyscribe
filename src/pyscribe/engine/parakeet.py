@@ -10,7 +10,7 @@ from pyscribe.domain.transcription import ModelPreset
 from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.hardware import Processor
-from pyscribe.engine.hub import HuggingFace, fetch_model
+from pyscribe.engine.hub import HuggingFace, fetch_model, offline_explained, speech_model_name
 from pyscribe.engine.tokens import clamped, words_from_tokens
 
 _CPU = ["CPUExecutionProvider"]
@@ -72,7 +72,8 @@ class ParakeetRecognizer:
         del device  # onnxruntime's CPU build is what PyScribe installs; this engine is the CPU path
         fetch(preset, report)
         report("Loading speech model", 0.0)
-        self._asr = load(preset.source)
+        with offline_explained(speech_model_name(preset)):
+            self._asr = load(preset.source)
 
     def transcribe(
         self, audio: Audio, language: str, on_progress: Callable[[float], None]

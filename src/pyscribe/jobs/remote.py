@@ -1,66 +1,39 @@
 import io
 import logging
 import re
-import threading
 from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
-from time import monotonic
-from typing import Literal, assert_type, override
+from typing import override
 
 import httpx2
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
-from pyscribe.domain.errors import UserError
-from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RunInfo
-from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.engine.api import Done, EngineEvent, Failed, Progress
 from pyscribe.jobs.compatibility import update_hint
 from pyscribe.jobs.protocol import API, Created, Health, Manifest
+from pyscribe.jobs.remote_job import (
+    DEFAULT_TIMING,
+    RemoteError,
+    RemoteJob,
+    RemoteTiming,
+    checked,
+)
 from pyscribe.jobs.runners import CancelSignal
 from pyscribe.jobs.transport import (
     CANCEL_TIMEOUT,
     TIMEOUT,
     UPLOAD_TIMEOUT,
-    AbortedError,
-    UnreachableError,
-    detail,
-    get_unless_aborted,
     use_timeout,
 )
 from pyscribe.jobs.upload import NOT_PROCESSED, UPLOAD_ATTEMPTS, Transfer, Upload
 
-_JOB_ID = re.compile(r"[\w-]+")
+_JOB_ID = re.compile(r"[\w-]{1,64}")
+RESUME_OUTAGE_S = 10.0
+"""A job followed again after a restart is not waited for long: the next start asks again."""
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class RemoteTiming:
-    status_every_s: float = 1.0
-    outage_limit_s: float = 120.0
-    retry_delay_s: float = 2.0
-    """Between upload attempts that failed before the worker could have the whole upload."""
-    clock: Callable[[], float] = monotonic
-
-
-class RemoteError(UserError):
-    pass
-
-
-def _check(response: httpx2.Response, action: str, hint: str = "") -> httpx2.Response:
-    if response.status_code == httpx2.codes.UNAUTHORIZED:
-        msg = "The remote worker rejected the token. Check the token in the settings."
-        raise RemoteError(msg)
-    if response.is_error:
-        msg = (
-            f"The remote worker could not {action}: HTTP {response.status_code} "
-            f"{detail(response)} {hint}"
-        )
-        raise RemoteError(msg.strip())
-    return response
 
 
 class _AbortableFile(io.BufferedReader):
@@ -90,7 +63,7 @@ class RemoteRunner:
         url: str,
         token: str,
         client: Callable[[], httpx2.Client] | None = None,
-        timing: RemoteTiming = RemoteTiming(),
+        timing: RemoteTiming = DEFAULT_TIMING,
     ) -> None:
         check_worker_url(url)
         self._url = url.rstrip("/") + API
@@ -105,7 +78,7 @@ class RemoteRunner:
 
     def start(
         self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
-    ) -> "RemoteJob":
+    ) -> RemoteJob:
         manifest = Manifest(
             options=options,
             tracks=tuple(t.file for t in info.tracks),
@@ -139,11 +112,18 @@ class RemoteRunner:
         job_url = f"{self._url}/jobs/{created.id}"
         return RemoteJob(client, job_url, cancel, transfer.hint, self._timing)
 
-    def release(self, reference: str) -> bool:
+    def owns(self, reference: str) -> bool:
         # Only this worker's own job addresses are followed: the token never goes anywhere else,
         # whatever a stored file says.
         prefix = f"{self._url}/jobs/"
-        if not (reference.startswith(prefix) and _JOB_ID.fullmatch(reference[len(prefix) :])):
+        return reference.startswith(prefix) and bool(_JOB_ID.fullmatch(reference[len(prefix) :]))
+
+    def resume(self, reference: str, cancel: CancelSignal) -> RemoteJob:
+        timing = replace(self._timing, outage_limit_s=RESUME_OUTAGE_S)
+        return RemoteJob(self._open_client(), reference, cancel, timing=timing)
+
+    def release(self, reference: str) -> bool:
+        if not self.owns(reference):
             return False
         client = self._open_client()
         try:
@@ -152,7 +132,7 @@ class RemoteRunner:
         finally:
             client.close()
         if response.status_code != httpx2.codes.NOT_FOUND:
-            _check(response, "delete the old job")
+            checked(response, "delete the old job")
         return True
 
     def _open_client(self) -> httpx2.Client:
@@ -167,60 +147,16 @@ class RemoteRunner:
         return client
 
     def _upload(self, transfer: Transfer) -> Created:
-        self._preflight(transfer)
+        _preflight(self._url, transfer)
         for _ in range(UPLOAD_ATTEMPTS - 1):
             try:
-                return self._post_job(transfer)
+                return _post_job(self._url, transfer)
             except NOT_PROCESSED as error:
                 if transfer.cancel.is_set():
                     raise
                 logger.warning("Upload to %s failed (%s); trying again", self._url, error)
                 transfer.cancel.wait(self._timing.retry_delay_s)
-        return self._post_job(transfer)
-
-    def _preflight(self, transfer: Transfer) -> None:
-        """Before the (possibly huge) upload.
-
-        Only a worker that says it has no Hugging Face token stops the job here; whatever else
-        goes wrong with the question is reported by the upload itself.
-        """
-        try:
-            answer = transfer.client.get(f"{self._url}/health").content
-            health = Health.model_validate_json(answer)
-        except (httpx2.HTTPError, ValidationError):
-            return
-        transfer.hint = update_hint(health.version)
-        if transfer.manifest.options.diarize and health.hf_token is False:
-            msg = (
-                "The remote worker has no Hugging Face token, which speaker separation needs. "
-                "On the worker, accept the speaker model's terms and log in with `hf auth login` "
-                "(or set HF_TOKEN), or turn off speaker separation here."
-            )
-            raise RemoteError(msg)
-
-    def _post_job(self, transfer: Transfer) -> Created:
-        with ExitStack() as files:
-            parts = [
-                (
-                    "files",
-                    (
-                        t.file,
-                        files.enter_context(
-                            _AbortableFile(transfer.run_dir / t.file, transfer.cancel)
-                        ),
-                    ),
-                )
-                for t in transfer.info.tracks
-            ]
-            with use_timeout(transfer.client, UPLOAD_TIMEOUT):
-                response = transfer.client.post(
-                    f"{self._url}/jobs",
-                    data={"manifest": transfer.manifest.model_dump_json()},
-                    files=parts,
-                )
-        return Created.model_validate_json(
-            _check(response, "accept the job", transfer.hint).content
-        )
+        return _post_job(self._url, transfer)
 
     def _abandon(self, client: httpx2.Client, outcome: Created | Exception) -> None:
         """Clean up after an upload that ended after Abort: nobody will ever follow its job."""
@@ -233,152 +169,43 @@ class RemoteRunner:
             client.close()
 
 
-class _JobReader:
-    # A failed request is either an outage the job may wait out (`UnreachableError`) or an answer
-    # the user has to act on (`RemoteError`).
+def _preflight(url: str, transfer: Transfer) -> None:
+    """Before the (possibly huge) upload.
 
-    def __init__(
-        self, client: httpx2.Client, url: str, cancel: CancelSignal, update_hint: str
-    ) -> None:
-        self._client = client
-        self._url = url
-        self._cancel = cancel
-        """Abort ends a status request that is still waiting for the worker."""
-        self._update_hint = update_hint
+    Only a worker that says it has no Hugging Face token stops the job here; whatever else
+    goes wrong with the question is reported by the upload itself.
+    """
+    try:
+        answer = transfer.client.get(f"{url}/health").content
+        health = Health.model_validate_json(answer)
+    except (httpx2.HTTPError, ValidationError):
+        return
+    transfer.hint = update_hint(health.version)
+    if transfer.manifest.options.diarize and health.hf_token is False:
+        msg = (
+            "The remote worker has no Hugging Face token, which speaker separation needs. "
+            "On the worker, accept the speaker model's terms and log in with `hf auth login` "
+            "(or set HF_TOKEN), or turn off speaker separation here."
+        )
+        raise RemoteError(msg)
 
-    def status(self) -> JobStatus:
-        return self._understood(JobStatus, self._get(self._url, "report").content)
 
-    def _understood[T: BaseModel](self, kind: type[T], answer: bytes) -> T:
-        try:
-            return kind.model_validate_json(answer)
-        except ValidationError as error:
-            msg = "The remote worker answered in a way this PyScribe does not understand."
-            raise RemoteError(f"{msg} {self._update_hint}".strip()) from error
-
-    def event(self, status: JobStatus) -> EngineEvent:
-        match status.state:
-            case JobState.QUEUED:
-                return Progress("Waiting on the remote worker", 0.0)
-            case JobState.RUNNING:
-                return Progress(f"{status.stage} (remote)", status.progress, status.stage_progress)
-            case JobState.DONE:
-                body = self._get(f"{self._url}/transcript", "send the transcript")
-                return Done(self._understood(Transcript, body.content))
-            case JobState.FAILED:
-                return Failed(f"Remote worker: {status.error}")
-            case _:
-                # Fails type checking once JobState gains a state not handled above.
-                assert_type(status.state, Literal[JobState.CANCELLED])
-                return Failed("The job was cancelled on the remote worker.")
-
-    def _get(self, url: str, action: str) -> httpx2.Response:
-        try:
-            response = get_unless_aborted(self._client, url, self._cancel)
-        except httpx2.HTTPError as error:
-            raise UnreachableError(str(error)) from error
-        if response.is_server_error:
-            msg = f"HTTP {response.status_code}"
-            raise UnreachableError(msg)
-        if response.status_code == httpx2.codes.NOT_FOUND:
-            msg = (
-                "The remote worker no longer knows this job (it was restarted or cleaned up). "
-                "Transcribe again."
+def _post_job(url: str, transfer: Transfer) -> Created:
+    with ExitStack() as files:
+        parts = [
+            (
+                "files",
+                (
+                    t.file,
+                    files.enter_context(_AbortableFile(transfer.run_dir / t.file, transfer.cancel)),
+                ),
             )
-            raise RemoteError(msg)
-        return _check(response, action)
-
-
-class RemoteJob:
-    def __init__(
-        self,
-        client: httpx2.Client,
-        url: str,
-        cancel: CancelSignal | None = None,
-        update_hint: str = "",
-        timing: RemoteTiming = RemoteTiming(),
-    ) -> None:
-        self._client = client
-        self._url = url
-        self._timing = timing
-        self._reader = _JobReader(client, url, cancel or CancelSignal(), update_hint)
-        self._finished = False
-        self._delivered = False
-        self._deleted = False
-        self._last_check: float | None = None
-        self._unreachable_since: float | None = None
-        self._wait = threading.Event()
-
-    @property
-    def finished(self) -> bool:
-        return self._finished
-
-    @property
-    def reference(self) -> str | None:
-        return None if self._deleted else self._url
-
-    def poll(self, timeout: float) -> EngineEvent | None:
-        if self._finished or self._delivered:
-            return None
-        self._wait.wait(timeout)
-        asked = self._last_check
-        if asked is not None and self._timing.clock() - asked < self._timing.status_every_s:
-            return None
-        self._last_check = self._timing.clock()
-        try:
-            status = self._reader.status()
-            event = self._reader.event(status)
-        except UnreachableError as error:
-            return self._outage(error)
-        except AbortedError:
-            return None  # the job thread sees the signal on its next turn
-        self._unreachable_since = None
-        if isinstance(event, Done):
-            self._delivered = True  # deleted on the worker only once the app has saved it
-        elif isinstance(event, Failed):
-            self._close(delete=True)
-        return event
-
-    def acknowledge(self) -> None:
-        if self._delivered and not self._finished:
-            self._close(delete=True)
-
-    def cancel(self) -> None:
-        if self._finished:
-            return
-        if self._delivered:
-            self._close(delete=False)  # the transcript stays on the worker, for the day it keeps it
-            return
-        try:
-            with use_timeout(self._client, CANCEL_TIMEOUT):
-                _check(self._client.post(f"{self._url}/cancel"), "cancel the job")
-        except (httpx2.HTTPError, RemoteError):
-            logger.exception("Cancelling the remote job %s failed", self._url)
-            self._close(delete=False)  # a worker that does not answer will not delete either
-        else:
-            self._close(delete=True, timeout=CANCEL_TIMEOUT)
-
-    def _outage(self, error: UnreachableError) -> EngineEvent | None:
-        now = self._timing.clock()
-        if self._unreachable_since is None:
-            self._unreachable_since = now
-        limit = self._timing.outage_limit_s
-        if now - self._unreachable_since < limit:
-            logger.warning("Remote worker unreachable, will retry: %s", error)
-            return None
-        self._close(delete=False)
-        return Failed(f"Lost the remote worker for {limit:.0f} s: {error}")
-
-    def _close(self, *, delete: bool, timeout: httpx2.Timeout = TIMEOUT) -> None:
-        self._finished = True
-        if delete:
-            try:
-                with use_timeout(self._client, timeout):
-                    response = self._client.delete(self._url)
-            except httpx2.HTTPError:
-                logger.exception("Could not delete the finished job %s on the worker", self._url)
-            else:
-                self._deleted = (
-                    response.is_success or response.status_code == httpx2.codes.NOT_FOUND
-                )
-        self._client.close()
+            for t in transfer.info.tracks
+        ]
+        with use_timeout(transfer.client, UPLOAD_TIMEOUT):
+            response = transfer.client.post(
+                f"{url}/jobs",
+                data={"manifest": transfer.manifest.model_dump_json()},
+                files=parts,
+            )
+    return Created.model_validate_json(checked(response, "accept the job", transfer.hint).content)

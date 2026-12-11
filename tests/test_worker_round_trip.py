@@ -16,7 +16,8 @@ from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.remote import RemoteError, RemoteRunner
+from pyscribe.jobs.remote import RemoteRunner
+from pyscribe.jobs.remote_job import RemoteError
 from pyscribe.jobs.runners import CancelSignal, LocalRunner, Runner, RunningJob
 from pyscribe.jobs.transport import UPLOAD_TIMEOUT
 from pyscribe.storage.runs import RunStore

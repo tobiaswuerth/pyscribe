@@ -13,9 +13,9 @@ from pyscribe.domain.transcript import Transcript, Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, Failed, Progress, Recognized
 from pyscribe.jobs.orphans import Orphans
-from pyscribe.jobs.runners import CancelSignal, Runner, RunningJob
+from pyscribe.jobs.runners import CancelSignal, RunningJob
 from pyscribe.jobs.status_files import save_quietly
-from pyscribe.jobs.table import JobTable
+from pyscribe.jobs.table import Fresh, JobTable, Task
 from pyscribe.storage.recognition import Recognitions
 from pyscribe.storage.runs import RunStore, RunStoreError
 
@@ -23,6 +23,13 @@ POLL_S = 0.2
 SAVE_PROGRESS_EVERY_S = 1.0
 IDLE_WAKE_S = 5.0
 logger = logging.getLogger(__name__)
+
+
+type Keep = Callable[[tuple[Word, ...]], None]
+
+
+def _keep_nothing(words: tuple[Word, ...]) -> None:
+    del words  # a job followed again after a restart has no options to keep its words with
 
 
 def _paced(pace: Pace | None, event: Progress, now: float) -> tuple[Pace | None, float | None]:
@@ -58,13 +65,13 @@ class JobLoop:
                 # Leaving the queue and becoming RUNNING is one step, so `cancel` never sees a
                 # job that is QUEUED but no longer in the queue.
                 run_id = table.queue.popleft()
-                options, runner = table.pending.pop(run_id)
+                task = table.pending.pop(run_id)
                 table.running = run_id
                 cancel = table.cancels[run_id] = CancelSignal()
                 status = transition(table.statuses[run_id], JobState.RUNNING, at=self._now())
-                table.statuses[run_id] = status.model_copy(update={"backend": runner.name})
+                table.statuses[run_id] = status.model_copy(update={"backend": task.runner.name})
             try:
-                self._run(run_id, options, runner, cancel)
+                self._run(run_id, task, cancel)
             except Exception:
                 # Even saving the failure can fail (disk full); keep serving the queue regardless.
                 logger.exception("Could not record the outcome of %s", run_id)
@@ -74,19 +81,16 @@ class JobLoop:
                     del table.cancels[run_id]
                     table.lock.notify_all()
 
-    def _run(
-        self, run_id: str, options: TranscriptionOptions, runner: Runner, cancel: CancelSignal
-    ) -> None:
+    def _run(self, run_id: str, task: Task, cancel: CancelSignal) -> None:
         job: RunningJob | None = None
         with self._table.lock:
             running = self._table.statuses[run_id]
         try:
             self._store.save_status(run_id, running)
-            self._orphans.release(runner, cancel)
-            info = self._store.load_info(run_id)
-            job = runner.start(self._store.folders.run_dir(run_id), info, options, cancel)
+            self._orphans.release(task.runner, cancel)
+            job, keep = self._started(run_id, task, cancel)
             self._orphans.remember(run_id, job)
-            self._follow(run_id, job, cancel, partial(self._keep, run_id, info, options))
+            self._follow(run_id, job, cancel, keep)
         except Exception as error:
             aborted = cancel.is_set()
             level = logging.INFO if aborted else logging.ERROR
@@ -102,13 +106,14 @@ class JobLoop:
             else:
                 self._finish(run_id, JobState.FAILED, describe(error), job)
 
-    def _follow(
-        self,
-        run_id: str,
-        job: RunningJob,
-        cancel: CancelSignal,
-        keep: Callable[[tuple[Word, ...]], None],
-    ) -> None:
+    def _started(self, run_id: str, task: Task, cancel: CancelSignal) -> tuple[RunningJob, Keep]:
+        if not isinstance(task, Fresh):
+            return task.runner.resume(task.reference, cancel), _keep_nothing
+        info = self._store.load_info(run_id)
+        job = task.runner.start(self._store.folders.run_dir(run_id), info, task.options, cancel)
+        return job, partial(self._keep, run_id, info, task.options)
+
+    def _follow(self, run_id: str, job: RunningJob, cancel: CancelSignal, keep: Keep) -> None:
         last_save: float | None = None
         pace: Pace | None = None
         while True:

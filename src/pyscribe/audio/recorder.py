@@ -15,7 +15,7 @@
 import logging
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend
 from pyscribe.audio.lanes import Lanes
@@ -36,6 +36,9 @@ from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.runs import RecordingState, RunInfo
 
 SILENT_AFTER_S = 60.0
+STATUS_WAIT_S = 0.1
+"""A pump writes its audio in milliseconds; a write that holds the lock longer waits for a disk."""
+DISK_STUCK = "Saving the audio waits for the disk, which does not answer."
 logger = logging.getLogger(__name__)
 
 
@@ -116,27 +119,19 @@ class Recorder:
             backend, self._files, self._lock, self._clock, lambda: self._session
         )
         self.lanes = Lanes(self._lock, lambda: self._session)
+        self._last_status = RecorderStatus(state=RecorderState.IDLE)
 
     def status(self) -> RecorderStatus:
-        with self._lock:
-            session = self._session
-            if session is None:
-                return RecorderStatus(state=RecorderState.IDLE)
-            open_tracks = [t for t in session.tracks if t.open]
-            now = self._clock.now()
-            capturing = session.failure is None
-            lost = [t for t in open_tracks if capturing and t.lost(now)]
-            return RecorderStatus(
-                state=RecorderState.PAUSED if session.timeline.paused else RecorderState.RECORDING,
-                run_id=session.run_id,
-                elapsed_s=session.timeline.active_seconds(at=session.ends_at(now=now)),
-                devices=frozenset(t.device.id for t in open_tracks),
-                lost=frozenset(t.device.id for t in lost),
-                lost_reasons={t.device.id: t.problem for t in lost if t.problem is not None},
-                error=session.failure,
-                notice=session.notice,
-                silent=frozenset(t.device.id for t in open_tracks if _silent(session, t, now=now)),
-            )
+        # The window asks this while it is drawn: a write to a network drive or a sleeping disk
+        # that holds the lock must not freeze it.
+        if not self._lock.acquire(timeout=STATUS_WAIT_S):
+            return _while_stuck(self._last_status, self._session)
+        try:
+            status = _status_of(self._session, self._clock.now())
+            self._last_status = status
+        finally:
+            self._lock.release()
+        return status
 
     def start(self, devices: Sequence[AudioDevice]) -> str:
         if not devices:
@@ -274,6 +269,32 @@ class Recorder:
         for track in reopen:
             self._streams.reconnect(session, track)
         self._streams.close_failed()
+
+
+def _while_stuck(last: RecorderStatus, session: Session | None) -> RecorderStatus:
+    """Without the lock, only whether a recording runs, and which, is safe to read."""
+    if session is not None and last.run_id != session.run_id:
+        last = RecorderStatus(state=RecorderState.RECORDING, run_id=session.run_id)
+    return replace(last, notice=DISK_STUCK)
+
+
+def _status_of(session: Session | None, now: float) -> RecorderStatus:
+    if session is None:
+        return RecorderStatus(state=RecorderState.IDLE)
+    open_tracks = [t for t in session.tracks if t.open]
+    capturing = session.failure is None
+    lost = [t for t in open_tracks if capturing and t.lost(now)]
+    return RecorderStatus(
+        state=RecorderState.PAUSED if session.timeline.paused else RecorderState.RECORDING,
+        run_id=session.run_id,
+        elapsed_s=session.timeline.active_seconds(at=session.ends_at(now=now)),
+        devices=frozenset(t.device.id for t in open_tracks),
+        lost=frozenset(t.device.id for t in lost),
+        lost_reasons={t.device.id: t.problem for t in lost if t.problem is not None},
+        error=session.failure,
+        notice=session.notice,
+        silent=frozenset(t.device.id for t in open_tracks if _silent(session, t, now=now)),
+    )
 
 
 def _require(session: Session | None) -> Session:

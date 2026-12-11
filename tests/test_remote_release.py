@@ -10,7 +10,8 @@ from remote_harness import (
     unreachable,
 )
 
-from pyscribe.jobs.remote import RemoteError, RemoteRunner
+from pyscribe.jobs.remote import RemoteRunner
+from pyscribe.jobs.remote_job import RemoteError
 
 
 def _release(handler: Handler, reference: str) -> tuple[bool, Wire]:

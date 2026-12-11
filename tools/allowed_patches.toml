@@ -1,0 +1,12 @@
+# Every write to another object's private attribute, with why it is right there. The patches
+# check fails on any such write not listed here and on entries that no longer match the code.
+
+[[allowed]]
+path = "tests/test_engine_embeddings.py"
+target = "pipeline._audio"
+reason = "pyannote's pipeline is built without its constructor, which loads models; the test sets what that constructor would."
+
+[[allowed]]
+path = "tests/test_engine_embeddings.py"
+target = "pipeline._embedding"
+reason = "pyannote's pipeline is built without its constructor, which loads models; the test sets what that constructor would."

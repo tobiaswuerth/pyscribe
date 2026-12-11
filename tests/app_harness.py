@@ -15,6 +15,7 @@ from pyscribe.app import Outside, Rendering, Root, UiOptions, main
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device
+from pyscribe.jobs.workers import WorkerRunner
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.ports import Clipboard, Dialogs
@@ -37,6 +38,7 @@ class Launch:
     asked_ports: list[int] = field(default_factory=list)
     platform: str = "win32"
     window_icons: list[str] = field(default_factory=list)
+    worker_runner: WorkerRunner = field(default=lambda _settings: None)
 
     def main(self, *args: str) -> None:
         main(["--settings", str(self.settings), *args], outside=self._outside())
@@ -78,6 +80,7 @@ class Launch:
             clock=FakeClock,
             platform=self.platform,
             window_icon=self.window_icons.append,
+            worker_runner=self.worker_runner,
         )
 
 

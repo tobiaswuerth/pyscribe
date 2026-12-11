@@ -23,7 +23,14 @@ from pyscribe.engine import tensors
 from pyscribe.engine.api import Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.hardware import Processor
-from pyscribe.engine.hub import HUB_ERRORS, HuggingFace, fetch_speaker_model, http_status
+from pyscribe.engine.hub import (
+    HUB_ERRORS,
+    SPEAKER_MODEL_NAME,
+    HuggingFace,
+    fetch_speaker_model,
+    http_status,
+    offline_explained,
+)
 
 _ACCESS_HELP = (
     f"Accept the model's terms at https://huggingface.co/{DIARIZATION_REPO}, then set your "
@@ -197,7 +204,8 @@ class PyannoteDiarizer:
     ) -> None:
         try:
             fetch(report)
-            pipeline = load_pipeline(DIARIZATION_REPO)
+            with offline_explained(SPEAKER_MODEL_NAME):
+                pipeline = load_pipeline(DIARIZATION_REPO)
         except _LOAD_ERRORS as error:
             msg = f"{_ACCESS_HELP}\n(Cannot load {DIARIZATION_REPO}: {_cause(error)})"
             raise DiarizationUnavailableError(msg) from error

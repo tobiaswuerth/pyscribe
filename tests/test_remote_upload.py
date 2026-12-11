@@ -27,7 +27,8 @@ from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.jobs import compatibility, upload
 from pyscribe.jobs.protocol import Created
-from pyscribe.jobs.remote import RemoteError, RemoteRunner
+from pyscribe.jobs.remote import RemoteRunner
+from pyscribe.jobs.remote_job import RemoteError
 from pyscribe.jobs.runners import CancelSignal
 
 

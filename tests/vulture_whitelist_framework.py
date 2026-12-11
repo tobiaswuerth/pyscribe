@@ -31,6 +31,8 @@ _ = (
     mock.allow_patterns,
     mock.repo_id,
     mock.tqdm_class,
+    # tqdm reads it from the bar class PyScribe hands to huggingface_hub.
+    mock.monitor_interval,
     # The class of the pipeline pyannote loads, given its subclass in pyscribe.engine.diarize.
     mock.__class__,
     mock.__call__,

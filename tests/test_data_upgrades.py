@@ -1,4 +1,6 @@
 import importlib.util
+import json
+import os
 import re
 import shutil
 from collections.abc import Callable
@@ -11,10 +13,11 @@ from repo_files import ROOT, read_pyproject, read_text
 
 import pyscribe
 from pyscribe.domain.jobs import JobState
-from pyscribe.domain.transcription import ComputeDevice
+from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import Manifest
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.recognition import kept_words
+from pyscribe.storage.runs import RECOGNITION_FILE, RunStore
 from pyscribe.storage.settings import SettingsStore
 
 UPGRADES = ROOT / "tests" / "upgrades"
@@ -69,6 +72,23 @@ def test_the_transcription_status_of_an_earlier_release_survives_a_start(
     assert (status.state, status.model) == (JobState.DONE, "german-turbo")
     assert status.counts is not None
     assert (status.counts.words, status.counts.speakers) == (5, 2)
+
+
+@pytest.mark.parametrize("release", [r for r in RELEASES if _version(r) >= (2, 6, 0)])
+def test_words_an_earlier_release_kept_are_used_by_this_one(release: str, tmp_path: Path) -> None:
+    shutil.copytree(UPGRADES / release / "runs", tmp_path / "runs")
+    store = RunStore(tmp_path / "runs")
+    run_dir = store.folders.run_dir(RUN_ID)
+    info = store.load_info(RUN_ID)
+    [stamp] = json.loads((run_dir / RECOGNITION_FILE).read_text(encoding="utf-8"))["audio"]
+    track = run_dir / stamp["file"]
+    track.write_bytes(b"x" * stamp["size"])  # the fixtures hold no audio: this stands in for it
+    os.utime(track, ns=(stamp["modified_ns"], stamp["modified_ns"]))
+
+    words = kept_words(run_dir, info, TranscriptionOptions(model="german-turbo", language="de"))
+
+    assert words is not None
+    assert [w.text for w in words] == ["Grüezi"]
 
 
 @pytest.mark.parametrize("release", [r for r in RELEASES if _version(r) >= (2, 3, 0)])
