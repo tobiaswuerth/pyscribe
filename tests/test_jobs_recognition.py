@@ -4,7 +4,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from jobs_harness import TRACK, one_track_info, store_with_run, wait_idle
+from fake_core import TRACK, one_track_info, stored_run
+from jobs_harness import wait_idle
 
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcript import Word
@@ -42,7 +43,7 @@ def _said(store: RunStore, run_id: str) -> str:
 
 
 def test_a_job_that_fails_after_recognizing_the_speech_keeps_the_words(tmp_path: Path) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
 
     _transcribe(store, run_id, "recognize_then_fail", GERMAN)
 
@@ -54,7 +55,7 @@ def test_a_job_that_fails_after_recognizing_the_speech_keeps_the_words(tmp_path:
 def test_the_next_run_with_the_same_model_and_language_uses_the_kept_words(
     tmp_path: Path,
 ) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
     _transcribe(store, run_id, "recognize_then_fail", GERMAN)
 
     _transcribe(store, run_id, "say_recognized", GERMAN)
@@ -73,7 +74,7 @@ def test_the_next_run_with_the_same_model_and_language_uses_the_kept_words(
 def test_words_of_another_model_or_language_are_not_used(
     tmp_path: Path, options: TranscriptionOptions
 ) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
     _transcribe(store, run_id, "recognize_then_fail", GERMAN)
 
     _transcribe(store, run_id, "say_recognized", options)
@@ -82,7 +83,7 @@ def test_words_of_another_model_or_language_are_not_used(
 
 
 def test_damaged_kept_words_mean_a_full_transcription(tmp_path: Path) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
     (store.folders.run_dir(run_id) / RECOGNITION_FILE).write_text("{", encoding="utf-8")
 
     _transcribe(store, run_id, "say_recognized", GERMAN)
@@ -91,7 +92,7 @@ def test_damaged_kept_words_mean_a_full_transcription(tmp_path: Path) -> None:
 
 
 def test_a_finished_transcription_leaves_no_kept_words(tmp_path: Path) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
     english = TranscriptionOptions(language="en", model="english-parakeet")
     Recognitions(store.folders).save(run_id, one_track_info(run_id, NOW), english, (HALLO,))
 
@@ -101,7 +102,7 @@ def test_a_finished_transcription_leaves_no_kept_words(tmp_path: Path) -> None:
 
 
 def test_words_that_cannot_be_kept_do_not_stop_the_transcription(tmp_path: Path) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
     (store.folders.run_dir(run_id) / RECOGNITION_FILE).mkdir()
 
     _transcribe(store, run_id, "echo", GERMAN)
@@ -111,7 +112,7 @@ def test_words_that_cannot_be_kept_do_not_stop_the_transcription(tmp_path: Path)
 
 
 def test_words_of_the_same_model_in_another_language_are_not_used(tmp_path: Path) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
     german = TranscriptionOptions(language="de", model="multilingual-large-v3")
     english = TranscriptionOptions(language="en", model="multilingual-large-v3")
     _transcribe(store, run_id, "recognize_then_fail", german)
@@ -124,7 +125,7 @@ def test_words_of_the_same_model_in_another_language_are_not_used(tmp_path: Path
 def test_kept_words_with_times_that_are_no_numbers_mean_a_full_transcription(
     tmp_path: Path,
 ) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
     _transcribe(store, run_id, "recognize_then_fail", GERMAN)
     path = store.folders.run_dir(run_id) / RECOGNITION_FILE
     text = path.read_text(encoding="utf-8")
@@ -137,7 +138,7 @@ def test_kept_words_with_times_that_are_no_numbers_mean_a_full_transcription(
 
 
 def test_kept_words_of_audio_replaced_since_are_not_used(tmp_path: Path) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
     _transcribe(store, run_id, "recognize_then_fail", GERMAN)
 
     (store.folders.run_dir(run_id) / TRACK.file).write_bytes(b"another recording")
@@ -147,7 +148,7 @@ def test_kept_words_of_audio_replaced_since_are_not_used(tmp_path: Path) -> None
 
 
 def test_words_that_cannot_be_stored_do_not_stop_the_transcription(tmp_path: Path) -> None:
-    store, run_id = store_with_run(tmp_path, NOW)
+    store, run_id = stored_run(tmp_path, NOW)
 
     _transcribe(store, run_id, "keep_unstorable_words", GERMAN)
 

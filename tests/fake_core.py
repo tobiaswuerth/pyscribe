@@ -117,17 +117,22 @@ class PlayingRunner(PlainRunner):
         return ScriptedJob(self._play(EngineRequest(tracks=tracks, options=options)))
 
 
+TRACK = TrackInfo(
+    file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000
+)
+
+
+def one_track_info(run_id: str, created: datetime) -> RunInfo:
+    return RunInfo(
+        id=run_id, created=created, duration_s=1, state=RecordingState.COMPLETE, tracks=(TRACK,)
+    )
+
+
 def stored_run(root: Path, created: datetime) -> tuple[RunStore, str]:
     store = RunStore(root)
     run_id, path = store.folders.create(created)
-    (path / "01-mic.flac").write_bytes(b"")
-    track = TrackInfo(
-        file="01-mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic", sample_rate=16000
-    )
-    info = RunInfo(
-        id=run_id, created=created, duration_s=1, state=RecordingState.COMPLETE, tracks=(track,)
-    )
-    store.save_info(info)
+    (path / TRACK.file).write_bytes(b"")
+    store.save_info(one_track_info(run_id, created))
     return store, run_id
 
 
