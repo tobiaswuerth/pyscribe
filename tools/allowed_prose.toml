@@ -1322,6 +1322,7 @@ outside = [
 
 ["tests/test_data_upgrades.py"]
 why = [
+    "the fixtures hold no audio: this stands in for it",
     "where 2.2 looks: the latest",
 ]
 outside = [

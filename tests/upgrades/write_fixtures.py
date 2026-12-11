@@ -10,9 +10,17 @@ import pyscribe
 from pyscribe.domain.jobs import JobState, JobStatus, TranscriptCounts
 from pyscribe.domain.notes import RunNotes, Summary
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
-from pyscribe.domain.transcript import Transcript, Utterance, format_transcript
+from pyscribe.domain.transcript import (
+    AudioStamp,
+    Recognition,
+    Transcript,
+    Utterance,
+    Word,
+    format_transcript,
+)
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.jobs.protocol import Manifest
+from pyscribe.storage.runs import RECOGNITION_FILE
 from pyscribe.storage.settings import Settings, TranscriptionSettings
 
 RUN_ID = "2026-11-26_09-30-00"
@@ -63,12 +71,20 @@ def _run_files() -> dict[str, str]:
     summary = Summary(markdown="## Summary\n\nA greeting.", model="haiku", created=CREATED)
     notes = RunNotes(title="Kick-off", summary=summary, archived=True)
     transcript = _transcript()
+    stamp = AudioStamp(file=track.file, size=12, modified_ns=int(CREATED.timestamp()) * 10**9)
+    kept = Recognition(
+        model=OPTIONS.model,
+        language=OPTIONS.language,
+        audio=(stamp,),
+        words=(Word(start=0.0, end=0.8, text="Grüezi"),),
+    )
     return {
         "recording.json": info.model_dump_json(indent=2),
         "transcription.json": status.model_dump_json(indent=2),
         "transcript.json": transcript.model_dump_json(indent=2),
         "transcript.txt": format_transcript(transcript),
         "notes.json": notes.model_dump_json(indent=2),
+        RECOGNITION_FILE: kept.model_dump_json(),
     }
 
 
