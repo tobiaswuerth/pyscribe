@@ -113,6 +113,10 @@ def _counting(written: _Written) -> type[hub_tqdm]:
     class Counting(hub_tqdm):
         """snapshot_download counts its files and bytes with bars of the class it is given."""
 
+        # tqdm starts its monitor thread while it holds its lock, which a bar finalized on that
+        # thread needs too: the lowest supported tqdm deadlocked so.
+        monitor_interval = 0
+
         def __init__(self, *args: object, **options: object) -> None:
             self._bytes = options.get("unit") == "B"
             self._done = 0.0

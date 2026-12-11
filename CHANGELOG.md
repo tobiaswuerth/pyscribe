@@ -19,6 +19,8 @@
   folder left behind without its model no longer blocks the conversion.
 - While a recording's disk does not answer (a network drive, a sleeping USB disk), the window no
   longer freezes: it shows the recording's last state and that saving waits for the disk.
+- Downloading a model no longer starts a progress thread of its own each time, which with the
+  oldest supported tqdm could hang the download.
 
 ## 2.6.0 - 2026-12-11
 

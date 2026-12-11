@@ -1,6 +1,7 @@
 """A model a job has to download first shows how far the download is."""
 
 import dataclasses
+import threading
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -226,3 +227,20 @@ def test_a_download_reports_only_steps_large_enough_to_show() -> None:
     assert len(fractions) == 100
     assert fractions[-1] == 1.0
     assert np.all(np.diff(fractions) > 0)
+
+
+def test_the_bars_of_a_download_start_no_thread() -> None:
+    started: list[set[threading.Thread]] = []
+
+    def snapshot(repo: str, **options: object) -> str:
+        bar_class = options["tqdm_class"]
+        assert isinstance(bar_class, type)
+        before = set(threading.enumerate())
+        with bar_class(desc="Reconstructing", total=10, unit="B") as bar:
+            bar.update(10)
+            started.append(set(threading.enumerate()) - before)
+        return repo
+
+    hub.download_weights("org/model", "model.bin", lambda _fraction: None, snapshot=snapshot)
+
+    assert started == [set()]

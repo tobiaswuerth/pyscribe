@@ -491,6 +491,7 @@ why = [
     "Where converted models live; the default user cache folder if None.",
 ]
 outside = [
+    "tqdm starts its monitor thread while it holds its lock, which a bar finalized on that thread needs too: the lowest supported tqdm deadlocked so.",
     "Offline, the hub hands back the part of the model it has without an error.",
     "Libraries fetch missing parts of a model themselves while loading it.",
     "snapshot_download counts its files and bytes with bars of the class it is given.",
@@ -1776,6 +1777,7 @@ why = [
     "The class of the pipeline pyannote loads, given its subclass in pyscribe.engine.diarize.",
 ]
 outside = [
+    "tqdm reads it from the bar class PyScribe hands to huggingface_hub.",
     "The second vulture run (`nox -s lint`) reads the code without the tests and this file only. A name only the tests use is therefore reported.",
     "Audio adapters loaded per OS by dotted path in pyscribe.audio.platform.ADAPTERS.",
     "nox reads its options from the noxfile.",
