@@ -7,8 +7,8 @@ Needs [uv](https://docs.astral.sh/uv/); it installs Python 3.12.
 ```sh
 git clone https://github.com/tobiaswuerth/pyscribe.git
 cd pyscribe
-uv sync                  # CPU only: uv sync --no-group gpu --group cpu
-uv run prek install      # checks on commit, the whole gate before push
+uv sync                  # CUDA PyTorch on Windows/Linux; CPU only: uv sync --no-group gpu --group cpu
+uv run prek install      # git hooks: checks on commit, `nox -s push` before push
 ```
 
 ## The gate
@@ -16,9 +16,26 @@ uv run prek install      # checks on commit, the whole gate before push
 `uv run nox` is the gate, run before every commit; CI runs the same sessions and one required check
 fails unless every job passed. A change is done when it is green. Before a push, `uv run nox -s
 push` (the pre-push hook) runs the gate and the lowest dependency versions from fresh clones of
-HEAD. The sessions are listed in the README. Run one with `uv run nox -s lint`; `lint` fails on
-untracked files, so track or ignore them. `uv run nox -s tests -- -x -n0` runs the tests in one
-process and stops at the first failure.
+HEAD. Run one session with `uv run nox -s lint`; `lint` fails on untracked files, so track or
+ignore them. `uv run nox -s tests -- -x -n0` runs the tests in one process and stops at the first
+failure.
+
+```sh
+uv run nox               # the gate, before a commit: hooks, types per OS, tests in parallel at
+                         # 100 % line and branch coverage, each test file alone, the built package
+                         # (sessions: lint, types, tests, alone, package; run one with -s)
+uv run nox -s push       # before a push: the gate and the lowest dependency versions from fresh
+                         # clones of HEAD, on Windows and in WSL side by side (fresh, fresh-wsl)
+uv run nox -s audio      # record from virtual devices (CI sets them up)
+uv run nox -s models     # the model adapters on the CPU against the real ML libraries (0.8 GB)
+uv run nox -s smoke      # end to end: real devices, GPU, CPU, remote worker, the app's flows
+uv run nox -s bench -- --language en   # WER and speed of a language's presets
+uv run nox -s properties # before a release: the property tests with fresh random examples
+uv run nox -s audit      # known advisories at the locked, the lowest and the newest versions
+uv run nox -s mutants -- "pyscribe.domain.search*"   # mutation tests of changed code (WSL on Windows)
+```
+
+The scripts of `smoke` and `bench` are in `hardware/`.
 
 What it enforces:
 
@@ -49,6 +66,33 @@ What it enforces:
 
 The model adapters are tested against fakes in the gate, and against the real ML libraries with
 tiny models by `uv run nox -s models` (it downloads about 0.8 GB) and the weekly CI run.
+
+## Code layout
+
+`src/pyscribe`; dependencies point down only, enforced by import-linter:
+
+| Package | Responsibility |
+|---|---|
+| `app.py` | composition root, command line |
+| `ui/` | `control/` (all behaviour, no UI toolkit: recording, runs, search, summaries, notes, settings), `view/` (the NiceGUI page and its parts), `native.py` (window) |
+| `worker/` | the remote worker's HTTP API |
+| `jobs/`, `audio/`, `summary/` | job queue and remote client; capture per OS, recorder, lanes, level meters, file import; summarizer commands (Claude Code, Codex, Pi, OpenClaw, your own) |
+| `engine/`, `storage/` | decoding, ASR and diarization adapters in a killable process, Hugging Face access; run folders, settings, instance lock, atomic writes |
+| `domain/` | pure logic: timeline, job states, model presets, transcript merge, notes, search, summarizer choice |
+
+Torch, faster-whisper, pyannote and onnx-asr load only inside the engine process; a test checks
+that the app loads none of them.
+
+## CI and releases
+
+CI runs the gate sessions as jobs (each test file alone and the lowest versions on every OS), the
+tests on Windows, macOS and Linux and real recordings on macOS and Linux virtual devices, behind
+one required check. A weekly run (`uv run nox -s highest`) tests the newest allowed versions of
+every dependency.
+
+Merging to `main` publishes to PyPI and creates the GitHub release once the top `CHANGELOG.md`
+section has a date (`## 2.1.0 - 2026-12-24`, not in the future); `unreleased` does nothing. Each
+step runs only if it is still missing, so the next run on `main` finishes one that failed.
 
 ## How to change things
 
