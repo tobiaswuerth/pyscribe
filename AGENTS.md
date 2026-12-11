@@ -1,7 +1,7 @@
 # PyScribe: notes for coding agents
 
-The rules for contributions are in [CONTRIBUTING.md](CONTRIBUTING.md); the commands and the code
-layout are in the [README](README.md#development). This file records what they leave open.
+The rules for contributions, the commands and the code layout are in
+[CONTRIBUTING.md](CONTRIBUTING.md). This file records what it leaves open.
 
 ## Gate
 
