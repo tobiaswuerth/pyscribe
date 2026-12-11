@@ -98,7 +98,7 @@ class _BarInit(Protocol):
     def __call__(self, bar: hub_tqdm, /, *args: object, **options: object) -> None: ...
 
 
-_BAR_INIT = cast("_BarInit", hub_tqdm.__init__)
+_BAR_INIT: _BarInit = cast("_BarInit", hub_tqdm.__init__)
 """huggingface_hub's own, untyped."""
 
 

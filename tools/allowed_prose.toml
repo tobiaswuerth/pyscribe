@@ -1753,6 +1753,9 @@ outside = [
 ]
 
 ["tests/vulture_whitelist_framework.py"]
+why = [
+    "The class of the pipeline pyannote loads, given its subclass in pyscribe.engine.diarize.",
+]
 outside = [
     "The second vulture run (`nox -s lint`) reads the code without the tests and this file only. A name only the tests use is therefore reported.",
     "Audio adapters loaded per OS by dotted path in pyscribe.audio.platform.ADAPTERS.",
