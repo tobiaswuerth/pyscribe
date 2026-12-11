@@ -8,8 +8,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 from fake_engine_libs import FakeAsr, FakeOnnxAsr, FakeWhisperPipeline, fake_whisper_libs
+from huggingface_hub.errors import LocalEntryNotFoundError
 from huggingface_hub.utils.tqdm import tqdm as hub_tqdm
 
+from pyscribe.domain.errors import describe
 from pyscribe.domain.transcription import (
     DIARIZATION_FILE,
     DIARIZATION_REPO,
@@ -186,6 +188,73 @@ def test_a_speaker_model_the_hub_withholds_explains_how_to_get_access(tmp_path: 
             load_pipeline=lambda _repo: _Loaded(),
             fetch=partial(hub.fetch_speaker_model, withheld),
         )
+
+
+def _offline(repo: str, weights: str, on_progress: Callable[[float], None], /) -> None:
+    del repo, weights, on_progress
+    reason = ConnectionError("[Errno 11001] getaddrinfo failed")
+    msg = "An error happened while trying to locate the files on the Hub."
+    raise LocalEntryNotFoundError(msg) from reason
+
+
+def _offline_hub(root: Path) -> hub.HuggingFace:
+    return hub.HuggingFace(cached=lambda _r, _n: False, models_root=root, download=_offline)
+
+
+def test_a_speech_model_that_cannot_be_downloaded_offline_says_to_connect_once(
+    tmp_path: Path,
+) -> None:
+    fake = FakeOnnxAsr(FakeAsr([]))
+    english = preset("parakeet-cpu")
+
+    with pytest.raises(hub.ModelOfflineError) as raised:
+        parakeet.ParakeetRecognizer(
+            english,
+            Processor.CPU,
+            _recorder(Reported()),
+            load=parakeet.asr_loader(fake.load_model, fake.load_vad),
+            fetch=partial(hub.fetch_model, _offline_hub(tmp_path)),
+        )
+
+    said = describe(raised.value)
+    assert said.startswith(f"The speech model {english.label} is not on this computer yet")
+    assert "Connect to the internet" in said
+    assert "ConnectionError: [Errno 11001] getaddrinfo failed" in said
+
+
+def test_a_speaker_model_that_cannot_be_downloaded_offline_says_so_and_not_the_terms(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(hub.ModelOfflineError) as raised:
+        diarize.PyannoteDiarizer(
+            Processor.CPU,
+            _recorder(Reported()),
+            load_pipeline=lambda _repo: _Loaded(),
+            fetch=partial(hub.fetch_speaker_model, _offline_hub(tmp_path)),
+        )
+
+    said = describe(raised.value)
+    assert said.startswith(f"The speaker model ({DIARIZATION_REPO}) is not on this computer yet")
+    assert "terms" not in said
+    assert "token" not in said
+
+
+def test_a_hub_that_cannot_be_reached_without_a_reason_is_named_as_it_says(
+    tmp_path: Path,
+) -> None:
+    def disabled(repo: str, weights: str, on_progress: Callable[[float], None], /) -> None:
+        del repo, weights, on_progress
+        msg = "Cannot find an appropriate cached snapshot folder\nand outgoing traffic is off."
+        raise LocalEntryNotFoundError(msg)
+
+    no_traffic = hub.HuggingFace(
+        cached=lambda _r, _n: False, models_root=tmp_path, download=disabled
+    )
+
+    with pytest.raises(
+        hub.ModelOfflineError, match=r"\(Cannot find an appropriate cached snapshot folder\)"
+    ):
+        hub.fetch_speaker_model(no_traffic, _recorder(Reported()))
 
 
 class FakeSnapshot:

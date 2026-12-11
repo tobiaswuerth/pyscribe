@@ -11,9 +11,15 @@ from pathlib import Path
 from typing import Protocol, cast
 
 import huggingface_hub
-from huggingface_hub.errors import GatedRepoError, HfHubHTTPError, RepositoryNotFoundError
+from huggingface_hub.errors import (
+    GatedRepoError,
+    HfHubHTTPError,
+    LocalEntryNotFoundError,
+    RepositoryNotFoundError,
+)
 from huggingface_hub.utils.tqdm import tqdm as hub_tqdm
 
+from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcription import (
     DIARIZATION_FILE,
     DIARIZATION_REPO,
@@ -165,17 +171,49 @@ class HuggingFace:
         return self.cached(preset.cache_repo or preset.source, preset.cache_file)
 
 
-def _download(hub: HuggingFace, repo: str, weights: str, stage: str, report: Report) -> None:
-    report(stage, 0.0, 0.0)
-    hub.download(repo, weights, lambda fraction: report(stage, 0.0, fraction))
+class ModelOfflineError(UserError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class _Wanted:
+    name: str
+    repo: str
+    weights: str
+    stage: str
+
+
+def _reason(error: LocalEntryNotFoundError) -> str:
+    cause = error.__cause__
+    if cause is not None:
+        return f"{type(cause).__name__}: {cause}"
+    return str(error).splitlines()[0]
+
+
+def _download(hub: HuggingFace, wanted: _Wanted, report: Report) -> None:
+    report(wanted.stage, 0.0, 0.0)
+    try:
+        hub.download(
+            wanted.repo, wanted.weights, lambda fraction: report(wanted.stage, 0.0, fraction)
+        )
+    except LocalEntryNotFoundError as error:
+        msg = (
+            f"{wanted.name} is not on this computer yet, and Hugging Face cannot be reached to "
+            f"download it ({_reason(error)}). Connect to the internet and transcribe again; once "
+            "it is downloaded, it works offline."
+        )
+        raise ModelOfflineError(msg) from error
 
 
 def fetch_model(hub: HuggingFace, preset: ModelPreset, report: Report) -> None:
     if not hub.model_ready(preset):
+        name = f"The speech model {preset.label}"
         repo = preset.cache_repo or preset.source
-        _download(hub, repo, preset.weights, "Downloading speech model", report)
+        _download(hub, _Wanted(name, repo, preset.weights, "Downloading speech model"), report)
 
 
 def fetch_speaker_model(hub: HuggingFace, report: Report) -> None:
     if not hub.cached(DIARIZATION_REPO, DIARIZATION_FILE):
-        _download(hub, DIARIZATION_REPO, DIARIZATION_WEIGHTS, "Downloading speaker model", report)
+        name = f"The speaker model ({DIARIZATION_REPO})"
+        wanted = _Wanted(name, DIARIZATION_REPO, DIARIZATION_WEIGHTS, "Downloading speaker model")
+        _download(hub, wanted, report)
