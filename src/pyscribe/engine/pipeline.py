@@ -5,7 +5,7 @@
 # Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.
 
 import logging
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Protocol
 
@@ -73,10 +73,6 @@ def _read_tracks(paths: Iterable[str], report: Report) -> Audio:
     return audio
 
 
-def _keep_nothing(words: Sequence[Word]) -> None:
-    del words
-
-
 def _recognized(
     request: EngineRequest, report: Report, load_recognizer: RecognizerFactory, keep: Keep
 ) -> tuple[Audio, list[Word]]:
@@ -103,7 +99,7 @@ def transcribe_tracks(
     report: Report,
     load_recognizer: RecognizerFactory,
     load_diarizer: DiarizerFactory,
-    keep: Keep = _keep_nothing,
+    keep: Keep,
 ) -> Transcript:
     options = request.options
     diarizer: Diarizer | None = None

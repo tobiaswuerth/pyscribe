@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -46,3 +46,7 @@ def cut_flac(path: Path, keep: int) -> None:
     """Cut a track short, as when its header was only partly written at a crash."""
     write_tone(path, 1.0)
     path.write_bytes(path.read_bytes()[:keep])
+
+
+def keep_nothing(words: Sequence[Word]) -> None:
+    del words

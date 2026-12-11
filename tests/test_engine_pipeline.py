@@ -4,7 +4,7 @@ from typing import override
 
 import numpy as np
 import pytest
-from engine_pipeline_helpers import FakeDiarizer, FakeRecognizer, cut_flac, write_tone
+from engine_pipeline_helpers import FakeDiarizer, FakeRecognizer, cut_flac, keep_nothing, write_tone
 
 from pyscribe.domain.transcript import SpeakerTurn, Word
 from pyscribe.domain.transcription import ModelPreset, TranscriptionOptions
@@ -33,7 +33,11 @@ def test_tracks_are_mixed_and_transcribed_once(tmp_path: Path) -> None:
         return diarizer
 
     transcript = transcribe_tracks(
-        request, lambda s, f, _stage=None: progress.append((s, f)), load_recognizer, load_diarizer
+        request,
+        lambda s, f, _stage=None: progress.append((s, f)),
+        load_recognizer,
+        load_diarizer,
+        keep_nothing,
     )
 
     assert [(u.speaker, u.text) for u in transcript.utterances] == [
@@ -59,7 +63,9 @@ def test_transcribing_and_finding_speakers_report_how_far_each_is(tmp_path: Path
     def report(stage: str, fraction: float, stage_fraction: float | None = None) -> None:
         reports.append((stage, fraction, stage_fraction))
 
-    transcribe_tracks(request, report, lambda *_: FakeRecognizer(words), lambda *_: FakeDiarizer())
+    transcribe_tracks(
+        request, report, lambda *_: FakeRecognizer(words), lambda *_: FakeDiarizer(), keep_nothing
+    )
 
     measured = [r for r in reports if r[2] is not None]
     assert measured == [
@@ -84,7 +90,7 @@ def test_the_speaker_models_download_reaches_the_jobs_report(tmp_path: Path) -> 
         diarizer_report("Downloading speaker model", 0.0, 0.5)
         return FakeDiarizer()
 
-    transcribe_tracks(request, report, lambda *_: FakeRecognizer([]), load_diarizer)
+    transcribe_tracks(request, report, lambda *_: FakeRecognizer([]), load_diarizer, keep_nothing)
 
     assert ("Downloading speaker model", 0.5) in reports
 
@@ -151,6 +157,7 @@ def test_pipeline_without_diarization_never_loads_it(tmp_path: Path) -> None:
         lambda *_: None,
         lambda _p, _d, _r: FakeRecognizer([Word(start=0, end=1, text="Hallo")]),
         no_diarizer,
+        keep_nothing,
     )
 
     assert [(u.speaker, u.text) for u in transcript.utterances] == [("Speaker 1", "Hallo")]
@@ -169,7 +176,9 @@ def test_speaker_model_problems_surface_before_the_long_recognition(tmp_path: Pa
         raise PermissionError(msg)
 
     with pytest.raises(PermissionError, match="terms"):
-        transcribe_tracks(request, lambda *_: None, lambda _p, _d, _r: recognizer, gated_diarizer)
+        transcribe_tracks(
+            request, lambda *_: None, lambda _p, _d, _r: recognizer, gated_diarizer, keep_nothing
+        )
 
     assert recognizer.heard == []  # nobody waited hours for a transcript that is then thrown away
 
@@ -191,6 +200,7 @@ def test_a_track_with_a_damaged_header_is_skipped_when_another_track_can_be_read
         lambda stage, _fraction, _stage_fraction=None: stages.append(stage),
         lambda _p, _d, _r: recognizer,
         lambda *_: FakeDiarizer(),
+        keep_nothing,
     )
 
     assert [u.text for u in transcript.utterances] == ["Hallo"]
@@ -209,4 +219,5 @@ def test_a_recording_without_any_readable_track_fails_naming_what_to_do(tmp_path
             lambda *_: None,
             lambda _p, _d, _r: FakeRecognizer([]),
             lambda *_: FakeDiarizer(),
+            keep_nothing,
         )

@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-from engine_pipeline_helpers import write_tone
+from engine_pipeline_helpers import keep_nothing, write_tone
 from fake_engine_libs import (
     FakeWhisperModel,
     FakeWhisperPipeline,
@@ -71,7 +71,7 @@ def test_the_apple_gpu_runs_the_models_only_where_the_processor_was_chosen(
         return _NoTurns()
 
     request = _request((str(track),), device=device, apple_gpu=apple_gpu)
-    transcribe_tracks(request, lambda *_: None, load_recognizer, load_diarizer)
+    transcribe_tracks(request, lambda *_: None, load_recognizer, load_diarizer, keep_nothing)
 
     assert loaded == [processor, processor]
 

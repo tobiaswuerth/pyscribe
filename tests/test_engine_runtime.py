@@ -1,6 +1,7 @@
 from collections.abc import Callable, Sequence
 
 import pytest
+from engine_pipeline_helpers import keep_nothing
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript, Word
@@ -55,7 +56,9 @@ def test_choosing_the_gpu_without_one_fails_before_loading_models_and_names_the_
     gpu = _no_gpu(platform=platform, cuda_build=cuda_build)
 
     with pytest.raises(UserError, match=expected):
-        runtime.run(_request(), _ignore_progress, transcribe=_never_transcribe, gpu=gpu)
+        runtime.run(
+            _request(), _ignore_progress, keep_nothing, transcribe=_never_transcribe, gpu=gpu
+        )
 
 
 @pytest.mark.parametrize(
@@ -78,9 +81,11 @@ def test_the_gpu_is_demanded_only_when_a_part_of_the_job_uses_it(
     request = _request(model, diarize=diarize)
     if refused:
         with pytest.raises(UserError):
-            runtime.run(request, _ignore_progress, transcribe=transcribe, gpu=gpu)
+            runtime.run(request, _ignore_progress, keep_nothing, transcribe=transcribe, gpu=gpu)
     else:
-        result = runtime.run(request, _ignore_progress, transcribe=transcribe, gpu=gpu)
+        result = runtime.run(
+            request, _ignore_progress, keep_nothing, transcribe=transcribe, gpu=gpu
+        )
         assert result is transcript
 
 
@@ -151,7 +156,7 @@ def test_an_apple_gpu_that_cannot_be_used_fails_before_any_model_loads() -> None
     gpu = Gpu(mps_available=lambda: False)
 
     with pytest.raises(UserError, match="This Mac's GPU cannot be used"):
-        runtime.run(request, _ignore_progress, transcribe=_never_transcribe, gpu=gpu)
+        runtime.run(request, _ignore_progress, keep_nothing, transcribe=_never_transcribe, gpu=gpu)
 
 
 def test_the_apple_gpu_is_not_asked_for_when_no_part_of_the_job_uses_it() -> None:
@@ -160,7 +165,9 @@ def test_the_apple_gpu_is_not_asked_for_when_no_part_of_the_job_uses_it() -> Non
     request = EngineRequest(tracks=("a.flac",), options=options, apple_gpu=True)
     gpu = Gpu(mps_available=lambda: False)
 
-    result = runtime.run(request, _ignore_progress, transcribe=lambda *_a: transcript, gpu=gpu)
+    result = runtime.run(
+        request, _ignore_progress, keep_nothing, transcribe=lambda *_a: transcript, gpu=gpu
+    )
 
     assert result is transcript
 
@@ -171,6 +178,8 @@ def test_a_usable_apple_gpu_transcribes() -> None:
     request = EngineRequest(tracks=("a.flac",), options=options, apple_gpu=True)
     gpu = Gpu(mps_available=lambda: True)
 
-    result = runtime.run(request, _ignore_progress, transcribe=lambda *_a: transcript, gpu=gpu)
+    result = runtime.run(
+        request, _ignore_progress, keep_nothing, transcribe=lambda *_a: transcript, gpu=gpu
+    )
 
     assert result is transcript

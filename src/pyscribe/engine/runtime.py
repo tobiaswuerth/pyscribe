@@ -1,11 +1,11 @@
 """Imported only inside the engine process by its dotted path, so the UI never loads torch."""
 
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pyscribe.domain.errors import UserError
-from pyscribe.domain.transcript import Transcript, Word
+from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import (
     AsrEngine,
     ComputeDevice,
@@ -68,14 +68,10 @@ def _no_cuda(gpu: Gpu) -> UserError:
     return UserError(f"No CUDA GPU on this computer; {_CHOOSE_CPU}")
 
 
-def _keep_nothing(words: Sequence[Word]) -> None:
-    del words
-
-
 def run(
     request: EngineRequest,
     report: Report,
-    keep: Keep = _keep_nothing,
+    keep: Keep,
     *,
     transcribe: Transcribe = transcribe_tracks,
     gpu: Gpu = Gpu(),
