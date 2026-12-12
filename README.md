@@ -1,13 +1,17 @@
-# ![PyScribe: local meeting recorder and transcriber](https://raw.githubusercontent.com/tobiaswuerth/pyscribe/main/docs/header.svg)
+![PyScribe: a waveform whose loudest bar is a pen nib, and two speakers' voices settling into the lines of a transcript](https://raw.githubusercontent.com/tobiaswuerth/pyscribe/main/docs/header.svg)
 
-**Local meeting recorder and transcriber:** record microphones and system audio, and get a
-speaker-labelled transcript, a summary and Markdown notes, made on your own computer. Tuned for
-German, Swiss German and English. Windows, macOS 14.2+ (Apple Silicon) and Linux.
+# PyScribe: local meeting recorder and transcriber
 
+[![CI](https://github.com/tobiaswuerth/pyscribe/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tobiaswuerth/pyscribe/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/pyscribe-app)](https://pypi.org/project/pyscribe-app/)
-[![Python 3.12](https://img.shields.io/badge/python-3.12-blue)](https://www.python.org/downloads/)
-[![CI](https://github.com/tobiaswuerth/pyscribe/actions/workflows/ci.yml/badge.svg)](https://github.com/tobiaswuerth/pyscribe/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/tobiaswuerth/pyscribe/blob/main/LICENSE)
+[![Python](https://img.shields.io/pypi/pyversions/pyscribe-app?logo=python&logoColor=white)](https://pypi.org/project/pyscribe-app/)
+[![Downloads](https://img.shields.io/pypi/dm/pyscribe-app)](https://pypistats.org/packages/pyscribe-app)
+[![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/tobiaswuerth/pyscribe/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/tobiaswuerth/pyscribe)](https://github.com/tobiaswuerth/pyscribe/blob/main/LICENSE)
+
+**Your meetings, transcribed on your own computer.** PyScribe records microphones and system audio
+and turns them into a speaker-labelled transcript, a summary and Markdown notes. Tuned for German,
+Swiss German and English; runs on Windows, macOS 14.2+ (Apple Silicon) and Linux.
 
 ![PyScribe: recordings on the left, the selected recording in the middle, devices on the right](https://raw.githubusercontent.com/tobiaswuerth/pyscribe/main/docs/screenshot.png)
 
