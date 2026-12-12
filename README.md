@@ -1,4 +1,4 @@
-# PyScribe
+# ![PyScribe: local meeting recorder and transcriber](https://raw.githubusercontent.com/tobiaswuerth/pyscribe/main/docs/header.svg)
 
 **Local meeting recorder and transcriber:** record microphones and system audio, and get a
 speaker-labelled transcript, a summary and Markdown notes, made on your own computer. Tuned for
