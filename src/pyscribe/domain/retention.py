@@ -17,4 +17,4 @@ def audio_expired(rule: AudioRule, *, created: datetime, summarized: bool, now: 
         return False
     if rule == "summary":
         return summarized
-    return now - created >= timedelta(days=_DAYS[rule])
+    return now - created.astimezone() >= timedelta(days=_DAYS[rule])

@@ -1,12 +1,12 @@
 import logging
 import threading
 from datetime import datetime
+from functools import partial
 
+from pyscribe.domain.jobs import JobState
 from pyscribe.domain.retention import AudioRule, audio_expired
-from pyscribe.ui.control.actions import RunActions
+from pyscribe.ui.control.actions import SeveralRuns
 from pyscribe.ui.control.outcome import REFUSALS
-from pyscribe.ui.control.runs import RunReader
-from pyscribe.ui.control.services import Services
 from pyscribe.ui.control.state import SettingsKeeper
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.control.worker import Worker
@@ -15,13 +15,14 @@ logger = logging.getLogger(__name__)
 CHECK_EVERY_S = 3600.0
 
 
-def _due_now(view: RunView, rule: AudioRule, now: datetime) -> bool:
-    info = view.info
+def _due_now(rule: AudioRule, view: RunView, now: datetime) -> bool:
+    info, status = view.info, view.status
     return (
         info is not None
         and not info.audio_deleted
         and view.transcribed
-        and not view.busy
+        # A transcription that failed or was stopped may be tried again: that needs the audio.
+        and (status is None or status.state is JobState.DONE)
         and audio_expired(
             rule, created=info.created, summarized=view.notes.summary is not None, now=now
         )
@@ -30,17 +31,9 @@ def _due_now(view: RunView, rule: AudioRule, now: datetime) -> bool:
 
 class AudioCleanup:
     def __init__(
-        self,
-        services: Services,
-        reader: RunReader,
-        actions: RunActions,
-        settings: SettingsKeeper,
-        *,
-        every_s: float = CHECK_EVERY_S,
+        self, several: SeveralRuns, settings: SettingsKeeper, *, every_s: float = CHECK_EVERY_S
     ) -> None:
-        self._s = services
-        self._reader = reader
-        self._actions = actions
+        self._several = several
         self._settings = settings
         self._every_s = every_s
         self._worker = Worker("audio-cleanup")
@@ -52,23 +45,18 @@ class AudioCleanup:
         return self._settings.current.delete_audio_after
 
     def due(self, rule: AudioRule) -> int:
-        return len(self._due(rule))
+        return len(self._several.audio_due(partial(_due_now, rule)))
 
     def choose(self, rule: AudioRule) -> int:
         self._settings.update(delete_audio_after=rule)
         return self.clean_up()
 
     def clean_up(self) -> int:
+        rule = self.rule
+        if rule == "never":
+            return 0  # spares reading every recording after each change
         with self._cleaning:
-            deleted = 0
-            for run_id in self._due(self.rule):
-                try:
-                    self._actions.delete_audio(run_id)
-                except REFUSALS as error:
-                    logger.warning("Kept the audio of %s: %s", run_id, error)
-                else:
-                    deleted += 1
-            return deleted
+            return self._several.delete_due_audio(partial(_due_now, rule))
 
     def soon(self) -> None:
         with self._worker.lock:
@@ -94,9 +82,3 @@ class AudioCleanup:
                 if self._worker.stopping:
                     return
                 self._asked = False
-
-    def _due(self, rule: AudioRule) -> list[str]:
-        if rule == "never":
-            return []  # spares reading every recording after each change
-        now = self._s.now()
-        return [view.id for view in self._reader.views() if _due_now(view, rule, now)]

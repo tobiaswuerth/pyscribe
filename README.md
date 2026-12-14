@@ -183,7 +183,7 @@ or one of your own, is kept, and the new one is saved as `YYYYMMDD - title (2).m
 | Language, Model | German or English and one of its [models](https://github.com/tobiaswuerth/pyscribe#models) |
 | Separate speakers | name voices Speaker 1, 2, … (pyannote counts them) |
 | Transcribe automatically after recording | start a job when a recording stops or a file is added |
-| Delete audio automatically | *Never* (default), *After the summary*, *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded or being transcribed. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour and after each change |
+| Delete audio automatically | *Never* (default), *After the summary*, *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded, being transcribed or whose last transcription failed or was stopped. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour and after each change |
 | Summarize with | Claude Code (default), Codex, Pi, OpenClaw or your own command |
 | Claude model, Model, Command | Claude Code's model, Haiku (fast, cheap) or Sonnet (more thorough); another tool's model (empty: its default); your own command line |
 | Summarize automatically after transcribing | off by default; on: each transcription that ends well is summarized, a new one replacing the old; a summary that fails says why on its recording |

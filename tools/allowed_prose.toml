@@ -818,7 +818,9 @@ outside = [
 ["src/pyscribe/ui/control/actions.py"]
 why = [
     "read: a damaged one must keep its audio",
-    "the queue counts the job only once its first status is written",
+    "The queue counts the job only once its first status is written.",
+    "Its audio is checked and then used or deleted: nothing else may act on it in between.",
+    "the save folder stays the one the list was read from",
 ]
 
 ["src/pyscribe/ui/control/automation.py"]
@@ -832,6 +834,7 @@ why = [
 why = [
     "the save folder's drive may be back by the next look",
     "spares reading every recording after each change",
+    "A transcription that failed or was stopped may be tried again: that needs the audio.",
 ]
 
 ["src/pyscribe/ui/control/controller.py"]
@@ -964,6 +967,7 @@ why = [
     "A title field in use keeps its text and focus.",
     "The model's own sections ('Summary', 'Decisions', ...) follow, so no second one.",
     "the size of a growing file would be stale",
+    "The automatic summary's failure is no part of the view, so it is compared on its own.",
 ]
 
 ["src/pyscribe/ui/view/devices.py"]

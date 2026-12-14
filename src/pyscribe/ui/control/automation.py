@@ -6,7 +6,7 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.summary.prompt import SummaryError
 from pyscribe.ui.control.outcome import REFUSALS
 from pyscribe.ui.control.runs import RunReader
-from pyscribe.ui.control.state import SettingsKeeper
+from pyscribe.ui.control.state import SettingsKeeper, WorkGuard
 from pyscribe.ui.control.summaries import AlreadySummarizingError, Summaries
 from pyscribe.ui.control.worker import Worker
 
@@ -23,9 +23,15 @@ class Automation:
     """A summary takes seconds to minutes, which the job queue must not wait for."""
 
     def __init__(
-        self, jobs: JobManager, summaries: Summaries, reader: RunReader, settings: SettingsKeeper
+        self,
+        jobs: JobManager,
+        summaries: Summaries,
+        reader: RunReader,
+        settings: SettingsKeeper,
+        guard: WorkGuard,
     ) -> None:
         self._jobs = jobs
+        self._guard = guard
         self._summaries = summaries
         self._reader = reader
         self._settings = settings
@@ -87,3 +93,4 @@ class Automation:
         except (*REFUSALS, SummaryError) as error:
             with self._worker.lock:
                 self._failures[run_id] = _Failure(str(error), before)
+            self._guard.changed()

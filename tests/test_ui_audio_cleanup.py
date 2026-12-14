@@ -21,7 +21,7 @@ from ui_harness import (
     until,
 )
 
-from pyscribe.domain.jobs import JobState
+from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes, Summary
 
 OLD = (NOW - timedelta(days=16)).day
@@ -62,6 +62,13 @@ async def test_a_rule_that_deletes_audio_now_asks_first_and_counts_only_those(
 ) -> None:
     env = hanging
     old = _transcribed(env, OLD)
+    failed_again = add_run(
+        env,
+        OLD,
+        audio=100,
+        transcript=long_transcript(),
+        status=JobStatus(state=JobState.FAILED, error="Grafikkarte überhitzt"),
+    ).id
     busy = _transcribed(env, OLD)
     env.controller.actions.transcribe(busy)
     await until(
@@ -82,6 +89,7 @@ async def test_a_rule_that_deletes_audio_now_asks_first_and_counts_only_those(
     assert element_of(env.user, "delete-audio-after", ui.select).value == "never"
     assert _has_audio(env, old)
     assert _has_audio(env, busy)
+    assert _has_audio(env, failed_again)
 
 
 async def test_a_confirmed_rule_deletes_the_audio_of_old_transcribed_recordings(env: Env) -> None:
@@ -132,9 +140,9 @@ async def test_a_recording_whose_transcript_cannot_be_read_keeps_its_audio(env: 
     (env.controller.runs.run_dir(damaged) / "transcript.json").write_text("{", encoding="utf-8")
 
     await _choose(env, "7d")
-    env.user.find(marker="confirm").click()
 
-    await until(lambda: env.user.notify.contains("Deleted the audio of 0 recordings."))
+    await until(lambda: env.controller.cleanup.rule == "7d")
+    assert not shows(env.user, "This deletes the audio")
     assert _has_audio(env, damaged)
 
 

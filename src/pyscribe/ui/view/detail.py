@@ -105,11 +105,13 @@ class Detail:
         self._bulk = bulk
         self._copy = copy
         self._progress: tuple[str, ui.linear_progress, ui.label] | None = None
+        self._problem_shown: str | None = None
         self.lanes = RecordingLanes(w)
 
     @ui.refreshable_method
     def render(self) -> None:
         self._progress = None
+        self._problem_shown = None
         self.lanes = RecordingLanes(self._w)
         state = self._w.state
         if state.several():
@@ -139,8 +141,9 @@ class Detail:
             )
         if view.problem:
             ui.label(view.problem).classes("text-sm ps-error")
-        if problem := self._w.c.automatic.problem(view.id, view.notes.summary):
-            ui.label(f"The automatic summary failed: {problem}").classes(
+        self._problem_shown = self._w.c.automatic.problem(view.id, view.notes.summary)
+        if self._problem_shown:
+            ui.label(f"The automatic summary failed: {self._problem_shown}").classes(
                 "text-sm ps-error whitespace-pre-wrap"
             ).mark(f"summary-problem:{view.id}")
         summary_card(view, self._copy)
@@ -165,7 +168,12 @@ class Detail:
         # A title field in use keeps its text and focus.
         state = self._w.state
         view = self.read_selected()
-        unchanged = view is not None and view == state.shown
+        # The automatic summary's failure is no part of the view, so it is compared on its own.
+        unchanged = (
+            view is not None
+            and view == state.shown
+            and self._w.c.automatic.problem(view.id, view.notes.summary) == self._problem_shown
+        )
         if unchanged and not force and not state.several():
             return
         state.shown = view

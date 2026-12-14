@@ -33,6 +33,14 @@ def test_a_number_of_days_counts_from_when_the_recording_was_made(
     assert not audio_expired(rule, created=CREATED, summarized=True, now=early)
 
 
+def test_a_date_without_a_time_zone_counts_as_local_time() -> None:
+    week_later = CREATED + timedelta(days=7)
+
+    local = CREATED.replace(tzinfo=None)
+
+    assert audio_expired("7d", created=local, summarized=False, now=week_later)
+
+
 @given(
     age=st.timedeltas(min_value=timedelta(0), max_value=timedelta(days=400)),
     summarized=st.booleans(),

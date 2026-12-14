@@ -37,9 +37,11 @@ class AppController:
             services.recorder, self.devices, self.guard, self.actions.queued
         )
         self.summaries: Final = Summaries(services, self.runs, self.guard, self._settings)
-        self.automatic: Final = Automation(services.jobs, self.summaries, self.runs, self._settings)
+        self.automatic: Final = Automation(
+            services.jobs, self.summaries, self.runs, self._settings, self.guard
+        )
         self.notes: Final = NoteFiles(services, self.runs, self._settings)
-        self.cleanup: Final = AudioCleanup(services, self.runs, self.actions, self._settings)
+        self.cleanup: Final = AudioCleanup(self.several, self._settings)
         self.guard.when_changed(self.cleanup.soon)
 
     @property

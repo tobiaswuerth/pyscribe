@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
@@ -8,8 +9,15 @@ from controller_harness import NOW, fakes_of, rebuilt, running_controller, trans
 from fakes import FakeClock
 from hang_guards import wait_until
 
+from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.jobs import JobState
 from pyscribe.ui.control.cleanup import AudioCleanup
 from pyscribe.ui.control.controller import AppController
+
+MOVING_REFUSED = (
+    "Wait for the summary or the import (or other work on the recordings) to finish before "
+    "changing the folder."
+)
 
 
 @pytest.fixture
@@ -42,7 +50,7 @@ def test_at_the_start_the_rule_deletes_what_it_finds_due(controller: AppControll
 def test_a_rule_set_meanwhile_is_applied_at_the_next_check(controller: AppController) -> None:
     run_id = transcribed_run(controller)
     later = _week_later(controller)
-    checking = AudioCleanup(later._s, later.runs, later.actions, later._settings, every_s=0.0)
+    checking = AudioCleanup(later.several, later._settings, every_s=0.0)
 
     checking.start()
     try:
@@ -70,3 +78,50 @@ def test_a_save_folder_that_cannot_be_read_is_looked_at_again(
         wait_until(lambda: _audio_deleted(later, run_id))
     finally:
         later.cleanup.stop()
+
+
+def test_shutting_down_ends_the_background_threads(controller: AppController) -> None:
+    controller.automatic.start()
+    controller.cleanup.start()
+
+    controller.shutdown()
+
+    running = {thread.name for thread in threading.enumerate()}
+    assert not {"automation", "audio-cleanup"} & running
+
+
+def test_a_transcription_starting_meanwhile_keeps_the_audio(controller: AppController) -> None:
+    run_id = transcribed_run(controller)
+    later = _week_later(controller)
+    later._settings.update(delete_audio_after="7d")
+    deleted: list[int] = []
+    fakes_of(later).jobs.switches.before_enqueue = lambda: deleted.append(later.cleanup.clean_up())
+
+    later.actions.transcribe(run_id)
+
+    assert deleted == [0]
+    assert not _audio_deleted(later, run_id)
+    assert later.runs.statuses()[run_id].state is JobState.QUEUED
+
+
+def test_the_save_folder_stays_while_audio_is_deleted(
+    controller: AppController, tmp_path: Path
+) -> None:
+    run_id = transcribed_run(controller)
+    later = _week_later(controller)
+    later._settings.update(delete_audio_after="7d")
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    refused: list[str] = []
+
+    def switch() -> None:
+        try:
+            later.folder.change(other)
+        except InvalidTransitionError as error:
+            refused.append(str(error))
+
+    fakes_of(later).store.switches.after_listing = switch
+
+    assert later.cleanup.clean_up() == 1
+    assert _audio_deleted(later, run_id)
+    assert refused == [MOVING_REFUSED]

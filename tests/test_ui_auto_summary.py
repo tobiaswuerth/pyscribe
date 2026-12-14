@@ -174,3 +174,15 @@ async def test_a_summary_pressed_by_hand_meanwhile_is_the_one_kept(env: Env) -> 
     await until(lambda: _summarized(env, later) and _summarized(env, by_hand))
     assert len(env.summarizer.calls) == 2
     assert env.controller.automatic.problem(by_hand, None) is None
+
+
+async def test_a_new_summary_that_fails_is_shown_beside_the_old_one(env: Env) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    run_id = await transcribed_recording(env)
+    await until(lambda: _summarized(env, run_id))
+    env.summarizer.error = "Not logged in · Please run /login"
+
+    env.user.find(marker=f"transcribe:{run_id}").click()
+
+    await sees(env.user, "The automatic summary failed: Not logged in · Please run /login")
+    await sees(env.user, marker=f"summary:{run_id}")
