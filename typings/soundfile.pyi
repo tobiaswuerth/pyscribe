@@ -1,12 +1,12 @@
 # python-soundfile ships no types.
 from os import PathLike
 from types import TracebackType
-from typing import Self
+from typing import BinaryIO, Self
 
 import numpy as np
 import numpy.typing as npt
 
-type _File = str | PathLike[str]
+type _File = str | PathLike[str] | BinaryIO
 
 class SoundFile:
     def __init__(

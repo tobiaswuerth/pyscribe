@@ -145,8 +145,12 @@ class RunList:
             # rtl keeps the end of a long path visible; the marks keep its slashes and brackets
             # in place, which right-to-left text would move to the other end.
             ui.label(LTR_MARK + folder + LTR_MARK).classes(
-                "text-xs ps-muted ellipsis min-w-0 flex-1"
-            ).style("direction: rtl; text-align: left").tooltip(folder).mark("save-dir")
+                "ps-link text-xs ps-muted ellipsis min-w-0 flex-1"
+            ).style("direction: rtl; text-align: left").props("role=link tabindex=0").on(
+                "click", partial(show_folder, self._w)
+            ).on("keydown.enter", partial(show_folder, self._w)).tooltip(f"Open {folder}").mark(
+                "save-dir"
+            )
             ui.button("Change", on_click=self.browse).props("outline dense no-caps size=sm").mark(
                 "browse"
             ).set_enabled(c.recording.status().state is RecorderState.IDLE)
@@ -181,3 +185,8 @@ class RunList:
         finally:
             adding.dismiss()
         await self._listing.refresh()
+
+
+def show_folder(w: Window) -> None:
+    folder = w.c.folder.path
+    w.feedback.guard(lambda: w.dialogs.show_folder(folder))

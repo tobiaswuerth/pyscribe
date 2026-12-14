@@ -24,7 +24,7 @@ Swiss German and English; runs on Windows, macOS 14.2+ (Apple Silicon) and Linux
   run without tools, at a click or after each transcription.
 - **Exports** plain text or Markdown with YAML front matter, straight into an Obsidian vault.
 - **Finds** any recording by its words, typo-tolerant, and acts on many recordings at once.
-- **Imports** audio files and the sound of videos.
+- **Imports** audio files and the sound of videos, and **plays** any recording back as one stream.
 - **Keeps your audio on your computer** ([what leaves it](https://github.com/tobiaswuerth/pyscribe#privacy)).
 
 ## Install
@@ -59,7 +59,7 @@ setup (see [First run](https://github.com/tobiaswuerth/pyscribe#first-run)).
 | OS | Microphones | Speakers (system audio) | Needs |
 |---|---|---|---|
 | Windows | WASAPI, shared mode | WASAPI loopback | nothing |
-| macOS 14.2+, Apple Silicon | Core Audio | Core Audio taps | microphone and *Screen & System Audio Recording* permission when asked |
+| macOS 14.2+, Apple Silicon | Core Audio | Core Audio taps | microphone permission (PyScribe asks) and *Screen & System Audio Recording* permission when asked |
 | Linux | PulseAudio / PipeWire | monitor sources | PulseAudio or PipeWire (`pipewire-pulse`); Qt for the window (Debian and Ubuntu: `libxcb-cursor0`, `libxkbcommon-x11-0`) |
 
 ## Start
@@ -84,11 +84,12 @@ errors are printed there and kept in `pyscribe.log` (see
   Click the ones to record, also during a recording. The refresh button finds newly plugged devices;
   a selected device that comes back is found on its own while nothing records. Devices with the
   same name are numbered (2), (3).
-- **Record**, **Pause**/**Resume**, **Stop**: each device is written to its own FLAC track, all on
-  one clock (a device added later starts with silence). A lane per device draws what it records, so
-  a device that captures nothing stands out as a flat line. A recording pauses while the computer
-  sleeps (**Resume** continues it), and a speaker silent for a minute is pointed out: a call may use
-  another output of the headset.
+- **Start recording**, then **Pause**/**Resume** and **Stop**, which show only while a recording
+  runs, next to its clock (a pulsing dot while it records, a still one while paused). Each device is
+  written to its own FLAC track, all on one clock (a device added later starts with silence). A lane
+  per device draws what it records, so a device that captures nothing stands out as a flat line. A
+  recording pauses while the computer sleeps (**Resume** continues it), and a speaker silent for a
+  minute is pointed out: a call may use another output of the headset.
 - **Shared devices:** PyScribe never takes a device exclusively; Teams, Zoom and other apps keep
   using it. A device that drops out (unplugged, switched away by a KVM switch, reset when a call
   starts) is reopened every 2 seconds and its track continues. On Windows and macOS that restarts
@@ -113,6 +114,9 @@ transcription; voices are numbered by first appearance:
 - **The recording** (middle pane): edit its title; see status, length, words, speakers and audio
   size; **Summarize**, **Copy text**, **Copy Markdown**, **Archive**, **Delete audio** (keeps the
   transcript) or **Delete** (both ask first; neither can be undone).
+- **Listen:** a player under the buttons plays all tracks mixed into one stream, while the audio is
+  kept. It is mixed when it first plays and held in memory only, never written to disk.
+- **The folder** under the list opens in Explorer, Finder or the file manager with a click.
 - **The recordings** (left pane) show date and length, once transcribed also words and speakers.
   **Archive** takes a recording out of the list; **Show N archived recordings** at its end shows
   them again, and **Unarchive** brings one back.
@@ -288,9 +292,13 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
   of PyScribe.
 - **"Setup needed" in the header:** speaker separation lacks its Hugging Face token; follow the
   steps there, or turn off *Separate speakers*.
-- **macOS records silence or nothing:** allow *Microphone* and *Screen & System Audio Recording*
-  for the app that started PyScribe (System Settings > Privacy & Security), then start PyScribe
-  again.
+- **macOS: microphones record silence.** macOS asks whether the app PyScribe was started from
+  (Terminal, iTerm, Visual Studio Code, ...) may use the microphone; PyScribe asks for it when its
+  window opens. After *Don't Allow*, the microphones pane says so and **Open microphone settings**
+  opens System Settings > Privacy & Security > Microphone: turn that app on, quit it (Cmd+Q) and
+  start PyScribe again from it.
+- **macOS: speakers record silence:** allow *Screen & System Audio Recording* for the same app in
+  System Settings > Privacy & Security, then quit it and start PyScribe again.
 - **Linux: the window does not open** ("Could not load the Qt platform plugin xcb"): install the Qt
   libraries (Debian and Ubuntu: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0`), or use
   `pyscribe --mode browser`, which needs no Qt.

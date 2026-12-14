@@ -208,3 +208,18 @@ async def test_the_reload_button_spins_while_the_folder_is_read(env: Env) -> Non
     await reading
     await env.page.tick()
     assert not spinning()
+
+
+async def test_clicking_the_folder_opens_it_in_the_file_manager(env: Env) -> None:
+    env.user.find(marker="save-dir").click()
+    await settle()
+
+    assert env.dialogs.opened == [str(env.controller.folder.path.resolve())]
+
+
+async def test_a_folder_that_cannot_be_opened_says_why(env: Env) -> None:
+    env.dialogs.open_problem = "No file manager is installed."
+    env.user.find(marker="save-dir").click()
+    await settle()
+
+    await sees(env.user, "No file manager is installed.")

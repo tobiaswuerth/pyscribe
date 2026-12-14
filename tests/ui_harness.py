@@ -22,6 +22,7 @@ from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.permission import MicrophonePermission
 from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -49,6 +50,8 @@ class FakeDialogs:
     audio: Path | None = None
 
     picked_for: list[str] = field(default_factory=list[str])
+    opened: list[str] = field(default_factory=list[str])
+    open_problem: str | None = None
 
     async def pick_folder(self, start: Path, title: str) -> Path | None:
         del start
@@ -57,6 +60,26 @@ class FakeDialogs:
 
     async def pick_audio_file(self) -> Path | None:
         return self.audio
+
+    def show_folder(self, folder: Path) -> None:
+        self._open(str(folder))
+
+    def open_page(self, url: str) -> None:
+        self._open(url)
+
+    def _open(self, target: str) -> None:
+        if self.open_problem is not None:
+            raise OSError(self.open_problem)
+        self.opened.append(target)
+
+
+@dataclass(frozen=True)
+class Machine:
+    apple_silicon: bool = False
+    microphones: MicrophonePermission | None = None
+
+
+ANY_PC = Machine()
 
 
 @dataclass
@@ -114,7 +137,7 @@ async def page_env(
     hub: FakeHub | None = None,
     search: Callable[[RunStore], RunSearch] = RunSearch,
     *,
-    apple_silicon: bool = False,
+    machine: Machine = ANY_PC,
 ) -> AsyncIterator[Env]:
     settings_store = SwitchSettingsStore(tmp_path / "settings.json")
     settings_store.save(Settings(save_dir=tmp_path / "runs"))
@@ -141,7 +164,8 @@ async def page_env(
         settings_store=settings_store,
         now=lambda: NOW,
         local_runner=runner,
-        apple_silicon=apple_silicon,
+        apple_silicon=machine.apple_silicon,
+        microphones=machine.microphones,
         summarizer=summarizer,
         stop_summaries=lambda: None,
         hub=(hub or FakeHub()).hub(tmp_path / "models"),
@@ -275,7 +299,15 @@ async def hides(user: User, target: str | None = None, *, marker: str | None = N
 
 
 def is_enabled(user: User, marker: str) -> bool:
-    return bool(element_of(user, marker, ui.button).enabled)
+    return bool(marked(user, marker, ui.button).enabled)
+
+
+def marked[T: ui.element](user: User, marker: str, kind: type[T]) -> T:
+    """Find the element whether it is shown or hidden (user.find sees shown ones only)."""
+    assert user.client
+    [element] = [e for e in user.client.elements.values() if marker in e._markers]
+    assert isinstance(element, kind)
+    return element
 
 
 def long_transcript() -> Transcript:

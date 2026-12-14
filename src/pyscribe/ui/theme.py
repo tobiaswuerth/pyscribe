@@ -84,10 +84,14 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
 .ps-muted { color: var(--ps-muted); }
 .ps-error { color: var(--ps-error); }
 .ps-warning { color: var(--ps-warning); }
+.ps-notice { color: var(--ps-warning); border: 1px solid currentColor; border-radius: 8px;
+             padding: .5rem .75rem; }
 .ps-section { font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
               color: var(--ps-muted); }
 .ps-card { background: var(--ps-surface); border: 1px solid var(--ps-border); border-radius: 12px; }
 .ps-path { overflow-wrap: anywhere; }
+.ps-link { cursor: pointer; }
+.ps-link:hover, .ps-link:focus-visible { text-decoration: underline; }
 
 .run-item { border-radius: 10px; padding: .55rem .7rem; cursor: pointer; width: 100%;
             transition: background .12s; }

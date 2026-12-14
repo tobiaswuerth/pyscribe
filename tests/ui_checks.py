@@ -5,6 +5,7 @@ from ui_harness import (
     Env,
     add_run,
     element_of,
+    marked,
     select_run,
     settle,
 )
@@ -50,9 +51,7 @@ async def titled_and_shown(env: Env) -> tuple[ui.input, RunInfo]:
 
 
 def button_of(env: Env, marker: str) -> ui.button:
-    button = env.user.find(marker=marker).elements.pop()
-    assert isinstance(button, ui.button)
-    return button
+    return marked(env.user, marker, ui.button)
 
 
 def hint(user: User, marker: str) -> str:

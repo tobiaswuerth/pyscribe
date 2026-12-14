@@ -75,6 +75,7 @@ class Page:
     async def render(self) -> None:
         ui.add_css(CSS)
         w = self.w
+        w.c.microphones.ask_if_never_asked()
         self.listing.show(await self.listing.read())
         listed = w.state.listed()
         if listed:
@@ -108,6 +109,7 @@ class Page:
                 'flat round dense aria-label="Show or hide the microphones and speakers"'
             ).tooltip("Microphones and speakers")
         with ui.column().classes("w-full max-w-5xl mx-auto px-6 py-5 gap-4"):
+            self.controls.render_notice()
             self.title.render()
             self.detail.render()
         self.settings.render()
@@ -137,8 +139,9 @@ class Page:
             _ = self.run_list.folder.refresh()
         self.controls.update()
         self.notices.report(status)
+        self.devices.show_access()
         self.devices.update_levels()
-        self.controls.show_clock(status)
+        self.controls.show_status(status)
         statuses = c.runs.statuses()
         jobs_key = self.jobs_key(statuses)
         if recorder_changed or jobs_key != self._jobs_key:  # the entry shows both states

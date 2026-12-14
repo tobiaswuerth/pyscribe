@@ -130,7 +130,7 @@ async def test_themed_buttons_carry_no_quasar_colour_that_would_override_the_the
 
 
 async def test_the_buttons_keep_their_elements_so_keyboard_focus_survives(env: Env) -> None:
-    await sees(env.user, "Record")
+    await sees(env.user, "Start recording")
     stop_before = button_of(env, "stop").id
 
     await start_recording(env)

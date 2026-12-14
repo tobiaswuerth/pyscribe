@@ -2,7 +2,7 @@
 # length in the header) and every format a user might import (mp3, m4a, mp4, ogg, ...).
 
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -50,6 +50,25 @@ def _decoded_chunks(path: Path) -> Iterator[Audio]:
         raise AudioDecodeError(msg) from error
     if damaged:
         logger.warning("Skipped %d damaged audio packet(s) in %s", damaged, path)
+
+
+def read_mixed(paths: Sequence[Path], skipped: Callable[[Path, AudioDecodeError], None]) -> Audio:
+    # A track that a crash left with a damaged header is skipped, so the other tracks of the
+    # recording are not lost with it; if none can be read, this fails.
+    unreadable: list[AudioDecodeError] = []
+
+    def readable() -> Iterator[Audio]:
+        for path in paths:
+            try:
+                yield decode_mono_16k(path)
+            except AudioDecodeError as error:
+                skipped(path, error)
+                unreadable.append(error)
+
+    audio = mix_down(readable())
+    if unreadable and len(unreadable) == len(paths):
+        raise unreadable[0]
+    return audio
 
 
 def mix_down(tracks: Iterable[Audio]) -> Audio:

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.8.0 - 2026-12-14
+
+- Listen to a recording: one player plays all its tracks mixed into one stream, while its audio is
+  kept. The mix is made when it first plays and held in memory only.
+- macOS: PyScribe asks for the microphone permission when its window opens, as a phone app does.
+  Once it was refused, the microphones pane names the app to allow and opens the right page of
+  System Settings.
+- A click on the recordings folder opens it in Explorer, Finder or the file manager.
+- Only **Start recording** shows until a recording runs; then its clock (with a pulsing dot while
+  it records, a still one while paused), **Pause** and **Stop** take its place.
+- A warning about the recording, such as a disk that does not answer, now shows above the
+  recording for as long as its cause lasts, and goes away by itself.
+
 ## 2.7.0 - 2026-12-14
 
 - Delete audio automatically (settings: never, the default; after the summary; after 1, 7 or 30
