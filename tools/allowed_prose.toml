@@ -968,7 +968,7 @@ why = [
     "A title field in use keeps its text and focus.",
     "The model's own sections ('Summary', 'Decisions', ...) follow, so no second one.",
     "the size of a growing file would be stale",
-    "The automatic summary's failure is no part of the view, so it is compared on its own.",
+    "The automatic summary (why it failed, whether it is being written) is no part of the view, so it is compared on its own.",
 ]
 
 ["src/pyscribe/ui/view/devices.py"]

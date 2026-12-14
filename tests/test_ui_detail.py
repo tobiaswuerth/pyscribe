@@ -96,6 +96,17 @@ async def test_the_transcript_is_shown_when_it_exists_or_the_job_is_done(env: En
     assert not has_marker(user, f"text:{lost.id}")
 
 
+async def test_a_reload_leaves_the_transcript_being_read_as_it_is(env: Env) -> None:
+    stored = add_run(env, 2, transcript=long_transcript())
+    await select_run(env, stored.id)
+    shown = element_of(env.user, f"text:{stored.id}", ui.html)
+
+    env.user.find(marker="refresh-runs").click()
+    await settle()
+
+    assert element_of(env.user, f"text:{stored.id}", ui.html) is shown
+
+
 async def test_details_that_cannot_be_read_leave_the_transcript_unreadable(env: Env) -> None:
     user = env.user
     info = add_run(env, 1, transcript=long_transcript(), status=done_status())

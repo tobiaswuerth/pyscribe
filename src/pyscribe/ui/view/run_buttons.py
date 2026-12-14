@@ -24,7 +24,7 @@ class RunButtons:
         self._notes = notes
         self._bulk = bulk
 
-    def row(self, view: RunView, details: RunDetails | None) -> None:
+    def row(self, view: RunView, details: RunDetails | None, *, summarizing: bool) -> None:
         state = view.status.state if view.status else None
         transcribed = details is not None and details.transcript is not None
         with ui.row().classes("w-full items-center gap-2 py-1"):
@@ -37,12 +37,16 @@ class RunButtons:
                 ).props("outline no-caps").classes("ps-error").mark(f"abort:{view.id}")
             elif view.recording is None:
                 if view.info is not None:
-                    self.run_actions(view, transcribed=transcribed, state=state)
+                    self.run_actions(
+                        view, transcribed=transcribed, state=state, summarizing=summarizing
+                    )
                 ui.space()
                 self.archive_button(view)
                 self.delete_buttons(view, transcribed=transcribed)
 
-    def run_actions(self, view: RunView, *, transcribed: bool, state: JobState | None) -> None:
+    def run_actions(
+        self, view: RunView, *, transcribed: bool, state: JobState | None, summarizing: bool
+    ) -> None:
         if view.info is not None and not view.info.audio_deleted:
             self.transcribe_button(view.id, again=state is JobState.DONE)
         if transcribed:
@@ -52,7 +56,7 @@ class RunButtons:
                 on_click=lambda r=view.id: self._commands.summarize(r),
             ).props(
                 "unelevated no-caps color=deep-purple"
-                + (" loading" if self._summarizing(view.id) else "")
+                + (" loading" if summarizing or view.id in self._w.state.summarizing else "")
             ).mark(f"summarize:{view.id}").tooltip(
                 f"Write a summary and a title with {summarizer_name(self._w.c.summaries.choice)}"
             )
@@ -149,6 +153,3 @@ class RunButtons:
                     f"With {model.label}",
                     on_click=lambda m=model.id: self._commands.transcribe(run_id, m),
                 ).mark(f"transcribe-with:{run_id}:{model.id}")
-
-    def _summarizing(self, run_id: str) -> bool:
-        return run_id in self._w.state.summarizing or run_id == self._w.c.automatic.summarizing

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from fake_core import Script
+from hang_guards import WAIT_S
 from nicegui import ui
 from ui_checks import open_settings
 from ui_harness import (
@@ -94,6 +95,33 @@ async def test_a_finished_transcription_is_summarized_without_a_click(env: Env) 
     await sees(env.user, "Plan für Q1")
     button = element_of(env.user, f"summarize:{run_id}", ui.button)
     await until(lambda: not button.props.get("loading"))
+
+
+async def test_the_recording_stops_showing_its_summary_being_written_once_it_is_written(
+    env: Env,
+) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+    run_id = await transcribed_recording(env)
+    await until(env.summarizer.started.is_set)
+    saved, looked = threading.Event(), threading.Event()
+
+    def window_looks_before_the_automation_moves_on() -> None:
+        if not saved.is_set() and _summarized(env, run_id):
+            saved.set()
+            assert looked.wait(WAIT_S)
+
+    env.controller.guard.when_changed(window_looks_before_the_automation_moves_on)
+    env.summarizer.hold.set()
+    await until(saved.is_set)
+    await sees(env.user, marker=f"summary:{run_id}")
+    assert element_of(env.user, f"summarize:{run_id}", ui.button).props.get("loading")
+
+    looked.set()
+
+    await until(
+        lambda: not element_of(env.user, f"summarize:{run_id}", ui.button).props.get("loading")
+    )
 
 
 async def test_with_the_setting_off_a_transcription_is_not_summarized(env: Env) -> None:
