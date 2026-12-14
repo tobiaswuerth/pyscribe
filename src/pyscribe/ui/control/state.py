@@ -40,6 +40,7 @@ class WorkGuard:
         self._working = 0
         self._moving = False
         self.revision = 0
+        self._listeners: list[Callable[[], None]] = []
 
     @contextmanager
     def work(self) -> Iterator[None]:
@@ -80,9 +81,16 @@ class WorkGuard:
             )
             raise InvalidTransitionError(msg)
 
+    def when_changed(self, listener: Callable[[], None]) -> None:
+        with self._lock:
+            self._listeners.append(listener)
+
     def changed(self) -> None:
         with self._lock:
             self.revision += 1
+            listeners = list(self._listeners)
+        for listener in listeners:
+            listener()
 
 
 class SaveFolder:

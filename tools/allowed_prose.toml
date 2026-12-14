@@ -828,6 +828,12 @@ why = [
     "pressed by hand meanwhile: that summary is the one wanted",
 ]
 
+["src/pyscribe/ui/control/cleanup.py"]
+why = [
+    "the save folder's drive may be back by the next look",
+    "spares reading every recording after each change",
+]
+
 ["src/pyscribe/ui/control/controller.py"]
 why = [
     "Whatever fails on the way, the rest still happens.",
@@ -1016,6 +1022,11 @@ why = [
     "No re-render on failure here: the typed text must stay for correcting.",
     "Text typed into a field (`typed`) that is refused stays there for correcting.",
     "The worker needs its URL first, so it waits for Save.",
+]
+
+["src/pyscribe/ui/view/settings_audio.py"]
+why = [
+    "shows the rule in force: a deletion waits for its confirmation",
 ]
 
 ["src/pyscribe/ui/view/settings_summaries.py"]

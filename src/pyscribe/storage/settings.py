@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from pyscribe.domain.formats import STORED
 from pyscribe.domain.notes import SummaryModel
+from pyscribe.domain.retention import AudioRule
 from pyscribe.domain.summaries import SummaryTool
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.storage.atomic import write_text_atomic
@@ -66,6 +67,7 @@ class Settings(BaseModel):
     """The model of each tool other than Claude Code, by tool; none for the tool's own default."""
     summary_command: str = ""
     auto_summarize: bool = False
+    delete_audio_after: AudioRule = "never"
 
 
 class SettingsStore:

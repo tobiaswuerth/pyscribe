@@ -158,6 +158,8 @@ async def page_env(
         controller.devices.refresh()
         controller.automatic.start()
         cleanup.callback(controller.automatic.stop)
+        controller.cleanup.start()
+        cleanup.callback(controller.cleanup.stop)
         jobs.start()
 
         async def build() -> None:

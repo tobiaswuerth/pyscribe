@@ -1,4 +1,3 @@
-import threading
 from collections import deque
 from dataclasses import dataclass
 
@@ -9,6 +8,7 @@ from pyscribe.ui.control.outcome import REFUSALS
 from pyscribe.ui.control.runs import RunReader
 from pyscribe.ui.control.state import SettingsKeeper
 from pyscribe.ui.control.summaries import AlreadySummarizingError, Summaries
+from pyscribe.ui.control.worker import Worker
 
 WAKE_S = 60.0
 
@@ -29,12 +29,10 @@ class Automation:
         self._summaries = summaries
         self._reader = reader
         self._settings = settings
-        self._lock = threading.Condition()
+        self._worker = Worker("automation")
         self._waiting: deque[str] = deque()
         self._current: str | None = None
         self._failures: dict[str, _Failure] = {}
-        self._stopping = False
-        self._thread: threading.Thread | None = None
 
     @property
     def summaries(self) -> bool:
@@ -45,11 +43,11 @@ class Automation:
 
     @property
     def summarizing(self) -> str | None:
-        with self._lock:
+        with self._worker.lock:
             return self._current
 
     def problem(self, run_id: str, summary: Summary | None) -> str | None:
-        with self._lock:
+        with self._worker.lock:
             failure = self._failures.get(run_id)
         return (
             failure.message if failure is not None and failure.summary_before == summary else None
@@ -57,29 +55,24 @@ class Automation:
 
     def start(self) -> None:
         self._jobs.when_transcribed(self._transcribed)
-        self._thread = threading.Thread(target=self._run, name="automation", daemon=True)
-        self._thread.start()
+        self._worker.start(self._run)
 
-    def stop(self, timeout: float = 10.0) -> None:
-        with self._lock:
-            self._stopping = True
-            self._lock.notify_all()
-        if self._thread is not None:
-            self._thread.join(timeout)
+    def stop(self) -> None:
+        self._worker.stop()
 
     def _transcribed(self, run_id: str) -> None:
         if self.summaries:
-            with self._lock:
+            with self._worker.lock:
                 self._waiting.append(run_id)
-                self._lock.notify_all()
+                self._worker.lock.notify_all()
 
     def _run(self) -> None:
         while True:
-            with self._lock:
+            with self._worker.lock:
                 self._current = None  # after a failure is noted, so a window sees both at once
-                while not self._waiting and not self._stopping:
-                    self._lock.wait(WAKE_S)
-                if self._stopping:
+                while not self._waiting and not self._worker.stopping:
+                    self._worker.lock.wait(WAKE_S)
+                if self._worker.stopping:
                     return
                 run_id = self._current = self._waiting.popleft()
             self._summarize(run_id)
@@ -92,5 +85,5 @@ class Automation:
         except AlreadySummarizingError:
             return  # pressed by hand meanwhile: that summary is the one wanted
         except (*REFUSALS, SummaryError) as error:
-            with self._lock:
+            with self._worker.lock:
                 self._failures[run_id] = _Failure(str(error), before)

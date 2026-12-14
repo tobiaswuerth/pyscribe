@@ -10,6 +10,7 @@ from pyscribe.storage.settings import Backend
 from pyscribe.ui.control.transcription import presets_for
 from pyscribe.ui.view.describe import device_choices
 from pyscribe.ui.view.feedback import USER_ERRORS
+from pyscribe.ui.view.settings_audio import AudioDeletion
 from pyscribe.ui.view.settings_summaries import Change, NotesFolders, SummarySettings
 from pyscribe.ui.view.window import Window
 
@@ -174,6 +175,7 @@ class SettingsDialog:
         self.speakers = SpeakerSetupView(w, self.content.refresh, self.chip.refresh)
         self.summaries = SummarySettings(w, self.change)
         self.notes = NotesFolders(w, self.change, choose_notes_dir)
+        self.audio = AudioDeletion(w, self.content.refresh)
 
     def _after_worker(self) -> None:
         _ = self.chip.refresh()
@@ -280,3 +282,4 @@ class SettingsDialog:
                     lambda: c.transcription.set_auto_transcribe(enabled=e.value)
                 ),
             ).mark("auto-transcribe")
+        self.audio.render()

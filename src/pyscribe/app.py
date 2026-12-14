@@ -190,6 +190,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     for run_id in recover_interrupted(store):
         logger.warning("Recording %s was interrupted; its audio up to the crash was kept.", run_id)
     controller.automatic.start()  # before any job can end
+    controller.cleanup.start()
     services.jobs.load_existing(services.worker_runner(settings.transcription))
     services.jobs.start()
     try:
