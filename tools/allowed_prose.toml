@@ -97,6 +97,8 @@ why = [
     "main ran before in this process",
     "one line per poll of a worker",
     "the window shows it, and its refresh button tries again",
+    "before any job can end",
+    "after the job states: they tell which audio a job may need",
 ]
 
 ["src/pyscribe/audio/backend.py"]
@@ -656,6 +658,7 @@ why = [
     "Runs whose first status is being written by `enqueue`.",
     "The abort signal of the running job.",
     "The callers of the job manager queue and abort jobs while its thread runs them: one condition keeps both views consistent and wakes whoever waits for a change.",
+    "Told the run id of each job that ends well, under the lock: whoever sees the job done also sees them told. They must only take note, without waiting.",
 ]
 
 ["src/pyscribe/jobs/transport.py"]
@@ -816,7 +819,23 @@ outside = [
 ["src/pyscribe/ui/control/actions.py"]
 why = [
     "read: a damaged one must keep its audio",
-    "the queue counts the job only once its first status is written",
+    "The queue counts the job only once its first status is written.",
+    "Its audio is checked and then used or deleted: nothing else may act on it in between.",
+    "the save folder stays the one the list was read from",
+]
+
+["src/pyscribe/ui/control/automation.py"]
+why = [
+    "A summary takes seconds to minutes, which the job queue must not wait for.",
+    "after a failure is noted, so a window sees both at once",
+    "pressed by hand meanwhile: that summary is the one wanted",
+]
+
+["src/pyscribe/ui/control/cleanup.py"]
+why = [
+    "the save folder's drive may be back by the next look",
+    "spares reading every recording after each change",
+    "A transcription that failed or was stopped may be tried again: that needs the audio.",
 ]
 
 ["src/pyscribe/ui/control/controller.py"]
@@ -949,6 +968,7 @@ why = [
     "A title field in use keeps its text and focus.",
     "The model's own sections ('Summary', 'Decisions', ...) follow, so no second one.",
     "the size of a growing file would be stale",
+    "The automatic summary (why it failed, whether it is being written) is no part of the view, so it is compared on its own.",
 ]
 
 ["src/pyscribe/ui/view/devices.py"]
@@ -1007,6 +1027,11 @@ why = [
     "No re-render on failure here: the typed text must stay for correcting.",
     "Text typed into a field (`typed`) that is refused stays there for correcting.",
     "The worker needs its URL first, so it waits for Save.",
+]
+
+["src/pyscribe/ui/view/settings_audio.py"]
+why = [
+    "shows the rule in force: a deletion waits for its confirmation",
 ]
 
 ["src/pyscribe/ui/view/settings_summaries.py"]
@@ -1665,6 +1690,11 @@ outside = [
 ["tests/test_transcription_options.py"]
 why = [
     "Bounds were removed (counting is always automatic); older settings files keep working.",
+]
+
+["tests/test_ui_auto_summary.py"]
+why = [
+    "Summaries follow in turn: the later one has begun, so this one met the summary by hand.",
 ]
 
 ["tests/test_ui_bulk_notes.py"]

@@ -166,3 +166,4 @@ def test_this_release_leaves_its_successor_the_settings_it_added(tmp_path: Path)
         {"pi": "anthropic/sonnet"},
         "my-summarizer --fast",
     )
+    assert (settings.auto_summarize, settings.delete_audio_after) == (True, "30d")

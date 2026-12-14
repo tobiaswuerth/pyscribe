@@ -1,7 +1,7 @@
 """The time a stage has left, at the pace it has had so far."""
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from pyscribe.domain.progress import ESTIMATE_AFTER_DONE, ESTIMATE_AFTER_S, Pace, pace_after
@@ -67,19 +67,21 @@ def test_a_finished_stage_has_nothing_left() -> None:
     start=st.floats(0, 0.9),
     done=st.floats(ESTIMATE_AFTER_DONE, 1.0),
 )
+@example(began=3.2, elapsed=5.0, start=0.0, done=1.0)
 def test_the_time_left_is_never_negative_and_shrinks_as_the_stage_goes_on(
     began: float, elapsed: float, start: float, done: float
 ) -> None:
     fraction = min(start + done, 1.0)
+    now = began + elapsed
     pace = Pace("Transcribing", began, start)
 
-    left = pace.remaining_s(began + elapsed, fraction)
+    left = pace.remaining_s(now, fraction)
 
-    if fraction - start < ESTIMATE_AFTER_DONE:
+    if fraction - start < ESTIMATE_AFTER_DONE or now - began < ESTIMATE_AFTER_S:
         assert left is None
     else:
         assert left is not None
         assert left >= 0.0
-        later = pace.remaining_s(began + elapsed, min(fraction + 0.01, 1.0))
+        later = pace.remaining_s(now, min(fraction + 0.01, 1.0))
         assert later is not None
         assert later <= left

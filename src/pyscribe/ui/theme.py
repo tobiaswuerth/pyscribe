@@ -87,6 +87,7 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
 .ps-section { font-size: .72rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
               color: var(--ps-muted); }
 .ps-card { background: var(--ps-surface); border: 1px solid var(--ps-border); border-radius: 12px; }
+.ps-path { overflow-wrap: anywhere; }
 
 .run-item { border-radius: 10px; padding: .55rem .7rem; cursor: pointer; width: 100%;
             transition: background .12s; }

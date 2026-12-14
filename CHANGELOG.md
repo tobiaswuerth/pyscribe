@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.7.0 - 2026-12-14
+
+- Delete audio automatically (settings: never, the default; after the summary; after 1, 7 or 30
+  days): the audio of a recording goes, its transcript and notes stay. Only a recording with a
+  transcript that can be read loses its audio, never one that is only recorded, being recorded or
+  being transcribed, or whose last transcription failed or was stopped. The rule also applies to
+  the recordings already there, after asking how many it deletes at once. PyScribe looks when it
+  starts, every hour and after each change.
+- Summarize automatically after transcribing (settings, off by default): each transcription that
+  ends well is summarized without a click, also one run again, whose new summary replaces the old.
+  The recording shows its summary being written, and a summary that fails says why on the
+  recording until one is written.
+- The settings show a long notes folder in full, wrapped onto further lines, instead of cutting
+  it off with "...": folders whose paths differ only at the end can be told apart.
+
 ## 2.6.1 - 2026-12-11
 
 - A transcription that a remote worker went on with while PyScribe was closed (a crash, or an

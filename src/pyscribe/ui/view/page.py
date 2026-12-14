@@ -164,4 +164,4 @@ class Page:
 
     def jobs_key(self, statuses: dict[str, JobStatus]) -> tuple[object, ...]:
         states = tuple(sorted((run_id, s.state) for run_id, s in statuses.items()))
-        return (states, self.w.c.guard.revision)
+        return (states, self.w.c.guard.revision, self.w.c.automatic.summarizing)

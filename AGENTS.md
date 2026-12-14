@@ -10,9 +10,12 @@ The rules for contributions, the commands and the code layout are in
   clones of HEAD (the pre-push hook does this).
 - While the gate or the push checks run, leave the working tree alone.
 - Mutation tests of changed code: `uv run nox -s mutants -- "pyscribe.domain.search*"` (mutmut,
-  in WSL on Windows). mutmut maps tests to functions imperfectly, so a survivor is a candidate:
-  rerun it by hand in the copy's `mutants/` folder, with `PYTHONPATH=src` and
-  `MUTANT_UNDER_TEST=<its name>` set, against the tests of its module before writing a test.
+  in WSL on Windows) stops while it collects its stats (2.7.0): the clock guard of
+  `tests/conftest.py` takes mutmut's renamed functions (`x_name__mutmut_orig`) for unlisted clock
+  reads, the test run's folder is gone by mutmut's next pytest run, and the device-listing race
+  tests fail under its trampolines. Until that is mended, mutate each changed line by hand in a
+  copy of `git ls-files` in an ignored folder (`.nox/`), with `PYTHONPATH` set to the copy's
+  `src`, and run the tests that cover it.
 
 ## Decisions of the owner
 

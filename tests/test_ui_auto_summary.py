@@ -1,0 +1,216 @@
+import threading
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+from fake_core import Script
+from hang_guards import WAIT_S
+from nicegui import ui
+from ui_checks import open_settings
+from ui_harness import (
+    MIC,
+    Env,
+    Play,
+    echo_play,
+    element_of,
+    hides,
+    page_env,
+    sees,
+    settle,
+    start_recording,
+    transcribed_recording,
+    until,
+)
+
+from pyscribe.domain.jobs import JobState
+from pyscribe.engine.api import EngineRequest, Failed
+from pyscribe.summary.prompt import Notes
+
+
+@pytest.fixture
+async def env(tmp_path: Path) -> AsyncIterator[Env]:
+    async for e in page_env(tmp_path, echo_play):
+        yield e
+
+
+def _failing_first() -> Play:
+    plays = 0
+
+    def play(request: EngineRequest) -> Script:
+        nonlocal plays
+        plays += 1
+        return [Failed("Grafikkarte überhitzt")] if plays == 1 else echo_play(request)
+
+    return play
+
+
+@pytest.fixture
+async def failing_first(tmp_path: Path) -> AsyncIterator[Env]:
+    async for e in page_env(tmp_path, _failing_first()):
+        yield e
+
+
+def _summarized(env: Env, run_id: str) -> bool:
+    return env.store.load_notes(run_id).summary is not None
+
+
+async def _recorded_again(env: Env) -> str:
+    env.user.find(marker="start").click()
+    await settle()
+    run_id = env.controller.recording.status().run_id
+    assert run_id is not None
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+    env.user.find(marker="stop").click()
+    await until(
+        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
+    )
+    return run_id
+
+
+async def test_the_setting_is_off_until_switched_on_and_kept(env: Env) -> None:
+    await open_settings(env)
+    assert element_of(env.user, "auto-summarize", ui.switch).value is False
+
+    env.user.find(marker="auto-summarize").click()
+    await settle()
+
+    assert env.controller.automatic.summaries
+    assert env.settings_store.load().auto_summarize
+
+
+async def test_a_finished_transcription_is_summarized_without_a_click(env: Env) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+
+    run_id = await transcribed_recording(env)
+
+    await until(env.summarizer.started.is_set)
+    await until(
+        lambda: bool(element_of(env.user, f"summarize:{run_id}", ui.button).props.get("loading"))
+    )
+    env.summarizer.hold.set()
+    await until(lambda: _summarized(env, run_id))
+    await sees(env.user, marker=f"summary:{run_id}")
+    await sees(env.user, "Plan für Q1")
+    button = element_of(env.user, f"summarize:{run_id}", ui.button)
+    await until(lambda: not button.props.get("loading"))
+
+
+async def test_the_recording_stops_showing_its_summary_being_written_once_it_is_written(
+    env: Env,
+) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+    run_id = await transcribed_recording(env)
+    await until(env.summarizer.started.is_set)
+    saved, looked = threading.Event(), threading.Event()
+
+    def window_looks_before_the_automation_moves_on() -> None:
+        if not saved.is_set() and _summarized(env, run_id):
+            saved.set()
+            assert looked.wait(WAIT_S)
+
+    env.controller.guard.when_changed(window_looks_before_the_automation_moves_on)
+    env.summarizer.hold.set()
+    await until(saved.is_set)
+    await sees(env.user, marker=f"summary:{run_id}")
+    assert element_of(env.user, f"summarize:{run_id}", ui.button).props.get("loading")
+
+    looked.set()
+
+    await until(
+        lambda: not element_of(env.user, f"summarize:{run_id}", ui.button).props.get("loading")
+    )
+
+
+async def test_with_the_setting_off_a_transcription_is_not_summarized(env: Env) -> None:
+    off = await transcribed_recording(env)
+    env.controller.automatic.set_summaries(enabled=True)
+
+    on = await _recorded_again(env)
+
+    await until(lambda: _summarized(env, on))
+    assert len(env.summarizer.calls) == 1
+    assert not _summarized(env, off)
+
+
+async def test_a_failed_transcription_is_not_summarized(failing_first: Env) -> None:
+    env = failing_first
+    env.controller.automatic.set_summaries(enabled=True)
+    failed = await start_recording(env)
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+    env.user.find(marker="stop").click()
+    await until(
+        lambda: (s := env.jobs.watch.status(failed)) is not None and s.state is JobState.FAILED
+    )
+
+    done = await _recorded_again(env)
+
+    await until(lambda: _summarized(env, done))
+    assert len(env.summarizer.calls) == 1
+    assert not _summarized(env, failed)
+
+
+async def test_a_failed_automatic_summary_is_shown_on_its_recording(env: Env) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.error = "Not logged in · Please run /login"
+
+    run_id = await transcribed_recording(env)
+
+    await sees(env.user, "The automatic summary failed: Not logged in · Please run /login")
+    await sees(env.user, marker=f"text:{run_id}")
+    assert not _summarized(env, run_id)
+    env.summarizer.error = None
+    env.user.find(marker=f"summarize:{run_id}").click()
+    await until(lambda: _summarized(env, run_id))
+    await hides(env.user, "The automatic summary failed")
+
+
+async def test_transcribing_again_writes_the_summary_anew(env: Env) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    run_id = await transcribed_recording(env)
+    await until(lambda: _summarized(env, run_id))
+    env.summarizer.notes = Notes("Plan für Q2", "## Summary\n\nNeu geschrieben.")
+
+    env.user.find(marker=f"transcribe:{run_id}").click()
+
+    await until(
+        lambda: (
+            (summary := env.store.load_notes(run_id).summary) is not None
+            and "Neu geschrieben." in summary.markdown
+        )
+    )
+    await sees(env.user, "Neu geschrieben.")
+    assert len(env.summarizer.calls) == 2
+
+
+async def test_a_summary_pressed_by_hand_meanwhile_is_the_one_kept(env: Env) -> None:
+    by_hand = await transcribed_recording(env)
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+    env.user.find(marker=f"summarize:{by_hand}").click()
+    await until(env.summarizer.started.is_set)
+    env.user.find(marker=f"transcribe:{by_hand}").click()
+
+    later = await _recorded_again(env)
+
+    # Summaries follow in turn: the later one has begun, so this one met the summary by hand.
+    await until(lambda: len(env.summarizer.calls) == 2)
+    env.summarizer.hold.set()
+    await until(lambda: _summarized(env, later) and _summarized(env, by_hand))
+    assert len(env.summarizer.calls) == 2
+    assert env.controller.automatic.problem(by_hand, None) is None
+
+
+async def test_a_new_summary_that_fails_is_shown_beside_the_old_one(env: Env) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    run_id = await transcribed_recording(env)
+    await until(lambda: _summarized(env, run_id))
+    env.summarizer.error = "Not logged in · Please run /login"
+
+    env.user.find(marker=f"transcribe:{run_id}").click()
+
+    await sees(env.user, "The automatic summary failed: Not logged in · Please run /login")
+    await sees(env.user, marker=f"summary:{run_id}")

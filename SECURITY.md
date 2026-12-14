@@ -17,5 +17,6 @@ Never attach recordings, transcripts, settings files or tokens to a report; desc
   VPN, with a long random `PYSCRIBE_WORKER_TOKEN`.
 - **Tokens are stored in plain text:** the worker token in the settings file, the Hugging Face
   token where Hugging Face's tools keep it. Protect those files like any credential.
-- **Transcripts reach Anthropic** only when you press **Summarize**; see the README's Privacy
-  section.
+- **Transcripts reach the summarizer you chose** (Anthropic through Claude Code by default) only
+  when you press **Summarize** or turn on *Summarize automatically after transcribing*; see the
+  README's Privacy section.

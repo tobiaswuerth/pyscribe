@@ -1,0 +1,17 @@
+{
+  "state": "done",
+  "stage": "",
+  "progress": 1.0,
+  "error": null,
+  "model": "german-turbo",
+  "backend": "local",
+  "started_at": "2026-11-26T09:30:00Z",
+  "finished_at": "2026-11-26T09:30:00Z",
+  "remote_job": null,
+  "counts": {
+    "words": 5,
+    "speakers": 2
+  },
+  "stage_progress": null,
+  "remaining_s": null
+}

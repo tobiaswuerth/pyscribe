@@ -43,6 +43,9 @@ class JobTable:
     """Runs whose first status is being written by `enqueue`."""
     running: str | None = None
     stopping: bool = False
+    transcribed: list[Callable[[str], None]] = field(default_factory=list[Callable[[str], None]])
+    """Told the run id of each job that ends well, under the lock: whoever sees the job done also
+    sees them told. They must only take note, without waiting."""
 
     def wait_while(self, waiting: Callable[[], bool], timeout: float) -> bool:
         end = monotonic() + timeout

@@ -1,8 +1,10 @@
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 from nicegui import ui
 
 from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.ui.control.automation import Automation
 from pyscribe.ui.control.runs import MISSING_TRANSCRIPT
 from pyscribe.ui.control.views import RunDetails, RunView, Setup
 from pyscribe.ui.formatting import (
@@ -20,6 +22,18 @@ from pyscribe.ui.view.lanes import RecordingLanes
 from pyscribe.ui.view.run_buttons import RunButtons
 from pyscribe.ui.view.title import TitleField
 from pyscribe.ui.view.window import Window
+
+
+@dataclass(frozen=True, slots=True)
+class AutomaticSummary:
+    problem: str | None
+    summarizing: bool
+
+
+def automatic_summary(automatic: Automation, view: RunView) -> AutomaticSummary:
+    return AutomaticSummary(
+        automatic.problem(view.id, view.notes.summary), automatic.summarizing == view.id
+    )
 
 
 def welcome(setup: Setup) -> None:
@@ -105,11 +119,13 @@ class Detail:
         self._bulk = bulk
         self._copy = copy
         self._progress: tuple[str, ui.linear_progress, ui.label] | None = None
+        self._automatic_shown: AutomaticSummary | None = None
         self.lanes = RecordingLanes(w)
 
     @ui.refreshable_method
     def render(self) -> None:
         self._progress = None
+        self._automatic_shown = None
         self.lanes = RecordingLanes(self._w)
         state = self._w.state
         if state.several():
@@ -119,11 +135,12 @@ class Detail:
         if view is None:
             welcome(self._w.c.speakers.setup())
             return
+        automatic = self._automatic_shown = automatic_summary(self._w.c.automatic, view)
         details = (
             self._w.feedback.guard(lambda: self._w.c.runs.details(view.id)) if view.info else None
         )
         heading(view, details)
-        self._buttons.row(view, details)
+        self._buttons.row(view, details, summarizing=automatic.summarizing)
         if view.recording is not None:
             self.lanes.render()
         status = view.status
@@ -139,6 +156,10 @@ class Detail:
             )
         if view.problem:
             ui.label(view.problem).classes("text-sm ps-error")
+        if automatic.problem:
+            ui.label(f"The automatic summary failed: {automatic.problem}").classes(
+                "text-sm ps-error whitespace-pre-wrap"
+            ).mark(f"summary-problem:{view.id}")
         summary_card(view, self._copy)
         if job is JobState.DONE or (details is not None and details.transcript is not None):
             transcript_section(view.id, details)
@@ -161,7 +182,13 @@ class Detail:
         # A title field in use keeps its text and focus.
         state = self._w.state
         view = self.read_selected()
-        unchanged = view is not None and view == state.shown
+        # The automatic summary (why it failed, whether it is being written) is no part of the
+        # view, so it is compared on its own.
+        unchanged = (
+            view is not None
+            and view == state.shown
+            and automatic_summary(self._w.c.automatic, view) == self._automatic_shown
+        )
         if unchanged and not force and not state.several():
             return
         state.shown = view

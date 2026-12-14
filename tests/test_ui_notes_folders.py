@@ -8,6 +8,8 @@ from ui_bulk_checks import press, select_all, transcribed
 from ui_checks import open_settings
 from ui_harness import Env, echo_play, element_of, has_marker, page_env, sees
 
+from pyscribe.ui.theme import CSS
+
 
 @pytest.fixture
 async def env(tmp_path: Path) -> AsyncIterator[Env]:
@@ -77,6 +79,21 @@ async def test_the_settings_list_the_folders_and_take_one_off(env: Env, tmp_path
     assert element_of(env.user, "notes-dir-shown:0", ui.label).text == str(older)
     assert not has_marker(env.user, "notes-dir-shown:1")
     assert saved.exists()
+
+
+async def test_a_long_folder_path_is_shown_whole_wrapping_where_it_must(
+    env: Env, tmp_path: Path
+) -> None:
+    folder = notes_folder(tmp_path, "Customers/Example Corporation/2026/Quarterly planning")
+    env.controller.notes.set_folder(folder)
+
+    await open_settings(env)
+
+    shown = element_of(env.user, "notes-dir-shown:0", ui.label)
+    assert shown.text == str(folder)
+    assert "ps-path" in shown.classes
+    assert "ellipsis" not in shown.classes
+    assert ".ps-path { overflow-wrap: anywhere; }" in CSS
 
 
 async def test_a_folder_can_be_added_in_the_settings(env: Env, tmp_path: Path) -> None:

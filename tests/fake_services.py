@@ -14,7 +14,9 @@ from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.jobs import JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RunInfo
+from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.jobs.manager import JobManager
+from pyscribe.jobs.runners import Runner
 from pyscribe.jobs.table import JobTable
 from pyscribe.jobs.watch import JobWatch
 from pyscribe.storage.instance import FolderLock
@@ -170,6 +172,7 @@ class SwitchRecorder(Recorder):
 class JobSwitches:
     empty_reads: int = 0
     shutdowns: int = 0
+    before_enqueue: Hook = _nothing
 
 
 class SwitchWatch(JobWatch):
@@ -197,6 +200,11 @@ class SwitchJobs(JobManager):
     def shutdown(self, timeout: float = 10.0) -> None:
         self.switches.shutdowns += 1
         super().shutdown(timeout)
+
+    @override
+    def enqueue(self, run_id: str, options: TranscriptionOptions, runner: Runner) -> None:
+        self.switches.before_enqueue()
+        super().enqueue(run_id, options, runner)
 
 
 class SwitchSettingsStore(SettingsStore):

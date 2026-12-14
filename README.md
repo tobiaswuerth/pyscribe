@@ -21,7 +21,7 @@ Swiss German and English; runs on Windows, macOS 14.2+ (Apple Silicon) and Linux
   the processor or [your own GPU worker](https://github.com/tobiaswuerth/pyscribe#remote-worker).
 - **Separates speakers** with pyannote: `Speaker 1`, `Speaker 2`, … with timestamps.
 - **Summarizes and titles** with Claude Code, Codex, Pi, OpenClaw or a command of your own, all
-  run without tools.
+  run without tools, at a click or after each transcription.
 - **Exports** plain text or Markdown with YAML front matter, straight into an Obsidian vault.
 - **Finds** any recording by its words, typo-tolerant, and acts on many recordings at once.
 - **Imports** audio files and the sound of videos.
@@ -183,8 +183,10 @@ or one of your own, is kept, and the new one is saved as `YYYYMMDD - title (2).m
 | Language, Model | German or English and one of its [models](https://github.com/tobiaswuerth/pyscribe#models) |
 | Separate speakers | name voices Speaker 1, 2, … (pyannote counts them) |
 | Transcribe automatically after recording | start a job when a recording stops or a file is added |
+| Delete audio automatically | *Never* (default), *After the summary*, *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded, being transcribed or whose last transcription failed or was stopped. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour and after each change |
 | Summarize with | Claude Code (default), Codex, Pi, OpenClaw or your own command |
 | Claude model, Model, Command | Claude Code's model, Haiku (fast, cheap) or Sonnet (more thorough); another tool's model (empty: its default); your own command line |
+| Summarize automatically after transcribing | off by default; on: each transcription that ends well is summarized, a new one replacing the old; a summary that fails says why on its recording |
 
 ## Models
 
@@ -242,7 +244,7 @@ Recording, transcription and speaker separation run on your computer. What leave
   first use), with your stored token if there is one; PyScribe also checks that token against the
   speaker model's terms.
 - The transcript, to the summarizer you chose (Anthropic through Claude Code by default), only when
-  you press **Summarize**.
+  you press **Summarize** or turn on *Summarize automatically after transcribing*.
 - The audio, to your own worker, only if **Transcribe on** is *Remote worker*.
 
 Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
@@ -251,7 +253,7 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 
 | What | Where (Windows · macOS · Linux) | Owner and lifecycle |
 |---|---|---|
-| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; an added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, archived), `recognition.json` | Written by PyScribe; deleted from the app or by you. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. `recognition.json` keeps the words of a transcription stopped while it looked for speakers, for the next one with the same model and language; it is deleted once a transcript is saved or the audio is deleted. |
+| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; an added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, archived), `recognition.json` | Written by PyScribe; deleted from the app or by you; a recording's audio also by *Delete audio automatically*. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. `recognition.json` keeps the words of a transcription stopped while it looked for speakers, for the next one with the same model and language; it is deleted once a transcript is saved or the audio is deleted. |
 | Saved notes | `YYYYMMDD - title.md` in a notes folder | Written when you save a note, under a new name or over one you agreed to replace; yours from then on: PyScribe never deletes them. |
 | Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change; delete to reset. |
 | Instance locks | `settings.lock` next to the settings file; `.pyscribe.lock` in the save folder; `worker.lock` in the worker's data folder | Never written; the OS releases them when PyScribe or the worker exits, even after a crash, so a leftover file is harmless. |

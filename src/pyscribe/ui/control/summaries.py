@@ -18,6 +18,10 @@ WORD_SLACK = 40
 """The longest end of a title that is dropped to avoid cutting a word in two."""
 
 
+class AlreadySummarizingError(InvalidTransitionError):
+    pass
+
+
 def _fit(title: str) -> str:
     if len(title) <= TITLE_MAX:
         return title
@@ -114,7 +118,7 @@ class Summaries:
         with self._lock:
             if run_id in self._summarizing:
                 msg = "This recording is already being summarized; wait for it to finish."
-                raise InvalidTransitionError(msg)
+                raise AlreadySummarizingError(msg)
             self._summarizing.add(run_id)
         try:
             yield

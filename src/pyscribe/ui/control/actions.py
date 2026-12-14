@@ -1,4 +1,8 @@
-from collections.abc import Iterable
+import logging
+import threading
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from pyscribe.audio.importer import import_audio
@@ -8,14 +12,17 @@ from pyscribe.domain.notes import TITLE_MAX, clean_title
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.hub import SIGNUP_URL
+from pyscribe.storage.runs import RunStoreError
 from pyscribe.ui.control.outcome import REFUSALS, Outcome, each
 from pyscribe.ui.control.runs import RunReader
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.control.state import SettingsKeeper, WorkGuard
 from pyscribe.ui.control.transcription import AppleGpu, SpeakerSetup, runner_for
-from pyscribe.ui.control.views import Saved
+from pyscribe.ui.control.views import RunView, Saved
 
+logger = logging.getLogger(__name__)
 STOP_FIRST = "Stop the recording first."
+CLAIMED = "Another change to this recording is under way; try again in a moment."
 
 
 class RunActions:
@@ -32,9 +39,12 @@ class RunActions:
         self._guard = guard
         self._settings = settings
         self._speakers = speakers
+        self._claims = threading.Lock()
+        self._claimed: set[str] = set()
 
     def transcribe(self, run_id: str, model: str | None = None) -> None:
-        with self._guard.work():  # the queue counts the job only once its first status is written
+        # The queue counts the job only once its first status is written.
+        with self._guard.work(), self._claim(run_id):
             if self._s.recorder.status().run_id == run_id:
                 raise InvalidTransitionError(STOP_FIRST)
             if self._s.store.load_info(run_id).audio_deleted:
@@ -80,7 +90,7 @@ class RunActions:
         self._guard.changed()
 
     def delete_audio(self, run_id: str) -> None:
-        with self._guard.work():
+        with self._guard.work(), self._claim(run_id):
             self._ensure_idle(run_id)
             if self._reader.transcript(run_id) is None:  # read: a damaged one must keep its audio
                 msg = "Delete the audio only after the recording was transcribed."
@@ -97,6 +107,19 @@ class RunActions:
             self._s.store.folders.delete(run_id)
             self._s.jobs.forget(run_id)
         self._guard.changed()
+
+    @contextmanager
+    def _claim(self, run_id: str) -> Iterator[None]:
+        # Its audio is checked and then used or deleted: nothing else may act on it in between.
+        with self._claims:
+            if run_id in self._claimed:
+                raise InvalidTransitionError(CLAIMED)
+            self._claimed.add(run_id)
+        try:
+            yield
+        finally:
+            with self._claims:
+                self._claimed.discard(run_id)
 
     def _ensure_idle(self, run_id: str) -> None:
         if self._s.recorder.status().run_id == run_id:
@@ -159,3 +182,27 @@ class SeveralRuns:
 
     def delete(self, run_ids: Iterable[str]) -> Outcome:
         return each(run_ids, self._actions.delete_run)
+
+    def audio_due(self, due: Callable[[RunView, datetime], bool]) -> list[str]:
+        now = self._s.now()
+        return [
+            view.id for view in self._reader.views() if due(view, now) and self._readable(view.id)
+        ]
+
+    def delete_due_audio(self, due: Callable[[RunView, datetime], bool]) -> int:
+        deleted = 0
+        with self._guard.work():  # the save folder stays the one the list was read from
+            for run_id in self.audio_due(due):
+                try:
+                    self._actions.delete_audio(run_id)
+                except REFUSALS as error:
+                    logger.warning("Kept the audio of %s: %s", run_id, error)
+                else:
+                    deleted += 1
+        return deleted
+
+    def _readable(self, run_id: str) -> bool:
+        try:
+            return self._reader.transcript(run_id) is not None
+        except RunStoreError:
+            return False
