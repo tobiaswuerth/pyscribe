@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.7.0 - unreleased
+## 2.7.0 - 2026-12-14
 
 - Delete audio automatically (settings: never, the default; after the summary; after 1, 7 or 30
   days): the audio of a recording goes, its transcript and notes stay. Only a recording with a
