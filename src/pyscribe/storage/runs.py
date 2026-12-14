@@ -245,11 +245,15 @@ class AudioFiles:
         self._store = store
 
     def size(self, run_id: str) -> int:
+        with self._store.folders.lock:
+            return sum(p.stat().st_size for p in self.paths(run_id))
+
+    def paths(self, run_id: str) -> list[Path]:
         store = self._store
         with store.folders.lock:
             info = store.load_info(run_id)
             paths = [store.folders.run_dir(run_id) / t.file for t in info.tracks]
-            return sum(p.stat().st_size for p in paths if p.exists())
+            return [p for p in paths if p.exists()]
 
     def delete(self, run_id: str) -> RunInfo:
         store = self._store

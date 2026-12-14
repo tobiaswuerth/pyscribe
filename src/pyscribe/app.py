@@ -17,6 +17,7 @@ from pyscribe import __version__
 from pyscribe.audio.backend import AudioBackend, Clock, MonotonicClock
 from pyscribe.audio.importer import recover_interrupted
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.permission import MicrophonePermission, default_microphone_permission
 from pyscribe.audio.platform import default_backend
 from pyscribe.audio.recorder import Recorder
 from pyscribe.audio.run_files import RunFiles
@@ -32,8 +33,9 @@ from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
+from pyscribe.ui.playback import PLAYBACK_PATH, playback_reply
 from pyscribe.ui.ports import Clipboard, Dialogs
-from pyscribe.ui.security import protect
+from pyscribe.ui.security import Endpoint, endpoint, protect
 from pyscribe.ui.view.page import Page
 
 logger = logging.getLogger(__name__)
@@ -153,6 +155,8 @@ class Outside:
     platform: str = sys.platform
     window_icon: Callable[[str], None] = _set_window_icon
     worker_runner: WorkerRunner = worker_runner
+    microphones: Callable[[], MicrophonePermission | None] = default_microphone_permission
+    route: Callable[[str, Endpoint], None] = app.add_api_route
 
 
 def create_controller(settings_path: Path, outside: Outside) -> AppController:
@@ -185,6 +189,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
         clock=clock.now,
         apple_silicon=on_apple_silicon(),
         worker_runner=outside.worker_runner,
+        microphones=outside.microphones(),
     )
     controller = AppController(services, settings)
     for run_id in recover_interrupted(store):
@@ -256,6 +261,8 @@ def _serve(controller: AppController, mode: str, port: int | None, outside: Outs
 
     async def root() -> None:
         await outside.page(controller, dialogs, BrowserClipboard()).render()
+
+    outside.route(PLAYBACK_PATH, endpoint(playback_reply(controller.playback)))
 
     options = UiOptions(
         title="PyScribe",

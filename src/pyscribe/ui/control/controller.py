@@ -8,6 +8,8 @@ from pyscribe.ui.control.automation import Automation
 from pyscribe.ui.control.cleanup import AudioCleanup
 from pyscribe.ui.control.devices import Devices
 from pyscribe.ui.control.notes import NoteFiles
+from pyscribe.ui.control.permission import MicrophoneAccess
+from pyscribe.ui.control.playback import Playback
 from pyscribe.ui.control.recording import Recording
 from pyscribe.ui.control.runs import RunReader
 from pyscribe.ui.control.services import Services
@@ -42,6 +44,8 @@ class AppController:
         )
         self.notes: Final = NoteFiles(services, self.runs, self._settings)
         self.cleanup: Final = AudioCleanup(self.several, self._settings)
+        self.microphones: Final = MicrophoneAccess(services.microphones)
+        self.playback: Final = Playback(lambda: services.store)
         self.guard.when_changed(self.cleanup.soon)
 
     @property

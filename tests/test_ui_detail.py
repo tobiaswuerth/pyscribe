@@ -201,3 +201,27 @@ async def test_a_refused_copy_is_not_reported_as_done(env: Env) -> None:
 
     assert env.user.notify.contains("could not be copied")
     assert not env.user.notify.contains("copied to the clipboard")
+
+
+async def test_a_recording_with_audio_plays_as_one_stream_until_its_audio_is_deleted(
+    env: Env,
+) -> None:
+    kept = add_run(env, 3, audio=10)
+    deleted = add_run(env, 4, audio_deleted=True)
+
+    await select_run(env, kept.id)
+    player = element_of(env.user, f"player:{kept.id}", ui.audio)
+    assert player.props["src"] == f"/playback/{kept.id}"
+    assert player.props["preload"] == "none"
+
+    await select_run(env, deleted.id)
+    await hides(env.user, marker=f"player:{kept.id}")
+    assert not has_marker(env.user, f"player:{deleted.id}")
+
+
+async def test_a_recording_whose_files_are_gone_offers_nothing_to_play(env: Env) -> None:
+    gone = add_run(env, 5)
+
+    await select_run(env, gone.id)
+
+    assert not has_marker(env.user, f"player:{gone.id}")

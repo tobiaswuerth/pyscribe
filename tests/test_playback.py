@@ -1,0 +1,157 @@
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+from engine_pipeline_helpers import cut_flac
+from starlette.requests import Request
+
+from pyscribe.audio.playback import playback_mp3
+from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.engine.audio_io import SAMPLE_RATE, AudioDecodeError, decode_mono_16k, read_mixed
+from pyscribe.storage.runs import RunStore
+from pyscribe.ui.control.playback import Playback
+from pyscribe.ui.playback import MP3, Reply, audio_reply, playback_reply
+from pyscribe.ui.security import endpoint
+
+RUN_ID = "2026-11-26_09-30-00"
+
+
+def _tone(path: Path, seconds: float, rate: int = 48_000) -> None:
+    t = np.arange(int(seconds * rate)) / rate
+    sf.write(path, (0.3 * np.sin(2 * np.pi * 440 * t)).astype(np.float32), rate, format="FLAC")
+
+
+def _request(range_header: str | None = None) -> Request:
+    headers = [] if range_header is None else [(b"range", range_header.encode())]
+    return Request({"type": "http", "method": "GET", "headers": headers})
+
+
+def test_the_tracks_of_a_recording_play_as_one_stream(tmp_path: Path) -> None:
+    _tone(tmp_path / "mic.flac", 1.0)
+    _tone(tmp_path / "speakers.flac", 2.0)
+
+    audio = playback_mp3([tmp_path / "mic.flac", tmp_path / "speakers.flac"])
+
+    (tmp_path / "mixed.mp3").write_bytes(audio)
+    seconds = len(decode_mono_16k(tmp_path / "mixed.mp3")) / SAMPLE_RATE
+    assert seconds == pytest.approx(2.0, abs=0.15)
+
+
+def test_an_unreadable_track_is_left_out_and_none_readable_fails(tmp_path: Path) -> None:
+    _tone(tmp_path / "mic.flac", 1.0)
+    _tone(tmp_path / "broken.flac", 1.0)
+    cut_flac(tmp_path / "broken.flac", 20)
+
+    assert playback_mp3([tmp_path / "broken.flac", tmp_path / "mic.flac"])
+    with pytest.raises(AudioDecodeError):
+        playback_mp3([tmp_path / "broken.flac"])
+
+
+def _store_with_audio(tmp_path: Path) -> RunStore:
+    store = RunStore(tmp_path / "runs")
+    run_dir = store.folders.run_dir(RUN_ID)
+    run_dir.mkdir(parents=True)
+    _tone(run_dir / "mic.flac", 1.0)
+    track = TrackInfo(
+        file="mic.flac", label="Mic", kind=TrackKind.INPUT, device_name="Mic A", sample_rate=48_000
+    )
+    created = datetime(2026, 11, 26, 9, 30).astimezone()
+    info = RunInfo(
+        id=RUN_ID, created=created, duration_s=1, state=RecordingState.COMPLETE, tracks=(track,)
+    )
+    store.save_info(info)
+    return store
+
+
+def test_a_recording_is_mixed_once_while_it_is_listened_to(tmp_path: Path) -> None:
+    store = _store_with_audio(tmp_path)
+    playback = Playback(lambda: store)
+
+    first = playback.mp3(RUN_ID)
+    assert playback.mp3(RUN_ID) is first
+
+
+def test_deleted_audio_and_strange_ids_have_nothing_to_play(tmp_path: Path) -> None:
+    store = _store_with_audio(tmp_path)
+    reply = playback_reply(Playback(lambda: store))
+    assert reply(RUN_ID, None).status == 200
+
+    store.audio.delete(RUN_ID)
+    assert reply(RUN_ID, None).status == 404
+    assert reply("../../etc", None).status == 404
+    assert reply("2026-01-01_00-00-00", None).status == 404
+
+
+@pytest.mark.parametrize(
+    ("header", "status", "body", "content_range"),
+    [
+        (None, 200, b"0123456789", None),
+        ("bytes=0-3", 206, b"0123", "bytes 0-3/10"),
+        ("bytes=7-", 206, b"789", "bytes 7-9/10"),
+        ("bytes=8-99", 206, b"89", "bytes 8-9/10"),
+        ("bytes=-2", 206, b"89", "bytes 8-9/10"),
+        ("bytes=-20", 206, b"0123456789", "bytes 0-9/10"),
+        ("bytes=10-", 416, b"", "bytes */10"),
+        ("bytes=5-2", 416, b"", "bytes */10"),
+        ("bytes=-0", 416, b"", "bytes */10"),
+        ("bytes=-", 200, b"0123456789", None),
+        ("bytes=0-1,4-5", 200, b"0123456789", None),
+        ("items=0-1", 200, b"0123456789", None),
+    ],
+)
+def test_a_player_reads_any_part_of_the_audio(
+    header: str | None, status: int, body: bytes, content_range: str | None
+) -> None:
+    reply = audio_reply(b"0123456789", header)
+
+    assert (reply.status, reply.body) == (status, body)
+    assert reply.headers.get("Content-Range") == content_range
+    assert reply.headers["Accept-Ranges"] == "bytes"
+    assert reply.headers["Content-Type"] == MP3
+
+
+def test_a_range_too_long_to_be_real_gets_all_of_the_audio() -> None:
+    reply = audio_reply(b"0123456789", "bytes=" + "9" * 5000 + "-")
+    assert (reply.status, reply.body) == (200, b"0123456789")
+
+
+def test_a_track_that_changed_is_mixed_again(tmp_path: Path) -> None:
+    store = _store_with_audio(tmp_path)
+    playback = Playback(lambda: store)
+    first = playback.mp3(RUN_ID)
+
+    _tone(store.folders.run_dir(RUN_ID) / "mic.flac", 2.0)
+
+    assert len(playback.mp3(RUN_ID)) > len(first)
+
+
+def _never_skipped(path: Path, error: AudioDecodeError) -> None:
+    raise AssertionError((path, error))
+
+
+def test_a_recording_without_tracks_mixes_to_silence() -> None:
+    assert len(read_mixed([], _never_skipped)) == 0
+
+
+def test_tracks_without_any_sound_have_nothing_to_play(tmp_path: Path) -> None:
+    store = _store_with_audio(tmp_path)
+    _tone(store.folders.run_dir(RUN_ID) / "mic.flac", 0.0)
+
+    assert playback_reply(Playback(lambda: store))(RUN_ID, None).status == 404
+
+
+def test_the_window_answers_a_player_with_the_reply_for_its_request() -> None:
+    asked: list[tuple[str, str | None]] = []
+
+    def answer(run_id: str, range_header: str | None) -> Reply:
+        asked.append((run_id, range_header))
+        return Reply(206, b"ab", {"Content-Range": "bytes 0-1/9", "Content-Type": MP3})
+
+    response = endpoint(answer)(RUN_ID, _request("bytes=0-1"))
+
+    assert asked == [(RUN_ID, "bytes=0-1")]
+    assert (response.status_code, response.body) == (206, b"ab")
+    assert response.headers["content-range"] == "bytes 0-1/9"
+    assert response.headers["content-type"] == MP3

@@ -4,6 +4,8 @@ from pathlib import Path
 
 from nicegui import ui
 
+from pyscribe.ui.opener import SystemOpener
+
 QUOTES = "\"'"
 
 
@@ -36,7 +38,7 @@ async def _ask_path(title: str, initial: str) -> Path | None:
     return typed_path(result)
 
 
-class TypedPathDialogs:
+class TypedPathDialogs(SystemOpener):
     async def pick_folder(self, start: Path, title: str) -> Path | None:
         return await _ask_path(title, str(start))
 

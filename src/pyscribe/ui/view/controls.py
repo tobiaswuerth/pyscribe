@@ -22,18 +22,27 @@ class RecorderControls:
         w.background.listeners.append(self.update)
 
     def render(self) -> None:
-        self.record_button = ui.button("Record", icon="fiber_manual_record", on_click=self.start)
+        self.record_button = ui.button(
+            "Start recording", icon="fiber_manual_record", on_click=self.start
+        )
         self.record_button.props("color=negative unelevated rounded no-caps").mark("start")
+        self.dot = ui.element("span").classes("rec-dot ml-2").mark("rec-dot")
+        self.clock = ui.label().classes("clock text-base mr-2").mark("clock")
         self.pause_button = ui.button("Pause", icon="pause", on_click=self.pause_or_resume)
         self.pause_button.props("outline rounded no-caps").mark("pause")
         self.stop_button = ui.button("Stop", icon="stop", on_click=self.stop)
-        self.stop_button.props("outline rounded no-caps").mark("stop")
+        self.stop_button.props("color=negative unelevated rounded no-caps").mark("stop")
         self.update()
-        self.clock = (
-            ui.label(clock_text(self._w.c.recording.status()))
-            .classes("clock text-base ml-2")
-            .mark("clock")
-        )
+
+    def render_notice(self) -> None:
+        with (
+            ui.row()
+            .classes("ps-notice items-center no-wrap gap-2 w-full")
+            .mark("recorder-notice") as self.notice
+        ):
+            ui.icon("warning")
+            self.notice_text = ui.label()
+        self.show_status(self._w.c.recording.status())
 
     def update(self) -> None:
         # The buttons stay the same elements, so focus stays.
@@ -42,14 +51,22 @@ class RecorderControls:
         idle = state is RecorderState.IDLE
         free = not self._w.background.busy.locked()
         self.record_button.set_enabled(free and idle and bool(recording.recordable()))
+        self.record_button.set_visibility(idle)
+        self.pause_button.set_visibility(not idle)
+        self.stop_button.set_visibility(not idle)
         paused = state is RecorderState.PAUSED
         self.pause_button.set_text("Resume" if paused else "Pause")
         self.pause_button.props(f"icon={'play_arrow' if paused else 'pause'}")
         self.pause_button.set_enabled(free and not idle)
         self.stop_button.set_enabled(free and not idle)
 
-    def show_clock(self, status: RecorderStatus) -> None:
+    def show_status(self, status: RecorderStatus) -> None:
         self.clock.set_text(clock_text(status))
+        live = status.state is RecorderState.RECORDING and status.error is None
+        self.dot.set_visibility(status.state is not RecorderState.IDLE)
+        self.dot.classes(add=None if live else "still", remove="still" if live else None)
+        self.notice_text.set_text(status.notice or "")
+        self.notice.set_visibility(status.notice is not None)
 
     async def start(self) -> None:
         background = self._w.background

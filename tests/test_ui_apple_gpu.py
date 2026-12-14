@@ -4,14 +4,14 @@ from pathlib import Path
 import pytest
 from nicegui import ui
 from ui_checks import choose_remote, open_settings
-from ui_harness import Env, echo_play, element_of, has_marker, page_env, sees, settle
+from ui_harness import Env, Machine, echo_play, element_of, has_marker, page_env, sees, settle
 
 from pyscribe.ui.control.transcription import AppleGpu
 
 
 @pytest.fixture
 async def mac(tmp_path: Path) -> AsyncIterator[Env]:
-    async for e in page_env(tmp_path, echo_play, apple_silicon=True):
+    async for e in page_env(tmp_path, echo_play, machine=Machine(apple_silicon=True)):
         yield e
 
 

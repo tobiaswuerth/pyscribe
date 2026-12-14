@@ -11,6 +11,8 @@ from ui_harness import (
     SPEAKERS,
     Env,
     echo_play,
+    element_of,
+    has_marker,
     hides,
     is_enabled,
     page_env,
@@ -20,7 +22,7 @@ from ui_harness import (
     until,
 )
 
-from pyscribe.audio.recorder import RecorderStatus
+from pyscribe.audio.recorder import DISK_STUCK, RecorderStatus
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState
@@ -114,6 +116,7 @@ async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
 
     await until(lambda: user.notify.contains("cannot write the audio files"))
     await sees(user, "STOPPED")
+    assert "still" in element_of(user, "rec-dot", ui.element).classes
     user.find(marker="stop").click()
     await settle()
     await hides(user, "STOPPED")
@@ -268,13 +271,45 @@ async def test_a_speaker_that_plays_nothing_is_reported_once_per_silence(env: En
     assert reports() == 2
 
 
-async def test_a_recording_that_paused_by_itself_says_why_once(env: Env) -> None:
-    notice = "The computer was asleep for 42 minutes, so the recording was paused."
-    status = RecorderStatus(state=RecorderState.PAUSED, run_id="2026-11-26_09-30-00", notice=notice)
-    env.recorder.reported = status
+async def test_a_recorder_notice_shows_until_its_cause_is_gone(env: Env) -> None:
+    run_id = "2026-11-26_09-30-00"
+    assert not has_marker(env.user, "recorder-notice")
     assert env.user.client
+    env.recorder.reported = RecorderStatus(
+        state=RecorderState.RECORDING, run_id=run_id, notice=DISK_STUCK
+    )
     with env.user.client:
         await env.page.tick()
         await env.page.tick()
+    await sees(env.user, DISK_STUCK)
+    assert not any(DISK_STUCK in m for m in env.user.notify.messages)
 
-    assert sum(notice in m for m in env.user.notify.messages) == 1
+    env.recorder.reported = RecorderStatus(state=RecorderState.RECORDING, run_id=run_id)
+    with env.user.client:
+        await env.page.tick()
+    await hides(env.user, DISK_STUCK)
+    assert not has_marker(env.user, "recorder-notice")
+
+
+async def test_pause_and_stop_show_only_while_a_recording_runs(env: Env) -> None:
+    user = env.user
+    await sees(user, "Start recording")
+    await hides(user, marker="pause")
+    await hides(user, marker="stop")
+
+    run_id = await start_recording(env)
+    await hides(user, marker="start")
+    assert not has_marker(user, f"player:{run_id}")
+    await sees(user, marker="pause")
+    await sees(user, marker="stop")
+    assert "still" not in element_of(user, "rec-dot", ui.element).classes
+
+    user.find(marker="pause").click()
+    await settle()
+    assert "still" in element_of(user, "rec-dot", ui.element).classes
+    user.find(marker="stop").click()
+    await settle()
+    await sees(user, marker="start")
+    await hides(user, marker="pause")
+    await hides(user, marker="stop")
+    await hides(user, marker="rec-dot")

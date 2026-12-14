@@ -5,7 +5,7 @@
 # Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.
 
 import logging
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Protocol
 
@@ -22,8 +22,7 @@ from pyscribe.engine.audio_io import (
     SAMPLE_RATE,
     Audio,
     AudioDecodeError,
-    decode_mono_16k,
-    mix_down,
+    read_mixed,
 )
 from pyscribe.engine.hardware import Processor
 
@@ -53,24 +52,11 @@ def processor_for(request: EngineRequest) -> Processor:
 
 
 def _read_tracks(paths: Iterable[str], report: Report) -> Audio:
-    # One that a crash left with a damaged header is skipped, so the other tracks of the recording
-    # are not lost with it; if none can be read, the job fails.
-    files = [Path(path) for path in paths]
-    unreadable: list[AudioDecodeError] = []
+    def skipped(path: Path, error: AudioDecodeError) -> None:
+        logger.warning("Skipping the unreadable track %s: %s", path.name, error)
+        report(f"Skipping the unreadable track {path.name}", 0.0)
 
-    def readable() -> Iterator[Audio]:
-        for path in files:
-            try:
-                yield decode_mono_16k(path)
-            except AudioDecodeError as error:
-                logger.warning("Skipping the unreadable track %s: %s", path.name, error)
-                report(f"Skipping the unreadable track {path.name}", 0.0)
-                unreadable.append(error)
-
-    audio = mix_down(readable())
-    if len(unreadable) == len(files):
-        raise unreadable[0]
-    return audio
+    return read_mixed([Path(path) for path in paths], skipped)
 
 
 def _recognized(

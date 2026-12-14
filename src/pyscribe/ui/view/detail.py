@@ -15,6 +15,7 @@ from pyscribe.ui.formatting import (
     status_kind,
     transcript_html,
 )
+from pyscribe.ui.playback import PLAYBACK_PATH
 from pyscribe.ui.view.bulk import BulkView
 from pyscribe.ui.view.describe import credited, meta
 from pyscribe.ui.view.elements import stat
@@ -69,6 +70,13 @@ def heading(view: RunView, details: RunDetails | None) -> None:
                 and view.recording is None  # the size of a growing file would be stale
             ):
                 stat("save", format_bytes(details.audio_bytes))
+
+
+def player(view: RunView, details: RunDetails | None) -> None:
+    if view.recording is None and view.has_audio and details is not None and details.audio_bytes:
+        ui.audio(PLAYBACK_PATH.format(run_id=view.id)).props("preload=none").classes("w-full").mark(
+            f"player:{view.id}"
+        )
 
 
 def summary_card(view: RunView, copy: Callable[[str, str], Awaitable[None]]) -> None:
@@ -143,6 +151,7 @@ class Detail:
         self._buttons.row(view, details, summarizing=automatic.summarizing)
         if view.recording is not None:
             self.lanes.render()
+        player(view, details)
         status = view.status
         job = status.state if status else None
         if status is not None and job is JobState.RUNNING:

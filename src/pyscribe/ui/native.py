@@ -7,6 +7,7 @@ import webview
 from nicegui import app, ui
 from nicegui.native import WindowProxy
 
+from pyscribe.ui.opener import SystemOpener
 from pyscribe.ui.ports import AUDIO_FILE_TYPES
 
 CLIPBOARD_TIMEOUT_S = 10
@@ -20,7 +21,7 @@ def _window() -> WindowProxy:
     return window
 
 
-class NativeDialogs:
+class NativeDialogs(SystemOpener):
     async def pick_folder(self, start: Path, title: str) -> Path | None:
         del title  # the system's folder dialog has a title of its own
         chosen = await _window().create_file_dialog(webview.FileDialog.FOLDER, directory=str(start))

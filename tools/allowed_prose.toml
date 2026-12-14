@@ -443,6 +443,7 @@ why = [
 
 ["src/pyscribe/engine/audio_io.py"]
 why = [
+    "A track that a crash left with a damaged header is skipped, so the other tracks of the recording are not lost with it; if none can be read, this fails.",
     "A recording killed mid-write ends in a partial frame; that packet is dropped (and logged) instead of losing the whole file.",
     "Counted while decoding, so a long recording never sits in memory.",
     "Tracks are added one at a time, so a long multi-track recording needs memory for the mix plus one track, not for all of them at once.",
@@ -533,7 +534,6 @@ why = [
     "Diarization gets the rest of the progress bar.",
     "Loaded first: a missing model licence or login then fails in seconds, not after hours.",
     "Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.",
-    "One that a crash left with a damaged header is skipped, so the other tracks of the recording are not lost with it; if none can be read, the job fails.",
     "The tracks of a recording all start at the same instant (the recorder pads silence), so they are simply overlaid: the models then hear the conversation as one room would, and each voice is separated once by diarization instead of per device.",
 ]
 
@@ -1780,6 +1780,9 @@ outside = [
 ]
 
 ["tests/ui_harness.py"]
+outside = [
+    "Find the element whether it is shown or hidden (user.find sees shown ones only).",
+]
 why = [
     "NiceGUI serves a root function with 3 s to build its page, on the real clock; a page of the harness's own may take as long as any other wait of the tests.",
     "the played transcription runs on no processor at all",
@@ -2111,4 +2114,41 @@ why = [
 ]
 outside = [
     "offline, the hub hands back the partial snapshot it has",
+]
+
+["src/pyscribe/audio/macos_permission.py"]
+outside = [
+    "AVAuthorizationStatus: not determined, restricted (by a device profile), denied, authorized.",
+    "macOS asks once whether the app PyScribe was started from may use the microphones. Until it may, every microphone records silence; after \"Don't Allow\", only System Settings changes that.",
+]
+
+["src/pyscribe/audio/permission.py"]
+why = [
+    "Imported here: the library it needs exists on macOS alone.",
+]
+
+["src/pyscribe/audio/playback.py"]
+why = [
+    "MP3: hours of speech stay small, and every player reads it.",
+]
+
+["src/pyscribe/ui/control/playback.py"]
+why = [
+    "The last mix is kept, in memory only: a player asks for it piece by piece as it seeks.",
+    "one mix at a time: the player asks for several pieces at once",
+    "the old mix is not held while the new one is made",
+]
+
+["src/pyscribe/ui/opener.py"]
+why = [
+    "Absolute, so that no folder name reaches the opener as one of its options.",
+    "The window is served to this computer alone (app.HOST), so the system here is the user's.",
+]
+outside = [
+    "open and xdg-open hand the target over and return at once; one that hangs is reported.",
+]
+
+["src/pyscribe/ui/playback.py"]
+why = [
+    "One range; at most 18 digits, which no audio reaches and int() reads in an instant.",
 ]

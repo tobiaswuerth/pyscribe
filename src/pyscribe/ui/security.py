@@ -4,10 +4,16 @@
 #   image link in them would make the page request whatever address it names.
 # - Never inside another site's frame: a hidden frame could otherwise click Delete for the user.
 
+from collections.abc import Callable
+
 from starlette.applications import Starlette
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from pyscribe.ui.playback import Answer
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 CONTENT_SECURITY_POLICY = "img-src 'self' data: blob:; frame-ancestors 'none'"
@@ -29,3 +35,14 @@ class ContentSecurityPolicy:
 def protect(app: Starlette) -> None:
     app.add_middleware(ContentSecurityPolicy)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
+
+
+type Endpoint = Callable[[str, Request], Response]
+
+
+def endpoint(answer: Answer) -> Endpoint:
+    def respond(run_id: str, request: Request) -> Response:
+        reply = answer(run_id, request.headers.get("range"))
+        return Response(reply.body, status_code=reply.status, headers=reply.headers)
+
+    return respond

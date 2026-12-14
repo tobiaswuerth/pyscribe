@@ -6,6 +6,7 @@ from typing import Protocol
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.permission import MicrophonePermission
 from pyscribe.audio.recorder import Recorder
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import HuggingFace
@@ -46,3 +47,4 @@ class Services:
     hub: HuggingFace = field(default_factory=HuggingFace)
     clock: Callable[[], float] = time.monotonic
     search: Callable[[RunStore], RunSearch] = RunSearch
+    microphones: MicrophonePermission | None = None

@@ -56,6 +56,7 @@ class DevicesPane:
         self.levels: dict[str, ui.linear_progress] = {}
         self.rows: dict[str, ui.element] = {}
         self._missing_hidden: tuple[str, ...] = ()
+        self.denied = False
 
     @ui.refreshable_method
     def render(self) -> None:
@@ -63,6 +64,9 @@ class DevicesPane:
         status = self._w.c.recording.status()
         self.levels.clear()
         self.rows.clear()
+        self.denied = self._w.c.microphones.denied()
+        if self.denied:
+            self.microphones_denied()
         if devices.error:
             ui.label(device_problem(devices.error)).classes("text-sm ps-error").mark("device-error")
         missing = tuple(devices.missing())
@@ -95,6 +99,25 @@ class DevicesPane:
                     ui.label(NO_DEVICES).classes("text-sm ps-muted")
                 for device in listed:
                     self.row(device, status, icon)
+
+    def microphones_denied(self) -> None:
+        app = self._w.c.microphones.app
+        with ui.column().classes("ps-notice w-full gap-2").mark("microphone-denied"):
+            ui.label(
+                f"macOS does not let {app} use the microphones, so they record silence. Turn "
+                f"{app} on under Microphone, then quit it and start PyScribe again."
+            ).classes("text-sm")
+            ui.button("Open microphone settings", on_click=self.open_microphone_settings).props(
+                "outline dense no-caps size=sm"
+            ).mark("microphone-settings")
+
+    def open_microphone_settings(self) -> None:
+        page = self._w.c.microphones.settings_page
+        self._w.feedback.guard(lambda: self._w.dialogs.open_page(page))
+
+    def show_access(self) -> None:
+        if self._w.c.microphones.denied() != self.denied:
+            _ = self.render.refresh()
 
     def hide_missing(self, missing: tuple[str, ...]) -> None:
         self._missing_hidden = missing
@@ -175,7 +198,6 @@ class DeviceNotices:
         self._reasons: dict[str, str] = {}
         self._error: str | None = None
         self._silent: frozenset[str] = frozenset()
-        self._notice: str | None = None
 
     def report(self, status: RecorderStatus) -> None:
         notify = self._w.feedback.notify
@@ -206,9 +228,6 @@ class DeviceNotices:
                     close_button="OK",
                 )
         self._silent = status.silent
-        if status.notice is not None and status.notice != self._notice:
-            notify(status.notice, kind="warning", timeout=0, close_button="OK")
-        self._notice = status.notice
         if status.error is not None and status.error != self._error:
             notify(status.error, kind="negative", timeout=0, close_button="OK")
         self._error = status.error
