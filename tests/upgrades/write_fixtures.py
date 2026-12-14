@@ -31,6 +31,8 @@ ADDED_SETTINGS: dict[str, object] = {
     "summary_tool": "pi",
     "summary_tool_models": {"pi": "anthropic/sonnet"},
     "summary_command": "my-summarizer --fast",
+    "auto_summarize": True,
+    "delete_audio_after": "30d",
 }
 OPTIONS = TranscriptionOptions(
     model="german-turbo", device=ComputeDevice.CPU, language="de", diarize=True
