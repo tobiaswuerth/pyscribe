@@ -74,6 +74,12 @@ class SummarySettings:
                 model = ui.input("Model", value=choice.model, placeholder="the tool's own default")
                 self._kept(model.mark("summary-tool-model"), summaries.set_tool_model)
         ui.label(TOOL_NOTES[choice.tool]).classes("text-xs ps-muted").mark("summary-tool-note")
+        automatic = self._w.c.automatic
+        ui.switch(
+            "Summarize automatically after transcribing",
+            value=automatic.summaries,
+            on_change=lambda e: self._change(lambda: automatic.set_summaries(enabled=e.value)),
+        ).mark("auto-summarize")
 
     def _kept(self, field: ui.input, keep: Callable[[str], None]) -> None:
         # What is refused stays in the field for correcting.

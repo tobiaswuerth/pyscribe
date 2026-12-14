@@ -131,6 +131,10 @@ class JobManager:
                 finish = table.cancels[run_id].set
         finish()  # outside the lock: it writes a file, or interrupts what the runner waits for
 
+    def when_transcribed(self, listener: Callable[[str], None]) -> None:
+        with self._table.lock:
+            self._table.transcribed.append(listener)
+
     def forget(self, run_id: str) -> None:
         with self._table.lock:
             current = self._table.statuses.get(run_id)

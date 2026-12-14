@@ -139,6 +139,10 @@ class Detail:
             )
         if view.problem:
             ui.label(view.problem).classes("text-sm ps-error")
+        if problem := self._w.c.automatic.problem(view.id, view.notes.summary):
+            ui.label(f"The automatic summary failed: {problem}").classes(
+                "text-sm ps-error whitespace-pre-wrap"
+            ).mark(f"summary-problem:{view.id}")
         summary_card(view, self._copy)
         if job is JobState.DONE or (details is not None and details.transcript is not None):
             transcript_section(view.id, details)

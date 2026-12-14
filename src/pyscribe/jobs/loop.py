@@ -194,3 +194,6 @@ class JobLoop:
             # Whatever went wrong, this process must not show a dead job running.
             with self._table.lock:
                 self._table.statuses[run_id] = status
+                if state is JobState.DONE:
+                    for listener in self._table.transcribed:
+                        listener(run_id)

@@ -21,7 +21,7 @@ Swiss German and English; runs on Windows, macOS 14.2+ (Apple Silicon) and Linux
   the processor or [your own GPU worker](https://github.com/tobiaswuerth/pyscribe#remote-worker).
 - **Separates speakers** with pyannote: `Speaker 1`, `Speaker 2`, … with timestamps.
 - **Summarizes and titles** with Claude Code, Codex, Pi, OpenClaw or a command of your own, all
-  run without tools.
+  run without tools, at a click or after each transcription.
 - **Exports** plain text or Markdown with YAML front matter, straight into an Obsidian vault.
 - **Finds** any recording by its words, typo-tolerant, and acts on many recordings at once.
 - **Imports** audio files and the sound of videos.
@@ -185,6 +185,7 @@ or one of your own, is kept, and the new one is saved as `YYYYMMDD - title (2).m
 | Transcribe automatically after recording | start a job when a recording stops or a file is added |
 | Summarize with | Claude Code (default), Codex, Pi, OpenClaw or your own command |
 | Claude model, Model, Command | Claude Code's model, Haiku (fast, cheap) or Sonnet (more thorough); another tool's model (empty: its default); your own command line |
+| Summarize automatically after transcribing | off by default; on: each transcription that ends well is summarized, a new one replacing the old; a summary that fails says why on its recording |
 
 ## Models
 
@@ -242,7 +243,7 @@ Recording, transcription and speaker separation run on your computer. What leave
   first use), with your stored token if there is one; PyScribe also checks that token against the
   speaker model's terms.
 - The transcript, to the summarizer you chose (Anthropic through Claude Code by default), only when
-  you press **Summarize**.
+  you press **Summarize** or turn on *Summarize automatically after transcribing*.
 - The audio, to your own worker, only if **Transcribe on** is *Remote worker*.
 
 Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.

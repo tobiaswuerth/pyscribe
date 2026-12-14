@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -150,9 +151,13 @@ async def page_env(
     )
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
     PAGES.clear()
-    try:
+    with ExitStack() as cleanup:
+        cleanup.callback(folder_lock.close)
+        cleanup.callback(jobs.shutdown)
         controller = AppController(services, settings_store.load())
         controller.devices.refresh()
+        controller.automatic.start()
+        cleanup.callback(controller.automatic.stop)
         jobs.start()
 
         async def build() -> None:
@@ -178,9 +183,6 @@ async def page_env(
                 summarizer,
                 disk,
             )
-    finally:
-        jobs.shutdown()
-        folder_lock.close()
 
 
 PAGES: list[Page] = []

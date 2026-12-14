@@ -97,6 +97,7 @@ why = [
     "main ran before in this process",
     "one line per poll of a worker",
     "the window shows it, and its refresh button tries again",
+    "before any job can end",
 ]
 
 ["src/pyscribe/audio/backend.py"]
@@ -656,6 +657,7 @@ why = [
     "Runs whose first status is being written by `enqueue`.",
     "The abort signal of the running job.",
     "The callers of the job manager queue and abort jobs while its thread runs them: one condition keeps both views consistent and wakes whoever waits for a change.",
+    "Told the run id of each job that ends well, under the lock: whoever sees the job done also sees them told. They must only take note, without waiting.",
 ]
 
 ["src/pyscribe/jobs/transport.py"]
@@ -817,6 +819,13 @@ outside = [
 why = [
     "read: a damaged one must keep its audio",
     "the queue counts the job only once its first status is written",
+]
+
+["src/pyscribe/ui/control/automation.py"]
+why = [
+    "A summary takes seconds to minutes, which the job queue must not wait for.",
+    "after a failure is noted, so a window sees both at once",
+    "pressed by hand meanwhile: that summary is the one wanted",
 ]
 
 ["src/pyscribe/ui/control/controller.py"]
@@ -1665,6 +1674,11 @@ outside = [
 ["tests/test_transcription_options.py"]
 why = [
     "Bounds were removed (counting is always automatic); older settings files keep working.",
+]
+
+["tests/test_ui_auto_summary.py"]
+why = [
+    "Summaries follow in turn: the later one has begun, so this one met the summary by hand.",
 ]
 
 ["tests/test_ui_bulk_notes.py"]

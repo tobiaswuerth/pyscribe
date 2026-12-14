@@ -2,6 +2,10 @@
 
 ## 2.7.0 - unreleased
 
+- Summarize automatically after transcribing (settings, off by default): each transcription that
+  ends well is summarized without a click, also one run again, whose new summary replaces the old.
+  The recording shows its summary being written, and a summary that fails says why on the
+  recording until one is written.
 - The settings show a long notes folder in full, wrapped onto further lines, instead of cutting
   it off with "...": folders whose paths differ only at the end can be told apart.
 

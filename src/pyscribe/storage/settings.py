@@ -65,6 +65,7 @@ class Settings(BaseModel):
     summary_tool_models: dict[str, str] = Field(default_factory=dict[str, str])
     """The model of each tool other than Claude Code, by tool; none for the tool's own default."""
     summary_command: str = ""
+    auto_summarize: bool = False
 
 
 class SettingsStore:

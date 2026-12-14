@@ -4,6 +4,7 @@ from typing import Final
 from pyscribe.domain.devices import RecorderState
 from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.actions import RunActions, SeveralRuns
+from pyscribe.ui.control.automation import Automation
 from pyscribe.ui.control.devices import Devices
 from pyscribe.ui.control.notes import NoteFiles
 from pyscribe.ui.control.recording import Recording
@@ -35,6 +36,7 @@ class AppController:
             services.recorder, self.devices, self.guard, self.actions.queued
         )
         self.summaries: Final = Summaries(services, self.runs, self.guard, self._settings)
+        self.automatic: Final = Automation(services.jobs, self.summaries, self.runs, self._settings)
         self.notes: Final = NoteFiles(services, self.runs, self._settings)
 
     @property
@@ -47,6 +49,7 @@ class AppController:
             self._s.stop_summaries()
         finally:
             with ExitStack() as cleanup:
+                cleanup.callback(self.automatic.stop)
                 cleanup.callback(self._s.folder_lock.close)
                 cleanup.callback(self._s.jobs.shutdown)
                 cleanup.callback(self._s.monitor.close)
