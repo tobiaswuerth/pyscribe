@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.8.0 - unreleased
+## 2.8.0 - 2026-12-14
 
 - Listen to a recording: one player plays all its tracks mixed into one stream, while its audio is
   kept. The mix is made when it first plays and held in memory only.
