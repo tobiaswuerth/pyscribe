@@ -1,5 +1,6 @@
 import re
 import socket
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +18,8 @@ from pyscribe.app import ICON, WINDOW_ICON, Outside, local_now, main
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcript import Transcript
 from pyscribe.engine.api import Done
+from pyscribe.jobs.runners import Resuming
+from pyscribe.jobs.workers import worker_runner
 from pyscribe.storage.instance import hold_folder_lock, hold_instance_lock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore, TranscriptionSettings
@@ -350,3 +353,20 @@ def test_jobs_left_on_the_worker_are_followed_again_when_the_app_starts(tmp_path
 def _state(store: RunStore, run_id: str) -> JobState | None:
     status = store.load_status(run_id)
     return None if status is None else status.state
+
+
+def test_old_audio_is_looked_at_only_once_the_job_states_are_read(tmp_path: Path) -> None:
+    started_early: list[set[str]] = []
+    before = set(threading.enumerate())
+
+    def worker(settings: TranscriptionSettings) -> Resuming | None:
+        started_early.append({thread.name for thread in set(threading.enumerate()) - before})
+        return worker_runner(settings)
+
+    with launched(tmp_path) as started:
+        started.worker_runner = worker
+        started.start()
+
+    [threads] = started_early
+    assert "automation" in threads
+    assert "audio-cleanup" not in threads

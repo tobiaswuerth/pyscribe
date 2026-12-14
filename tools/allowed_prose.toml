@@ -98,6 +98,7 @@ why = [
     "one line per poll of a worker",
     "the window shows it, and its refresh button tries again",
     "before any job can end",
+    "after the job states: they tell which audio a job may need",
 ]
 
 ["src/pyscribe/audio/backend.py"]

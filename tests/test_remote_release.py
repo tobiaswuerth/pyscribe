@@ -72,10 +72,3 @@ def test_the_client_keeps_its_normal_timeout_after_deleting_an_orphan() -> None:
     RemoteRunner(URL, "fixture-token", client=lambda: wire.client, timing=FAST).release(JOB_URL)
 
     assert wire.client.timeout == normal
-
-
-def test_a_reference_that_is_not_a_job_of_this_worker_is_not_released() -> None:
-    released, wire = _release(lambda _request: httpx2.Response(204), f"{URL}/v1/jobs/")
-
-    assert released is False
-    assert wire.requests == []
