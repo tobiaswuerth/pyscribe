@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "title": "Kick-off",
+  "summary": {
+    "markdown": "## Summary\n\nA greeting.",
+    "model": "haiku",
+    "created": "2026-11-26T09:30:00Z"
+  },
+  "archived": true
+}
