@@ -47,6 +47,17 @@ def test_at_the_start_the_rule_deletes_what_it_finds_due(controller: AppControll
         later.cleanup.stop()
 
 
+def test_with_the_audio_kept_a_look_does_not_read_the_recordings(
+    controller: AppController,
+) -> None:
+    transcribed_run(controller)
+    listings = fakes_of(controller).store.switches.listing_threads
+    before = len(listings)
+
+    assert controller.cleanup.clean_up() == 0
+    assert len(listings) == before
+
+
 def test_a_rule_set_meanwhile_is_applied_at_the_next_check(controller: AppController) -> None:
     run_id = transcribed_run(controller)
     later = _week_later(controller)
