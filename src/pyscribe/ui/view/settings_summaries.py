@@ -99,7 +99,7 @@ class NotesFolders:
             ui.label("No folder yet").classes("text-sm ps-muted")
         for number, folder in enumerate(notes.folders):
             with ui.row().classes("w-full items-center no-wrap gap-2"):
-                ui.label(str(folder)).classes("text-sm ellipsis min-w-0 flex-1").mark(
+                ui.label(str(folder)).classes("text-sm ps-path min-w-0 flex-1").mark(
                     f"notes-dir-shown:{number}"
                 )
                 ui.button(icon="close", on_click=lambda f=folder: self._forget(f)).props(

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.0 - unreleased
+
+- The settings show a long notes folder in full, wrapped onto further lines, instead of cutting
+  it off with "...": folders whose paths differ only at the end can be told apart.
+
 ## 2.6.1 - 2026-12-11
 
 - A transcription that a remote worker went on with while PyScribe was closed (a crash, or an
