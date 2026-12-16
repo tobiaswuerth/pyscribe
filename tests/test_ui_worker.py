@@ -13,6 +13,7 @@ from ui_harness import (
     hides,
     label_texts,
     page_env,
+    reload_folder,
     sees,
     settle,
 )
@@ -210,7 +211,7 @@ async def test_no_download_is_announced_for_a_remote_worker(env: Env) -> None:
     await sees(env.user, marker="model-download")
     env.controller.transcription.set_remote("http://gpu-box:41738", "")
 
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
     await hides(env.user, marker="model-download")
@@ -229,7 +230,7 @@ async def test_closing_the_settings_warns_when_the_worker_was_chosen_but_not_sav
 
 async def _saved_worker(env: Env) -> None:
     env.controller.transcription.set_remote("http://gpu-box:41738", "abc")
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await open_settings(env)
 
 

@@ -35,7 +35,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 async def test_shows_inputs_and_outputs(env: Env) -> None:
     await sees(env.user, "Microphones")
-    await sees(env.user, "Speakers (system audio)")
+    await sees(env.user, "System audio")
     await sees(env.user, "Mic A")
     await sees(env.user, "Speakers B")
     await sees(env.user, "Nothing recorded yet")
@@ -60,7 +60,7 @@ async def test_level_meters_move_without_recording(env: Env) -> None:
 async def test_device_can_be_added_while_recording(env: Env) -> None:
     user = env.user
     await start_recording(env)
-    await sees(user, "REC")
+    await sees(user, "Recording")
 
     user.find(marker=device_marker(SPEAKERS.id)).click()
     await settle()
@@ -105,14 +105,14 @@ async def test_device_that_fails_to_open_mid_recording_is_not_shown_as_recording
 async def test_disconnected_device_is_flagged(env: Env) -> None:
     user = env.user
     await start_recording(env)
-    await sees(user, "REC")
+    await sees(user, "Recording")
 
     env.backend.streams[MIC.id].active = False  # the recorder's stream died: headset unplugged
 
     # Only the page's periodic tick notices this, so wait for it rather than for a click's refresh.
     await until(lambda: user.notify.contains("Mic A disconnected"))
     await settle()
-    await sees(user, "DISCONNECTED")
+    await sees(user, "Disconnected")
 
     env.clock.advance(RECONNECT_EVERY_S)
     env.recorder.pump()
@@ -120,7 +120,7 @@ async def test_disconnected_device_is_flagged(env: Env) -> None:
     env.recorder.pump()
     await until(lambda: user.notify.contains("Mic A is back"))
     await settle()
-    await hides(user, "DISCONNECTED")
+    await hides(user, "Disconnected")
     user.find(marker="stop").click()
     await settle()
 
@@ -163,23 +163,21 @@ async def test_a_failing_device_search_is_reported(env: Env) -> None:
     await until(lambda: env.user.notify.contains("audio service down"))
 
 
-def _icon_names(user: User, marker: str) -> list[str]:
+def _check_icons(user: User, marker: str) -> list[str]:
     row = element_of(user, marker, ui.element)
-    return [str(e.props["name"]) for e in row.descendants() if isinstance(e, ui.icon)]
+    [box] = [e for e in row.descendants() if "ps-check" in e.classes]
+    return [str(e.props["name"]) for e in box.descendants() if isinstance(e, ui.icon)]
 
 
 async def test_a_selected_device_shows_a_checked_box(env: Env) -> None:
     user = env.user
-    assert "check_box_outline_blank" in _icon_names(user, device_marker(MIC.id))
-    assert "check_box" not in _icon_names(user, device_marker(MIC.id))
+    assert _check_icons(user, device_marker(MIC.id)) == []
 
     user.find(marker=device_marker(MIC.id)).click()
     await settle()
 
-    assert "check_box" in _icon_names(user, device_marker(MIC.id))
-    assert "check_box_outline_blank" not in _icon_names(user, device_marker(MIC.id))
-    assert "check_box" not in _icon_names(user, device_marker(SPEAKERS.id))
-    assert "check_box_outline_blank" in _icon_names(user, device_marker(SPEAKERS.id))
+    assert _check_icons(user, device_marker(MIC.id)) == ["check"]
+    assert _check_icons(user, device_marker(SPEAKERS.id)) == []
 
 
 async def test_devices_that_cannot_be_listed_at_start_are_shown_in_the_window(env: Env) -> None:
@@ -221,7 +219,7 @@ async def test_the_last_recording_device_cannot_be_unticked(env: Env) -> None:
         "A recording needs at least one device. Stop the recording instead."
     )
     assert env.controller.recording.status().devices == {MIC.id}
-    assert "check_box" in _icon_names(user, device_marker(MIC.id))
+    assert _check_icons(user, device_marker(MIC.id)) == ["check"]
     user.find(marker="stop").click()
     await settle()
 
@@ -249,14 +247,6 @@ async def test_why_a_device_stays_lost_is_said_once(env: Env) -> None:
     await tick_with({MIC.id: reason})
 
     assert sum(reason in message for message in user.notify.messages) == 1
-
-
-async def test_the_devices_stay_beside_the_recording_in_a_half_screen_window(env: Env) -> None:
-    half_screen_px = 960
-    right, left = int(env.page.right.props["breakpoint"]), int(env.page.left.props["breakpoint"])
-    assert right < half_screen_px
-    assert left > right
-    assert env.page.controls.clock.visible
 
 
 async def test_the_devices_list_keeps_a_device_the_recording_still_holds(env: Env) -> None:

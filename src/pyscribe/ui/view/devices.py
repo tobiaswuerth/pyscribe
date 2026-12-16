@@ -6,7 +6,7 @@ from nicegui import run, ui
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.ui.view.describe import device_marker
-from pyscribe.ui.view.elements import operable
+from pyscribe.ui.view.elements import icon_button, operable, text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.window import Window
 
@@ -21,22 +21,13 @@ NO_DEVICES = (
 )
 
 
+def _lost(device_id: str, status: RecorderStatus) -> bool:
+    return device_id in status.lost and device_id in status.devices
+
+
 def _row_classes(device_id: str, status: RecorderStatus, *, chosen: bool) -> str:
-    classes = ["device-row"] + (["selected"] if chosen else [])
-    if device_id in status.devices:
-        lost = device_id in status.lost
-        paused = status.state is RecorderState.PAUSED
-        classes += ["lost"] if lost else ["paused"] if paused else ["recording"]
-    return " ".join(classes)
-
-
-def _recording_mark(device_id: str, status: RecorderStatus) -> None:
-    if device_id in status.lost and device_id in status.devices:
-        ui.label("DISCONNECTED").classes("text-xs font-bold ps-error").tooltip(LOST_HELP)
-    elif device_id in status.devices:
-        paused = status.state is RecorderState.PAUSED
-        ui.element("span").classes("rec-dot still" if paused else "rec-dot")
-        ui.label("PAUSED" if paused else "REC").classes("text-xs font-bold")
+    lost = _lost(device_id, status)
+    return "ps-device" + (" selected" if chosen else "") + (" lost" if lost else "")
 
 
 def device_problem(error: str | None) -> str:
@@ -77,24 +68,24 @@ class DevicesPane:
                 ui.label("Selected but not connected: " + ", ".join(missing)).classes(
                     "text-sm ps-muted flex-1 min-w-0"
                 ).mark("missing-devices")
-                ui.button(icon="close", on_click=partial(self.hide_missing, missing)).props(
-                    'flat round dense size=xs aria-label="Hide this hint"'
-                ).mark("hide-missing-devices").tooltip(
-                    "Hide this hint; it shows again when another device goes missing"
-                )
+                icon_button(
+                    "close",
+                    "Hide this hint; it shows again when another device goes missing",
+                    partial(self.hide_missing, missing),
+                ).mark("hide-missing-devices")
         for kind, title, icon in (
             (DeviceKind.INPUT, "Microphones", "mic"),
-            (DeviceKind.OUTPUT, "Speakers (system audio)", "volume_up"),
+            (DeviceKind.OUTPUT, "System audio", "volume_up"),
         ):
-            with ui.row().classes("items-center w-full no-wrap pt-2"):
-                ui.label(title).classes("ps-section")
+            with ui.row().classes("items-center w-full no-wrap px-1.5 pt-2 pb-1.5 min-h-[34px]"):
+                ui.label(title).classes("ps-label")
                 ui.space()
                 if kind is DeviceKind.INPUT:
-                    ui.button(icon="refresh", on_click=self.refresh).props(
-                        'outline round dense size=sm aria-label="Look for new devices"'
-                    ).mark("refresh-devices").tooltip("Look for new devices")
+                    icon_button("refresh", "Look for new devices", self.refresh).mark(
+                        "refresh-devices"
+                    )
             listed = devices.of_kind(kind)
-            with ui.column().classes("w-full gap-1"):
+            with ui.column().classes("w-full gap-0"):
                 if not listed:
                     ui.label(NO_DEVICES).classes("text-sm ps-muted")
                 for device in listed:
@@ -107,9 +98,9 @@ class DevicesPane:
                 f"macOS does not let {app} use the microphones, so they record silence. Turn "
                 f"{app} on under Microphone, then quit it and start PyScribe again."
             ).classes("text-sm")
-            ui.button("Open microphone settings", on_click=self.open_microphone_settings).props(
-                "outline dense no-caps size=sm"
-            ).mark("microphone-settings")
+            text_button("Open microphone settings", self.open_microphone_settings).mark(
+                "microphone-settings"
+            )
 
     def open_microphone_settings(self) -> None:
         page = self._w.c.microphones.settings_page
@@ -132,25 +123,31 @@ class DevicesPane:
         row.props(f"aria-checked={str(chosen).lower()}")
         self.rows[device.id] = row
         with row:
-            with ui.row().classes("items-center no-wrap gap-2 w-full"):
-                ui.icon("check_box" if chosen else "check_box_outline_blank").classes(
-                    "text-primary" if chosen else "ps-muted"
-                )
-                ui.icon(icon).classes("ps-muted")
-                name = ui.label(device.name).classes("text-sm flex-1 ellipsis min-w-0")
+            with ui.row().classes("items-center no-wrap gap-2.5 w-full"):
+                with ui.element("span").classes("ps-check"):
+                    if chosen:
+                        ui.icon("check")
+                ui.icon(icon).classes("ps-muted text-sm")
+                name = ui.label(device.name).classes("flex-1 ellipsis min-w-0 font-medium")
                 name.props["title"] = device.name
-                _recording_mark(device.id, status)
+                if _lost(device.id, status):
+                    ui.label("Disconnected").classes("text-xs font-semibold ps-error").tooltip(
+                        LOST_HELP
+                    )
             self.levels[device.id] = (
                 ui.linear_progress(
-                    value=devices.levels().get(device.id, 0.0), show_value=False, size="4px"
+                    value=devices.levels().get(device.id, 0.0),
+                    show_value=False,
+                    size="3px",
+                    color="primary" if chosen else "grey-7",
                 )
-                .props("instant-feedback rounded color=positive")
-                .classes("mt-1")
+                .props("instant-feedback rounded")
+                .classes("mt-2 ml-6 w-auto")
                 .mark("level-" + device_marker(device.id))
             )
             problem = devices.problems().get(device.id)
             if problem:
-                ui.label(f"No level: {problem}").classes("text-xs ps-error ellipsis").tooltip(
+                ui.label(f"No level: {problem}").classes("text-xs ps-error ellipsis ml-6").tooltip(
                     problem
                 )
 

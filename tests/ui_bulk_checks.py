@@ -6,6 +6,7 @@ from ui_harness import (
     done_status,
     element_of,
     long_transcript,
+    reload_folder,
     settle,
 )
 
@@ -18,7 +19,7 @@ SUMMARY = Summary(markdown="## Summary\n\nKurz.", model="haiku", created=NOW)
 
 
 async def select_all(env: Env, run_ids: list[str]) -> None:
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     first, *rest = run_ids
     env.user.find(marker=f"run:{first}").click()

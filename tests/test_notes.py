@@ -16,6 +16,7 @@ from pyscribe.domain.notes import (
     note_file_name,
     note_recording,
     numbered_note,
+    text_note,
 )
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance, speaker_count, word_count
@@ -118,6 +119,36 @@ def test_a_note_without_transcript_or_summary_says_so() -> None:
     assert "## Summary" not in note
     assert "speakers:" not in note
     assert note.endswith("## Transcript\n\nNot transcribed yet.\n")
+
+
+def test_a_text_note_without_a_transcript_says_so_in_plain_text() -> None:
+    note = text_note(
+        title="Call", info=INFO, transcript=None, summary=_summary("## Plan\n\n**Go**.")
+    )
+
+    assert note.startswith("Call\n")
+    assert "Plan\n\nGo." in note
+    assert note.endswith("\n\nTranscript\n\nNot transcribed yet.\n")
+
+
+@pytest.mark.parametrize(
+    ("markdown", "plain"),
+    [
+        ("**Go** and __stay__.", "Go and stay."),
+        ("Call `__init__` with `**kwargs`.", "Call `__init__` with `**kwargs`."),
+        ("A snake__case__name stays.", "A snake__case__name stays."),
+        ("Call snake__case__ now.", "Call snake__case__ now."),
+        ("A __dunder__method stays.", "A __dunder__method stays."),
+        ("```sh\n# install\npip install **x**\n```", "```sh\n# install\npip install **x**\n```"),
+        ("## Plan\n\n~~~\n## kept\n~~~\n\n### Next", "Plan\n\n~~~\n## kept\n~~~\n\nNext"),
+    ],
+)
+def test_a_text_note_drops_the_marks_of_markdown_but_not_its_code(
+    markdown: str, plain: str
+) -> None:
+    note = text_note(title="Call", info=INFO, transcript=None, summary=_summary(markdown))
+
+    assert f"\n\n{plain}\n\nTranscript" in note
 
 
 def test_notes_default_to_no_title_and_no_summary() -> None:

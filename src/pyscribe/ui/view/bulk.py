@@ -8,6 +8,7 @@ from pyscribe.ui.control.outcome import Outcome
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.formatting import count_label
 from pyscribe.ui.view.commands import NoteSaving
+from pyscribe.ui.view.elements import text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.window import Window
 
@@ -112,52 +113,44 @@ class BulkView:
     def render(self) -> None:
         views = self._w.state.marked_views()
         commands = self._commands
-        with ui.column().classes("w-full gap-3 pt-2").mark("bulk"):
+        with ui.column().classes("w-full gap-3").mark("bulk"):
             with ui.row().classes("items-center w-full no-wrap"):
                 ui.label(f"{count_label(len(views), 'recording')} selected").classes(
-                    "text-xl font-semibold"
+                    "text-2xl font-bold tracking-tight"
                 ).mark("bulk-count")
                 ui.space()
-                ui.button("Clear selection", icon="close", on_click=self._clear).props(
-                    "outline no-caps"
-                ).mark("bulk-clear")
+                text_button("Clear selection", self._clear).mark("bulk-clear")
             ui.label(
                 "Ctrl-click (Cmd-click on a Mac) adds or removes a recording, Shift-click selects "
                 "a range. Each action is done to the recordings it suits; its number says how many."
-            ).classes("text-sm ps-muted")
-            with ui.row().classes("w-full items-center gap-2"):
-                self.button("Transcribe", "subtitles", _transcribable, commands.transcribe)
-                self.button("Summarize", "auto_awesome", _summarizable, commands.summarize)
-                self.button("Save notes", "description", _notable, commands.save_notes)
-                self.button(
-                    "Archive", "archive", _archivable, partial(commands.archive, archived=True)
-                )
+            ).classes("ps-muted")
+            with ui.row().classes("w-full items-center gap-2 pt-2"):
+                self.button("Transcribe", _transcribable, commands.transcribe)
+                self.button("Summarize", _summarizable, commands.summarize)
+                self.button("Save notes", _notable, commands.save_notes)
+                self.button("Archive", _archivable, partial(commands.archive, archived=True))
                 if any(v.archived for v in views):
-                    self.button(
-                        "Unarchive",
-                        "unarchive",
-                        _archived,
-                        partial(commands.archive, archived=False),
-                    )
+                    self.button("Unarchive", _archived, partial(commands.archive, archived=False))
                 ui.space()
-                self.button("Delete audio", "music_off", _audio_deletable, commands.delete_audio)
-                self.button("Delete", "delete", _deletable, commands.delete)
+                self.button("Delete audio", _audio_deletable, commands.delete_audio, danger=True)
+                self.button("Delete", _deletable, commands.delete, danger=True)
 
     def button(
         self,
         label: str,
-        icon: str,
         suits: Callable[[RunView], bool],
         action: Callable[[list[str]], object],
+        *,
+        danger: bool = False,
     ) -> None:
         marked = self._w.state.marked_views
         count = sum(suits(view) for view in marked())
         key = label.lower().replace(" ", "-")
-        ui.button(
+        text_button(
             f"{label} ({count})",
-            icon=icon,
-            on_click=lambda: action([v.id for v in marked() if suits(v)]),
-        ).props("outline no-caps").mark(f"bulk-{key}").set_enabled(count > 0)
+            lambda: action([v.id for v in marked() if suits(v)]),
+            look="danger" if danger else "quiet",
+        ).mark(f"bulk-{key}").set_enabled(count > 0)
 
 
 def _transcribable(view: RunView) -> bool:

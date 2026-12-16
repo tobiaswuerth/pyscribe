@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from hang_guards import poll
 from nicegui import ui
-from ui_checks import hint, old_runs, open_settings
+from ui_checks import old_runs, open_settings
 from ui_harness import (
     NOW,
     Env,
@@ -16,8 +16,10 @@ from ui_harness import (
     element_of,
     hides,
     label_texts,
+    labels_in,
     long_transcript,
     page_env,
+    reload_folder,
     sees,
     select_run,
     settle,
@@ -116,7 +118,13 @@ async def test_a_summary_shows_loading_and_a_refused_second_press_keeps_it(env: 
     slow.hold = threading.Event()
 
     def loading() -> bool:
-        return bool(element_of(user, f"summarize:{run_id}", ui.button).props.get("loading"))
+        assert user.client
+        buttons = [
+            e
+            for e in user.client.elements.values()
+            if f"summarize:{run_id}" in e._markers and isinstance(e, ui.button)
+        ]
+        return any(b.props.get("loading") for b in buttons)
 
     assert not loading()
     first = asyncio.create_task(env.page.commands.summarize(run_id))
@@ -146,7 +154,7 @@ async def test_a_failed_summary_ends_the_loading_state(env: Env) -> None:
     assert not button.props.get("loading")
 
 
-async def test_a_summary_card_is_labelled_notes_because_the_summary_brings_its_own_heading(
+async def test_a_summary_is_shown_without_a_card_heading_because_it_brings_its_own(
     env: Env,
 ) -> None:
     summary = Summary(markdown="## Summary\n\nÜbersicht.", model="haiku", created=NOW)
@@ -154,8 +162,7 @@ async def test_a_summary_card_is_labelled_notes_because_the_summary_brings_its_o
 
     await select_run(env, info.id)
 
-    assert "Notes" in label_texts(env.user)
-    assert "Summary" not in label_texts(env.user)
+    assert "Notes" not in label_texts(env.user)
     assert [e.content for e in env.user.find(kind=ui.markdown).elements] == [summary.markdown]
 
 
@@ -170,21 +177,26 @@ async def test_a_summary_is_not_paid_for_when_the_notes_file_cannot_be_read(env:
     assert not env.user.notify.contains("validation")
 
 
-async def test_the_summarize_hint_names_the_claude_model_chosen_in_the_settings(env: Env) -> None:
+async def test_the_claude_model_chosen_in_the_settings_is_named_on_the_summary(env: Env) -> None:
     info = add_run(env, 1, transcript=long_transcript(), status=done_status())
     await select_run(env, info.id)
     await open_settings(env)
 
-    element_of(env.user, "summary-model", ui.select).set_value("sonnet")
+    env.user.find(marker="summary-tool-model").clear().type("sonnet").trigger("keydown.enter")
+    await settle()
+    assert env.controller.summaries.choice.model == "sonnet"
+    env.user.find(marker="settings-close").click()
+    await settle()
+    env.user.find(marker=f"summarize:{info.id}").click()
+    await until(lambda: env.store.load_notes(info.id).summary is not None)
     await settle()
 
-    assert env.controller.summaries.model == "sonnet"
-    assert "Sonnet" in hint(env.user, f"summarize:{info.id}")
+    assert "Claude Sonnet" in labels_in(env.user, f"meta:{info.id}")
 
 
 async def test_markdown_is_offered_only_when_there_is_something_to_copy(env: Env) -> None:
     [run_id] = old_runs(env, 1)
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     env.user.find(marker=f"run:{run_id}").click()
     await settle()
@@ -195,6 +207,6 @@ async def test_markdown_is_offered_only_when_there_is_something_to_copy(env: Env
     env.store.save_notes(
         run_id, RunNotes(summary=Summary(markdown="M", model="sonnet", created=NOW))
     )
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     await sees(env.user, marker=f"copy-md:{run_id}")

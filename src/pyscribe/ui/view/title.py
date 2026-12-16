@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from nicegui import ui
 
 from pyscribe.domain.notes import TITLE_MAX, clean_title
+from pyscribe.ui.view.describe import shown_title
 from pyscribe.ui.view.window import Window
 
 
@@ -32,9 +33,9 @@ class TitleField:
             return
         saved = view.notes.title or ""
         field = (
-            ui.input(value=saved, placeholder=view.title)
+            ui.input(value=saved, placeholder=shown_title(view, year=self._w.c.now().year))
             .props(f'borderless dense maxlength={TITLE_MAX} aria-label="Title"')
-            .classes("title-input w-full -mb-3")
+            .classes("ps-title w-full")
             .mark(f"title:{view.id}")
         )
         edit = self.edit = TitleEdit(view.id, saved, field)

@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.9.0 - unreleased
+
+- A new, calmer window. The recordings on the left, the Recorder on the right, both resizable and
+  foldable to a narrow rail; their widths and whether they are open are kept for the next start.
+  No header bar: the Record button sits above the microphones and system audio it records.
+- Each recording shows its way through five steps, Record, Transcribe, Summarize, Export and
+  Delete audio, as a line of dots: green when done, blue when next or running, red when it failed
+  or records. The list shows the same dots in small, and a running transcription's percentage.
+- One button per step, and only where it makes sense: a step with several actions opens a menu
+  (Copy transcript, Transcribe again with another model; Copy summary, Summarize again; Copy or
+  save the note). A failed transcription keeps its name, in red, and says why below.
+- Notes can be copied or saved as plain text too (code in a summary stays as written), and a
+  recording remembers where and when its note was saved; once its summary or transcript changes,
+  Export is up next again. Delete audio says when the rule will delete the audio, such as
+  "Automatic in 5 days".
+- A waveform player: click the wave to play from there, at 1, 1.5 or 2 times the speed.
+- Summary and transcript are two tabs; transcript times read 1:05 instead of 00:01:05.
+- The settings open in the main area instead of a dialog, as five numbered steps in the order a
+  recording goes through them; explanations moved into "?" tips. The Claude model is a text field
+  (haiku by default) like the other tools' models, so a new model id needs no update; Codex starts
+  with a model of its own.
+- The list is read again whenever the window comes to the front, instead of with a Reload button.
+
 ## 2.8.0 - 2026-12-14
 
 - Listen to a recording: one player plays all its tracks mixed into one stream, while its audio is

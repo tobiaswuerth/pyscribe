@@ -13,6 +13,7 @@ from ui_harness import (
     is_listed,
     long_transcript,
     page_env,
+    reload_folder,
     sees,
     settle,
     transcribed_recording,
@@ -33,7 +34,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 
 async def _reload(env: Env) -> None:
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
 
@@ -79,7 +80,8 @@ async def test_each_transcribed_recording_shows_its_words_and_speakers(env: Env)
     recorded = add_run(env, 2)
     await _reload(env)
 
-    assert _counts(env, transcribed.id) == "1,202 words · 2 speakers"
+    assert _counts(env, transcribed.id) == "2"
+    assert element_of(env.user, f"counts:{transcribed.id}", ui.label).props["title"] == "2 speakers"
     assert not has_marker(env.user, f"counts:{recorded.id}")
 
 
@@ -87,7 +89,8 @@ async def test_a_recording_shows_its_counts_once_it_is_transcribed(env: Env) -> 
     run_id = await transcribed_recording(env)
 
     await until(lambda: has_marker(env.user, f"counts:{run_id}"))
-    assert _counts(env, run_id).endswith(" · 1 speaker")
+    assert _counts(env, run_id) == "1"
+    assert element_of(env.user, f"counts:{run_id}", ui.label).props["title"] == "1 speaker"
 
 
 async def test_an_archived_recording_leaves_the_list_until_the_archived_are_shown(
@@ -96,18 +99,21 @@ async def test_an_archived_recording_leaves_the_list_until_the_archived_are_show
     newest, older, _ = await _three(env)
     await _click(env, older)
 
+    env.user.find(marker=f"more:{older}").click()
     env.user.find(marker=f"archive:{older}").click()
     await settle()
 
     assert env.store.load_notes(older).archived
     assert not is_listed(env.user, older)
-    assert element_of(env.user, f"archive:{older}", ui.button).text == "Unarchive"
-    assert element_of(env.user, "show-archived", ui.button).text == "Show 1 archived recording"
+    env.user.find(marker=f"more:{older}").click()
+    await sees(env.user, "Unarchive")
+    assert element_of(env.user, "show-archived", ui.button).text == "Archived  1"
     env.user.find(marker="show-archived").click()
     await settle()
     assert is_listed(env.user, older)
-    assert element_of(env.user, "show-archived", ui.button).text == "Hide archived"
+    await sees(env.user, "Archived")
 
+    env.user.find(marker=f"more:{older}").click()
     env.user.find(marker=f"archive:{older}").click()
     await settle()
 

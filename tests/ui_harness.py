@@ -37,7 +37,7 @@ from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.search import RunSearch
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.view.describe import device_marker
-from pyscribe.ui.view.page import Page
+from pyscribe.ui.view.page import FOCUS_EVENT, Page
 
 NOW = datetime(2026, 11, 26, 9, 30).astimezone()
 MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
@@ -258,7 +258,7 @@ async def transcribed_recording(env: Env) -> str:
     await until(
         lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
     )
-    await sees(user, "Transcribed")
+    await sees(user, marker=f"transcript-menu:{run_id}")  # the page has caught up with the job
     return run_id
 
 
@@ -268,6 +268,21 @@ def is_listed(user: User, run_id: str) -> bool:
 
 def label_texts(user: User) -> list[str]:
     return [e.text for e in user.find(kind=ui.label).elements]
+
+
+def tip_texts(user: User) -> list[str]:
+    return [str(e.text) for e in user.find(kind=ui.tooltip).elements]
+
+
+def item_text(item: ui.menu_item) -> str:
+    # NiceGUI keeps a menu item's text in the item's first section.
+    [section, *_] = [e for e in item.descendants() if isinstance(e, ui.item_section)]
+    return str(section.text)
+
+
+def labels_in(user: User, marker: str) -> list[str]:
+    root = marked(user, marker, ui.element)
+    return [e.text for e in root.descendants() if isinstance(e, ui.label)]
 
 
 def element_of[T: ui.element](user: User, marker: str, kind: type[T]) -> T:
@@ -361,8 +376,12 @@ def add_run(env: Env, day: int, /, **fields: Unpack[RunFields]) -> RunInfo:
     return info
 
 
+def reload_folder(user: User) -> None:
+    user.find(marker="window").trigger(FOCUS_EVENT)
+
+
 async def select_run(env: Env, run_id: str) -> None:
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     env.user.find(marker=f"run:{run_id}").click()
     await settle()

@@ -1,22 +1,66 @@
+from collections.abc import Callable
 from functools import partial
 
 from nicegui import run, ui
 
-from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.search import Snippet
+from pyscribe.domain.transcript import format_duration
+from pyscribe.ui.control.stages import StageState, stage_states
 from pyscribe.ui.control.views import RunView
-from pyscribe.ui.formatting import count_label, running_text, status_kind, status_text
-from pyscribe.ui.theme import badge_class
-from pyscribe.ui.view.describe import counts, snippet_parts, when
-from pyscribe.ui.view.elements import listbox, mark_selected, operable
+from pyscribe.ui.formatting import count_label
+from pyscribe.ui.view.describe import shown_title, snippet_parts, sources, when
+from pyscribe.ui.view.elements import icon_button, listbox, mark_selected, operable
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.listing import Listing
 from pyscribe.ui.view.selection import CLICK_KEYS, Selection
 from pyscribe.ui.view.window import Window
 
-LTR_MARK = "\u200e"
-LISTING_FAILED = "The recordings could not be listed. Check the folder, then press Reload."
+LISTING_FAILED = "The recordings could not be listed. Check the folder in the settings."
+_SHOWN_STATES = frozenset({"done", "failed", "recording", "paused", "running"})
+"""What the list shows of a step; the next one waits in grey there, as pending ones do."""
+
+
+def running_figure(status: JobStatus | None) -> str:
+    if status is None or status.state not in {JobState.QUEUED, JobState.RUNNING}:
+        return ""
+    return f"{round(status.progress * 100)}%" if status.state is JobState.RUNNING else "Queued"
+
+
+def stage_dots(states: tuple[StageState, ...]) -> None:
+    with ui.element("span").classes("ps-mini").props("aria-hidden=true"):
+        for number, state in enumerate(states):
+            ui.element("i").classes(state if state in _SHOWN_STATES else "")
+            if number < len(states) - 1:
+                ui.element("b").classes("done" if states[number + 1] == "done" else "")
+
+
+def facts(view: RunView, *, year: int) -> None:
+    shown: list[tuple[str, str, str]] = []
+    if not view.title_is_date:
+        shown.append(("", when(view, year=year), ""))
+    if view.info is not None:
+        shown.append(("schedule", format_duration(view.info.duration_s), ""))
+    counted = view.status.counts if view.status else None
+    if counted is not None and counted.speakers:
+        shown.append(("group", str(counted.speakers), f"counts:{view.id}"))
+    for number, (icon, text, marker) in enumerate(shown):
+        if number:
+            ui.label("\u00b7")
+        if icon:
+            ui.icon(icon).classes("text-xs")
+        label = ui.label(text)
+        if marker:
+            label.mark(marker).props["title"] = count_label(int(text), "speaker")
+
+
+def snippet(run_id: str, found_in: Snippet) -> None:
+    line = ui.element("div").classes("text-xs ps-muted ellipsis-2-lines w-full pt-0.5")
+    with line.mark(f"snippet:{run_id}"):
+        for text, found in snippet_parts(found_in):
+            part = ui.label(text).classes("inline whitespace-pre-wrap")
+            if found:
+                part.classes("font-semibold").mark(f"snippet-mark:{run_id}")
 
 
 class RunList:
@@ -31,43 +75,53 @@ class RunList:
         self.items = items
         self._selection = selection
         self._listing = listing
-        self.badges: dict[str, ui.badge] = {}
+        self.figures: dict[str, ui.label] = {}
 
-    def render(self) -> None:
-        with ui.column().classes("w-full h-full gap-2 no-wrap"):
-            with ui.row().classes("items-center w-full no-wrap"):
-                ui.label("Recordings").classes("ps-section")
-                ui.space()
-                self._reload = ui.button(icon="refresh", on_click=self._listing.refresh)
-                self._reload.props(
-                    'outline round dense size=sm aria-label="Reload the folder"'
-                ).mark("refresh-runs").tooltip("Reload the folder")
-                ui.button(icon="upload_file", on_click=self.add_file).props(
-                    'outline round dense size=sm aria-label="Add an audio or video file"'
-                ).mark("add-file").tooltip("Add an audio or video file")
-            ui.input(
-                placeholder="Search titles, notes and transcripts",
-                value=self._w.state.query,
-                on_change=lambda e: self._listing.search(str(e.value or "")),
-            ).props('dense outlined clearable debounce=250 aria-label="Search recordings"').classes(
-                "w-full"
-            ).mark("search")
-            with ui.column().classes("w-full gap-1 grow overflow-auto no-wrap"):
-                self.entries()
-            self.folder()
+    def render(self, collapse: Callable[[], None]) -> None:
+        with ui.element("div").classes("ps-panel-head"):
+            ui.label("PyScribe").classes("ps-panel-title")
+            ui.space()
+            icon_button("add", "Add an audio or video file", self.add_file).mark("add-file")
+            icon_button("view_sidebar", "Hide the recordings", collapse).classes(
+                "-scale-x-100"
+            ).mark("collapse-recordings")
+        with ui.element("div").classes("px-3 pb-2.5 flex-none"):
+            self._search = (
+                ui.input(
+                    placeholder="Search",
+                    value=self._w.state.query,
+                    on_change=lambda e: self._listing.search(str(e.value or "")),
+                )
+                .props(
+                    'dense borderless clearable debounce=250 aria-label="Search titles, notes and '
+                    'transcripts"'
+                )
+                .classes("ps-search w-full")
+                .mark("search")
+            )
+        with ui.column().classes("w-full flex-1 min-h-0 overflow-auto px-2 pb-2.5 gap-0.5 no-wrap"):
+            self.entries()
+        self.archived()
+
+    def rail(self, expand: Callable[[], None]) -> None:
+        with ui.element("div").classes("ps-rail"):
+            icon_button("view_sidebar", "Show the recordings", expand).classes("-scale-x-100").mark(
+                "expand-recordings"
+            )
+            icon_button("add", "Add an audio or video file", self.add_file).mark("add-file")
 
     @ui.refreshable_method
     def entries(self) -> None:
         self.items.clear()
-        self.badges.clear()
+        self.figures.clear()
         state = self._w.state
         if state.listing_failed:
             ui.label(LISTING_FAILED).classes("text-sm ps-error p-2")
             return
         if not state.views:
-            ui.label("Nothing recorded yet. Pick devices on the right and press Record.").classes(
-                "text-sm ps-muted p-2"
-            )
+            ui.label(
+                "Nothing recorded yet. Choose the inputs on the right and press Record."
+            ).classes("text-sm ps-muted p-2")
             return
         matches = state.matches()
         active = [v for v in matches if not v.archived]
@@ -79,89 +133,71 @@ class RunList:
             with listbox("Recordings"):
                 for view in active:
                     self.item(view)
-        if not archived:
-            return
-        ui.button(
-            "Hide archived"
-            if state.show_archived
-            else f"Show {count_label(len(archived), 'archived recording')}",
-            icon="inventory_2",
-            on_click=self._listing.toggle_archived,
-        ).props("outline dense no-caps").classes("w-full ps-muted").mark("show-archived")
-        if state.show_archived:
+        if archived and state.show_archived:
+            ui.label("Archived").classes("ps-label px-2.5 pt-3 pb-1")
             with listbox("Archived recordings"):
                 for view in archived:
                     self.item(view)
 
+    @ui.refreshable_method
+    def archived(self) -> None:
+        state = self._w.state
+        count = sum(view.archived for view in state.matches())
+        if not count:
+            return
+        with ui.element("div").classes("ps-panel-foot"):
+            ui.button(
+                f"Archived  {count}",
+                icon="inventory_2",
+                on_click=self._listing.toggle_archived,
+                color=None,
+            ).props("unelevated no-caps align=left").classes(
+                "ps-row" + (" ps-on-view" if state.show_archived else "")
+            ).mark("show-archived")
+
     def item(self, view: RunView) -> None:
-        text = status_text(view.info, view.status, recording=view.recording)
-        item = ui.element("div").classes("run-item").mark(f"run:{view.id}")
+        summarizing = view.id in self._w.state.summarizing
+        states = stage_states(view, summarizing=summarizing)
+        item = ui.element("div").classes("ps-run" + (" live" if view.recording else ""))
+        item.mark(f"run:{view.id}")
         operable(item, partial(self._selection.pick, view.id), role="option", keys=CLICK_KEYS)
         mark_selected(item, selected=view.id in self._w.state.marked)
         self.items[view.id] = item
-        with item, ui.row().classes("items-center no-wrap gap-2 w-full"):
-            with ui.column().classes("gap-0 min-w-0 flex-1"):
-                label = ui.label(view.title).classes("run-title ellipsis w-full")
-                label.props["title"] = view.title  # the browser's own tip, for a cut-off title
-                ui.label(when(view)).classes("text-xs ps-muted")
-                hit = self._w.state.hit(view.id)
-                if hit is not None and hit.snippet is not None:
-                    self.snippet(view.id, hit.snippet)
-                if (counted := counts(view)) is not None:
-                    ui.label(counted).classes("text-xs ps-muted").mark(f"counts:{view.id}")
-            self.badges[view.id] = (
-                ui.badge(text, color=None)
-                .props("rounded")
-                .classes(badge_class(status_kind(view.info, view.status, recording=view.recording)))
-                .mark(f"status:{view.id}")
-            )
+        year = self._w.c.now().year
+        with item, ui.column().classes("gap-0 min-w-0 flex-1"):
+            with ui.row().classes("items-center no-wrap gap-2.5 w-full"):
+                title = shown_title(view, year=year)
+                label = ui.label(title).classes("ps-run-title flex-1 min-w-0")
+                label.props["title"] = title  # the browser's own tip, for a cut-off title
+                stage_dots(states)
+            self.subtitle(view, year=year)
+            hit = self._w.state.hit(view.id)
+            if hit is not None and hit.snippet is not None:
+                snippet(view.id, hit.snippet)
 
-    def snippet(self, run_id: str, snippet: Snippet) -> None:
-        line = ui.element("div").classes("text-xs ps-muted ellipsis-2-lines w-full")
-        with line.mark(f"snippet:{run_id}"):
-            for text, found in snippet_parts(snippet):
-                part = ui.label(text).classes("inline whitespace-pre-wrap")
-                if found:
-                    part.classes("font-semibold").mark(f"snippet-mark:{run_id}")
+    def subtitle(self, view: RunView, *, year: int) -> None:
+        with ui.element("div").classes("ps-run-sub"):
+            if view.recording is not None and view.info is not None:
+                ui.label(sources(view.info))
+            else:
+                facts(view, year=year)
+            figure = ui.label(running_figure(view.status)).classes("ps-run-figure")
+            figure.classes("ps-error" if view.recording else "ps-accent")
+            self.figures[view.id] = figure.mark(f"status:{view.id}")
 
     def show_reading(self, *, reading: bool) -> None:
         if reading:
-            self._reload.props(add="loading")
+            self._search.props(add="loading")
         else:
-            self._reload.props(remove="loading")
+            self._search.props(remove="loading")
 
-    def update_badges(self, statuses: dict[str, JobStatus]) -> None:
-        for run_id, current in statuses.items():
-            badge = self.badges.get(run_id)
-            if badge is not None and current.state is JobState.RUNNING:
-                badge.set_text(running_text(current))
-
-    @ui.refreshable_method
-    def folder(self) -> None:
-        c = self._w.c
-        with ui.row().classes("items-center w-full no-wrap gap-1 pt-2"):
-            ui.icon("folder").classes("ps-muted")
-            folder = str(c.folder.path)
-            # rtl keeps the end of a long path visible; the marks keep its slashes and brackets
-            # in place, which right-to-left text would move to the other end.
-            ui.label(LTR_MARK + folder + LTR_MARK).classes(
-                "ps-link text-xs ps-muted ellipsis min-w-0 flex-1"
-            ).style("direction: rtl; text-align: left").props("role=link tabindex=0").on(
-                "click", partial(show_folder, self._w)
-            ).on("keydown.enter", partial(show_folder, self._w)).tooltip(f"Open {folder}").mark(
-                "save-dir"
-            )
-            ui.button("Change", on_click=self.browse).props("outline dense no-caps size=sm").mark(
-                "browse"
-            ).set_enabled(c.recording.status().state is RecorderState.IDLE)
-
-    async def browse(self) -> None:
-        c = self._w.c
-        folder = await self._w.dialogs.pick_folder(c.folder.path, "Folder for recordings")
-        if folder is not None:
-            self._w.feedback.guard(lambda: c.folder.change(folder))
-            _ = self.folder.refresh()
-            await self._listing.refresh()
+    def update_figures(self, statuses: dict[str, JobStatus], clock: str) -> None:
+        for run_id, figure in self.figures.items():
+            view = next((v for v in self._w.state.views if v.id == run_id), None)
+            if view is not None and view.recording is not None:
+                figure.set_text(clock)
+            elif run_id in statuses:
+                figure.set_text(running_figure(statuses[run_id]))
 
     async def add_file(self) -> None:
         source = await self._w.dialogs.pick_audio_file()
@@ -185,8 +221,3 @@ class RunList:
         finally:
             adding.dismiss()
         await self._listing.refresh()
-
-
-def show_folder(w: Window) -> None:
-    folder = w.c.folder.path
-    w.feedback.guard(lambda: w.dialogs.show_folder(folder))

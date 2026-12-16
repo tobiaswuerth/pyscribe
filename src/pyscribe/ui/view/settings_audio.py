@@ -4,6 +4,7 @@ from nicegui import ui
 
 from pyscribe.domain.retention import AUDIO_RULES, AudioRule
 from pyscribe.ui.formatting import count_label
+from pyscribe.ui.view.settings_layout import setting
 from pyscribe.ui.view.window import Window
 
 
@@ -13,16 +14,17 @@ class AudioDeletion:
         self._rerender = rerender
 
     def render(self) -> None:
-        ui.select(
-            dict(AUDIO_RULES),
-            value=self._w.c.cleanup.rule,
-            label="Delete audio automatically",
-            on_change=lambda e: self._chosen(e.value),
-        ).classes("w-56").mark("delete-audio-after")
-        ui.label(
-            "Only of recordings with a transcript: the transcript and the notes stay. PyScribe "
-            "looks when it starts, every hour and after each change."
-        ).classes("text-xs ps-muted")
+        with setting(
+            "Delete audio automatically",
+            sub="The transcript and the notes stay",
+            tip="Only of recordings with a transcript. PyScribe looks when it starts, every hour "
+            "and after each change.",
+        ):
+            ui.select(
+                dict(AUDIO_RULES),
+                value=self._w.c.cleanup.rule,
+                on_change=lambda e: self._chosen(e.value),
+            ).props("dense outlined").classes("ps-field w-44").mark("delete-audio-after")
 
     async def _chosen(self, rule: AudioRule) -> None:
         cleanup = self._w.c.cleanup

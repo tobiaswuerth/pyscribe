@@ -1,30 +1,8 @@
-from datetime import UTC, datetime
-
 import pytest
 
-from pyscribe.domain.devices import RecorderState
-from pyscribe.domain.jobs import JobState, JobStatus
-from pyscribe.domain.runs import RecordingState, RunInfo
-from pyscribe.ui.formatting import status_kind
-from pyscribe.ui.theme import (
-    BADGE_TEXT,
-    BADGES,
-    CSS,
-    DARK,
-    LIGHT,
-    SPEAKER_COLOURS,
-    Palette,
-    badge_class,
-)
+from pyscribe.ui.theme import CSS, DARK, LIGHT, SPEAKER_COLOURS, Palette
 
 AA = 4.5
-INFO = RunInfo(
-    id="2026-11-26_09-30-00",
-    created=datetime(2026, 11, 26, 9, 30, tzinfo=UTC),
-    duration_s=1,
-    state=RecordingState.COMPLETE,
-    tracks=(),
-)
 
 
 def _channel(value: int) -> float:
@@ -55,6 +33,8 @@ def _text_colours(palette: Palette) -> dict[str, str]:
         "muted": palette.muted,
         "error": palette.error,
         "warning": palette.warning,
+        "accent": palette.accent,
+        "done": palette.done,
     }
     return named | {f"speaker {n}": c for n, c in enumerate(palette.speakers)}
 
@@ -64,30 +44,16 @@ def test_every_text_colour_is_readable_on_the_page_and_on_a_card(mode: str) -> N
     palette = LIGHT if mode == "light" else DARK
 
     for name, colour in _text_colours(palette).items():
-        for background in (palette.bg, palette.surface):
+        for background in (palette.bg, palette.surface, palette.card):
             ratio = contrast(colour, background)
             assert ratio >= AA, f"{mode} {name} {colour} on {background} is only {ratio:.2f}:1"
 
 
-def test_white_text_is_readable_on_every_status_badge() -> None:
-    for name, colour in BADGES.items():
-        ratio = contrast(BADGE_TEXT, colour)
-        assert ratio >= AA, f"badge {name} {colour} is only {ratio:.2f}:1"
+@pytest.mark.parametrize("palette", [LIGHT, DARK])
+def test_white_text_is_readable_on_a_filled_button(palette: Palette) -> None:
+    ratio = contrast("#ffffff", palette.fill)
 
-
-def test_every_status_the_window_can_show_has_a_badge_colour() -> None:
-    shown = {
-        status_kind(INFO, None, recording=RecorderState.RECORDING),
-        status_kind(INFO, None, recording=RecorderState.PAUSED),
-        status_kind(None, None, recording=None),
-        status_kind(
-            INFO.model_copy(update={"state": RecordingState.INTERRUPTED}), None, recording=None
-        ),
-        status_kind(INFO, None, recording=None),
-        *(status_kind(INFO, JobStatus(state=state), recording=None) for state in JobState),
-    }
-
-    assert shown == set(BADGES)
+    assert ratio >= AA, f"white on {palette.fill} is only {ratio:.2f}:1"
 
 
 def test_there_is_a_speaker_colour_for_each_speaker_class() -> None:
@@ -96,15 +62,22 @@ def test_there_is_a_speaker_colour_for_each_speaker_class() -> None:
 
 def test_the_style_sheet_is_built_from_these_colours() -> None:
     for palette in (LIGHT, DARK):
-        for colour in (palette.bg, palette.surface, palette.text, palette.muted, palette.error):
+        for colour in (
+            palette.bg,
+            palette.surface,
+            palette.card,
+            palette.pop,
+            palette.text,
+            palette.muted,
+            palette.dim,
+            palette.accent,
+            palette.fill,
+            palette.done,
+            palette.error,
+            palette.warning,
+        ):
             assert colour in CSS
         for colour in palette.speakers:
             assert colour in CSS
-    for name, colour in BADGES.items():
-        assert f".{badge_class(name)} {{ background: {colour}; color: {BADGE_TEXT}; }}" in CSS
     for number in range(SPEAKER_COLOURS):
         assert f".transcript .spk-{number} {{ color: var(--ps-spk-{number}); }}" in CSS
-
-
-def test_no_two_statuses_share_a_badge_colour() -> None:
-    assert len(set(BADGES.values())) == len(BADGES)

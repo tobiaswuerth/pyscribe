@@ -12,11 +12,12 @@ from ui_harness import (
     has_marker,
     hides,
     is_enabled,
-    label_texts,
     page_env,
+    reload_folder,
     sees,
     settle,
     start_recording,
+    tip_texts,
     until,
 )
 
@@ -34,6 +35,8 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
     env.dialogs.folder = tmp_path / "anderer Ordner"
     env.dialogs.folder.mkdir()
+
+    await open_settings(env)
 
     env.user.find(marker="browse").click()
     await settle()
@@ -70,7 +73,7 @@ async def test_a_missing_hugging_face_token_is_flagged_and_fixed_in_settings(
     user = env_without_token.user
     await sees(user, marker="setup-needed")
 
-    user.find(marker="setup-needed").click()
+    user.find(marker="settings").click()
     await settle()
     await sees(user, marker="speaker-setup")
     user.find(marker="hf-token").type("hf_fixture")
@@ -99,7 +102,7 @@ async def test_no_download_is_announced_for_a_model_that_is_there(env_with_model
     await sees(env.user, marker="model-download")
 
     env.controller.transcription.set_language("en")
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
     await hides(env.user, marker="model-download")
@@ -121,7 +124,7 @@ async def test_a_rejected_hugging_face_token_is_explained_and_not_stored(
     env_rejecting_token: Env, rejecting_hub: FakeHub
 ) -> None:
     user = env_rejecting_token.user
-    user.find(marker="setup-needed").click()
+    user.find(marker="settings").click()
     await settle()
     user.find(marker="hf-token").type("hf_mistyped")
 
@@ -135,13 +138,13 @@ async def test_a_rejected_hugging_face_token_is_explained_and_not_stored(
 async def test_opening_the_settings_shows_what_is_saved_now(env: Env) -> None:
     user = env.user
     env.controller.transcription.set_auto_transcribe(enabled=False)
-    env.controller.summaries.set_model("sonnet")
+    env.controller.summaries.set_tool_model("sonnet")
 
     await open_settings(env)
 
-    assert env.page.settings.box.value
+    assert has_marker(user, "settings-view")
     assert element_of(user, "auto-transcribe", ui.switch).value is False
-    assert element_of(user, "summary-model", ui.select).value == "sonnet"
+    assert element_of(user, "summary-tool-model", ui.input).value == "sonnet"
 
 
 async def test_a_changed_language_changes_the_model_choices(env: Env) -> None:
@@ -166,15 +169,15 @@ async def test_a_changed_language_changes_the_model_choices(env: Env) -> None:
 async def test_a_changed_model_changes_the_model_note(env: Env) -> None:
     user = env.user
     await open_settings(env)
-    assert preset("german-turbo").note in label_texts(user)
+    assert preset("german-turbo").note in tip_texts(user)
 
     user.find(marker="model").click()
-    user.find(preset("parakeet-cpu").label).click()
+    user.find(preset("parakeet-cpu").label.split(" - ", 1)[-1]).click()
     await settle()
 
     assert env.controller.settings.transcription.options.model == "parakeet-cpu"
-    assert preset("parakeet-cpu").note in label_texts(user)
-    assert preset("german-turbo").note not in label_texts(user)
+    assert preset("parakeet-cpu").note in tip_texts(user)
+    assert preset("german-turbo").note not in tip_texts(user)
     assert PRESETS[2].id == "parakeet-cpu"
 
 
@@ -204,6 +207,7 @@ async def test_the_setup_chip_goes_when_a_setting_makes_speakers_ready(
 
 
 async def test_the_folder_can_only_be_changed_while_nothing_is_recorded(env: Env) -> None:
+    await open_settings(env)
     assert is_enabled(env.user, "browse")
 
     await start_recording(env)
@@ -218,7 +222,7 @@ async def test_a_settings_change_leaves_the_other_settings_controls_as_they_are(
     await open_settings(env)
     switch = element_of(env.user, "auto-transcribe", ui.switch)
 
-    env.user.find(marker="diarize").click()
+    env.user.find(marker="auto-summarize").click()
     await settle()
 
     assert element_of(env.user, "auto-transcribe", ui.switch) is switch

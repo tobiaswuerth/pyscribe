@@ -10,6 +10,7 @@ from ui_harness import (
     element_of,
     hides,
     page_env,
+    reload_folder,
     sees,
     settle,
     transcribed_recording,
@@ -69,7 +70,7 @@ async def test_a_rename_made_in_another_window_shows_up_here(env: Env) -> None:
 
 async def test_a_recording_deleted_in_another_window_leaves_the_list_here(env: Env) -> None:
     first, second = old_runs(env, 2)
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     env.user.find(marker=f"run:{second}").click()
     await settle()

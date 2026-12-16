@@ -313,12 +313,12 @@ def test_a_language_of_a_newer_version_falls_back_to_one_the_chosen_model_speaks
     assert (options.model, options.language, options.device) == ("english-distil", "en", "cpu")
 
 
-def test_a_summary_model_of_a_newer_version_falls_back_to_the_default(tmp_path: Path) -> None:
+def test_any_summary_model_id_is_kept_as_written(tmp_path: Path) -> None:
     path = _settings_path(tmp_path, summary_model="opus-9", selected_devices=["mic-1"])
 
     settings = SettingsStore(path).load()
 
-    assert settings.summary_model == "haiku"
+    assert settings.summary_model == "opus-9"
     assert settings.selected_devices == ("mic-1",)
 
 

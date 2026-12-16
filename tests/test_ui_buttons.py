@@ -6,11 +6,19 @@ UI = ROOT / "src" / "pyscribe" / "ui"
 _BUTTONS = {"button", "dropdown_button"}
 
 
+_HELPERS = {"text_button"}
+
+
+def _is_button_call(func: ast.expr) -> bool:
+    if isinstance(func, ast.Attribute):
+        return func.attr in _BUTTONS
+    return isinstance(func, ast.Name) and func.id in _HELPERS
+
+
 def _text_button(node: ast.expr) -> bool:
     return (
         isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr in _BUTTONS
+        and _is_button_call(node.func)
         and bool(node.args)
         and not (isinstance(node.args[0], ast.Constant) and node.args[0].value in {"", None})
     )
@@ -58,9 +66,12 @@ def test_a_flat_text_button_is_found_however_it_is_written() -> None:
         'self.stop.props("flat")\n'
         'ui.dropdown_button("Copy", split=True).props("no-caps flat")\n'
         'ui.button(text).props("unelevated")\n'
+        'text_button("Save").props("flat")\n'
+        'self.keep = text_button("Keep")\n'
+        'self.keep.props("flat")\n'
     )
 
-    assert borderless_text_buttons(source) == [1, 5, 6]
+    assert borderless_text_buttons(source) == [1, 5, 6, 8, 10]
 
 
 def test_no_button_with_a_text_is_flat() -> None:

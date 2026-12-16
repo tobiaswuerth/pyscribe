@@ -13,6 +13,7 @@ from ui_harness import (
     hides,
     long_transcript,
     page_env,
+    reload_folder,
     sees,
     select_run,
     settle,
@@ -40,8 +41,11 @@ async def test_audio_and_then_the_whole_entry_can_be_deleted(env: Env) -> None:
     await settle()
 
     assert env.store.load_info(run_id).audio_deleted
-    await sees(user, "audio deleted")
-    await hides(user, marker=f"transcribe:{run_id}")
+    await sees(user, "Audio deleted")
+    user.find(marker=f"transcript-menu:{run_id}").click()
+    await sees(user, marker=f"copy:{run_id}")
+    assert not has_marker(user, f"transcribe-again:{run_id}")
+    user.find(marker=f"transcript-menu:{run_id}").click()
 
     user.find(marker=f"delete:{run_id}").click()
     await settle()
@@ -119,7 +123,7 @@ async def test_a_recording_that_cannot_be_stopped_is_reported_and_keeps_running(
 
 async def test_deleting_the_shown_recording_shows_the_next_older_one(env: Env) -> None:
     oldest, middle, _newest = old_runs(env, 3)
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     env.user.find(marker=f"run:{middle}").click()
     await settle()
@@ -136,7 +140,7 @@ async def test_deleting_the_shown_recording_shows_the_next_older_one(env: Env) -
 
 async def test_deleting_the_oldest_shown_recording_shows_the_newer_one(env: Env) -> None:
     oldest, newest = old_runs(env, 2)
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     env.user.find(marker=f"run:{oldest}").click()
     await settle()

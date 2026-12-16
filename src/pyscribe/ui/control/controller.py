@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+from datetime import datetime
 from typing import Final
 
 from pyscribe.domain.devices import RecorderState
@@ -7,6 +8,7 @@ from pyscribe.ui.control.actions import RunActions, SeveralRuns
 from pyscribe.ui.control.automation import Automation
 from pyscribe.ui.control.cleanup import AudioCleanup
 from pyscribe.ui.control.devices import Devices
+from pyscribe.ui.control.layout import Layout
 from pyscribe.ui.control.notes import NoteFiles
 from pyscribe.ui.control.permission import MicrophoneAccess
 from pyscribe.ui.control.playback import Playback
@@ -42,15 +44,19 @@ class AppController:
         self.automatic: Final = Automation(
             services.jobs, self.summaries, self.runs, self._settings, self.guard
         )
-        self.notes: Final = NoteFiles(services, self.runs, self._settings)
+        self.notes: Final = NoteFiles(services, self.runs, self._settings, self.guard)
         self.cleanup: Final = AudioCleanup(self.several, self._settings)
         self.microphones: Final = MicrophoneAccess(services.microphones)
         self.playback: Final = Playback(lambda: services.store)
+        self.layout: Final = Layout(self._settings)
         self.guard.when_changed(self.cleanup.soon)
 
     @property
     def settings(self) -> Settings:
         return self._settings.current
+
+    def now(self) -> datetime:
+        return self._s.now()
 
     def shutdown(self) -> None:
         # Whatever fails on the way, the rest still happens.

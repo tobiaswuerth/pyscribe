@@ -19,11 +19,8 @@ from pyscribe.domain.transcript import (
     word_count,
 )
 
-SummaryModel = Literal["haiku", "sonnet"]
-SUMMARY_MODELS: dict[SummaryModel, str] = {
-    "haiku": "Claude Haiku (fast)",
-    "sonnet": "Claude Sonnet (more thorough)",
-}
+NoteFormat = Literal["markdown", "text"]
+NOTE_SUFFIXES: dict[NoteFormat, str] = {"markdown": ".md", "text": ".txt"}
 TITLE_MAX = 200
 NAME_TITLE_MAX = 120
 """The longest title in a note's file name, so the path stays short enough for Windows."""
@@ -31,6 +28,12 @@ NAME_TITLE_BYTES = 180
 """With its date, a number and the temporary name of an atomic write, the name stays within the
 255 bytes (or UTF-16 units) systems allow."""
 _HEADING = re.compile(r"#{1,6}[ \t]")
+_HEADING_MARK = re.compile(r"^#{1,6}[ \t]+", re.MULTILINE)
+_FENCED = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.MULTILINE | re.DOTALL)
+_CODE_SPAN = re.compile(r"(`+).+?\1", re.DOTALL)
+_STRONG = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
+_STRONG_WORDS = re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)")
+"""Underscores mark emphasis only around whole words: snake__case__names stay as they are."""
 _NOT_IN_NAMES = re.compile(r'[<>:"/\\|?*#^\[\]\u200e\u200f\u202a-\u202e\u2066-\u2069]')
 """Characters Windows refuses in file names, those that break Obsidian's links to a note, and the
 direction marks that would show a name reversed."""
@@ -51,6 +54,14 @@ class Summary(BaseModel):
     created: datetime
 
 
+class Export(BaseModel):
+    model_config = STORED
+
+    folder: str
+    format: NoteFormat = "markdown"
+    at: datetime
+
+
 class RunNotes(BaseModel):
     model_config = STORED
 
@@ -58,14 +69,16 @@ class RunNotes(BaseModel):
     title: str | None = None
     summary: Summary | None = None
     archived: bool = False
+    exported: Export | None = None
 
 
-def note_file_name(title: str, created: datetime) -> str:
+def note_file_name(title: str, created: datetime, note_format: NoteFormat = "markdown") -> str:
     words = _NOT_IN_NAMES.sub(" ", clean_title(title)).split()
     cut = " ".join(words)[:NAME_TITLE_MAX].encode("utf-8", "surrogatepass")[:NAME_TITLE_BYTES]
     name = cut.decode("utf-8", "ignore").rstrip(" .")  # a character cut in two is dropped
     stamp = created.astimezone().strftime("%Y%m%d")
-    return f"{stamp} - {name}.md" if name else f"{stamp}.md"
+    suffix = NOTE_SUFFIXES[note_format]
+    return f"{stamp} - {name}{suffix}" if name else f"{stamp}{suffix}"
 
 
 def numbered_note(name: str, number: int) -> str:
@@ -122,4 +135,43 @@ def markdown_note(
             for u in transcript.utterances
         ]
         parts.append("## Transcript\n\n" + "\n\n".join(lines))
+    return "\n\n".join(parts) + "\n"
+
+
+def _plain_words(text: str) -> str:
+    return _STRONG_WORDS.sub(r"\1", _STRONG.sub(r"\1", text))
+
+
+def _plain_prose(markdown: str) -> str:
+    text, parts, at = _HEADING_MARK.sub("", markdown), [], 0
+    for code in _CODE_SPAN.finditer(text):
+        parts += [_plain_words(text[at : code.start()]), code.group()]
+        at = code.end()
+    return "".join([*parts, _plain_words(text[at:])])
+
+
+def _plain(markdown: str) -> str:
+    parts, at = [], 0
+    for fenced in _FENCED.finditer(markdown):
+        parts += [_plain_prose(markdown[at : fenced.start()]), fenced.group()]
+        at = fenced.end()
+    return "".join([*parts, _plain_prose(markdown[at:])])
+
+
+def text_note(
+    *, title: str, info: RunInfo, transcript: Transcript | None, summary: Summary | None
+) -> str:
+    title = clean_title(title)
+    when = info.created.astimezone().strftime("%d %b %Y, %H:%M")
+    parts = [f"{title}\n{when} \u00b7 {format_duration(info.duration_s)}"]
+    if summary is not None:
+        parts.append(_plain(_summary_section(summary.markdown)))
+    if transcript is None:
+        parts.append("Transcript\n\nNot transcribed yet.")
+    else:
+        lines = [
+            f"{u.speaker} \u00b7 {format_timestamp(u.start)}\n{u.text}"
+            for u in transcript.utterances
+        ]
+        parts.append("Transcript\n\n" + "\n\n".join(lines))
     return "\n\n".join(parts) + "\n"

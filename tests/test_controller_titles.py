@@ -28,7 +28,7 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
 def test_a_summary_keeps_a_title_the_user_gave(controller: AppController) -> None:
     run_id = transcribed_run(controller)
     controller.actions.set_title(run_id, "  Weekly sync  ")
-    controller.summaries.set_model("sonnet")
+    controller.summaries.set_tool_model("sonnet")
 
     controller.summaries.summarize(run_id)
 

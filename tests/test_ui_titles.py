@@ -24,7 +24,7 @@ from ui_harness import (
 
 from pyscribe.domain.notes import TITLE_MAX, RunNotes
 from pyscribe.domain.runs import RunInfo
-from pyscribe.ui.formatting import format_created
+from pyscribe.ui.view.describe import short_date
 
 
 @pytest.fixture
@@ -58,7 +58,7 @@ async def test_the_title_field_holds_the_title_of_a_titled_recording(env: Env) -
     await select_run(env, plain.id)
     field = element_of(user, f"title:{plain.id}", ui.input)
     assert field.value == ""
-    assert field.props["placeholder"] == format_created(plain.created)
+    assert field.props["placeholder"] == short_date(plain.created, year=env.controller.now().year)
 
 
 async def test_enter_in_the_title_field_leaves_it_so_the_title_is_saved(

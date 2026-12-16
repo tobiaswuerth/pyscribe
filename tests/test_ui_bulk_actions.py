@@ -15,6 +15,7 @@ from ui_harness import (
     has_marker,
     long_transcript,
     page_env,
+    reload_folder,
     sees,
     settle,
     start_recording,
@@ -106,7 +107,7 @@ async def test_archive_and_unarchive_several(env: Env) -> None:
 
 async def test_the_readme_names_every_action_on_several(env: Env) -> None:
     active, archived = add_run(env, 1).id, add_run(env, 2, notes=RunNotes(archived=True)).id
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     await press(env, "show-archived")
     await select_all(env, [active, archived])

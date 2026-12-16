@@ -4,14 +4,15 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from controller_harness import notes_folder, rebuilt, running_controller, transcribed_run
+from controller_harness import NOW, notes_folder, rebuilt, running_controller, transcribed_run
 from fakes import FakeClock
 from hang_guards import WAIT_S
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.notes import Export, Summary
 from pyscribe.storage.settings import SettingsStore
 from pyscribe.ui.control.controller import AppController
-from pyscribe.ui.control.notes import NOTES_FOLDERS_KEPT
+from pyscribe.ui.control.notes import NOTES_FOLDERS_KEPT, NoteExistsError
 
 
 @pytest.fixture
@@ -178,3 +179,65 @@ def test_a_hand_edited_list_of_folders_is_offered_cleaned(
     offered = rebuilt(controller._s).notes.folders
 
     assert offered == (latest, *folders[: NOTES_FOLDERS_KEPT - 1])
+
+
+def test_a_saved_note_records_its_folder_format_and_time_for_good(
+    controller: AppController, tmp_path: Path
+) -> None:
+    folder = notes_folder(tmp_path, "Meetings")
+    run_id = transcribed_run(controller)
+    assert controller.runs.notes(run_id).exported is None
+
+    controller.notes.save(run_id, folder=folder)
+
+    exported = Export(folder=str(folder), format="markdown", at=NOW)
+    assert controller.runs.notes(run_id).exported == exported
+    assert rebuilt(controller._s).runs.notes(run_id).exported == exported
+
+
+def _summarized(controller: AppController) -> str:
+    run_id = transcribed_run(controller)
+    summary = Summary(
+        markdown="## Decisions\n\n- **Calendar sync** moves to March.\n", model="haiku", created=NOW
+    )
+    controller._s.store.save_notes(
+        run_id,
+        controller.runs.notes(run_id).model_copy(update={"title": "Plan", "summary": summary}),
+    )
+    return run_id
+
+
+def test_a_note_saved_as_text_holds_no_markdown(controller: AppController, tmp_path: Path) -> None:
+    folder = notes_folder(tmp_path, "Texts")
+    run_id = _summarized(controller)
+
+    saved = controller.notes.save(run_id, folder=folder, note_format="text")
+
+    assert saved.name == "20261126 - Plan.txt"
+    text = saved.read_text(encoding="utf-8")
+    assert text == controller.notes.text(run_id)
+    assert text.startswith("Plan\n")
+    assert "Decisions\n\n- Calendar sync moves to March." in text
+    assert "Speaker 2 \u00b7 00:00:02\nGr\u00fcezi" in text
+    assert "#" not in text
+    assert "**" not in text
+    assert "---" not in text
+    assert controller.runs.notes(run_id).exported == Export(
+        folder=str(folder), format="text", at=NOW
+    )
+    assert folder not in controller.notes.folders
+
+
+def test_a_text_note_of_that_name_is_replaced_only_when_asked(
+    controller: AppController, tmp_path: Path
+) -> None:
+    folder = notes_folder(tmp_path, "Texts")
+    run_id = _summarized(controller)
+    (folder / "20261126 - Plan.txt").write_text("mine", encoding="utf-8")
+
+    with pytest.raises(NoteExistsError):
+        controller.notes.save(run_id, folder=folder, note_format="text")
+    assert (folder / "20261126 - Plan.txt").read_text(encoding="utf-8") == "mine"
+
+    controller.notes.save(run_id, folder=folder, note_format="text", replace=True)
+    assert (folder / "20261126 - Plan.txt").read_text(encoding="utf-8") != "mine"

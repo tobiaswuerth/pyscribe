@@ -7,7 +7,7 @@ import soundfile as sf
 from engine_pipeline_helpers import cut_flac
 from starlette.requests import Request
 
-from pyscribe.audio.playback import playback_mp3
+from pyscribe.audio.playback import playback_mp3, playback_waveform
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.engine.audio_io import SAMPLE_RATE, AudioDecodeError, decode_mono_16k, read_mixed
 from pyscribe.storage.runs import RunStore
@@ -155,3 +155,39 @@ def test_the_window_answers_a_player_with_the_reply_for_its_request() -> None:
     assert (response.status_code, response.body) == (206, b"ab")
     assert response.headers["content-range"] == "bytes 0-1/9"
     assert response.headers["content-type"] == MP3
+
+
+def test_the_waveform_follows_the_loudness_of_the_mixed_tracks(tmp_path: Path) -> None:
+    rate = 48_000
+    t = np.arange(rate) / rate
+    loud_then_quiet = np.where(t < 0.5, 0.6, 0.0) * np.sin(2 * np.pi * 440 * t)
+    sf.write(tmp_path / "mic.flac", loud_then_quiet.astype(np.float32), rate, format="FLAC")
+
+    shape = playback_waveform([tmp_path / "mic.flac"], width=10)
+
+    assert len(shape) == 10
+    assert all(peak == pytest.approx(0.6, abs=0.05) for peak in shape[:4])
+    assert all(peak < 0.05 for peak in shape[6:])
+
+
+def test_a_waveform_is_read_once_and_none_once_the_audio_is_deleted(tmp_path: Path) -> None:
+    store = _store_with_audio(tmp_path)
+    playback = Playback(lambda: store)
+
+    first = playback.waveform(RUN_ID, width=40)
+    assert len(first) == 40
+    assert playback.waveform(RUN_ID, width=40) is first
+    assert len(playback.waveform(RUN_ID, width=20)) == 20
+
+    store.audio.delete(RUN_ID)
+    with pytest.raises(FileNotFoundError):
+        playback.waveform(RUN_ID, width=40)
+
+
+def test_a_waveform_measures_how_far_the_audio_swings_either_way(tmp_path: Path) -> None:
+    pushed_down = np.full(16_000, -0.5, dtype=np.float32)
+    sf.write(tmp_path / "mic.flac", pushed_down, 16_000, format="FLAC")
+
+    shape = playback_waveform([tmp_path / "mic.flac"], width=4)
+
+    assert shape == pytest.approx([0.5] * 4, abs=0.01)

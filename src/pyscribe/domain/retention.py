@@ -12,9 +12,14 @@ AUDIO_RULES: dict[AudioRule, str] = {
 _DAYS: dict[AudioRule, int] = {"1d": 1, "7d": 7, "30d": 30}
 
 
-def audio_expired(rule: AudioRule, *, created: datetime, summarized: bool, now: datetime) -> bool:
+def audio_due(rule: AudioRule, *, created: datetime, summarized: bool) -> datetime | None:
     if rule == "never":
-        return False
+        return None
     if rule == "summary":
-        return summarized
-    return now - created.astimezone() >= timedelta(days=_DAYS[rule])
+        return created.astimezone() if summarized else None  # once summarized it is due at once
+    return created.astimezone() + timedelta(days=_DAYS[rule])
+
+
+def audio_expired(rule: AudioRule, *, created: datetime, summarized: bool, now: datetime) -> bool:
+    due = audio_due(rule, created=created, summarized=summarized)
+    return due is not None and now >= due

@@ -8,7 +8,18 @@ import pytest
 from hang_guards import WAIT_S
 from nicegui import ui
 from ui_bulk_checks import SUMMARY
-from ui_harness import Env, add_run, echo_play, has_marker, is_listed, page_env, sees, settle, until
+from ui_harness import (
+    Env,
+    add_run,
+    echo_play,
+    has_marker,
+    is_listed,
+    page_env,
+    reload_folder,
+    sees,
+    settle,
+    until,
+)
 
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.search import Hit
@@ -40,7 +51,7 @@ async def _search(env: Env, query: str) -> None:
 
 
 async def _reload(env: Env) -> None:
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
 

@@ -8,9 +8,8 @@ import platformdirs
 from pydantic import BaseModel, Field, ValidationError
 
 from pyscribe.domain.formats import STORED
-from pyscribe.domain.notes import SummaryModel
 from pyscribe.domain.retention import AudioRule
-from pyscribe.domain.summaries import SummaryTool
+from pyscribe.domain.summaries import CLAUDE_DEFAULT_MODEL, SummaryTool
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.storage.atomic import write_text_atomic
 
@@ -49,6 +48,20 @@ class TranscriptionSettings(BaseModel):
     apple_gpu_off_because: str = ""
 
 
+class PanelState(BaseModel):
+    model_config = STORED
+
+    width: int
+    open: bool = True
+
+
+class PanelLayout(BaseModel):
+    model_config = STORED
+
+    recordings: PanelState = PanelState(width=288)
+    recorder: PanelState = PanelState(width=272)
+
+
 class Settings(BaseModel):
     model_config = STORED
 
@@ -56,8 +69,8 @@ class Settings(BaseModel):
     save_dir: Path = Field(default_factory=default_save_dir)
     selected_devices: tuple[str, ...] = ()
     transcription: TranscriptionSettings = TranscriptionSettings()
-    summary_model: SummaryModel = "haiku"
-    """Claude Code's model for summaries."""
+    summary_model: str = CLAUDE_DEFAULT_MODEL
+    """Claude Code's model for summaries: an alias such as haiku, or a full model id."""
     notes_dir: Path | None = None
     """The first of notes_dirs, kept here for PyScribe 2.2, which knows this one folder only."""
     notes_dirs: tuple[Path, ...] = ()
@@ -68,6 +81,7 @@ class Settings(BaseModel):
     summary_command: str = ""
     auto_summarize: bool = False
     delete_audio_after: AudioRule = "never"
+    layout: PanelLayout = PanelLayout()
 
 
 class SettingsStore:

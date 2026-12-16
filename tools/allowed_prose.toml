@@ -345,6 +345,7 @@ why = [
     "tells this recording's note from others of its name",
 ]
 outside = [
+    "Underscores mark emphasis only around whole words: snake__case__names stay as they are.",
     "A JSON string literal is valid YAML.",
     "Characters Windows refuses in file names, those that break Obsidian's links to a note, and the direction marks that would show a name reversed.",
     "The longest title in a note's file name, so the path stays short enough for Windows.",
@@ -726,7 +727,7 @@ outside = [
 why = [
     "On a Mac with Apple Silicon, transcribe on its GPU first; elsewhere it has no effect.",
     "One this version does not know was dropped: then this computer's default takes its place.",
-    "Claude Code's model for summaries.",
+    "Claude Code's model for summaries: an alias such as haiku, or a full model id.",
     "Latest first.",
     "The JSON objects on the way to a value pydantic rejected, which it locates inside objects.",
     "The first of notes_dirs, kept here for PyScribe 2.2, which knows this one folder only.",
@@ -858,6 +859,7 @@ outside = [
 
 ["src/pyscribe/ui/control/notes.py"]
 why = [
+    "A text note has no front matter to tell this recording's note from another of its name.",
     "A file of that name holding another recording's note, or one of the user's own, is left alone: the note gets a number instead, 'YYYYMMDD - title (2).md'.",
     "A note of that name is replaced only when asked to: it may hold what the user added.",
     "Name the first folder in `notes_dir` too, for PyScribe 2.2.",
@@ -940,6 +942,7 @@ why = [
 
 ["src/pyscribe/ui/view/commands.py"]
 why = [
+    "into the folder just chosen",
     "Claude takes seconds to minutes; the window stays usable meanwhile.",
     "a refused second press must not hide the first",
     "the button stops loading even when the summary failed",
@@ -949,6 +952,7 @@ why = [
 
 ["src/pyscribe/ui/view/controls.py"]
 why = [
+    "Filled as the panel and its rail are drawn; a window draws each once.",
     "The buttons stay the same elements, so focus stays.",
     "a second press of a button that is about to be disabled",
 ]
@@ -956,7 +960,6 @@ why = [
 ["src/pyscribe/ui/view/describe.py"]
 why = [
     "Markers are space-separated, so device names are folded.",
-    "a running recording's length is the header clock",
 ]
 outside = [
     "Offer the graphics card unless this computer can never have one (a Mac).",
@@ -964,10 +967,8 @@ outside = [
 
 ["src/pyscribe/ui/view/detail.py"]
 why = [
-    "The state alone: the line under the title follows the stage of a running job.",
+    "A finished job whose transcript is gone still shows its tab, which says so.",
     "A title field in use keeps its text and focus.",
-    "The model's own sections ('Summary', 'Decisions', ...) follow, so no second one.",
-    "the size of a growing file would be stale",
     "The automatic summary (why it failed, whether it is being written) is no part of the view, so it is compared on its own.",
 ]
 
@@ -998,6 +999,9 @@ why = [
 
 ["src/pyscribe/ui/view/page.py"]
 why = [
+    "a change can make speakers ready, or need setting up",
+    "the folder can change only while nothing records",
+    "another program may have changed the folder",
     "The parts draw each other; these look a part up when called, once all exist.",
     "finds selected devices that came back",
     "listed again by another window or by a look",
@@ -1007,10 +1011,8 @@ why = [
 
 ["src/pyscribe/ui/view/run_list.py"]
 why = [
+    "What the list shows of a step; the next one waits in grey there, as pending ones do.",
     "the browser's own tip, for a cut-off title",
-]
-outside = [
-    "rtl keeps the end of a long path visible; the marks keep its slashes and brackets in place, which right-to-left text would move to the other end.",
 ]
 
 ["src/pyscribe/ui/view/selection.py"]
@@ -1729,7 +1731,6 @@ why = [
     "the second press of a double click",
 ]
 outside = [
-    "Quasar's own colour class is `!important` in a cascade layer and would win over the theme.",
 ]
 
 ["tests/test_ui_security.py"]
@@ -1781,9 +1782,11 @@ outside = [
 
 ["tests/ui_harness.py"]
 outside = [
+    "NiceGUI keeps a menu item's text in the item's first section.",
     "Find the element whether it is shown or hidden (user.find sees shown ones only).",
 ]
 why = [
+    "the page has caught up with the job",
     "NiceGUI serves a root function with 3 s to build its page, on the real clock; a page of the harness's own may take as long as any other wait of the tests.",
     "the played transcription runs on no processor at all",
     "One condition, not two in turn: a call that ends starts its folder read in the same step.",
@@ -2134,7 +2137,8 @@ why = [
 
 ["src/pyscribe/ui/control/playback.py"]
 why = [
-    "The last mix is kept, in memory only: a player asks for it piece by piece as it seeks.",
+    "a long recording is decoded once at a time, as for the mix",
+    "The last mix and the last waveform are kept, in memory only: a player asks for the mix piece by piece as it seeks, and the page draws the waveform again whenever it redraws.",
     "one mix at a time: the player asks for several pieces at once",
     "the old mix is not held while the new one is made",
 ]
@@ -2151,4 +2155,50 @@ outside = [
 ["src/pyscribe/ui/playback.py"]
 why = [
     "One range; at most 18 digits, which no audio reaches and int() reads in an instant.",
+]
+
+["src/pyscribe/domain/retention.py"]
+why = [
+    "once summarized it is due at once",
+]
+
+["src/pyscribe/ui/control/layout.py"]
+why = [
+    "A width edited by hand, or stored by a later version, is shown within today's limits.",
+]
+
+["src/pyscribe/ui/control/stages.py"]
+why = [
+    "Transcribe, summarize and export; the audio is deleted by a rule or on request, never next.",
+]
+
+["src/pyscribe/ui/theme.py"]
+outside = [
+    "Quasar's one primary colour, which its switches and sliders use in both modes.",
+]
+
+["src/pyscribe/ui/view/player.py"]
+why = [
+    "the player still plays what it can; the wave stays empty",
+    "a long recording takes a while to read",
+]
+
+["src/pyscribe/ui/view/settings_folder.py"]
+outside = [
+    "rtl keeps the end of a long path visible; the marks keep its slashes and brackets in place, which right-to-left text would move to the other end.",
+]
+
+["src/pyscribe/ui/view/tabs.py"]
+why = [
+    "The summary and the transcript one at a time: once there is a summary, it is read first.",
+]
+
+["src/pyscribe/ui/view/step_actions.py"]
+outside = [
+    "the submenu closes itself",
+]
+
+["tests/test_controller_summary_tools.py"]
+why = [
+    "what an older version reads, too",
 ]

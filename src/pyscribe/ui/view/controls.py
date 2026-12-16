@@ -1,12 +1,32 @@
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 from nicegui import ui
 
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import RecorderState
+from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.control.views import Saved
-from pyscribe.ui.view.describe import clock_text
 from pyscribe.ui.view.window import Window
+
+
+def recorder_word(status: RecorderStatus) -> str:
+    if status.error is not None:
+        return "Stopped"
+    return "Paused" if status.state is RecorderState.PAUSED else "Recording"
+
+
+@dataclass(frozen=True, slots=True)
+class _Open:
+    record: ui.button
+    block: ui.element
+    dot: ui.element
+    word: ui.label
+    clock: ui.label
+    pause: ui.button
+    stop: ui.button
+    notice: ui.element
+    notice_text: ui.label
 
 
 class RecorderControls:
@@ -19,30 +39,52 @@ class RecorderControls:
         self._w = w
         self._chosen = chosen
         self._after = after
+        # Filled as the panel and its rail are drawn; a window draws each once.
+        self._panels: list[_Open] = []
+        self._rails: list[ui.button] = []
         w.background.listeners.append(self.update)
 
     def render(self) -> None:
-        self.record_button = ui.button(
-            "Start recording", icon="fiber_manual_record", on_click=self.start
+        record = (
+            ui.button("Record", icon="fiber_manual_record", on_click=self.start, color=None)
+            .props("unelevated no-caps")
+            .classes("ps-record")
+            .mark("start")
         )
-        self.record_button.props("color=negative unelevated rounded no-caps").mark("start")
-        self.dot = ui.element("span").classes("rec-dot ml-2").mark("rec-dot")
-        self.clock = ui.label().classes("clock text-base mr-2").mark("clock")
-        self.pause_button = ui.button("Pause", icon="pause", on_click=self.pause_or_resume)
-        self.pause_button.props("outline rounded no-caps").mark("pause")
-        self.stop_button = ui.button("Stop", icon="stop", on_click=self.stop)
-        self.stop_button.props("color=negative unelevated rounded no-caps").mark("stop")
-        self.update()
-
-    def render_notice(self) -> None:
+        with ui.column().classes("ps-recording gap-3 w-full") as block:
+            with ui.row().classes("items-center no-wrap gap-2.5 w-full"):
+                dot = ui.element("span").classes("ps-live-dot").mark("rec-dot")
+                word = ui.label().classes("text-sm font-semibold")
+                ui.space()
+                clock = ui.label().classes("clock text-2xl font-semibold").mark("clock")
+            with ui.element("div").classes("grid grid-cols-2 gap-2 w-full"):
+                pause = ui.button("Pause", icon="pause", on_click=self.pause_or_resume, color=None)
+                pause.props("unelevated no-caps").classes("ps-btn ps-quiet ps-big").mark("pause")
+                stop = ui.button("Stop", icon="stop", on_click=self.stop, color=None)
+                stop.props("unelevated no-caps").classes("ps-btn ps-danger ps-big").mark("stop")
         with (
             ui.row()
-            .classes("ps-notice items-center no-wrap gap-2 w-full")
-            .mark("recorder-notice") as self.notice
+            .classes("ps-notice items-center no-wrap gap-2 w-full mt-3")
+            .mark("recorder-notice") as notice
         ):
             ui.icon("warning")
-            self.notice_text = ui.label()
+            notice_text = ui.label()
+        self._panels = [_Open(record, block, dot, word, clock, pause, stop, notice, notice_text)]
+        self.update()
         self.show_status(self._w.c.recording.status())
+
+    def render_rail(self) -> None:
+        rail = (
+            ui.button(on_click=self.start_or_stop, color=None)
+            .props('round unelevated aria-label="Start recording"')
+            .classes("ps-icon")
+            .style("width: 38px; height: 38px; background: var(--ps-seg)")
+            .mark("rail-record")
+        )
+        with rail:
+            ui.element("span").classes("ps-dot-rec")
+        self._rails = [rail]
+        self.update()
 
     def update(self) -> None:
         # The buttons stay the same elements, so focus stays.
@@ -50,23 +92,37 @@ class RecorderControls:
         state = recording.status().state
         idle = state is RecorderState.IDLE
         free = not self._w.background.busy.locked()
-        self.record_button.set_enabled(free and idle and bool(recording.recordable()))
-        self.record_button.set_visibility(idle)
-        self.pause_button.set_visibility(not idle)
-        self.stop_button.set_visibility(not idle)
+        label = "Start recording" if idle else "Stop the recording"
+        for rail in self._rails:
+            rail.set_enabled(free and (not idle or bool(recording.recordable())))
+            rail.props(f'aria-label="{label}"')
         paused = state is RecorderState.PAUSED
-        self.pause_button.set_text("Resume" if paused else "Pause")
-        self.pause_button.props(f"icon={'play_arrow' if paused else 'pause'}")
-        self.pause_button.set_enabled(free and not idle)
-        self.stop_button.set_enabled(free and not idle)
+        for shown in self._panels:
+            shown.record.set_enabled(free and idle and bool(recording.recordable()))
+            shown.record.set_visibility(idle)
+            shown.block.set_visibility(not idle)
+            shown.pause.set_text("Resume" if paused else "Pause")
+            shown.pause.props(f"icon={'play_arrow' if paused else 'pause'}")
+            shown.pause.set_enabled(free and not idle)
+            shown.stop.set_enabled(free and not idle)
 
     def show_status(self, status: RecorderStatus) -> None:
-        self.clock.set_text(clock_text(status))
         live = status.state is RecorderState.RECORDING and status.error is None
-        self.dot.set_visibility(status.state is not RecorderState.IDLE)
-        self.dot.classes(add=None if live else "still", remove="still" if live else None)
-        self.notice_text.set_text(status.notice or "")
-        self.notice.set_visibility(status.notice is not None)
+        for shown in self._panels:
+            shown.notice_text.set_text(status.notice or "")
+            shown.notice.set_visibility(status.notice is not None)
+            shown.clock.set_text(format_duration(status.elapsed_s))
+            shown.word.set_text(recorder_word(status))
+            shown.word.classes(
+                add="ps-error" if live else "ps-muted", remove="ps-muted" if live else "ps-error"
+            )
+            shown.dot.classes(add=None if live else "still", remove="still" if live else None)
+
+    async def start_or_stop(self) -> None:
+        if self._w.c.recording.status().state is RecorderState.IDLE:
+            await self.start()
+        else:
+            await self.stop()
 
     async def start(self) -> None:
         background = self._w.background

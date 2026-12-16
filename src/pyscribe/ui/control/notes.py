@@ -3,16 +3,25 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.notes import markdown_note, note_file_name, note_recording, numbered_note
+from pyscribe.domain.notes import (
+    Export,
+    NoteFormat,
+    markdown_note,
+    note_file_name,
+    note_recording,
+    numbered_note,
+    text_note,
+)
 from pyscribe.storage.atomic import write_text_atomic
 from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.outcome import Outcome, each
 from pyscribe.ui.control.runs import RunReader
 from pyscribe.ui.control.services import Services
-from pyscribe.ui.control.state import SettingsKeeper
+from pyscribe.ui.control.state import SettingsKeeper, WorkGuard
 from pyscribe.ui.formatting import format_created
 
 NEEDS_NOTES_DIR = "Choose a folder for notes first."
+_WRITERS = {"markdown": markdown_note, "text": text_note}
 NOTES_FOLDERS_KEPT = 8
 NOTE_NUMBERS = 99
 NOTE_HEAD = 8192
@@ -61,15 +70,21 @@ def _listed(*folders: Path) -> dict[str, object]:
 
 
 class NoteFiles:
-    def __init__(self, services: Services, reader: RunReader, settings: SettingsKeeper) -> None:
+    def __init__(
+        self, services: Services, reader: RunReader, settings: SettingsKeeper, guard: WorkGuard
+    ) -> None:
         self._s = services
         self._reader = reader
         self._settings = settings
+        self._guard = guard
 
     def markdown(self, run_id: str) -> str:
-        return self._note(run_id)[1]
+        return self._note(run_id, "markdown")[1]
 
-    def _note(self, run_id: str) -> tuple[str, str]:
+    def text(self, run_id: str) -> str:
+        return self._note(run_id, "text")[1]
+
+    def _note(self, run_id: str, note_format: NoteFormat) -> tuple[str, str]:
         info = self._s.store.load_info(run_id)
         notes = self._reader.notes(run_id)
         title = notes.title or format_created(info.created)
@@ -77,8 +92,9 @@ class NoteFiles:
         if transcript is None and notes.summary is None:
             msg = "There is nothing to note yet: transcribe it first."
             raise InvalidTransitionError(msg)
-        text = markdown_note(title=title, info=info, transcript=transcript, summary=notes.summary)
-        return note_file_name(title, info.created), text
+        write = _WRITERS[note_format]
+        text = write(title=title, info=info, transcript=transcript, summary=notes.summary)
+        return note_file_name(title, info.created, note_format), text
 
     @property
     def folders(self) -> tuple[Path, ...]:
@@ -99,7 +115,14 @@ class NoteFiles:
         gone = folder.expanduser().resolve()
         self._settings.edit(lambda now: _listed(*(kept for kept in _offered(now) if kept != gone)))
 
-    def save(self, run_id: str, *, replace: bool = False, folder: Path | None = None) -> Path:
+    def save(
+        self,
+        run_id: str,
+        *,
+        replace: bool = False,
+        folder: Path | None = None,
+        note_format: NoteFormat = "markdown",
+    ) -> Path:
         # A note of that name is replaced only when asked to: it may hold what the user added.
         folder = folder or self.folder
         if folder is None:
@@ -107,12 +130,19 @@ class NoteFiles:
         if not folder.is_dir():  # a vault that was moved must not be made again, empty
             msg = f"The notes folder {folder} is gone. Choose it again, or another one."
             raise InvalidTransitionError(msg)
-        name, text = self._note(run_id)
-        path = _note_path(folder, name, run_id)
+        name, text = self._note(run_id, note_format)
+        # A text note has no front matter to tell this recording's note from another of its name.
+        path = _note_path(folder, name, run_id) if note_format == "markdown" else folder / name
         if path.exists() and not replace:
             raise NoteExistsError(path)
         write_text_atomic(path, text)
-        self.set_folder(folder)
+        if note_format == "markdown":
+            self.set_folder(folder)
+        export = Export(folder=str(folder), format=note_format, at=self._s.now())
+        with self._guard.work():
+            notes = self._reader.notes(run_id)
+            self._s.store.save_notes(run_id, notes.model_copy(update={"exported": export}))
+        self._guard.changed()
         return path
 
     def save_all(self, run_ids: Iterable[str]) -> Outcome:

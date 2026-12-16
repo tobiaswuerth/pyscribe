@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pyscribe.domain.retention import AudioRule, audio_expired
+from pyscribe.domain.retention import AUDIO_RULES, AudioRule, audio_due, audio_expired
 
 CREATED = datetime(2026, 11, 1, 9, 30).astimezone()
 
@@ -55,3 +55,28 @@ def test_a_shorter_time_deletes_whatever_a_longer_one_does(
     ]
 
     assert expired == sorted(expired)
+
+
+def test_the_audio_is_due_when_its_rule_says() -> None:
+    assert audio_due("never", created=CREATED, summarized=True) is None
+    assert audio_due("summary", created=CREATED, summarized=False) is None
+    assert audio_due("summary", created=CREATED, summarized=True) == CREATED
+    assert audio_due("7d", created=CREATED, summarized=False) == CREATED + timedelta(days=7)
+    local = CREATED.replace(tzinfo=None)
+    assert audio_due("1d", created=local, summarized=False) == CREATED + timedelta(days=1)
+
+
+@given(
+    rule=st.sampled_from(list(AUDIO_RULES)),
+    age=st.timedeltas(min_value=timedelta(0), max_value=timedelta(days=400)),
+    summarized=st.booleans(),
+)
+def test_the_audio_expires_once_it_is_due(
+    *, rule: AudioRule, age: timedelta, summarized: bool
+) -> None:
+    now = CREATED + age
+    due = audio_due(rule, created=CREATED, summarized=summarized)
+
+    expired = audio_expired(rule, created=CREATED, summarized=summarized, now=now)
+
+    assert expired is (due is not None and now >= due)
