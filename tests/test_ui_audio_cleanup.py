@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from ui_bulk_checks import press
 from ui_checks import open_settings
 from ui_harness import (
     MIC,
@@ -16,6 +17,7 @@ from ui_harness import (
     long_transcript,
     page_env,
     sees,
+    select_run,
     settle,
     shows,
     start_recording,
@@ -152,6 +154,36 @@ async def test_after_the_transcription_the_audio_goes_once_a_transcript_is_saved
     env.user.find(marker="stop").click()
     await until(lambda: env.store.load_transcript(later) is not None)
     await until(lambda: not _has_audio(env, later))
+
+
+async def test_after_the_summary_the_audio_goes_once_a_summary_is_written(env: Env) -> None:
+    summarized, kept = _transcribed(env, RECENT), _transcribed(env, OLD)
+    await _choose(env, "summary")
+    env.user.find(marker="settings-close").click()
+    await select_run(env, summarized)
+
+    await press(env, f"summarize:{summarized}")
+
+    await until(lambda: not _has_audio(env, summarized))
+    assert _has_audio(env, kept)
+
+
+async def test_after_the_export_the_audio_goes_once_the_note_is_saved(
+    env: Env, tmp_path: Path
+) -> None:
+    exported = _transcribed(env, RECENT, RunNotes(summary=SUMMARY))
+    kept = _transcribed(env, OLD, RunNotes(summary=SUMMARY))
+    await _choose(env, "export")
+    env.user.find(marker="settings-close").click()
+    env.dialogs.folder = tmp_path / "Texts"
+    env.dialogs.folder.mkdir()
+    await select_run(env, exported)
+
+    await press(env, f"export:{exported}")
+    await press(env, f"save-text:{exported}")
+
+    await until(lambda: not _has_audio(env, exported))
+    assert _has_audio(env, kept)
 
 
 async def test_a_recording_whose_transcript_cannot_be_read_keeps_its_audio(env: Env) -> None:

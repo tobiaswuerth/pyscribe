@@ -228,19 +228,18 @@ class SettingsView:
             self.folder.render()
         with stage(2, "Transcribe"):
             self._transcription()
-        with stage(3, "Delete audio"):
-            self.audio.render()
-        with stage(4, "Summarize"):
+        with stage(3, "Summarize"):
             self.summaries.render()
         with stage(
-            5,
+            4,
             "Export",
             tip="Notes are saved in these folders as 'YYYYMMDD - title.md', for example into an "
             "Obsidian vault; the folder last saved in comes first, and the last eight are kept. "
             "Taking a folder off the list leaves its notes where they are.",
-            last=True,
         ):
             self.notes.render()
+        with stage(5, "Delete audio", last=True):
+            self.audio.render()
 
     def _transcription(self) -> None:
         c = self._w.c

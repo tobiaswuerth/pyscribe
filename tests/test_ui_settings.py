@@ -312,4 +312,4 @@ async def test_the_settings_follow_a_recordings_steps_in_their_order(env: Env) -
         if isinstance(label, ui.label)
     ]
 
-    assert names == ["Record", "Transcribe", "Delete audio", "Summarize", "Export"]
+    assert names == ["Record", "Transcribe", "Summarize", "Export", "Delete audio"]

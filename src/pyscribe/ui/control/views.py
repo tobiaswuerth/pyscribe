@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import FINISHED, JobStatus
 from pyscribe.domain.notes import RunNotes
+from pyscribe.domain.retention import Milestones
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import ModelPreset
@@ -38,6 +39,17 @@ class RunView:
     @property
     def has_audio(self) -> bool:
         return self.info is not None and not self.info.audio_deleted
+
+    @property
+    def milestones(self) -> Milestones | None:
+        if self.info is None:
+            return None
+        summary, exported = self.notes.summary, self.notes.exported
+        return Milestones(
+            created=self.info.created,
+            summarized=summary.created if summary is not None else None,
+            exported=exported.at if exported is not None else None,
+        )
 
     @property
     def title_is_date(self) -> bool:

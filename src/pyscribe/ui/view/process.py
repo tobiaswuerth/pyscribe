@@ -58,9 +58,9 @@ def steps(
     buttons = (
         None,
         actions.transcript,
-        actions.delete_audio if states[DELETE_AUDIO] == "next" else None,
         actions.summary,
         actions.export if states[EXPORT] != "pending" else None,
+        actions.delete_audio if states[DELETE_AUDIO] == "next" else None,
     )
     with ui.element("div").classes("ps-steps px-3 pt-5 pb-4").mark(f"steps:{view.id}"):
         for number, (state, text, button) in enumerate(zip(states, texts, buttons, strict=True)):

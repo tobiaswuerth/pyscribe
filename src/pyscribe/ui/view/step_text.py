@@ -129,11 +129,14 @@ def _clean(
         return StepText("Audio deleted", _plain("Notes kept"))
     rule = settings.delete_audio_after
     if view.recording is not None:
-        return StepText("Delete audio", _plain(AUDIO_RULES[rule] if rule != "never" else "Never"))
+        return StepText("Delete audio", _plain(AUDIO_RULES[rule]))
     settled = view.status is None or view.status.state is JobState.DONE
-    due = audio_due(rule, created=info.created) if info is not None else None
+    milestones = view.milestones
+    due = audio_due(rule, milestones) if milestones is not None else None
     if due is not None and view.transcribed and settled:
         return StepText("Delete audio", _plain(deletion_text(due, now=now)))
+    if due is None and rule != "never":
+        return StepText("Delete audio", _plain(AUDIO_RULES[rule]))
     size = format_bytes(details.audio_bytes) if details is not None else ""
     return StepText("Delete audio", _plain(f"{size} of audio" if size else "Kept"))
 
@@ -149,7 +152,7 @@ def step_texts(
     return (
         _record(view, states[RECORD], moment),
         _transcribe(view, states[TRANSCRIBE], details, settings),
-        _clean(view, details, settings, moment.now),
         _summarize(view, states[SUMMARIZE], settings, year),
         _export(view, states[EXPORT]),
+        _clean(view, details, settings, moment.now),
     )

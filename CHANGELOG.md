@@ -6,6 +6,10 @@
   before pyannote runs, as pyannote does, so the results stay as accurate as before (#79).
 - Windows: transcriptions on an NVIDIA GPU no longer log "triton not found": PyScribe installs
   triton-windows, the community build of Triton that torch's CUDA build looks for (#78).
+- Delete audio is the last step again: Record, Transcribe, Summarize, Export, Delete audio, so the
+  audio goes once transcript, summary and note look right. The settings follow the same order.
+- Delete audio automatically offers *After the summary* and *After the export* (once the note is
+  saved) besides *After the transcription* and the days (#80).
 
 ## 3.0.0 - 2026-12-16
 

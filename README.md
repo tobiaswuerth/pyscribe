@@ -112,10 +112,11 @@ video. All tracks are mixed before transcription; voices are numbered by first a
 ### Work with recordings
 
 - **The recording** (middle): its title (click to edit), date, inputs, models and audio size, and
-  its way through five steps, **Record**, **Transcribe**, **Delete audio**, **Summarize** and
-  **Export**: green when done, blue when it can be done now or runs, red while it records or when
-  it failed, grey until it can be done. Once transcribed, Delete audio, Summarize and Export are all
-  blue: each is up to you. Each step has one button where it makes sense; one with several actions
+  its way through five steps, **Record**, **Transcribe**, **Summarize**, **Export** and
+  **Delete audio**: green when done, blue when it can be done now or runs, red while it records or
+  when it failed, grey until it can be done. Once transcribed, Summarize, Export and Delete audio
+  are all blue: each is up to you, and the audio can go last, once transcript, summary and note
+  look right. Each step has one button where it makes sense; one with several actions
   opens a menu (copy the transcript, transcribe again, copy the summary, summarize again, copy or
   save the note). **Delete now** deletes the audio and keeps the transcript. The **...** menu, or a
   right click on the recording in the list, opens its folder, archives it or deletes it (both
@@ -200,11 +201,11 @@ your own, is kept, and the new one is saved as `YYYYMMDD - title (2).md` (or `.t
 | Transcribe on the Apple GPU | Apple Silicon Macs only, on by default and experimental: Whisper and speaker separation run on the Mac's GPU (Metal); a job that fails there runs again on the processor, and the setting turns off, saying why |
 | Language, Model | German or English and one of its [models](https://github.com/tobiaswuerth/pyscribe#models) |
 | Separate speakers | name voices Speaker 1, 2, … (pyannote counts them) |
-| Delete audio automatically | *Never* (default), *After the transcription*, *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded, being transcribed or whose last transcription failed or was stopped. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour, after each change and after each transcription |
 | Summarize automatically | off by default; on: each transcription that ends well is summarized, a new one replacing the old; a summary that fails says why on its recording |
 | Summarize with | Claude Code (default), Codex, Pi, OpenClaw or your own command |
 | Model, Command | the tool's model id: `haiku` for Claude Code unless changed (`sonnet` is more thorough), `gpt-6.2-sol` for Codex, empty for the others' own defaults; or your own command line |
 | Notes folders | the last eight folders Markdown notes were saved in, offered in **Export**, the latest first; **Add folder** adds one, the x takes one off the list (its notes stay) |
+| Delete audio automatically | *Never* (default), *After the transcription*, *After the summary*, *After the export* (once its note is saved), *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded, being transcribed or whose last transcription failed or was stopped. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour, after each change and after each transcription |
 
 ## Models
 

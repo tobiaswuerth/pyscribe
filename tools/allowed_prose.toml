@@ -733,7 +733,6 @@ outside = [
 
 ["src/pyscribe/storage/settings.py"]
 why = [
-    "PyScribe 2 could delete the audio after the summary; that rule became this one.",
     "On a Mac with Apple Silicon, transcribe on its GPU first; elsewhere it has no effect.",
     "One this version does not know was dropped: then this computer's default takes its place.",
     "Claude Code's model for summaries: an alias such as haiku, or a full model id.",

@@ -5,8 +5,8 @@ from pyscribe.domain.jobs import JobState
 from pyscribe.ui.control.views import RunView
 
 StageState = Literal["done", "next", "running", "failed", "pending", "recording", "paused"]
-RECORD, TRANSCRIBE, DELETE_AUDIO, SUMMARIZE, EXPORT = range(5)
-STEP_NAMES = ("record", "transcribe", "delete-audio", "summarize", "export")
+RECORD, TRANSCRIBE, SUMMARIZE, EXPORT, DELETE_AUDIO = range(5)
+STEP_NAMES = ("record", "transcribe", "summarize", "export", "delete-audio")
 
 
 def _recorded(view: RunView) -> StageState:
@@ -45,18 +45,18 @@ def stage_states(view: RunView, *, summarizing: bool) -> tuple[StageState, ...]:
     states: list[StageState] = [
         _recorded(view),
         _transcribed(view),
-        "done" if view.info is not None and view.info.audio_deleted else "pending",
         summarized,
         _exported(view),
+        "done" if view.info is not None and view.info.audio_deleted else "pending",
     ]
     if view.info is None or view.recording is not None:
         return tuple(states)
     transcribing = view.busy
     can = (
         (TRANSCRIBE, view.has_audio),
-        (DELETE_AUDIO, view.transcribed and not transcribing),
         (SUMMARIZE, view.transcribed and not transcribing),
         (EXPORT, view.transcribed or view.notes.summary is not None),
+        (DELETE_AUDIO, view.transcribed and not transcribing),
     )
     for step, able in can:
         if able and states[step] == "pending":

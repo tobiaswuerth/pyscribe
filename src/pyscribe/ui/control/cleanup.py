@@ -16,14 +16,15 @@ CHECK_EVERY_S = 3600.0
 
 
 def _due_now(rule: AudioRule, view: RunView, now: datetime) -> bool:
-    info, status = view.info, view.status
+    info, status, milestones = view.info, view.status, view.milestones
     return (
         info is not None
+        and milestones is not None
         and not info.audio_deleted
         and view.transcribed
         # A transcription that failed or was stopped may be tried again: that needs the audio.
         and (status is None or status.state is JobState.DONE)
-        and audio_expired(rule, created=info.created, now=now)
+        and audio_expired(rule, milestones, now=now)
     )
 
 
