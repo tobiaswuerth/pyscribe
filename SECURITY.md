@@ -4,7 +4,7 @@
 
 Use GitHub's private reporting: the repository's **Security** tab, **Report a vulnerability**. Do
 not open a public issue. Say what you did, what happened and which version
-(`pyscribe --version`). Only the latest 2.x release gets fixes.
+(`pyscribe --version`). Only the latest release gets fixes.
 
 Never attach recordings, transcripts, settings files or tokens to a report; describe them.
 
@@ -18,5 +18,5 @@ Never attach recordings, transcripts, settings files or tokens to a report; desc
 - **Tokens are stored in plain text:** the worker token in the settings file, the Hugging Face
   token where Hugging Face's tools keep it. Protect those files like any credential.
 - **Transcripts reach the summarizer you chose** (Anthropic through Claude Code by default) only
-  when you press **Summarize** or turn on *Summarize automatically after transcribing*; see the
+  when you press **Summarize** or turn on *Summarize automatically*; see the
   README's Privacy section.

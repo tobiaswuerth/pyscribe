@@ -1,7 +1,7 @@
 """Decide in CI whether this commit on main is a release, and write its release notes.
 
-A version is released once CHANGELOG.md dates its section (`## 2.1.0 - 2026-12-24`, the newest
-one, not in the future). Until then the section reads `## 2.1.0 - unreleased` and merges do
+A version is released once CHANGELOG.md dates its section (`## X.Y.Z - YYYY-MM-DD`, the newest
+one, not in the future). Until then the section reads `## X.Y.Z - unreleased` and merges do
 nothing. Once dated, two things are planned independently, so a run that failed halfway is
 finished by the next one: publish to PyPI while PyPI lacks the version, and create the GitHub
 release (and its tag) while that is missing.

@@ -110,8 +110,8 @@ video. All tracks are mixed before transcription; voices are numbered by first a
 ```
 
 The models load when first needed and stay in memory for the next transcription (a few GB of
-RAM while PyScribe runs); only the one at work is on the GPU, so the graphics card is free
-between transcriptions. **Abort** frees them all at once.
+RAM while PyScribe runs); only the one at work is on the GPU, so between transcriptions the
+graphics card holds only CUDA's own few hundred MB. **Abort** frees them all at once.
 
 ### Work with recordings
 
@@ -269,7 +269,7 @@ Recording, transcription and speaker separation run on your computer. What leave
   first use), with your stored token if there is one; PyScribe also checks that token against the
   speaker model's terms.
 - The transcript, to the summarizer you chose (Anthropic through Claude Code by default), only when
-  you press **Summarize** or turn on *Summarize automatically after transcribing*.
+  you press **Summarize** or turn on *Summarize automatically*.
 - The audio, to your own worker, only if **Transcribe on** is *Remote worker*.
 
 Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
