@@ -44,6 +44,14 @@ def test_whisper_is_on_the_gpu_only_while_it_transcribes() -> None:
     assert pipeline.on_device_while_running == [True, True]
 
 
+def test_whisper_leaves_the_gpu_after_a_recording_without_sound() -> None:
+    recognizer, pipeline = _whisper(Processor.CUDA)
+
+    assert recognizer.transcribe(np.zeros(0, dtype=np.float32), "de", _ignore) == []
+
+    assert not pipeline.model.model.on_device
+
+
 def test_whisper_leaves_the_gpu_when_its_transcription_fails() -> None:
     recognizer, pipeline = _whisper(Processor.CUDA)
     pipeline.failure = RuntimeError("CUDA out of memory")

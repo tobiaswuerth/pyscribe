@@ -3,8 +3,6 @@ from collections.abc import Callable
 from datetime import datetime
 from functools import partial
 
-from pydantic import ValidationError
-
 from pyscribe.domain.errors import describe
 from pyscribe.domain.jobs import JobState, transition
 from pyscribe.domain.progress import Pace, pace_after
@@ -14,10 +12,10 @@ from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, Failed, Progress, Recognized
 from pyscribe.jobs.orphans import Orphans
 from pyscribe.jobs.runners import CancelSignal, RunningJob
-from pyscribe.jobs.status_files import save_quietly
+from pyscribe.jobs.status_files import quietly, save_quietly
 from pyscribe.jobs.table import Fresh, JobTable, Task
 from pyscribe.storage.recognition import Recognitions
-from pyscribe.storage.runs import RunStore, RunStoreError
+from pyscribe.storage.runs import RunStore
 
 POLL_S = 0.2
 SAVE_PROGRESS_EVERY_S = 1.0
@@ -142,7 +140,7 @@ class JobLoop:
                 started_at = self._table.statuses[run_id].started_at
                 saved = event.transcript.model_copy(update={"job_started_at": started_at})
                 self._store.save_transcript(run_id, saved)
-                self._quietly(run_id, "delete the kept words", self._recognitions.forget)
+                quietly("delete the kept words", run_id, self._recognitions.forget)
                 self._acknowledge(run_id, job)
                 self._finish(run_id, JobState.DONE, job=job, saved=saved)
                 return
@@ -154,16 +152,7 @@ class JobLoop:
         self, run_id: str, info: RunInfo, options: TranscriptionOptions, words: tuple[Word, ...]
     ) -> None:
         save = self._recognitions.save
-        self._quietly(run_id, "keep the recognized words", save, info, options, words)
-
-    def _quietly[*A](
-        self, run_id: str, what: str, action: Callable[[str, *A], None], *args: *A
-    ) -> None:
-        # The kept words only spare time: losing them is not worth failing the job over.
-        try:
-            action(run_id, *args)
-        except (OSError, RunStoreError, ValidationError):
-            logger.warning("Could not %s of %s", what, run_id, exc_info=True)
+        quietly("keep the recognized words", run_id, save, info, options, words)
 
     def _acknowledge(self, run_id: str, job: RunningJob) -> None:
         try:

@@ -230,6 +230,24 @@ def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer()
     assert not job.finished
 
 
+def test_abort_ends_the_wait_between_two_status_requests() -> None:
+    cancel = CancelSignal()
+    wire = Wire(lambda _request: httpx2.Response(202))
+    job = RemoteJob(wire.client, JOB_URL, cancel, timing=FAST)
+    polled: list[object] = []
+    with threads_end():
+        poller = threading.Thread(target=lambda: polled.append(job.poll(WAIT_S / 2)))
+        poller.start()
+
+        cancel.set()
+        poller.join(WAIT_S / 4)
+        returned = not poller.is_alive()
+
+    assert returned
+    assert polled == [None]
+    assert wire.sent == []
+
+
 def test_a_status_request_left_without_an_answer_counts_as_an_outage() -> None:
     release = threading.Event()
 

@@ -120,20 +120,25 @@ class WhisperRecognizer:
     def transcribe(
         self, audio: Audio, language: str, on_progress: Callable[[float], None]
     ) -> list[Word]:
+        with self._on_the_gpu():
+            return self._words(audio, language, on_progress)
+
+    def _words(
+        self, audio: Audio, language: str, on_progress: Callable[[float], None]
+    ) -> list[Word]:
         duration = len(audio) / SAMPLE_RATE
         if duration == 0:
             return []
         words: list[Word] = []
-        with self._on_the_gpu():
-            segments, _ = self._pipeline.transcribe(
-                audio, language=language, batch_size=_BATCH[self._device], word_timestamps=True
+        segments, _ = self._pipeline.transcribe(
+            audio, language=language, batch_size=_BATCH[self._device], word_timestamps=True
+        )
+        for segment in segments:
+            words.extend(
+                Word(start=float(w.start), end=float(w.end), text=w.word)
+                for w in segment.words or []
             )
-            for segment in segments:
-                words.extend(
-                    Word(start=float(w.start), end=float(w.end), text=w.word)
-                    for w in segment.words or []
-                )
-                on_progress(min(float(segment.end) / duration, 1.0))
+            on_progress(min(float(segment.end) / duration, 1.0))
         return words
 
     @contextmanager

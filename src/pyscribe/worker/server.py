@@ -70,8 +70,8 @@ class _Cleanup:
         if not self.manager.watch.wait_finished(run_id, timeout=CANCEL_WAIT_S):
             raise HTTPException(status.HTTP_409_CONFLICT, "The job is still stopping; retry.")
         with self._removing:
-            folder = self.store.folders.run_dir(run_id)
-            if not folder.exists():
+            if not self.store.folders.run_dir(run_id).exists():
+                self.manager.forget(run_id)  # its files are gone: so is the job
                 return False
             self.store.folders.delete(run_id)
             self.manager.forget(run_id)  # only now: a folder that could not be deleted is retried

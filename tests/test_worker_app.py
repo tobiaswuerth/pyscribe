@@ -165,6 +165,7 @@ def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) ->
 
     assert response.status_code == 404
     assert response.json() == {"detail": f"No job {run_id}."}
+    assert worker.client().get(f"/v1/jobs/{run_id}", headers=HEADERS).status_code == 404
 
 
 @pytest.mark.parametrize(

@@ -11,13 +11,17 @@ _UNREADABLE = (OSError, UnicodeDecodeError, ValidationError)
 logger = logging.getLogger(__name__)
 
 
-def save_quietly(store: RunStore, run_id: str, status: JobStatus, what: str) -> None:
-    # A file held by a virus scanner or sync client is not worth failing hours of work (or the
-    # start of the app) over: the in-memory status is what counts.
+def quietly[*A](what: str, run_id: str, action: Callable[[str, *A], None], *args: *A) -> None:
+    # A file that only keeps work in memory safe, held by a virus scanner or sync client, is not
+    # worth failing hours of work (or the start of the app) over.
     try:
-        store.save_status(run_id, status)
-    except (OSError, RunStoreError):
-        logger.warning("Could not save %s of %s", what, run_id, exc_info=True)
+        action(run_id, *args)
+    except (OSError, RunStoreError, ValidationError):
+        logger.warning("Could not %s of %s", what, run_id, exc_info=True)
+
+
+def save_quietly(store: RunStore, run_id: str, status: JobStatus, what: str) -> None:
+    quietly(f"save {what}", run_id, store.save_status, status)
 
 
 class StatusRecovery:
