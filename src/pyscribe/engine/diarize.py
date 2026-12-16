@@ -212,6 +212,7 @@ class PyannoteDiarizer:
         if pipeline is None:
             msg = f"{_ACCESS_HELP}\n(Cannot load {DIARIZATION_REPO}.)"
             raise DiarizationUnavailableError(msg)
+        tensors.without_tf32()
         self._pipeline = pipeline.to(tensors.device(device))
         if type(pipeline) is SpeakerDiarization:
             # from_pretrained makes the class that the model's config names.

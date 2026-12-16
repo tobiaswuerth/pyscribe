@@ -574,6 +574,7 @@ outside = [
     "Imported only inside the engine process. Importing it loads the cuDNN that CTranslate2 uses too, so the engine imports it before the Whisper adapter.",
     "Pyannote takes a tensor of one channel.",
     "The CPU build reports no CUDA version.",
+    "torch turns TF32 on for cuDNN; pyannote turns it off, as it lowers its accuracy, and warns.",
 ]
 
 ["src/pyscribe/engine/whisper.py"]
@@ -1857,6 +1858,7 @@ outside = [
     "Audio adapters loaded per OS by dotted path in pyscribe.audio.platform.ADAPTERS.",
     "nox reads its options from the noxfile.",
     "uvicorn's server stops when the smoke script sets this.",
+    "torch reads them, and pyannote checks them before it runs.",
     "Keyword parameters of the libraries the engine is handed, named as the libraries name them.",
     "Options of NiceGUI's ui.run, passed by keyword.",
 ]

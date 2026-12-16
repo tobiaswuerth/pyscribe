@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.0 - unreleased
+
+- Speaker separation no longer prints pyannote's TF32 warning: PyScribe now turns TF32 off itself
+  before pyannote runs, as pyannote does, so the results stay as accurate as before (#79).
+
 ## 3.0.0 - 2026-12-16
 
 - Breaking: Delete audio automatically no longer offers "After the summary"; it offers "After the

@@ -38,6 +38,12 @@ def mps_available() -> bool:
     return torch.backends.mps.is_available()
 
 
+def without_tf32() -> None:
+    # torch turns TF32 on for cuDNN; pyannote turns it off, as it lowers its accuracy, and warns.
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+
+
 def built_with_cuda() -> bool:
     # The CPU build reports no CUDA version.
     return torch.version.cuda is not None
