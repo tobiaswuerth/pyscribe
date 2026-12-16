@@ -1276,6 +1276,7 @@ outside = [
     "NiceGUI sets the title bar's and the taskbar's icon from a favicon file on Windows.",
 ]
 why = [
+    "after the app: a second store skips its lock",
     "Even with its own settings file: it would mark the first one's work as interrupted.",
 ]
 

@@ -21,7 +21,6 @@ from pyscribe.engine.api import Done
 from pyscribe.jobs.runners import Resuming
 from pyscribe.jobs.workers import worker_runner
 from pyscribe.storage.instance import hold_folder_lock, hold_instance_lock
-from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings, SettingsStore, TranscriptionSettings
 from pyscribe.ui.dialogs import TypedPathDialogs
 from pyscribe.ui.native import BrowserClipboard, NativeDialogs
@@ -344,15 +343,14 @@ def test_jobs_left_on_the_worker_are_followed_again_when_the_app_starts(tmp_path
         )
         started.worker_runner = worker
         started.start()
-        wait_until(lambda: _state(store, run_id) is JobState.DONE)
+        statuses = started.controller.runs.statuses
+        wait_until(lambda: (s := statuses().get(run_id)) is not None and s.state is JobState.DONE)
 
+    stored = store.load_status(run_id)  # after the app: a second store skips its lock
+    assert stored is not None
+    assert stored.state is JobState.DONE
     assert runner.resumed == [reference]
     assert asked == [TranscriptionSettings()]
-
-
-def _state(store: RunStore, run_id: str) -> JobState | None:
-    status = store.load_status(run_id)
-    return None if status is None else status.state
 
 
 def test_old_audio_is_looked_at_only_once_the_job_states_are_read(tmp_path: Path) -> None:
