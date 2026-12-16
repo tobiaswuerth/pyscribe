@@ -13,8 +13,10 @@ from ui_harness import (
     hides,
     label_texts,
     page_env,
+    reload_folder,
     sees,
     settle,
+    until,
 )
 
 from pyscribe.domain.transcription import ComputeDevice
@@ -50,6 +52,41 @@ async def test_settings_switch_to_remote_worker(env: Env) -> None:
     )
 
 
+async def test_choosing_this_pc_again_drops_the_worker_typed_unsaved(env: Env) -> None:
+    user = env.user
+    user.find(marker="settings").click()
+    await settle()
+    user.find(marker="backend").click()
+    user.find("Remote worker").click()
+    await settle()
+    user.find(marker="remote-url").type("http://gpu-box:41738")
+    await settle()
+
+    user.find(marker="backend").click()
+    user.find("This PC").click()
+    await settle()
+    user.find(marker="settings-close").click()
+    await settle()
+
+    assert not user.notify.contains("not saved yet")
+    assert env.settings_store.load().transcription.remote_url == ""
+
+
+async def test_a_saved_worker_is_chosen_again_at_once(env: Env) -> None:
+    env.controller.transcription.set_remote("http://gpu-box:41738", "abc")
+    env.controller.transcription.set_backend("local")
+    user = env.user
+    user.find(marker="settings").click()
+    await settle()
+
+    user.find(marker="backend").click()
+    user.find("Remote worker").click()
+    await settle()
+
+    saved = env.settings_store.load().transcription
+    assert (saved.backend, saved.remote_url) == ("remote", "http://gpu-box:41738")
+
+
 async def test_remote_worker_and_device_are_chosen_separately(env: Env) -> None:
     user = env.user
     env.controller.transcription.set_remote("http://gpu-box:41738", "")
@@ -78,7 +115,7 @@ async def test_invalid_worker_url_is_explained_and_kept_for_fixing(env: Env) -> 
     user.find(marker="remote-save").click()
     await settle()
 
-    assert user.notify.contains("must start with http")
+    await until(lambda: user.notify.contains("must start with http"))
     [field] = user.find(marker="remote-url").elements
     assert isinstance(field, ui.input)
     assert field.value == "gpu-box:41738"
@@ -122,7 +159,7 @@ async def test_saving_the_worker_without_a_url_is_refused_with_a_message(env: En
     env.user.find(marker="remote-save").click()
     await settle()
 
-    assert env.user.notify.contains("Enter the worker's URL")
+    await until(lambda: env.user.notify.contains("Enter the worker's URL"))
     assert env.settings_store.load().transcription.backend == "local"
 
 
@@ -135,7 +172,7 @@ async def test_saving_the_worker_says_so_and_switches_to_it(env: Env) -> None:
     env.user.find(marker="remote-save").click()
     await settle()
 
-    assert env.user.notify.contains("Remote worker saved.")
+    await until(lambda: env.user.notify.contains("Remote worker saved."))
     saved = env.settings_store.load().transcription
     assert (saved.backend, saved.remote_url, saved.remote_token) == (
         "remote",
@@ -156,7 +193,7 @@ async def test_worker_edits_are_kept_and_closing_the_settings_warns_about_them(e
     env.user.find(marker="settings-close").click()
     await settle()
 
-    assert env.user.notify.contains("not saved yet")
+    await until(lambda: env.user.notify.contains("not saved yet"))
     await open_settings(env)
     assert element_of(env.user, "remote-url", ui.input).value == "http://gpu-box:41738"
     assert element_of(env.user, "remote-token", ui.input).value == "abc"
@@ -210,7 +247,7 @@ async def test_no_download_is_announced_for_a_remote_worker(env: Env) -> None:
     await sees(env.user, marker="model-download")
     env.controller.transcription.set_remote("http://gpu-box:41738", "")
 
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
     await hides(env.user, marker="model-download")
@@ -224,12 +261,12 @@ async def test_closing_the_settings_warns_when_the_worker_was_chosen_but_not_sav
     env.user.find(marker="settings-close").click()
     await settle()
 
-    assert env.user.notify.contains("not saved yet")
+    await until(lambda: env.user.notify.contains("not saved yet"))
 
 
 async def _saved_worker(env: Env) -> None:
     env.controller.transcription.set_remote("http://gpu-box:41738", "abc")
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await open_settings(env)
 
 
@@ -240,7 +277,7 @@ async def test_a_changed_worker_url_is_warned_about_even_with_the_worker_chosen(
     env.user.find(marker="settings-close").click()
     await settle()
 
-    assert env.user.notify.contains("not saved yet")
+    await until(lambda: env.user.notify.contains("not saved yet"))
 
 
 async def test_a_worker_url_typed_back_to_the_saved_one_is_not_warned_about(env: Env) -> None:

@@ -12,9 +12,12 @@ from ui_harness import (
     has_marker,
     is_listed,
     long_transcript,
+    marked,
     page_env,
+    reload_folder,
     sees,
     settle,
+    start_recording,
     transcribed_recording,
     until,
 )
@@ -33,7 +36,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 
 async def _reload(env: Env) -> None:
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
 
@@ -79,7 +82,8 @@ async def test_each_transcribed_recording_shows_its_words_and_speakers(env: Env)
     recorded = add_run(env, 2)
     await _reload(env)
 
-    assert _counts(env, transcribed.id) == "1,202 words · 2 speakers"
+    assert _counts(env, transcribed.id) == "2"
+    assert element_of(env.user, f"counts:{transcribed.id}", ui.label).props["title"] == "2 speakers"
     assert not has_marker(env.user, f"counts:{recorded.id}")
 
 
@@ -87,7 +91,8 @@ async def test_a_recording_shows_its_counts_once_it_is_transcribed(env: Env) -> 
     run_id = await transcribed_recording(env)
 
     await until(lambda: has_marker(env.user, f"counts:{run_id}"))
-    assert _counts(env, run_id).endswith(" · 1 speaker")
+    assert _counts(env, run_id) == "1"
+    assert element_of(env.user, f"counts:{run_id}", ui.label).props["title"] == "1 speaker"
 
 
 async def test_an_archived_recording_leaves_the_list_until_the_archived_are_shown(
@@ -96,24 +101,54 @@ async def test_an_archived_recording_leaves_the_list_until_the_archived_are_show
     newest, older, _ = await _three(env)
     await _click(env, older)
 
+    env.user.find(marker=f"more:{older}").click()
     env.user.find(marker=f"archive:{older}").click()
     await settle()
 
     assert env.store.load_notes(older).archived
     assert not is_listed(env.user, older)
-    assert element_of(env.user, f"archive:{older}", ui.button).text == "Unarchive"
-    assert element_of(env.user, "show-archived", ui.button).text == "Show 1 archived recording"
+    env.user.find(marker=f"more:{older}").click()
+    await sees(env.user, "Unarchive")
+    assert element_of(env.user, "show-archived", ui.button).text == "Archived  1"
     env.user.find(marker="show-archived").click()
     await settle()
     assert is_listed(env.user, older)
-    assert element_of(env.user, "show-archived", ui.button).text == "Hide archived"
+    await sees(env.user, "Archived")
 
+    env.user.find(marker=f"more:{older}").click()
     env.user.find(marker=f"archive:{older}").click()
     await settle()
 
     assert not env.store.load_notes(older).archived
     assert not has_marker(env.user, "show-archived")
     assert is_listed(env.user, newest)
+
+
+async def test_a_right_click_on_a_recording_offers_what_its_more_menu_does(env: Env) -> None:
+    older, newer = add_run(env, 1).id, add_run(env, 2).id
+    live = await start_recording(env)
+    assert not has_marker(env.user, f"list-menu:{live}")
+    assert isinstance(marked(env.user, f"list-menu:{older}", ui.context_menu), ui.context_menu)
+
+    env.user.find(marker=f"list-show-folder:{older}").click()
+    await settle()
+    assert env.dialogs.opened == [str(env.controller.runs.run_dir(older))]
+    env.user.find(marker=f"list-archive:{older}").click()
+    await until(lambda: env.store.load_notes(older).archived)
+    env.user.find(marker=f"list-delete:{newer}").click()
+    await sees(env.user, "with its audio and transcript")
+
+
+async def test_the_archived_recordings_are_set_apart_by_a_line(env: Env) -> None:
+    add_run(env, 1, notes=RunNotes(archived=True))
+    add_run(env, 2)
+    reload_folder(env.user)
+    await settle()
+
+    env.user.find(marker="show-archived").click()
+    await settle()
+
+    assert "ps-divided" in element_of(env.user, "archived-head", ui.label).classes
 
 
 async def test_a_list_of_archived_recordings_only_says_so(env: Env) -> None:

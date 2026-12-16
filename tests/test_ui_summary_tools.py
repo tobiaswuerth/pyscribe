@@ -7,7 +7,7 @@ from ui_bulk_checks import select_all, transcribed
 from ui_checks import hint, open_settings
 from ui_harness import Env, echo_play, element_of, has_marker, page_env, sees, settle
 
-from pyscribe.domain.summaries import SummaryChoice, SummaryTool
+from pyscribe.domain.summaries import CODEX_DEFAULT_MODEL, SummaryChoice, SummaryTool
 
 
 @pytest.fixture
@@ -31,16 +31,31 @@ async def test_claude_code_is_chosen_with_its_model_and_says_so(env: Env) -> Non
     await open_settings(env)
 
     assert element_of(env.user, "summary-tool", ui.select).value == "claude"
-    assert has_marker(env.user, "summary-model")
-    assert not has_marker(env.user, "summary-tool-model")
+    assert has_marker(env.user, "summary-tool-model")
+    assert not has_marker(env.user, "summary-model")
     await sees(env.user, "every tool off")
+
+
+async def test_an_empty_model_field_names_what_it_stands_for(env: Env) -> None:
+    await open_settings(env)
+    shown = {}
+    tools: tuple[SummaryTool, ...] = ("claude", "codex", "pi")
+    for tool in tools:
+        await _choose_tool(env, tool)
+        shown[tool] = element_of(env.user, "summary-tool-model", ui.input).props["placeholder"]
+
+    assert shown == {
+        "claude": "haiku",
+        "codex": CODEX_DEFAULT_MODEL,
+        "pi": "the tool's own default",
+    }
 
 
 async def test_another_tool_and_its_model_are_chosen_and_kept(env: Env) -> None:
     await open_settings(env)
 
     await _choose_tool(env, "pi")
-    assert not has_marker(env.user, "summary-model")
+    assert has_marker(env.user, "summary-tool-model")
     await _enter(env, "summary-tool-model", "anthropic/sonnet")
 
     assert env.controller.summaries.choice == SummaryChoice(tool="pi", model="anthropic/sonnet")
@@ -63,7 +78,7 @@ async def test_a_model_name_with_other_characters_is_refused_and_not_kept(env: E
     await _enter(env, "summary-tool-model", "gpt & calc")
 
     assert env.user.notify.contains("model name")
-    assert env.controller.summaries.choice == SummaryChoice(tool="codex")
+    assert env.controller.summaries.choice == SummaryChoice(tool="codex", model=CODEX_DEFAULT_MODEL)
     assert element_of(env.user, "summary-tool-model", ui.input).value == "gpt & calc"
 
 

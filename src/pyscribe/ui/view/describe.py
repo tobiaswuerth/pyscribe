@@ -2,65 +2,62 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
-from pyscribe.audio.recorder import RecorderStatus
-from pyscribe.domain.devices import RecorderState
-from pyscribe.domain.jobs import JobState
-from pyscribe.domain.notes import SUMMARY_MODELS
+from pyscribe.domain.runs import RunInfo, TrackKind
 from pyscribe.domain.search import Snippet
 from pyscribe.domain.summaries import SummaryChoice
-from pyscribe.domain.transcript import format_duration
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.ui.control.views import RunView
-from pyscribe.ui.formatting import count_label, format_created
 
-_MODEL_NAMES: dict[str, str] = dict(SUMMARY_MODELS.items())
+_MODEL_NAMES: dict[str, str] = {
+    "haiku": "Claude Haiku",
+    "sonnet": "Claude Sonnet",
+    "opus": "Claude Opus",
+}
 DEVICE_LABELS = {ComputeDevice.CUDA: "Graphics card (GPU)", ComputeDevice.CPU: "Processor (CPU)"}
 
 
-def when(view: RunView) -> str:
+def short_date(created: datetime, *, year: int) -> str:
+    local = created.astimezone()
+    return local.strftime("%d %b, %H:%M" if local.year == year else "%d %b %Y, %H:%M").lstrip("0")
+
+
+def shown_title(view: RunView, *, year: int) -> str:
+    if view.title_is_date and view.info is not None:
+        return short_date(view.info.created, year=year)
+    return view.title
+
+
+def when(view: RunView, *, year: int) -> str:
     if view.info is None:
         return view.id
-    parts = [] if view.title_is_date else [format_created(view.info.created)]
-    if view.recording is None:  # a running recording's length is the header clock
-        parts.append(format_duration(view.info.duration_s))
-    return " · ".join(parts) or "In progress"
+    return short_date(view.info.created, year=year)
 
 
-def counts(view: RunView) -> str | None:
-    counted = view.status.counts if view.status else None
-    if counted is None:
-        return None
-    return f"{count_label(counted.words, 'word')} · {count_label(counted.speakers, 'speaker')}"
+def sources(info: RunInfo) -> str:
+    kinds = Counter(track.kind for track in info.tracks)
+    names = [
+        "Microphone" if kinds[TrackKind.INPUT] == 1 else f"{kinds[TrackKind.INPUT]} microphones",
+        "System audio",
+    ]
+    shown = [
+        name
+        for name, kind in zip(names, (TrackKind.INPUT, TrackKind.OUTPUT), strict=True)
+        if kinds[kind]
+    ]
+    files = [track.device_name for track in info.tracks if track.kind is TrackKind.FILE]
+    return ", ".join([*shown, *files])
 
 
-def meta(view: RunView) -> str:
-    if view.info is None:
-        return view.id
-    if view.info.source == "import":
-        source = "imported from " + ", ".join(t.device_name for t in view.info.tracks)
-    else:
-        source = ", ".join(t.label for t in view.info.tracks)
-    parts = [format_created(view.info.created)]
-    if view.recording is None:
-        parts.append(format_duration(view.info.duration_s))
-    parts.append(source)
-    if view.status is not None and view.status.state is JobState.DONE and view.status.model:
-        parts.append(view.status.model)
-    if view.info.audio_deleted:
-        parts.append("audio deleted")
-    return " · ".join(parts)
-
-
-def clock_text(status: RecorderStatus) -> str:
-    if status.state is RecorderState.IDLE:
-        return ""
-    if status.error is not None:
-        prefix = "STOPPED"
-    else:
-        prefix = "PAUSED" if status.state is RecorderState.PAUSED else "REC"
-    return f"{prefix} {format_duration(status.elapsed_s)}"
+def deletion_text(due: datetime, *, now: datetime) -> str:
+    if due <= now:
+        return "Deleted soon"
+    days = (due.astimezone().date() - now.astimezone().date()).days
+    if days == 0:
+        return "Automatic today"
+    return "Automatic tomorrow" if days == 1 else f"Automatic in {days} days"
 
 
 def device_choices(

@@ -104,9 +104,11 @@ async def test_every_icon_only_control_and_every_field_has_a_name(
     summary = Summary(markdown="## Summary\n\nText", model="haiku", created=NOW)
     info = add_run(env, 1, transcript=long_transcript(), notes=RunNotes(summary=summary))
     await select_run(env, info.id)
+    detail_buttons = [b for b in env.user.find(kind=ui.button).elements if not b.text]
+    detail_fields = env.user.find(kind=ui.input).elements
     await choose_remote(env)
-    buttons = [b for b in env.user.find(kind=ui.button).elements if not b.text]
-    fields = env.user.find(kind=ui.input).elements
+    buttons = [*detail_buttons, *(b for b in env.user.find(kind=ui.button).elements if not b.text)]
+    fields = [*detail_fields, *env.user.find(kind=ui.input).elements]
 
     assert len(buttons) >= 8
     assert [b.props["icon"] for b in buttons if not b.props.get("aria-label")] == []
@@ -120,17 +122,18 @@ async def test_themed_buttons_carry_no_quasar_colour_that_would_override_the_the
 ) -> None:
     run_id = await transcribed_recording(env)
 
-    for marker, colour in (
-        (f"delete:{run_id}", "ps-error"),
-        (f"delete-audio:{run_id}", "ps-muted"),
+    env.user.find(marker=f"more:{run_id}").click()
+    for marker, kind, colour in (
+        (f"delete:{run_id}", ui.menu_item, "ps-error"),
+        (f"delete-audio:{run_id}", ui.button, "ps-danger"),
     ):
-        button = element_of(env.user, marker, ui.button)
+        button = element_of(env.user, marker, kind)
         assert colour in button.classes
         assert not any(c.startswith(("bg-", "text-")) for c in button.classes), marker
 
 
 async def test_the_buttons_keep_their_elements_so_keyboard_focus_survives(env: Env) -> None:
-    await sees(env.user, "Start recording")
+    await sees(env.user, marker="start")
     stop_before = button_of(env, "stop").id
 
     await start_recording(env)

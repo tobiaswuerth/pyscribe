@@ -26,7 +26,6 @@ from pyscribe.audio.recorder import DISK_STUCK, RecorderStatus
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState
-from pyscribe.ui.theme import BADGES, CSS
 from pyscribe.ui.view.describe import device_marker
 
 
@@ -46,7 +45,7 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
 
     user.find(marker="start").click()
     await settle()
-    await sees(user, "REC")
+    await sees(user, "Recording")
     run_id = env.controller.recording.status().run_id
     assert run_id is not None
     env.clock.advance(3.0)
@@ -57,7 +56,7 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
     await until(
         lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
     )
-    await sees(user, "Transcribed")
+    await sees(user, marker=f"transcript-menu:{run_id}")
     info = env.store.load_info(run_id)
     assert [t.label for t in info.tracks] == ["Mic", "System"]
 
@@ -73,36 +72,18 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
 async def test_pause_and_resume(env: Env) -> None:
     user = env.user
     await start_recording(env)
-    await sees(user, "REC")
+    await sees(user, "Recording")
 
     user.find(marker="pause").click()
     await settle()
-    await sees(user, "PAUSED")
+    await sees(user, "Paused")
     await sees(user, "Resume")
     user.find(marker="pause").click()
     await settle()
     await sees(user, "Pause")
     user.find(marker="stop").click()
     await settle()
-    await hides(user, "PAUSED")
-
-
-async def test_the_entry_of_a_paused_recording_says_paused(env: Env) -> None:
-    user = env.user
-    run_id = await start_recording(env)
-
-    user.find(marker="pause").click()
-    await settle()
-
-    badge = user.find(marker=f"status:{run_id}").elements.pop()
-    assert isinstance(badge, ui.badge)
-    assert badge.text == "Paused"
-    assert "ps-badge-paused" in badge.classes
-    assert f".ps-badge-paused {{ background: {BADGES['paused']}" in CSS
-    # Quasar's own colour class is `!important` in a cascade layer and would win over the theme.
-    assert not any(c.startswith(("bg-", "text-")) for c in badge.classes)
-    user.find(marker="stop").click()
-    await settle()
+    await hides(user, "Paused")
 
 
 async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
@@ -115,22 +96,37 @@ async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
     env.recorder.pump()
 
     await until(lambda: user.notify.contains("cannot write the audio files"))
-    await sees(user, "STOPPED")
+    await sees(user, "Stopped")
     assert "still" in element_of(user, "rec-dot", ui.element).classes
+    assert "ps-error" in element_of(user, "rec-word", ui.label).classes
+    assert not is_enabled(user, "pause")
     user.find(marker="stop").click()
     await settle()
-    await hides(user, "STOPPED")
+    await hides(user, "Stopped")
     assert env.store.load_info(run_id).state is RecordingState.INTERRUPTED
+
+
+async def test_the_list_shows_the_clock_of_the_recording(env: Env) -> None:
+    run_id = await start_recording(env)
+
+    env.clock.advance(65.0)
+
+    await until(lambda: element_of(env.user, f"status:{run_id}", ui.label).text == "1:05")
+    env.user.find(marker="stop").click()
+    await settle()
 
 
 async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
     user = env.user
-    await start_recording(env)
+    run_id = await start_recording(env)
     env.clock.advance(5.0)
     await settle()
 
-    await sees(user, "REC")
-    await hides(user, "0:00 · Mic")
+    await sees(user, "Recording")
+    assert not has_marker(user, f"counts:{run_id}")
+    entry = element_of(user, f"run:{run_id}", ui.element)
+    texts = [e.text for e in entry.descendants() if isinstance(e, ui.label) and e.text]
+    assert "·" not in texts
     user.find(marker="stop").click()
     await settle()
 
@@ -220,7 +216,7 @@ async def test_the_level_meters_are_not_red_while_recording(env: Env) -> None:
 
     meter = env.user.find(marker="level-" + device_marker(MIC.id)).elements.pop()
 
-    assert "negative" not in str(meter.props["color"])
+    assert meter.props["color"] == "primary"
     env.user.find(marker="stop").click()
     await settle()
 
@@ -293,7 +289,7 @@ async def test_a_recorder_notice_shows_until_its_cause_is_gone(env: Env) -> None
 
 async def test_pause_and_stop_show_only_while_a_recording_runs(env: Env) -> None:
     user = env.user
-    await sees(user, "Start recording")
+    await sees(user, marker="start")
     await hides(user, marker="pause")
     await hides(user, marker="stop")
 

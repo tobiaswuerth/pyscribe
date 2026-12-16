@@ -11,6 +11,11 @@ SUMMARY_TOOLS: dict[SummaryTool, str] = {
     "custom": "Your own command",
 }
 CLAUDE_DEFAULT_MODEL = "haiku"
+CODEX_DEFAULT_MODEL = "gpt-6.2-sol"
+DEFAULT_MODELS: dict[SummaryTool, str] = {
+    "claude": CLAUDE_DEFAULT_MODEL,
+    "codex": CODEX_DEFAULT_MODEL,
+}
 _MODEL_NAME = re.compile(r"[A-Za-z0-9._:/@+-]{1,200}")
 """Nothing a Windows shell would act on: a model name goes on a command line, which a `.cmd` shim
 hands to the shell."""

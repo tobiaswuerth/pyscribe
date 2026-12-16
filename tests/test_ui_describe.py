@@ -1,11 +1,13 @@
 import os
+from datetime import datetime
 from pathlib import Path
 
 from hypothesis import given
 from hypothesis import strategies as st
 
+from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.search import Snippet, Where
-from pyscribe.ui.view.describe import credited, folder_labels, snippet_parts
+from pyscribe.ui.view.describe import credited, folder_labels, short_date, snippet_parts, sources
 
 
 def test_a_snippet_is_split_into_its_text_and_the_words_found() -> None:
@@ -83,5 +85,32 @@ def test_distinct_folders_get_distinct_labels_from_the_end_of_their_paths(
 
 
 def test_a_summary_names_claudes_model_and_any_other_tool_as_it_is() -> None:
-    assert credited("haiku") == "Claude Haiku (fast)"
+    assert credited("haiku") == "Claude Haiku"
     assert credited("Pi (anthropic/sonnet)") == "Pi (anthropic/sonnet)"
+
+
+def _info(*kinds: TrackKind) -> RunInfo:
+    tracks = tuple(
+        TrackInfo(
+            file=f"t{n}.flac", label="t", kind=kind, device_name=f"Talk {n}.mp4", sample_rate=1
+        )
+        for n, kind in enumerate(kinds)
+    )
+    created = datetime(2026, 11, 26, 9, 30).astimezone()
+    return RunInfo(
+        id="r", created=created, duration_s=1, state=RecordingState.COMPLETE, tracks=tracks
+    )
+
+
+def test_the_sources_of_a_recording_are_named_by_kind() -> None:
+    assert sources(_info(TrackKind.INPUT, TrackKind.OUTPUT)) == "Microphone, System audio"
+    assert sources(_info(TrackKind.INPUT, TrackKind.INPUT)) == "2 microphones"
+    assert sources(_info(TrackKind.OUTPUT)) == "System audio"
+    assert sources(_info(TrackKind.FILE)) == "Talk 0.mp4"
+
+
+def test_a_date_names_its_year_only_when_it_is_another_one() -> None:
+    created = datetime(2026, 3, 5, 9, 30).astimezone()
+
+    assert short_date(created, year=2026) == "5 Mar, 09:30"
+    assert short_date(created, year=2027) == "5 Mar 2026, 09:30"

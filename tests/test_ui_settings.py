@@ -12,11 +12,12 @@ from ui_harness import (
     has_marker,
     hides,
     is_enabled,
-    label_texts,
     page_env,
+    reload_folder,
     sees,
     settle,
     start_recording,
+    tip_texts,
     until,
 )
 
@@ -35,6 +36,8 @@ async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
     env.dialogs.folder = tmp_path / "anderer Ordner"
     env.dialogs.folder.mkdir()
 
+    await open_settings(env)
+
     env.user.find(marker="browse").click()
     await settle()
 
@@ -52,7 +55,7 @@ async def test_switch_shows_the_saved_value_when_saving_fails(env: Env) -> None:
     user.find(marker="diarize").click()
     await settle()
 
-    assert user.notify.contains("read-only")
+    await until(lambda: user.notify.contains("read-only"))
     [switch] = user.find(marker="diarize").elements
     assert isinstance(switch, ui.switch)
     assert switch.value is True
@@ -70,7 +73,7 @@ async def test_a_missing_hugging_face_token_is_flagged_and_fixed_in_settings(
     user = env_without_token.user
     await sees(user, marker="setup-needed")
 
-    user.find(marker="setup-needed").click()
+    user.find(marker="settings").click()
     await settle()
     await sees(user, marker="speaker-setup")
     user.find(marker="hf-token").type("hf_fixture")
@@ -99,7 +102,7 @@ async def test_no_download_is_announced_for_a_model_that_is_there(env_with_model
     await sees(env.user, marker="model-download")
 
     env.controller.transcription.set_language("en")
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
     await hides(env.user, marker="model-download")
@@ -121,7 +124,7 @@ async def test_a_rejected_hugging_face_token_is_explained_and_not_stored(
     env_rejecting_token: Env, rejecting_hub: FakeHub
 ) -> None:
     user = env_rejecting_token.user
-    user.find(marker="setup-needed").click()
+    user.find(marker="settings").click()
     await settle()
     user.find(marker="hf-token").type("hf_mistyped")
 
@@ -135,13 +138,13 @@ async def test_a_rejected_hugging_face_token_is_explained_and_not_stored(
 async def test_opening_the_settings_shows_what_is_saved_now(env: Env) -> None:
     user = env.user
     env.controller.transcription.set_auto_transcribe(enabled=False)
-    env.controller.summaries.set_model("sonnet")
+    env.controller.summaries.set_tool_model("sonnet")
 
     await open_settings(env)
 
-    assert env.page.settings.box.value
+    assert has_marker(user, "settings-view")
     assert element_of(user, "auto-transcribe", ui.switch).value is False
-    assert element_of(user, "summary-model", ui.select).value == "sonnet"
+    assert element_of(user, "summary-tool-model", ui.input).value == "sonnet"
 
 
 async def test_a_changed_language_changes_the_model_choices(env: Env) -> None:
@@ -166,15 +169,15 @@ async def test_a_changed_language_changes_the_model_choices(env: Env) -> None:
 async def test_a_changed_model_changes_the_model_note(env: Env) -> None:
     user = env.user
     await open_settings(env)
-    assert preset("german-turbo").note in label_texts(user)
+    assert preset("german-turbo").note in tip_texts(user)
 
     user.find(marker="model").click()
-    user.find(preset("parakeet-cpu").label).click()
+    user.find(preset("parakeet-cpu").label.split(" - ", 1)[-1]).click()
     await settle()
 
     assert env.controller.settings.transcription.options.model == "parakeet-cpu"
-    assert preset("parakeet-cpu").note in label_texts(user)
-    assert preset("german-turbo").note not in label_texts(user)
+    assert preset("parakeet-cpu").note in tip_texts(user)
+    assert preset("german-turbo").note not in tip_texts(user)
     assert PRESETS[2].id == "parakeet-cpu"
 
 
@@ -201,9 +204,13 @@ async def test_the_setup_chip_goes_when_a_setting_makes_speakers_ready(
     await settle()
 
     assert not has_marker(user, "setup-needed")
+    await hides(user, marker="speaker-setup")
+    user.find(marker="diarize").click()
+    await sees(user, marker="speaker-setup")
 
 
 async def test_the_folder_can_only_be_changed_while_nothing_is_recorded(env: Env) -> None:
+    await open_settings(env)
     assert is_enabled(env.user, "browse")
 
     await start_recording(env)
@@ -219,6 +226,8 @@ async def test_a_settings_change_leaves_the_other_settings_controls_as_they_are(
     switch = element_of(env.user, "auto-transcribe", ui.switch)
 
     env.user.find(marker="diarize").click()
+    await settle()
+    env.user.find(marker="auto-summarize").click()
     await settle()
 
     assert element_of(env.user, "auto-transcribe", ui.switch) is switch
@@ -263,6 +272,21 @@ async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
     await sees(env.user, marker="hf-stored")
 
 
+async def test_a_token_replacement_left_unfinished_keeps_the_stored_token(env: Env) -> None:
+    env.user.find(marker="settings").click()
+    await settle()
+    env.user.find(marker="hf-replace").click()
+    await sees(env.user, marker="hf-token")
+
+    env.user.find(marker="settings-close").click()
+    await settle()
+    env.user.find(marker="settings").click()
+    await settle()
+
+    await sees(env.user, marker="hf-stored")
+    await hides(env.user, marker="hf-token")
+
+
 @pytest.mark.parametrize(
     ("platform", "current", "offered"),
     [
@@ -276,3 +300,16 @@ def test_the_graphics_card_is_not_offered_where_it_can_never_work(
     platform: str, current: ComputeDevice, offered: set[ComputeDevice]
 ) -> None:
     assert set(device_choices(current, platform=platform)) == offered
+
+
+async def test_the_settings_follow_a_recordings_steps_in_their_order(env: Env) -> None:
+    await open_settings(env)
+
+    names = [
+        label.text
+        for stage in sorted(env.user.find(marker="stage-name").elements, key=lambda e: e.id)
+        for label in stage.descendants()
+        if isinstance(label, ui.label)
+    ]
+
+    assert names == ["Record", "Transcribe", "Delete audio", "Summarize", "Export"]

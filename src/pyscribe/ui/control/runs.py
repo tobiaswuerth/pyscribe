@@ -1,3 +1,5 @@
+import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -21,29 +23,14 @@ def _unreadable(name: str, folder: Path) -> RunStoreError:
 class RunReader:
     def __init__(self, services: Services) -> None:
         self._s = services
+        self._notes_lock = threading.Lock()
 
     def views(self) -> list[RunView]:
-        return self._views(self._s.store.listing.runs())
+        return _views(self._s, self._s.store.listing.runs())
 
     def view(self, run_id: str) -> RunView | None:
         entry = self._s.store.listing.entry(run_id)
-        return None if entry is None else self._views([entry])[0]
-
-    def _views(self, entries: list[RunEntry]) -> list[RunView]:
-        statuses = self._s.jobs.watch.statuses()
-        recorder = self._s.recorder.status()
-        return [
-            RunView(
-                e.id,
-                e.info,
-                e.problem,
-                statuses.get(e.id),
-                recorder.state if e.id == recorder.run_id else None,
-                e.notes,
-                e.transcribed,
-            )
-            for e in entries
-        ]
+        return None if entry is None else _views(self._s, [entry])[0]
 
     def statuses(self) -> dict[str, JobStatus]:
         return self._s.jobs.watch.statuses()
@@ -69,6 +56,14 @@ class RunReader:
         except _UNREADABLE as error:
             raise _unreadable(NOTES_FILE, self.run_dir(run_id)) from error
 
+    def change_notes(self, run_id: str, change: Callable[[RunNotes], RunNotes]) -> RunNotes:
+        # One change at a time, read to written, so that two at once (a summary and a note saved,
+        # say) never drop each other's.
+        with self._notes_lock:
+            notes = change(self.notes(run_id))
+            self._s.store.save_notes(run_id, notes)
+            return notes
+
     def transcript(self, run_id: str) -> Transcript | None:
         try:
             return self._s.store.load_transcript(run_id)
@@ -77,3 +72,20 @@ class RunReader:
 
     def run_dir(self, run_id: str) -> Path:
         return self._s.store.folders.run_dir(run_id)
+
+
+def _views(services: Services, entries: list[RunEntry]) -> list[RunView]:
+    statuses = services.jobs.watch.statuses()
+    recorder = services.recorder.status()
+    return [
+        RunView(
+            e.id,
+            e.info,
+            e.problem,
+            statuses.get(e.id),
+            recorder.state if e.id == recorder.run_id else None,
+            e.notes,
+            e.transcribed,
+        )
+        for e in entries
+    ]

@@ -1,5 +1,50 @@
 # Changelog
 
+## 3.0.0 - 2026-12-16
+
+- Breaking: Delete audio automatically no longer offers "After the summary"; it offers "After the
+  transcription" instead, and a setting of "After the summary" is turned into it. The audio of
+  recordings that are transcribed but not summarized is then deleted at the next check. PyScribe 2
+  reads the new setting as Never.
+- A new, calmer window. The recordings on the left, the Recorder on the right, both resizable and
+  foldable to a narrow rail; their widths and whether they are open are kept for the next start.
+  No header bar: the Record button sits above the microphones and system audio it records.
+- Each recording shows its way through five steps, Record, Transcribe, Delete audio, Summarize and
+  Export, as a line of dots: green when done, blue when it can be done now or runs, red when it
+  failed or records, grey until it can be done. The list shows the same dots in small, at once
+  when a transcription or a summary starts, and a running transcription's percentage. A right
+  click on a recording in the list opens its menu (show in folder, archive, delete).
+- One button per step, and only where it makes sense: a step with several actions opens a menu
+  (Copy transcript, Transcribe again with another model, whose models open on hover; Copy
+  summary, Summarize again; Copy or save the note). A failed transcription keeps its name, in red,
+  and says why below.
+- Notes can be copied or saved as plain text too (code in a summary stays as written), and a
+  recording remembers where and when its note was saved; once its summary or transcript changes,
+  Export is up next again. A text note, like a Markdown one, never replaces another recording's
+  note or a file of your own of that name: it is saved as `YYYYMMDD - title (2).txt`. Delete audio
+  says when the rule will delete the audio, such as "Automatic in 5 days".
+- A waveform player: click the wave to play from there, at 1, 1.5 or 2 times the speed. It plays
+  on while the recording is renamed, summarized or its note saved.
+- Summary and transcript are two tabs; a summary just written opens its tab, and an empty
+  transcript says so. In the window, transcript times read 1:05 instead of 00:01:05 (notes keep
+  00:01:05).
+- A window too narrow for the five steps folds the recordings, then the Recorder, and opens them
+  again, the Recorder first, once there is room. Every level meter is blue; a ticked device is
+  tinted. Save notes for several recordings asks which notes folder.
+- The settings open in the main area instead of a dialog, as five numbered steps in the order a
+  recording goes through them; explanations moved into "?" tips. The Claude model is a text field
+  (haiku by default) like the other tools' models, so a new model id needs no update; Codex starts
+  with a model of its own. Renamed: Save folder is now Recordings folder, Claude model is Model,
+  and the two automatic switches read Transcribe automatically and Summarize automatically.
+- The list is read again whenever the window comes to the front, instead of with a Reload button.
+- A summary and a new transcription of one recording wait for each other, so a summary is always
+  written from the transcript the recording keeps.
+- Fixed: two notes of one name saved at the same moment no longer overwrite each other; a folder
+  picked with Other folder... is listed only once a note is saved in it; summarizing several
+  recordings goes on past one whose automatic summary is being written; Pause is off once a
+  recording has stopped on an error; a title, archiving, summary or saved note changed at the same
+  moment as another no longer drops the other change; the player's clock follows the playback.
+
 ## 2.8.0 - 2026-12-14
 
 - Listen to a recording: one player plays all its tracks mixed into one stream, while its audio is

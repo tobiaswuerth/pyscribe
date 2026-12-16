@@ -3,6 +3,7 @@ from pathlib import Path
 
 from nicegui import run
 
+from pyscribe.domain.notes import NoteFormat
 from pyscribe.ui.control.notes import NoteExistsError
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.window import Window
@@ -57,6 +58,11 @@ class Copying:
         if note is not None:
             await self.copy(note, "Markdown note")
 
+    async def text(self, run_id: str) -> None:
+        note = self._w.feedback.guard(lambda: self._w.c.notes.text(run_id))
+        if note is not None:
+            await self.copy(note, "Note")
+
     async def copy(self, text: str, what: str) -> None:
         if await self._w.clipboard.copy(text):
             self._w.feedback.notify(f"{what} copied to the clipboard.", kind="positive")
@@ -74,16 +80,26 @@ class NoteSaving:
         self._w = w
         self._chosen = chosen
 
-    async def save(self, run_id: str, folder: Path | None = None) -> None:
+    def save(self, run_id: str, folder: Path) -> None:
+        self._write(run_id, folder, "markdown")
+
+    async def save_text(self, run_id: str) -> None:
+        folder = await self._pick("Folder for the note")
+        if folder is not None:
+            self._write(run_id, folder, "text")
+
+    async def _pick(self, title: str) -> Path | None:
         c = self._w.c
-        if folder is None and c.notes.folder is None and not await self.choose_folder():
-            return
+        return await self._w.dialogs.pick_folder(c.notes.folder or c.folder.path, title)
+
+    def _write(self, run_id: str, folder: Path | None, note_format: NoteFormat) -> None:
+        notes = self._w.c.notes
         try:
-            path = c.notes.save(run_id, folder=folder)
+            path = notes.save(run_id, folder=folder, note_format=note_format)
         except NoteExistsError as error:
             self._w.confirm.ask(
                 f"{error} Replace it with this recording's note? What was added to it is lost.",
-                lambda: c.notes.save(run_id, replace=True, folder=folder),
+                lambda: notes.save(run_id, replace=True, folder=folder, note_format=note_format),
                 label="Replace",
                 then=self.saved,
             )
@@ -93,18 +109,21 @@ class NoteSaving:
             return
         self.saved(path)
 
+    async def pick_notes_folder(self) -> Path | None:
+        return await self._pick("Folder for notes")
+
     async def save_elsewhere(self, run_id: str) -> None:
-        if await self.choose_folder():
-            await self.save(run_id)
+        folder = await self.pick_notes_folder()
+        if folder is not None:
+            self._write(run_id, folder, "markdown")  # listed once the note is in it
 
     def saved(self, path: Path) -> None:
         self._w.feedback.notify(f"Saved {path.name} in {path.parent}.", kind="positive")
-        self._chosen()  # the folder saved in comes first in the menus now
+        self._chosen()  # the step says where; a Markdown note's folder comes first in the menus
 
     async def choose_folder(self) -> bool:
         c = self._w.c
-        start = c.notes.folder or c.folder.path
-        folder = await self._w.dialogs.pick_folder(start, "Folder for notes")
+        folder = await self.pick_notes_folder()
         if folder is None or not self._w.feedback.ok(lambda: c.notes.set_folder(folder)):
             return False
         self._chosen()  # the settings and the menus name the folder

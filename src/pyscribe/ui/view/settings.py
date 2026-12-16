@@ -1,7 +1,6 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from nicegui import run, ui
-from nicegui.events import ValueChangeEventArguments
 
 from pyscribe.domain.transcription import LANGUAGES, preset
 from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL
@@ -9,8 +8,11 @@ from pyscribe.jobs.protocol import DEFAULT_PORT
 from pyscribe.storage.settings import Backend
 from pyscribe.ui.control.transcription import presets_for
 from pyscribe.ui.view.describe import device_choices
+from pyscribe.ui.view.elements import help_tip, text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.settings_audio import AudioDeletion
+from pyscribe.ui.view.settings_folder import RecordingsFolder
+from pyscribe.ui.view.settings_layout import setting, stage
 from pyscribe.ui.view.settings_summaries import Change, NotesFolders, SummarySettings
 from pyscribe.ui.view.window import Window
 
@@ -42,16 +44,17 @@ class WorkerFields:
     def render(self) -> None:
         saved = self._w.c.settings.transcription
         url_text, token_text = self.draft or (saved.remote_url, saved.remote_token)
-        with ui.row().classes("w-full gap-4 items-end"):
+        with ui.element("div").classes("ps-setting w-full flex-wrap py-2.5"):
             url = ui.input(
                 "Worker URL", value=url_text, placeholder=f"http://gpu-box:{DEFAULT_PORT}"
             )
-            url.classes("flex-1").mark("remote-url")
+            url.props("dense outlined").classes("ps-field flex-1").mark("remote-url")
             token = (
                 ui.input(
                     "Worker token", value=token_text, password=True, password_toggle_button=True
                 )
-                .classes("w-56")
+                .props("dense outlined")
+                .classes("ps-field w-48")
                 .mark("remote-token")
             )
 
@@ -61,13 +64,13 @@ class WorkerFields:
             url.on_value_change(keep)
             token.on_value_change(keep)
             # No re-render on failure here: the typed text must stay for correcting.
-            ui.button("Save", on_click=lambda: self.save(url.value, token.value)).props(
-                "outline no-caps"
-            ).mark("remote-save")
-        if self.pending:
-            ui.label("Enter the worker's URL and press Save to transcribe on the worker.").classes(
-                "text-xs ps-muted"
+            text_button("Save", lambda: self.save(url.value, token.value), look="filled").mark(
+                "remote-save"
             )
+            if self.pending:
+                ui.label(
+                    "Enter the worker's URL and press Save to transcribe on the worker."
+                ).classes("text-xs ps-muted w-full")
 
     def choose_backend(self, backend: Backend) -> None:
         # The worker needs its URL first, so it waits for Save.
@@ -76,6 +79,8 @@ class WorkerFields:
             self._redraw()
             return
         self.pending = False
+        if backend != "remote":
+            self.draft = None  # this PC needs no worker: what was typed for one is dropped
         self._change(lambda: self._w.c.transcription.set_backend(backend), rerender=True)
 
     def save(self, url: str, token: str) -> None:
@@ -97,15 +102,19 @@ class SpeakerSetupView:
         self._ready = ready
         self.replacing = False
 
+    @ui.refreshable_method
     def render(self) -> None:
         speakers = self._w.c.speakers
         if speakers.setup().speakers_ready and not self.replacing:
-            if speakers.token_stored():
-                self.stored()
             return
-        with ui.column().classes("ps-card w-full p-3 gap-2").mark("speaker-setup"):
-            ui.label("Speaker separation needs a free Hugging Face token").classes("font-medium")
-            with ui.column().classes("gap-1 text-sm"):
+        setup = ui.column().classes(
+            "w-full items-start gap-2 px-3.5 py-3 border-t border-[var(--ps-line)]"
+        )
+        with setup.mark("speaker-setup"):
+            ui.label("Speaker separation needs a free Hugging Face token").classes(
+                "font-semibold ps-warning"
+            )
+            with ui.column().classes("gap-1 text-xs"):
                 with ui.row().classes("gap-1"):
                     ui.label("1. Create an account:")
                     ui.link("huggingface.co/join", SIGNUP_URL, new_tab=True)
@@ -118,20 +127,21 @@ class SpeakerSetupView:
             with ui.row().classes("w-full items-end gap-2 no-wrap"):
                 token = (
                     ui.input("Hugging Face token", password=True, password_toggle_button=True)
-                    .classes("flex-1")
+                    .props("dense outlined")
+                    .classes("ps-field flex-1")
                     .mark("hf-token")
                 )
-                ui.button("Check and save", on_click=lambda: self.connect(token.value)).props(
-                    "unelevated no-caps"
+                text_button(
+                    "Check and save", lambda: self.connect(token.value), look="filled"
                 ).mark("hf-save")
             ui.label("Or turn off 'Separate speakers' above.").classes("text-xs ps-muted")
 
     def stored(self) -> None:
-        with ui.row().classes("w-full items-center gap-2"):
-            ui.label("A Hugging Face token is stored.").classes("text-sm").mark("hf-stored")
-            ui.button("Replace", on_click=self.replace).props("outline dense no-caps").mark(
-                "hf-replace"
-            )
+        with ui.row().classes("items-center gap-1 no-wrap ps-setting-sub"):
+            ui.label("Token stored \u00b7").mark("hf-stored")
+            ui.label("Replace").classes("ps-link ps-accent").props("role=button tabindex=0").on(
+                "click", self.replace
+            ).on("keydown.enter", self.replace).mark("hf-replace")
 
     def replace(self) -> None:
         self.replacing = True
@@ -151,62 +161,44 @@ class SpeakerSetupView:
 
 def apple_gpu_switch(w: Window, change: Change) -> None:
     transcription = w.c.settings.transcription
-    ui.switch(
-        "Transcribe on the Apple GPU (experimental)",
-        value=transcription.apple_gpu,
-        on_change=lambda e: change(
-            lambda: w.c.transcription.set_apple_gpu(enabled=e.value), rerender=True
-        ),
-    ).mark("apple-gpu")
-    if not transcription.apple_gpu and transcription.apple_gpu_off_because:
-        ui.label(
-            "PyScribe turned it off after it failed, and transcribed on the processor: "
-            f"{transcription.apple_gpu_off_because}. Turn it on to try the GPU again."
-        ).classes("text-xs ps-muted").mark("apple-gpu-off")
+    with ui.element("div").classes("ps-setting w-full"):
+        with ui.element("div").classes("flex-1 min-w-0"):
+            ui.label("Transcribe on the Apple GPU (experimental)")
+            if not transcription.apple_gpu and transcription.apple_gpu_off_because:
+                ui.label(
+                    "PyScribe turned it off after it failed, and transcribed on the processor: "
+                    f"{transcription.apple_gpu_off_because}. Turn it on to try the GPU again."
+                ).classes("ps-setting-sub").mark("apple-gpu-off")
+        ui.switch(
+            value=transcription.apple_gpu,
+            on_change=lambda e: change(
+                lambda: w.c.transcription.set_apple_gpu(enabled=e.value), rerender=True
+            ),
+        ).props('dense aria-label="Transcribe on the Apple GPU"').mark("apple-gpu")
 
 
-class SettingsDialog:
+class SettingsView:
     def __init__(
-        self, w: Window, detail: Callable[[], None], choose_notes_dir: Callable[[], object]
+        self,
+        w: Window,
+        detail: Callable[[], None],
+        choose_notes_dir: Callable[[], object],
+        close: Callable[[], None],
+        relist: Callable[[], Awaitable[None]],
     ) -> None:
         self._w = w
         self._detail = detail
-        self.worker = WorkerFields(w, self.content.refresh, self._after_worker, self.change)
-        self.speakers = SpeakerSetupView(w, self.content.refresh, self.chip.refresh)
+        self.close = close
+        self.worker = WorkerFields(w, self.content.refresh, detail, self.change)
+        self.speakers = SpeakerSetupView(w, self.content.refresh, detail)
+        self.folder = RecordingsFolder(w, self.content.refresh, relist)
         self.summaries = SummarySettings(w, self.change)
         self.notes = NotesFolders(w, self.change, choose_notes_dir)
         self.audio = AudioDeletion(w, self.content.refresh)
 
-    def _after_worker(self) -> None:
-        _ = self.chip.refresh()
-        self._detail()
-
-    @ui.refreshable_method
-    def chip(self) -> None:
-        if not self._w.c.speakers.setup().speakers_ready:
-            ui.button("Setup needed", icon="warning", color=None, on_click=self.open).props(
-                "outline no-caps"
-            ).classes("ps-warning").mark("setup-needed").tooltip(
-                "Speaker separation needs a Hugging Face token"
-            )
-
-    def render(self) -> None:
-        with ui.dialog() as self.box, ui.card().classes("w-[40rem] max-w-full gap-3"):
-            with ui.row().classes("items-center w-full"):
-                ui.label("Settings").classes("text-lg font-semibold")
-                ui.space()
-                ui.button(icon="close", on_click=self.box.close).props(
-                    'flat round dense aria-label="Close the settings"'
-                ).mark("settings-close")
-            self.content()
-        _ = self.box.on_value_change(self.toggled)
-
-    def open(self) -> None:
-        _ = self.content.refresh()
-        _ = self.box.open()
-
-    def toggled(self, event: ValueChangeEventArguments[bool]) -> None:
-        if not event.value and self.worker.unsaved():
+    def left(self) -> None:
+        self.speakers.replacing = False  # a replacement not finished keeps the stored token
+        if self.worker.unsaved():
             self._w.feedback.notify(UNSAVED_WORKER, kind="warning", timeout=8000)
 
     def change(
@@ -216,70 +208,103 @@ class SettingsDialog:
         worked = self._w.feedback.ok(action)
         if (rerender and worked) or not (worked or typed):
             _ = self.content.refresh()
-        _ = self.chip.refresh()
         self._detail()
+
+    def render(self) -> None:
+        with ui.column().classes("w-full max-w-[720px] gap-0").mark("settings-view"):
+            with ui.row().classes("items-start no-wrap w-full"):
+                with ui.column().classes("gap-1 flex-1"):
+                    ui.label("Settings").classes("text-2xl font-bold tracking-tight")
+                    ui.label(
+                        "Set each stage up once, in the order a recording moves through them."
+                    ).classes("ps-muted")
+                text_button("Done", self.close).mark("settings-close")
+            with ui.element("div").classes("ps-stages w-full pt-7"):
+                self.content()
 
     @ui.refreshable_method
     def content(self) -> None:
-        self._transcription()
-        self.speakers.render()
-        self.summaries.render()
-        self.notes.render()
+        with stage(1, "Record"):
+            self.folder.render()
+        with stage(2, "Transcribe"):
+            self._transcription()
+        with stage(3, "Delete audio"):
+            self.audio.render()
+        with stage(4, "Summarize"):
+            self.summaries.render()
+        with stage(
+            5,
+            "Export",
+            tip="Notes are saved in these folders as 'YYYYMMDD - title.md', for example into an "
+            "Obsidian vault; the folder last saved in comes first, and the last eight are kept. "
+            "Taking a folder off the list leaves its notes where they are.",
+            last=True,
+        ):
+            self.notes.render()
 
     def _transcription(self) -> None:
         c = self._w.c
         settings = c.settings.transcription
         options = settings.options
         remote = settings.backend == "remote" or self.worker.pending
-        ui.label("Transcription").classes("ps-section")
-        with ui.row().classes("w-full gap-4 items-end"):
-            ui.select(
-                dict(BACKEND_LABELS),
-                value="remote" if remote else "local",
-                label="Transcribe on",
-                on_change=lambda e: self.worker.choose_backend(e.value),
-            ).classes("w-40").mark("backend")
-            ui.select(
-                device_choices(options.device),
-                value=options.device,
-                label="Worker device" if remote else "Device",
-                on_change=lambda e: self.change(lambda: c.transcription.set_device(e.value)),
-            ).classes("w-48").mark("compute-device")
-        if c.transcription.offers_apple_gpu and not remote:
-            apple_gpu_switch(self._w, self.change)
-        with ui.row().classes("w-full gap-4 items-end"):
-            ui.select(
-                dict(LANGUAGES),
-                value=options.language,
-                label="Language",
-                on_change=lambda e: self.change(
-                    lambda: c.transcription.set_language(e.value), rerender=True
-                ),
-            ).classes("w-36").mark("language")
-            ui.select(
-                {p.id: p.label for p in presets_for(options.language)},
-                value=options.model,
-                label="Model",
-                on_change=lambda e: self.change(
-                    lambda: c.transcription.set_model(e.value), rerender=True
-                ),
-            ).classes("flex-1").mark("model")
-        ui.label(preset(options.model).note).classes("text-xs ps-muted")
-        if remote:
-            self.worker.render()
-        with ui.row().classes("w-full gap-6 items-center"):
+        with setting("Transcribe automatically", sub="When a recording stops"):
             ui.switch(
-                "Separate speakers",
-                value=options.diarize,
-                on_change=lambda e: self.change(
-                    lambda: c.transcription.set_diarize(enabled=e.value)
-                ),
-            ).mark("diarize")
-            ui.switch(
-                "Transcribe automatically after recording",
                 value=settings.auto_transcribe,
                 on_change=lambda e: self.change(
                     lambda: c.transcription.set_auto_transcribe(enabled=e.value)
                 ),
-            ).mark("auto-transcribe")
-        self.audio.render()
+            ).props('dense aria-label="Transcribe automatically"').mark("auto-transcribe")
+        with setting("Transcribe on"):
+            ui.select(
+                dict(BACKEND_LABELS),
+                value="remote" if remote else "local",
+                on_change=lambda e: self.worker.choose_backend(e.value),
+            ).props("dense outlined").classes("ps-field w-44").mark("backend")
+        if remote:
+            self.worker.render()
+        with setting("Worker device" if remote else "Device"):
+            ui.select(
+                device_choices(options.device),
+                value=options.device,
+                on_change=lambda e: self.change(lambda: c.transcription.set_device(e.value)),
+            ).props("dense outlined").classes("ps-field w-56").mark("compute-device")
+        if c.transcription.offers_apple_gpu and not remote:
+            apple_gpu_switch(self._w, self.change)
+        self._model(options.language, options.model)
+        with ui.element("div").classes("ps-setting w-full"):
+            with ui.element("div").classes("flex-1 min-w-0"):
+                with ui.row().classes("items-center gap-1.5 no-wrap"):
+                    ui.label("Separate speakers")
+                    help_tip(
+                        "Tells the voices apart. Needs a free Hugging Face token, once.",
+                        "About Separate speakers",
+                    )
+                if c.speakers.token_stored() and not self.speakers.replacing:
+                    self.speakers.stored()
+            ui.switch(
+                value=options.diarize,
+                on_change=lambda e: self._diarize(enabled=e.value),
+            ).props('dense aria-label="Separate speakers"').mark("diarize")
+        self.speakers.render()
+
+    def _diarize(self, *, enabled: bool) -> None:
+        self.change(lambda: self._w.c.transcription.set_diarize(enabled=enabled))
+        _ = self.speakers.render.refresh()  # the setup shows while the token is missing
+
+    def _model(self, language: str, model: str) -> None:
+        c = self._w.c
+        with setting("Language and model", tip=preset(model).note):
+            ui.select(
+                dict(LANGUAGES),
+                value=language,
+                on_change=lambda e: self.change(
+                    lambda: c.transcription.set_language(e.value), rerender=True
+                ),
+            ).props("dense outlined").classes("ps-field w-32").mark("language")
+            ui.select(
+                {p.id: p.label.split(" - ", 1)[-1] for p in presets_for(language)},
+                value=model,
+                on_change=lambda e: self.change(
+                    lambda: c.transcription.set_model(e.value), rerender=True
+                ),
+            ).props("dense outlined").classes("ps-field w-72").mark("model")

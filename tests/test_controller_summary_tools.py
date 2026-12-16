@@ -4,17 +4,20 @@ from pathlib import Path
 
 import pytest
 from controller_harness import (
+    fakes_of,
     rebuilt,
     recorded_run,
     running_controller,
     summarizer,
     transcribed_run,
 )
+from fake_services import Hold
 from fakes import FakeClock
-from hang_guards import threads_end, wait_until
+from hang_guards import WAIT_S, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.summaries import SummaryChoice
+from pyscribe.domain.jobs import JobState
+from pyscribe.domain.summaries import CODEX_DEFAULT_MODEL, SummaryChoice
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.ui.control.controller import AppController
 
@@ -29,7 +32,7 @@ def test_claude_code_summarizes_with_its_model_unless_another_tool_is_chosen(
     controller: AppController,
 ) -> None:
     run_id = transcribed_run(controller)
-    controller.summaries.set_model("sonnet")
+    controller.summaries.set_tool_model("sonnet")
 
     notes = controller.summaries.summarize(run_id)
 
@@ -64,7 +67,7 @@ def test_each_tool_keeps_its_own_model(controller: AppController) -> None:
 
     assert summaries.choice == SummaryChoice(tool="codex", model="gpt-x")
     summaries.set_tool_model("")
-    assert summaries.choice == SummaryChoice(tool="codex")
+    assert summaries.choice == SummaryChoice(tool="codex", model=CODEX_DEFAULT_MODEL)
 
 
 @pytest.mark.parametrize("model", ["gpt & calc", "a b", "x;y", "%PATH%"])
@@ -76,7 +79,40 @@ def test_a_model_name_with_other_characters_is_refused(
     with pytest.raises(ValueError, match="model name"):
         controller.summaries.set_tool_model(model)
 
-    assert controller.summaries.choice == SummaryChoice(tool="codex")
+    assert controller.summaries.choice == SummaryChoice(tool="codex", model=CODEX_DEFAULT_MODEL)
+
+
+def test_claude_code_takes_any_model_id_and_haiku_when_none_is_given(
+    controller: AppController,
+) -> None:
+    summaries = controller.summaries
+    assert summaries.choice == SummaryChoice(tool="claude", model="haiku")
+
+    summaries.set_tool_model(" claude-opus-5-5 ")
+    assert summaries.choice == SummaryChoice(tool="claude", model="claude-opus-5-5")
+    assert rebuilt(controller._s).summaries.choice == summaries.choice
+
+    summaries.set_tool_model("")
+    assert summaries.choice == SummaryChoice(tool="claude", model="haiku")
+    assert controller.settings.summary_model == "haiku"  # what an older version reads, too
+
+
+def test_a_model_left_empty_by_hand_in_the_settings_file_is_haiku(
+    controller: AppController,
+) -> None:
+    controller._s.settings_store.save(controller.settings.model_copy(update={"summary_model": ""}))
+
+    assert rebuilt(controller._s).summaries.choice == SummaryChoice(tool="claude", model="haiku")
+
+
+def test_codex_starts_with_a_model_of_its_own_and_pi_with_the_tools_default(
+    controller: AppController,
+) -> None:
+    summaries = controller.summaries
+    summaries.set_tool("codex")
+    assert summaries.choice == SummaryChoice(tool="codex", model=CODEX_DEFAULT_MODEL)
+    summaries.set_tool("pi")
+    assert summaries.choice == SummaryChoice(tool="pi")
 
 
 def test_the_users_own_command_is_kept(controller: AppController) -> None:
@@ -135,6 +171,57 @@ def test_another_recording_is_summarized_while_one_is(controller: AppController)
                 controller.summaries.summarize(first)
         finally:
             fake.hold.set()
+
+
+def test_no_summary_is_written_while_the_recording_is_transcribed_again(
+    controller: AppController,
+) -> None:
+    run_id = transcribed_run(controller)
+    controller.actions.transcribe(run_id)  # queued: no job runs here
+
+    with pytest.raises(InvalidTransitionError, match=r"^Wait for the transcription to finish"):
+        controller.summaries.summarize(run_id)
+
+    assert summarizer(controller).calls == []
+
+
+def test_no_summary_starts_while_a_transcription_is_being_queued(
+    controller: AppController,
+) -> None:
+    run_id = transcribed_run(controller)
+    hold = Hold()
+    fakes_of(controller).store.switches.before_save_status = hold.block
+    queuer = threading.Thread(target=controller.actions.transcribe, args=(run_id,))
+    queuer.start()
+    try:
+        assert hold.started.wait(WAIT_S)
+        with pytest.raises(InvalidTransitionError, match=r"^Wait for the transcription to finish"):
+            controller.summaries.summarize(run_id)
+    finally:
+        hold.release.set()
+        queuer.join(WAIT_S)
+        assert not queuer.is_alive()
+    assert summarizer(controller).calls == []
+
+
+def test_a_recording_is_not_transcribed_again_while_its_summary_is_written(
+    controller: AppController,
+) -> None:
+    run_id = transcribed_run(controller)
+    fake = summarizer(controller)
+    fake.hold = threading.Event()
+
+    with threads_end():
+        threading.Thread(target=controller.summaries.summarize, args=(run_id,)).start()
+        try:
+            wait_until(lambda: len(fake.calls) == 1)
+            with pytest.raises(InvalidTransitionError, match=r"^Wait for the summary"):
+                controller.actions.transcribe(run_id)
+        finally:
+            fake.hold.set()
+
+    controller.actions.transcribe(run_id)
+    assert controller.runs.statuses()[run_id].state is JobState.QUEUED
 
 
 def test_a_language_pyscribe_does_not_name_is_passed_on_as_written(

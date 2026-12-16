@@ -1,12 +1,14 @@
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments
 
-from pyscribe.domain.notes import SUMMARY_MODELS
-from pyscribe.domain.summaries import SUMMARY_TOOLS, SummaryTool
+from pyscribe.domain.summaries import DEFAULT_MODELS, SUMMARY_TOOLS, SummaryTool
+from pyscribe.ui.view.elements import icon_button, text_button
+from pyscribe.ui.view.settings_layout import setting
 from pyscribe.ui.view.window import Window
 
 TOOL_NOTES: dict[SummaryTool, str] = {
@@ -50,40 +52,35 @@ class SummarySettings:
     def render(self) -> None:
         summaries = self._w.c.summaries
         choice = summaries.choice
-        ui.label("Summaries").classes("ps-section pt-2")
-        with ui.row().classes("w-full gap-4 items-end no-wrap"):
+        automatic = self._w.c.automatic
+        with setting("Summarize automatically", sub="When the transcript is ready"):
+            ui.switch(
+                value=automatic.summaries,
+                on_change=lambda e: self._change(lambda: automatic.set_summaries(enabled=e.value)),
+            ).props('dense aria-label="Summarize automatically"').mark("auto-summarize")
+        with setting("Summarize with", tip=TOOL_NOTES[choice.tool]):
             ui.select(
                 dict(SUMMARY_TOOLS),
                 value=choice.tool,
-                label="Summarize with",
                 on_change=lambda e: self._change(
                     lambda: summaries.set_tool(e.value), rerender=True
                 ),
-            ).classes("w-48").mark("summary-tool")
-            if choice.tool == "claude":
-                ui.select(
-                    dict(SUMMARY_MODELS),
-                    value=choice.model,
-                    label="Claude model",
-                    on_change=lambda e: self._change(lambda: summaries.set_model(e.value)),
-                ).classes("flex-1").mark("summary-model")
-            elif choice.tool == "custom":
-                command = ui.input("Command", value=choice.command).mark("summary-command")
+            ).props("dense outlined").classes("ps-field w-48").mark("summary-tool")
+        if choice.tool == "custom":
+            with setting("Command"):
+                command = ui.input(value=choice.command).props('aria-label="Command"')
+                command.mark("summary-command")
                 self._kept(command, summaries.set_command)
-            else:
-                model = ui.input("Model", value=choice.model, placeholder="the tool's own default")
+        else:
+            with setting("Model", tip="The model's id, as the tool names it."):
+                default = DEFAULT_MODELS.get(choice.tool) or "the tool's own default"
+                model = ui.input(value=choice.model, placeholder=default)
+                model.props('aria-label="Model"')
                 self._kept(model.mark("summary-tool-model"), summaries.set_tool_model)
-        ui.label(TOOL_NOTES[choice.tool]).classes("text-xs ps-muted").mark("summary-tool-note")
-        automatic = self._w.c.automatic
-        ui.switch(
-            "Summarize automatically after transcribing",
-            value=automatic.summaries,
-            on_change=lambda e: self._change(lambda: automatic.set_summaries(enabled=e.value)),
-        ).mark("auto-summarize")
 
     def _kept(self, field: ui.input, keep: Callable[[str], None]) -> None:
         # What is refused stays in the field for correcting.
-        field.props("dense").classes("flex-1")
+        field.props("dense outlined").classes("ps-field w-48")
 
         def kept(_event: GenericEventArguments) -> None:
             self._change(lambda: keep(str(field.value or "")), rerender=True, typed=True)
@@ -100,25 +97,17 @@ class NotesFolders:
 
     def render(self) -> None:
         notes = self._w.c.notes
-        ui.label("Notes folders").classes("ps-section pt-2")
-        if not notes.folders:
-            ui.label("No folder yet").classes("text-sm ps-muted")
         for number, folder in enumerate(notes.folders):
-            with ui.row().classes("w-full items-center no-wrap gap-2"):
-                ui.label(str(folder)).classes("text-sm ps-path min-w-0 flex-1").mark(
+            with ui.element("div").classes("ps-setting w-full"):
+                ui.icon("folder").classes("ps-muted")
+                ui.label(str(folder)).classes("ps-path min-w-0 flex-1").mark(
                     f"notes-dir-shown:{number}"
                 )
-                ui.button(icon="close", on_click=lambda f=folder: self._forget(f)).props(
-                    'outline round dense size=sm aria-label="Take this folder off the list"'
+                icon_button(
+                    "close", "Take this folder off the list", partial(self._forget, folder)
                 ).mark(f"forget-notes-dir:{number}")
-        ui.button("Add folder", icon="create_new_folder", on_click=self._add).props(
-            "outline dense no-caps"
-        ).mark("notes-dir")
-        ui.label(
-            "The arrow beside Copy Markdown saves a recording's note in one of these folders as "
-            "'YYYYMMDD - title.md', for example into an Obsidian vault; the folder last saved in "
-            "comes first. Taking a folder off the list leaves its notes where they are."
-        ).classes("text-xs ps-muted")
+        with ui.element("div").classes("ps-setting w-full"):
+            text_button("Add folder\u2026", self._add).mark("notes-dir")
 
     def _forget(self, folder: Path) -> None:
         self._change(lambda: self._w.c.notes.forget_folder(folder), rerender=True)

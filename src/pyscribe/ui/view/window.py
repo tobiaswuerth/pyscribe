@@ -16,3 +16,6 @@ class Window:
     confirm: Confirmation
     dialogs: Dialogs
     clipboard: Clipboard
+
+    def summarizing(self, run_id: str) -> bool:
+        return run_id in self.state.summarizing or self.c.automatic.summarizing == run_id

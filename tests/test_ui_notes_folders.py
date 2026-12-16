@@ -23,9 +23,11 @@ async def test_each_notes_folder_is_offered_the_latest_first(env: Env, tmp_path:
     env.controller.notes.set_folder(latest)
     run_id = transcribed(env, 2, title="Plan")
     await select_all(env, [run_id])
-    await sees(env.user, "Save in Project B")
-    await sees(env.user, "Save in Project A")
-    await sees(env.user, "Other folder...")
+    await press(env, f"export:{run_id}")
+    await sees(env.user, "Save note as Markdown in")
+    await sees(env.user, "Project B")
+    await sees(env.user, "Project A")
+    await sees(env.user, "Other folder…")
 
     await press(env, f"save-md:{run_id}:1")
 
@@ -42,12 +44,31 @@ async def test_another_folder_is_asked_for_saved_in_and_listed(env: Env, tmp_pat
     await select_all(env, [run_id])
     env.dialogs.folder = other
 
+    await press(env, f"export:{run_id}")
     await press(env, f"notes-dir:{run_id}")
 
     assert env.dialogs.picked_for == ["Folder for notes"]
     assert (other / "20261102 - Plan.md").exists()
     assert env.controller.notes.folders == (other, listed)
-    await sees(env.user, "Save in Elsewhere")
+    await press(env, f"export:{run_id}")
+    await sees(env.user, "Elsewhere")
+
+
+async def test_another_folder_is_listed_only_once_a_note_is_saved_in_it(
+    env: Env, tmp_path: Path
+) -> None:
+    listed, other = notes_folder(tmp_path, "Project A"), notes_folder(tmp_path, "Elsewhere")
+    env.controller.notes.set_folder(listed)
+    run_id = transcribed(env, 2, title="Plan")
+    await select_all(env, [run_id])
+    env.dialogs.folder = other
+
+    with env.controller.guard.moving():
+        await press(env, f"export:{run_id}")
+        await press(env, f"notes-dir:{run_id}")
+
+    assert list(other.iterdir()) == []
+    assert env.controller.notes.folders == (listed,)
 
 
 async def test_folders_of_the_same_name_are_told_apart_by_their_parent(
@@ -58,9 +79,10 @@ async def test_folders_of_the_same_name_are_told_apart_by_their_parent(
     env.controller.notes.set_folder(second)
     run_id = transcribed(env, 2)
     await select_all(env, [run_id])
+    await press(env, f"export:{run_id}")
 
-    await sees(env.user, "Save in home/Notes")
-    await sees(env.user, "Save in work/Notes")
+    await sees(env.user, "home/Notes")
+    await sees(env.user, "work/Notes")
 
 
 async def test_the_settings_list_the_folders_and_take_one_off(env: Env, tmp_path: Path) -> None:
@@ -100,7 +122,6 @@ async def test_a_folder_can_be_added_in_the_settings(env: Env, tmp_path: Path) -
     folder = notes_folder(tmp_path, "Vault")
     env.dialogs.folder = folder
     await open_settings(env)
-    await sees(env.user, "No folder yet")
 
     await press(env, "notes-dir")
 
@@ -115,6 +136,7 @@ async def test_another_folder_not_chosen_after_all_saves_nothing(env: Env, tmp_p
     await select_all(env, [run_id])
     env.dialogs.folder = None
 
+    await press(env, f"export:{run_id}")
     await press(env, f"notes-dir:{run_id}")
 
     assert env.dialogs.picked_for == ["Folder for notes"]

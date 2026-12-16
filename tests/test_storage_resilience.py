@@ -313,12 +313,12 @@ def test_a_language_of_a_newer_version_falls_back_to_one_the_chosen_model_speaks
     assert (options.model, options.language, options.device) == ("english-distil", "en", "cpu")
 
 
-def test_a_summary_model_of_a_newer_version_falls_back_to_the_default(tmp_path: Path) -> None:
+def test_any_summary_model_id_is_kept_as_written(tmp_path: Path) -> None:
     path = _settings_path(tmp_path, summary_model="opus-9", selected_devices=["mic-1"])
 
     settings = SettingsStore(path).load()
 
-    assert settings.summary_model == "haiku"
+    assert settings.summary_model == "opus-9"
     assert settings.selected_devices == ("mic-1",)
 
 
@@ -368,3 +368,14 @@ def test_a_summary_model_that_is_no_text_is_a_broken_settings_file(tmp_path: Pat
 
     with pytest.raises(SettingsError, match="Fix it or delete it"):
         SettingsStore(path).load()
+
+
+def test_audio_deleted_after_the_summary_before_2_9_is_deleted_after_the_transcription(
+    tmp_path: Path,
+) -> None:
+    path = _settings_path(tmp_path, delete_audio_after="summary", selected_devices=["mic-1"])
+
+    settings = SettingsStore(path).load()
+
+    assert settings.delete_audio_after == "transcript"
+    assert settings.selected_devices == ("mic-1",)

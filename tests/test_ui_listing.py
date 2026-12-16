@@ -1,7 +1,8 @@
 import asyncio
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from typing import override
 
 import pytest
 from fake_services import Hold
@@ -21,14 +22,17 @@ from ui_harness import (
     hides,
     is_listed,
     page_env,
+    reload_folder,
     sees,
     settle,
+    until,
 )
 
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import RecorderState
 from pyscribe.storage.runs import INFO_FILE
-from pyscribe.ui.view.run_list import LTR_MARK
+from pyscribe.ui.control.views import RunView
+from pyscribe.ui.view.settings_folder import LTR_MARK
 
 
 @pytest.fixture
@@ -39,7 +43,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 async def test_every_recording_that_is_not_archived_is_listed(env: Env) -> None:
     ids = old_runs(env, 25)
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
     assert _shown_runs(env.user, ids) == ids
@@ -50,7 +54,7 @@ async def test_an_unreadable_entry_is_listed_with_its_problem(env: Env) -> None:
     user = env.user
     run_id, path = env.store.folders.create(NOW)
     (path / INFO_FILE).write_text("{broken", encoding="utf-8")
-    user.find(marker="refresh-runs").click()
+    reload_folder(user)
     await settle()
 
     user.find(marker=f"run:{run_id}").click()
@@ -59,29 +63,60 @@ async def test_an_unreadable_entry_is_listed_with_its_problem(env: Env) -> None:
     await sees(user, f"{INFO_FILE} in")
     await sees(user, "cannot be read")
     labels = [e for e in user.find(run_id).elements if type(e) is ui.label and e.text == run_id]
-    assert len(labels) == 3
+    assert len(labels) == 2
+    assert element_of(user, f"title:{run_id}", ui.input).props["placeholder"] == run_id
 
 
 async def test_a_folder_that_cannot_be_listed_is_explained(env: Env) -> None:
     env.store.switches.runs_error = OSError("folder unreadable")
 
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
-    assert env.user.notify.contains("folder unreadable")
+    await until(lambda: env.user.notify.contains("folder unreadable"))
     await hides(env.user, "Nothing recorded yet")
 
 
-async def test_selecting_a_recording_reads_the_folder_once(env: Env) -> None:
+async def test_selecting_a_recording_reads_that_recording_only(env: Env) -> None:
     """The cost driver: recordings read from disk; the detail pane needs only the selected one."""
     ids = old_runs(env, 20)
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     env.store.switches.info_loads.clear()
     env.user.find(marker=f"run:{ids[-2]}").click()
     await settle()
 
-    assert len(env.store.switches.info_loads) <= len(ids) + 2
+    assert set(env.store.switches.info_loads) == {ids[-2]}
+    assert len(env.store.switches.info_loads) <= 2
+
+
+class _Counted(list[RunView]):
+    def __init__(self, views: list[RunView]) -> None:
+        super().__init__(views)
+        self.passes = 0
+
+    @override
+    def __iter__(self) -> Iterator[RunView]:
+        self.passes += 1
+        return super().__iter__()
+
+
+async def test_the_live_figures_move_without_going_through_the_list(env: Env) -> None:
+    """The cost driver: passes over every recording, five times a second while a job runs."""
+    old_runs(env, 20)
+    reload_folder(env.user)
+    await settle()
+    state = env.page.w.state
+    state.views = counted = _Counted(state.views)
+
+    env.page.run_list.update_figures({}, "0:01")
+
+    assert counted.passes == 0
+
+
+async def _open_settings(env: Env) -> None:
+    env.user.find(marker="settings").click()
+    await settle()
 
 
 def _shown_runs(user: User, ids: list[str]) -> list[str]:
@@ -119,7 +154,7 @@ async def test_the_folder_is_read_once_at_start_and_off_the_event_loop(env: Env)
     await settle()
     assert len(readers) == 1
 
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
     assert len(readers) == 2
     assert loop_thread not in readers
@@ -178,39 +213,22 @@ async def test_a_job_that_already_ran_does_not_rebuild_the_list_on_the_first_loo
 async def test_a_folder_that_cannot_be_listed_says_so_in_the_list(env: Env) -> None:
     env.store.switches.runs_error = OSError("folder unreadable")
 
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
     await sees(env.user, "The recordings could not be listed. Check the folder")
 
 
 async def test_the_folder_is_shown_with_its_slashes_in_place(env: Env) -> None:
+    await _open_settings(env)
     label = env.user.find(marker="save-dir").elements.pop()
     assert isinstance(label, ui.label)
 
     assert label.text == LTR_MARK + str(env.controller.folder.path) + LTR_MARK
 
 
-async def test_the_reload_button_spins_while_the_folder_is_read(env: Env) -> None:
-    hold = Hold()
-
-    def spinning() -> bool:
-        return bool(element_of(env.user, "refresh-runs", ui.button).props.get("loading"))
-
-    assert not spinning()
-    env.store.switches.after_listing = hold.block
-    reading = asyncio.create_task(env.page.listing.refresh())
-    await poll(hold.started.is_set)
-    await env.page.tick()
-
-    assert spinning()
-    hold.release.set()
-    await reading
-    await env.page.tick()
-    assert not spinning()
-
-
 async def test_clicking_the_folder_opens_it_in_the_file_manager(env: Env) -> None:
+    await _open_settings(env)
     env.user.find(marker="save-dir").click()
     await settle()
 
@@ -219,6 +237,7 @@ async def test_clicking_the_folder_opens_it_in_the_file_manager(env: Env) -> Non
 
 async def test_a_folder_that_cannot_be_opened_says_why(env: Env) -> None:
     env.dialogs.open_problem = "No file manager is installed."
+    await _open_settings(env)
     env.user.find(marker="save-dir").click()
     await settle()
 

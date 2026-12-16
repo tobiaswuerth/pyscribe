@@ -3,6 +3,9 @@ import logging
 import re
 import shutil
 import threading
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -240,9 +243,48 @@ class RunListing:
             return RunEntry(run_id, info, problem, transcribed=transcribed)
 
 
+READ_WAIT_S = 60.0
+"""How long deleting audio waits for the player to finish reading it."""
+
+
 class AudioFiles:
-    def __init__(self, store: RunStore) -> None:
+    # Windows cannot delete a file that is open: deleting waits for the readings of the audio to
+    # end, and none starts meanwhile.
+
+    def __init__(self, store: RunStore, *, read_wait_s: float = READ_WAIT_S) -> None:
         self._store = store
+        self._read_wait_s = read_wait_s
+        self._readers = threading.Condition()
+        self._reading: Counter[str] = Counter()
+        self._released: set[str] = set()
+
+    @contextmanager
+    def reading(self, run_id: str) -> Iterator[list[Path]]:
+        with self._readers:
+            if run_id in self._released:
+                msg = f"The audio of {run_id} is being deleted."
+                raise FileNotFoundError(msg)
+            self._reading[run_id] += 1
+        try:
+            yield self.paths(run_id)
+        finally:
+            with self._readers:
+                self._reading[run_id] -= 1
+                self._readers.notify_all()
+
+    @contextmanager
+    def released(self, run_id: str) -> Iterator[None]:
+        with self._readers:
+            self._released.add(run_id)
+            read = self._readers.wait_for(lambda: not self._reading[run_id], self._read_wait_s)
+        try:
+            if not read:
+                msg = "The audio is still being read for the player; delete it again in a moment."
+                raise RunStoreError(msg)
+            yield
+        finally:
+            with self._readers:
+                self._released.discard(run_id)
 
     def size(self, run_id: str) -> int:
         with self._store.folders.lock:
@@ -257,7 +299,7 @@ class AudioFiles:
 
     def delete(self, run_id: str) -> RunInfo:
         store = self._store
-        with store.folders.lock:
+        with self.released(run_id), store.folders.lock:
             info = store.load_info(run_id)
             files = (*(t.file for t in info.tracks), RECOGNITION_FILE)
             stuck = [name for name in files if not self._unlink(run_id, name)]

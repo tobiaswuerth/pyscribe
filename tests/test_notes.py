@@ -7,8 +7,10 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from pyscribe.domain.notes import (
+    EXPORTS_KEPT,
     NAME_TITLE_MAX,
     TITLE_MAX,
+    Export,
     RunNotes,
     Summary,
     clean_title,
@@ -16,6 +18,7 @@ from pyscribe.domain.notes import (
     note_file_name,
     note_recording,
     numbered_note,
+    text_note,
 )
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance, speaker_count, word_count
@@ -118,6 +121,99 @@ def test_a_note_without_transcript_or_summary_says_so() -> None:
     assert "## Summary" not in note
     assert "speakers:" not in note
     assert note.endswith("## Transcript\n\nNot transcribed yet.\n")
+
+
+def test_a_text_note_without_a_transcript_says_so_in_plain_text() -> None:
+    note = text_note(
+        title="Call", info=INFO, transcript=None, summary=_summary("## Plan\n\n**Go**.")
+    )
+
+    assert note.startswith("Call\n")
+    assert "Plan\n\nGo." in note
+    assert note.endswith("\n\nTranscript\n\nNot transcribed yet.\n")
+
+
+@pytest.mark.parametrize(
+    ("markdown", "plain"),
+    [
+        ("**Go** and __stay__.", "Go and stay."),
+        ("Call `__init__` with `**kwargs`.", "Call `__init__` with `**kwargs`."),
+        ("A snake__case__name stays.", "A snake__case__name stays."),
+        ("Call snake__case__ now.", "Call snake__case__ now."),
+        ("A __dunder__method stays.", "A __dunder__method stays."),
+        ("```sh\n# install\npip install **x**\n```", "```sh\n# install\npip install **x**\n```"),
+        ("## Plan\n\n~~~\n## kept\n~~~\n\n### Next", "Plan\n\n~~~\n## kept\n~~~\n\nNext"),
+        ("*Soon* and _later_, ***now***.", "Soon and later, now."),
+        ("**All *of* it**", "All of it"),
+        ("2*3*4, a snake_case_name, 2 * 3", "2*3*4, a snake_case_name, 2 * 3"),
+        ("* one\n* two", "* one\n* two"),
+        ("Type ` to quote.\n\n**Bold** and `code`.", "Type ` to quote.\n\nBold and `code`."),
+        ("x*y* and *z*", "x*y* and z"),
+        ("see *a*b and *c*", "see *a*b and c"),
+        ("x_y_ and _z_", "x_y_ and z"),
+        ("see _a_b and _c_", "see _a_b and c"),
+        ("5 ** 2 = 25 and 3 ** 2 = 9", "5 ** 2 = 25 and 3 ** 2 = 9"),
+        ("Run `a\n# b\n` now.", "Run `a\n# b\n` now."),
+        ("````\n```\n*a*\n```\n````", "````\n```\n*a*\n```\n````"),
+        ("**Go**\n\n```\n*a* __b__", "Go\n\n```\n*a* __b__"),
+        ("- item\n  ```\n  a *b* c\n  ```", "- item\n  ```\n  a *b* c\n  ```"),
+        ("A`b`# c", "A`b`# c"),
+        (
+            "See http://a.com/_x_/y and https://a.com/*z*/q.",
+            "See http://a.com/_x_/y and https://a.com/*z*/q.",
+        ),
+        ("**Read https://a.com/x**", "Read https://a.com/x"),
+        ("```\n*a*\n````\n\n**b**", "```\n*a*\n````\n\nb"),
+        ("- item\n  ```\n  a *b*\n\n  c *d*\n  ```", "- item\n  ```\n  a *b*\n\n  c *d*\n  ```"),
+    ],
+)
+def test_a_text_note_drops_the_marks_of_markdown_but_not_its_code(
+    markdown: str, plain: str
+) -> None:
+    note = text_note(title="Call", info=INFO, transcript=None, summary=_summary(markdown))
+
+    assert f"\n\n{plain}\n\nTranscript" in note
+
+
+_MARKDOWN = st.text(alphabet="ab1 *_`#~\n\ue000", max_size=60)
+
+
+@given(_MARKDOWN)
+@example("Type ` to quote.\n\n**a** `b`")
+def test_a_text_note_drops_marks_only_never_words(markdown: str) -> None:
+    summary = markdown + "x"
+    head = text_note(title="T", info=INFO, transcript=None, summary=None)
+    note = text_note(title="T", info=INFO, transcript=None, summary=_summary(summary))
+
+    shown = note.removesuffix(head.split("\n\n", 1)[1])[len(head.split("\n\n", 1)[0]) :]
+    letters = [c for c in shown if c.isalnum()]
+    words = [c for c in summary if c.isalnum()]
+    assert letters[len(letters) - len(words) :] == words
+    assert letters[: len(letters) - len(words)] in ([], list("Summary"))
+
+
+def test_a_note_saved_again_in_its_place_is_listed_once_and_last() -> None:
+    first = Export(folder="A", file="x.md", at=datetime(2026, 11, 26, tzinfo=UTC))
+    other = first.model_copy(update={"folder": "B"})
+    again = first.model_copy(update={"at": datetime(2026, 11, 27, tzinfo=UTC)})
+
+    notes = RunNotes().with_export(first).with_export(other).with_export(again)
+
+    assert notes.exports == (other, again)
+    assert notes.exported == again
+
+
+def test_only_the_latest_saved_notes_are_kept() -> None:
+    exports = [
+        Export(folder="A", file=f"{n}.md", at=datetime(2026, 11, 26, tzinfo=UTC))
+        for n in range(EXPORTS_KEPT + 1)
+    ]
+    notes = RunNotes()
+    for export in exports:
+        notes = notes.with_export(export)
+
+    assert notes.exports == tuple(exports[1:])
+    assert RunNotes().exported is None
 
 
 def test_notes_default_to_no_title_and_no_summary() -> None:

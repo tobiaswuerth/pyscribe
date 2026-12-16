@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.jobs import FINISHED
 from pyscribe.storage.instance import AlreadyRunningError
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.control.services import Services
@@ -39,6 +40,8 @@ class WorkGuard:
         self._lock = threading.Lock()
         self._working = 0
         self._moving = False
+        self._summaries_written: set[str] = set()
+        self._transcriptions_queued: set[str] = set()
         self.revision = 0
         self._listeners: list[Callable[[], None]] = []
 
@@ -53,6 +56,36 @@ class WorkGuard:
         finally:
             with self._lock:
                 self._working -= 1
+
+    @contextmanager
+    def summarizing(self, run_id: str) -> Iterator[None]:
+        # A summary is written from the transcript, so it waits for the transcription, and the
+        # transcription for it.
+        with self._lock:
+            status = self._s.jobs.watch.statuses().get(run_id)
+            queued = status is not None and status.state not in FINISHED
+            if queued or run_id in self._transcriptions_queued:
+                msg = "Wait for the transcription to finish: the summary is written from it."
+                raise InvalidTransitionError(msg)
+            self._summaries_written.add(run_id)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._summaries_written.discard(run_id)
+
+    @contextmanager
+    def transcribing(self, run_id: str) -> Iterator[None]:
+        with self._lock:
+            if run_id in self._summaries_written:
+                msg = "Wait for the summary to be written, then transcribe the recording again."
+                raise InvalidTransitionError(msg)
+            self._transcriptions_queued.add(run_id)  # seen by a summary until queued
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._transcriptions_queued.discard(run_id)
 
     @contextmanager
     def moving(self) -> Iterator[None]:

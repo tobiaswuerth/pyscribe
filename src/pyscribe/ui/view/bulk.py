@@ -1,13 +1,17 @@
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from functools import partial
+from pathlib import Path
 
 from nicegui import run, ui
 
 from pyscribe.ui.control.outcome import Outcome
+from pyscribe.ui.control.summaries import AlreadySummarizingError
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.formatting import count_label
 from pyscribe.ui.view.commands import NoteSaving
+from pyscribe.ui.view.elements import folder_items, menu, menu_label, text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.window import Window
 
@@ -36,13 +40,16 @@ class BulkCommands:
             "Archived {}." if archived else "Took {} out of the archive.",
         )
 
-    async def save_notes(self, run_ids: list[str]) -> None:
-        c = self._w.c
-        if c.notes.folder is None and not await self._notes.choose_folder():
-            return
+    async def save_notes(self, run_ids: list[str], folder: Path) -> None:
         await self.apply(
-            lambda: c.notes.save_all(run_ids), f"Saved the notes of {{}} in {c.notes.folder}."
+            lambda: self._w.c.notes.save_all(run_ids, folder),
+            f"Saved the notes of {{}} in {folder}.",
         )
+
+    async def save_notes_elsewhere(self, run_ids: list[str]) -> None:
+        folder = await self._notes.pick_notes_folder()
+        if folder is not None:
+            await self.save_notes(run_ids, folder)
 
     def delete_audio(self, run_ids: list[str]) -> None:
         self._w.confirm.ask(
@@ -69,7 +76,8 @@ class BulkCommands:
         done = 0
         try:
             for run_id in waiting:
-                await run.io_bound(self._w.c.summaries.summarize, run_id)
+                with suppress(AlreadySummarizingError):  # its automatic summary is on the way
+                    await run.io_bound(self._w.c.summaries.summarize, run_id)
                 done += 1
                 summarizing.discard(run_id)
                 await self._reload()
@@ -112,52 +120,58 @@ class BulkView:
     def render(self) -> None:
         views = self._w.state.marked_views()
         commands = self._commands
-        with ui.column().classes("w-full gap-3 pt-2").mark("bulk"):
+        with ui.column().classes("w-full gap-3").mark("bulk"):
             with ui.row().classes("items-center w-full no-wrap"):
                 ui.label(f"{count_label(len(views), 'recording')} selected").classes(
-                    "text-xl font-semibold"
+                    "text-2xl font-bold tracking-tight"
                 ).mark("bulk-count")
                 ui.space()
-                ui.button("Clear selection", icon="close", on_click=self._clear).props(
-                    "outline no-caps"
-                ).mark("bulk-clear")
+                text_button("Clear selection", self._clear).mark("bulk-clear")
             ui.label(
                 "Ctrl-click (Cmd-click on a Mac) adds or removes a recording, Shift-click selects "
                 "a range. Each action is done to the recordings it suits; its number says how many."
-            ).classes("text-sm ps-muted")
-            with ui.row().classes("w-full items-center gap-2"):
-                self.button("Transcribe", "subtitles", _transcribable, commands.transcribe)
-                self.button("Summarize", "auto_awesome", _summarizable, commands.summarize)
-                self.button("Save notes", "description", _notable, commands.save_notes)
-                self.button(
-                    "Archive", "archive", _archivable, partial(commands.archive, archived=True)
-                )
+            ).classes("ps-muted")
+            with ui.row().classes("w-full items-center gap-2 pt-2"):
+                self.button("Transcribe", _transcribable, commands.transcribe)
+                self.button("Summarize", _summarizable, commands.summarize)
+                self.save_notes()
+                self.button("Archive", _archivable, partial(commands.archive, archived=True))
                 if any(v.archived for v in views):
-                    self.button(
-                        "Unarchive",
-                        "unarchive",
-                        _archived,
-                        partial(commands.archive, archived=False),
-                    )
+                    self.button("Unarchive", _archived, partial(commands.archive, archived=False))
                 ui.space()
-                self.button("Delete audio", "music_off", _audio_deletable, commands.delete_audio)
-                self.button("Delete", "delete", _deletable, commands.delete)
+                self.button("Delete audio", _audio_deletable, commands.delete_audio, danger=True)
+                self.button("Delete", _deletable, commands.delete, danger=True)
+
+    def save_notes(self) -> None:
+        notable = [v.id for v in self._w.state.marked_views() if _notable(v)]
+        button = text_button(f"Save notes ({len(notable)})").props("icon-right=expand_more")
+        button.mark("bulk-save-notes").set_enabled(bool(notable))
+        with button, menu():
+            menu_label("Save the notes as Markdown in")
+            folder_items(
+                self._w.c.notes.folders,
+                partial(self._commands.save_notes, notable),
+                partial(self._commands.save_notes_elsewhere, notable),
+                marker="bulk-save-md",
+                other_marker="bulk-notes-dir",
+            )
 
     def button(
         self,
         label: str,
-        icon: str,
         suits: Callable[[RunView], bool],
         action: Callable[[list[str]], object],
+        *,
+        danger: bool = False,
     ) -> None:
         marked = self._w.state.marked_views
         count = sum(suits(view) for view in marked())
         key = label.lower().replace(" ", "-")
-        ui.button(
+        text_button(
             f"{label} ({count})",
-            icon=icon,
-            on_click=lambda: action([v.id for v in marked() if suits(v)]),
-        ).props("outline no-caps").mark(f"bulk-{key}").set_enabled(count > 0)
+            lambda: action([v.id for v in marked() if suits(v)]),
+            look="danger" if danger else "quiet",
+        ).mark(f"bulk-{key}").set_enabled(count > 0)
 
 
 def _transcribable(view: RunView) -> bool:
@@ -165,7 +179,7 @@ def _transcribable(view: RunView) -> bool:
 
 
 def _summarizable(view: RunView) -> bool:
-    return view.transcribed and view.notes.summary is None
+    return view.transcribed and view.notes.summary is None and not view.busy
 
 
 def _notable(view: RunView) -> bool:

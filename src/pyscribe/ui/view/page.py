@@ -2,9 +2,10 @@ from nicegui import run, ui
 
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.jobs import JobStatus
+from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.ports import Clipboard, Dialogs
-from pyscribe.ui.theme import CSS
+from pyscribe.ui.theme import CSS, PRIMARY
 from pyscribe.ui.view.bulk import BulkCommands, BulkView
 from pyscribe.ui.view.commands import Copying, NoteSaving, RunCommands
 from pyscribe.ui.view.confirm import Confirmation
@@ -13,17 +14,38 @@ from pyscribe.ui.view.detail import Detail
 from pyscribe.ui.view.devices import DeviceNotices, DevicesPane, device_problem
 from pyscribe.ui.view.feedback import Background, Feedback
 from pyscribe.ui.view.listing import Listing
-from pyscribe.ui.view.run_buttons import RunButtons
+from pyscribe.ui.view.main_area import MainArea
+from pyscribe.ui.view.panels import Panels
+from pyscribe.ui.view.recorder_panel import RecorderPanel
 from pyscribe.ui.view.run_list import RunList
+from pyscribe.ui.view.run_menu import RunMenu
 from pyscribe.ui.view.selection import Selection
-from pyscribe.ui.view.settings import SettingsDialog
+from pyscribe.ui.view.settings import SettingsView
 from pyscribe.ui.view.state import Browsing
+from pyscribe.ui.view.step_actions import StepActions
 from pyscribe.ui.view.title import TitleField
 from pyscribe.ui.view.window import Window
 
 TICK_S = 0.2
-LEFT_DRAWER_FROM_PX = 1100
-RIGHT_DRAWER_FROM_PX = 700
+FOCUS_EVENT = "pyscribe-focus"
+RESIZE_EVENT = "pyscribe-resize"
+_WINDOW_SCRIPT = f"""<script>
+window.addEventListener('focus', () => document.querySelector('.nicegui-content')
+  .dispatchEvent(new Event('{FOCUS_EVENT}')));
+(() => {{
+  let width = 0;
+  const watch = () => {{
+    const content = document.querySelector('.nicegui-content');
+    if (!content) return requestAnimationFrame(watch);
+    new ResizeObserver(() => {{
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      content.dispatchEvent(new CustomEvent('{RESIZE_EVENT}', {{detail: width}}));
+    }}).observe(content);
+  }};
+  watch();
+}})();
+</script>"""
 
 
 class Page:
@@ -38,42 +60,79 @@ class Page:
         # The parts draw each other; these look a part up when called, once all exist.
         def redraw_list() -> None:
             _ = self.run_list.entries.refresh()
+            _ = self.run_list.archived.refresh()
 
         def redraw_detail() -> None:
-            _ = self.detail.render.refresh()
+            self.detail.redraw()
+
+        def redraw_both() -> None:  # the list shows a summary being written too
+            redraw_detail()
+            redraw_list()
 
         async def reload() -> None:
             await self.listing.refresh()
 
+        def close_settings() -> None:
+            self.main.close_settings()
+
+        def show_settings_row() -> None:
+            _ = self.recorder.settings_row.refresh()
+
+        def settings_changed() -> None:
+            redraw_detail()
+            show_settings_row()  # a change can make speakers ready, or need setting up
+
         items: dict[str, ui.element] = {}
         self.title = TitleField(w, redraw_list)
-        self.selection = Selection(w, items, self.title, lambda: self.detail.show_run(force=True))
+        self.selection = Selection(w, items, self.title, self.picked)
         self.notes = NoteSaving(w, self._notes_folder_chosen)
         self.copying = Copying(w)
-        self.commands = RunCommands(w, redraw_detail, reload)
-        self.bulk = BulkCommands(w, self.notes, redraw_detail, reload)
+        self.commands = RunCommands(w, redraw_both, reload)
+        self.bulk = BulkCommands(w, self.notes, redraw_both, reload)
+        run_menu = RunMenu(w, self.bulk)
         self.detail = Detail(
             w,
             self.title,
-            RunButtons(w, self.commands, self.copying, self.notes, self.bulk),
+            StepActions(w, self.commands, self.copying, self.notes),
             BulkView(w, self.bulk, self.selection.clear_marks),
-            self.copying.copy,
+            run_menu,
         )
         self.listing = Listing(w, self.selection, redraw_list, self.detail.show_run)
-        self.run_list = RunList(w, items, self.selection, self.listing)
+        self.run_list = RunList(w, items, self.selection, self.listing, run_menu)
         self.controls = RecorderControls(w, self.selection.choose, self.refresh_recorder)
-        self.settings = SettingsDialog(w, redraw_detail, self.notes.choose_folder)
+        self.settings = SettingsView(
+            w, settings_changed, self.notes.choose_folder, close_settings, reload
+        )
         self.devices = DevicesPane(w, self.refresh_recorder, self.controls.update)
         self.notices = DeviceNotices(w)
+        self.panels = Panels(w)
+        self.main = MainArea(self.detail, self.settings, show_settings_row)
+        self.recorder = RecorderPanel(
+            w, self.controls, self.devices, self.main, self.panels.toggle("recorder")
+        )
         self._recorder_key: tuple[object, ...] = ()
         self._jobs_key: tuple[object, ...] = ()
 
     def _notes_folder_chosen(self) -> None:
         _ = self.settings.content.refresh()
-        _ = self.detail.render.refresh()  # the menus name the folder
+        self.detail.redraw()  # the menus name the folder
+
+    def picked(self) -> None:
+        self.main.close_settings()
+        self.detail.show_run(force=True)
 
     async def render(self) -> None:
         ui.add_css(CSS)
+        ui.colors(primary=PRIMARY)
+        ui.add_body_html(_WINDOW_SCRIPT)
+        content = ui.context.client.content.classes("ps-root").mark("window")
+        content.on(FOCUS_EVENT, self.listing.refresh)  # another program may have changed the folder
+        content.on(
+            RESIZE_EVENT,
+            lambda e: self.panels.fit(float(e.args)),
+            js_handler="(e) => emit(e.detail)",
+            throttle=0.1,
+        )
         w = self.w
         w.c.microphones.ask_if_never_asked()
         self.listing.show(await self.listing.read())
@@ -82,37 +141,23 @@ class Page:
             w.state.selected = w.state.anchor = listed[0].id
             w.state.marked = [listed[0].id]
         w.state.shown = self.detail.read_selected()
-        with (
-            ui.left_drawer(bordered=True)
-            .props(f"width=320 breakpoint={LEFT_DRAWER_FROM_PX}")
-            .classes("ps-drawer") as self.left
-        ):
-            self.run_list.render()
-        with (
-            ui.right_drawer(bordered=True)
-            .props(f"width=300 breakpoint={RIGHT_DRAWER_FROM_PX}")
-            .classes("ps-drawer") as self.right
-        ):
-            self.devices.render()
-        with ui.header().classes("ps-header items-center gap-2 px-3 py-2"):
-            ui.button(icon="menu", on_click=self.left.toggle).props(
-                'flat round dense aria-label="Show or hide the recordings"'
-            ).tooltip("Recordings")
-            ui.label("PyScribe").classes("text-lg font-semibold tracking-tight mr-4")
-            self.controls.render()
-            ui.space()
-            self.settings.chip()
-            ui.button(icon="tune", on_click=self.settings.open).props(
-                'flat round aria-label="Settings"'
-            ).mark("settings").tooltip("Settings")
-            ui.button(icon="graphic_eq", on_click=self.right.toggle).props(
-                'flat round dense aria-label="Show or hide the microphones and speakers"'
-            ).tooltip("Microphones and speakers")
-        with ui.column().classes("w-full max-w-5xl mx-auto px-6 py-5 gap-4"):
-            self.controls.render_notice()
-            self.title.render()
-            self.detail.render()
-        self.settings.render()
+        outer = self.panels.splitter("recordings", reverse=False)
+        with outer.before:
+            with ui.element("div").classes("ps-panel w-full") as content:
+                self.run_list.render(self.panels.toggle("recordings"))
+            with ui.element("div").classes("ps-panel w-full") as rail:
+                self.run_list.rail(self.panels.toggle("recordings"))
+        self.panels.add("recordings", outer, content, rail)
+        with outer.after:
+            inner = self.panels.splitter("recorder", reverse=True)
+            with inner.before:
+                self.main.render()
+            with inner.after:
+                with ui.element("div").classes("ps-panel w-full") as content:
+                    self.recorder.render()
+                with ui.element("div").classes("ps-panel w-full") as rail:
+                    self.recorder.rail()
+            self.panels.add("recorder", inner, content, rail)
         w.confirm.render()
         if w.c.devices.error:
             w.feedback.notify(
@@ -136,7 +181,8 @@ class Page:
         if recorder_changed:
             self._recorder_key = recorder_key
             _ = self.devices.render.refresh()
-            _ = self.run_list.folder.refresh()
+            if self.main.settings_open:  # the folder can change only while nothing records
+                _ = self.settings.content.refresh()
         self.controls.update()
         self.notices.report(status)
         self.devices.show_access()
@@ -147,9 +193,10 @@ class Page:
         if recorder_changed or jobs_key != self._jobs_key:  # the entry shows both states
             self._jobs_key = jobs_key
             await self.listing.refresh()
-        self.detail.update_progress(statuses)
-        self.detail.lanes.update()
-        self.run_list.update_badges(statuses)
+            _ = self.recorder.settings_row.refresh()
+        self.detail.run.update_progress(statuses)
+        self.detail.run.lanes.update()
+        self.run_list.update_figures(statuses, format_duration(status.elapsed_s))
         self.run_list.show_reading(reading=self.listing.reading > 0)
 
     def recorder_key(self, status: RecorderStatus) -> tuple[object, ...]:

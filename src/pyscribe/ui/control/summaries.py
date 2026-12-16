@@ -3,8 +3,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.notes import TITLE_MAX, RunNotes, Summary, SummaryModel, clean_title
-from pyscribe.domain.summaries import SummaryChoice, SummaryTool, model_problem
+from pyscribe.domain.notes import TITLE_MAX, RunNotes, Summary, clean_title
+from pyscribe.domain.summaries import (
+    CLAUDE_DEFAULT_MODEL,
+    DEFAULT_MODELS,
+    SummaryChoice,
+    SummaryTool,
+    model_problem,
+)
 from pyscribe.domain.transcript import format_transcript
 from pyscribe.domain.transcription import LANGUAGES
 from pyscribe.storage.settings import Settings
@@ -35,6 +41,12 @@ def _with_model(settings: Settings, model: str) -> dict[str, str]:
     return models | ({settings.summary_tool: model} if model else {})
 
 
+def _model_update(settings: Settings, model: str) -> dict[str, object]:
+    if settings.summary_tool == "claude":
+        return {"summary_model": model or CLAUDE_DEFAULT_MODEL}
+    return {"summary_tool_models": _with_model(settings, model)}
+
+
 class Summaries:
     def __init__(
         self, services: Services, reader: RunReader, guard: WorkGuard, settings: SettingsKeeper
@@ -47,21 +59,15 @@ class Summaries:
         self._summarizing: set[str] = set()
 
     @property
-    def model(self) -> SummaryModel:
-        return self._settings.current.summary_model
-
-    def set_model(self, model: SummaryModel) -> None:
-        self._settings.update(summary_model=model)
-
-    @property
     def choice(self) -> SummaryChoice:
         settings = self._settings.current
         tool = settings.summary_tool
         if tool == "claude":
-            return SummaryChoice(tool, settings.summary_model)
+            return SummaryChoice(tool, settings.summary_model or CLAUDE_DEFAULT_MODEL)
         if tool == "custom":
             return SummaryChoice(tool, command=settings.summary_command)
-        return SummaryChoice(tool, settings.summary_tool_models.get(tool, ""))
+        chosen = settings.summary_tool_models.get(tool) or DEFAULT_MODELS.get(tool, "")
+        return SummaryChoice(tool, chosen)
 
     def set_tool(self, tool: SummaryTool) -> None:
         self._settings.update(summary_tool=tool)
@@ -71,7 +77,7 @@ class Summaries:
         problem = model_problem(model)
         if problem is not None:
             raise ValueError(problem)
-        self._settings.edit(lambda now: {"summary_tool_models": _with_model(now, model)})
+        self._settings.edit(lambda now: _model_update(now, model))
 
     def set_command(self, line: str) -> None:
         line = line.strip()
@@ -87,7 +93,8 @@ class Summaries:
 
     def summarize(self, run_id: str) -> RunNotes:
         # Blocks for seconds to minutes; the UI calls it off its event loop.
-        with self._guard.work():
+        with self._guard.work(), self._slot(run_id), self._guard.summarizing(run_id):
+            # Read once no transcription can change it.
             transcript = self._reader.transcript(run_id)
             if transcript is None:
                 msg = "Transcribe the recording first; the summary is written from the transcript."
@@ -97,19 +104,22 @@ class Summaries:
                 msg = "Enter the command that summarizes in the settings first."
                 raise InvalidTransitionError(msg)
             self._reader.notes(run_id)  # a notes file that cannot be read would lose the summary
-            with self._slot(run_id):
-                written = self._s.summarizer.summarize(
-                    format_transcript(transcript),
-                    choice,
-                    language=LANGUAGES.get(transcript.language, transcript.language),
-                )
-                # Read now: the title may have changed meanwhile.
-                notes = self._reader.notes(run_id)
-                credit = choice.credit()
-                summary = Summary(markdown=written.markdown, model=credit, created=self._s.now())
-                title = notes.title or _fit(clean_title(written.title)) or None
-                updated = notes.model_copy(update={"summary": summary, "title": title})
-                self._s.store.save_notes(run_id, updated)
+            written = self._s.summarizer.summarize(
+                format_transcript(transcript),
+                choice,
+                language=LANGUAGES.get(transcript.language, transcript.language),
+            )
+            summary = Summary(
+                markdown=written.markdown, model=choice.credit(), created=self._s.now()
+            )
+            fitted = _fit(clean_title(written.title)) or None
+            # The title given meanwhile is kept.
+            updated = self._reader.change_notes(
+                run_id,
+                lambda notes: notes.model_copy(
+                    update={"summary": summary, "title": notes.title or fitted}
+                ),
+            )
         self._guard.changed()
         return updated
 

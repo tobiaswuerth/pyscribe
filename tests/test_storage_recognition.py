@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from hang_guards import WAIT_S
 
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Word
@@ -113,7 +114,7 @@ def test_deleting_the_audio_deletes_the_kept_words(tmp_path: Path) -> None:
     store, run_id, info = _run(tmp_path)
     Recognitions(store.folders).save(run_id, info, ENGLISH, WORDS)
 
-    AudioFiles(store).delete(run_id)
+    AudioFiles(store, read_wait_s=WAIT_S).delete(run_id)
 
     assert not (store.folders.run_dir(run_id) / RECOGNITION_FILE).exists()
 

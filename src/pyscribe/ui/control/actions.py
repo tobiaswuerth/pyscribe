@@ -3,12 +3,13 @@ import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from pyscribe.audio.importer import import_audio
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED
-from pyscribe.domain.notes import TITLE_MAX, clean_title
+from pyscribe.domain.notes import TITLE_MAX, RunNotes, clean_title
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.hub import SIGNUP_URL
@@ -64,7 +65,8 @@ class RunActions:
                 )
             gpu = AppleGpu(self._settings) if self._s.apple_silicon else None
             runner = runner_for(transcription, lambda: self._s.local_runner(gpu=gpu))
-            self._s.jobs.enqueue(run_id, options, runner)
+            with self._guard.transcribing(run_id):
+                self._s.jobs.enqueue(run_id, options, runner)
 
     def queued(self, info: RunInfo) -> Saved:
         if not self._settings.current.transcription.auto_transcribe:
@@ -85,8 +87,9 @@ class RunActions:
             msg = f"Keep the title at most {TITLE_MAX} characters."
             raise ValueError(msg)
         with self._guard.work():
-            notes = self._reader.notes(run_id)
-            self._s.store.save_notes(run_id, notes.model_copy(update={"title": title or None}))
+            self._reader.change_notes(
+                run_id, lambda notes: notes.model_copy(update={"title": title or None})
+            )
         self._guard.changed()
 
     def delete_audio(self, run_id: str) -> None:
@@ -104,7 +107,8 @@ class RunActions:
     def delete_run(self, run_id: str) -> None:
         with self._guard.work():
             self._ensure_idle(run_id)
-            self._s.store.folders.delete(run_id)
+            with self._s.store.audio.released(run_id):
+                self._s.store.folders.delete(run_id)
             self._s.jobs.forget(run_id)
         self._guard.changed()
 
@@ -157,11 +161,7 @@ class SeveralRuns:
         def change(run_id: str) -> None:
             if self._s.recorder.status().run_id == run_id:
                 raise InvalidTransitionError(STOP_FIRST)
-            notes = self._reader.notes(run_id)
-            if notes.archived == archived:
-                msg = "It is archived already." if archived else "It is not archived."
-                raise InvalidTransitionError(msg)
-            self._s.store.save_notes(run_id, notes.model_copy(update={"archived": archived}))
+            self._reader.change_notes(run_id, partial(_archived, archived=archived))
 
         with self._guard.work():
             outcome = each(run_ids, change)
@@ -206,3 +206,10 @@ class SeveralRuns:
             return self._reader.transcript(run_id) is not None
         except RunStoreError:
             return False
+
+
+def _archived(notes: RunNotes, *, archived: bool) -> RunNotes:
+    if notes.archived == archived:
+        msg = "It is archived already." if archived else "It is not archived."
+        raise InvalidTransitionError(msg)
+    return notes.model_copy(update={"archived": archived})

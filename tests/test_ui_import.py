@@ -17,6 +17,7 @@ from ui_harness import (
     element_of,
     has_marker,
     is_listed,
+    labels_in,
     page_env,
     sees,
     select_run,
@@ -43,8 +44,8 @@ async def test_add_audio_file_imports_and_transcribes(env: Env, tmp_path: Path) 
     await settle()
 
     await until(lambda: any(s.state is JobState.DONE for s in env.jobs.watch.statuses().values()))
-    await sees(env.user, "Transcribed")
     run = env.store.listing.runs()[0]
+    await sees(env.user, marker=f"transcript-menu:{run.id}")
     assert run.info is not None
     assert run.info.source == "import"
     assert run.info.tracks[0].device_name == "Vorlesung ä.flac"
@@ -101,13 +102,16 @@ async def test_a_recording_is_shown_as_saved_when_it_cannot_be_transcribed(
     user.find(marker="stop").click()
     await settle()
 
-    assert user.notify.contains("The audio is saved but was not transcribed.")
+    await until(lambda: user.notify.contains("The audio is saved but was not transcribed."))
     assert user.notify.contains("Hugging Face token")
     assert user.notify.contains("Then press Transcribe.")
     assert has_marker(user, f"title:{run_id}")
     assert "selected" in element_of(user, f"run:{run_id}", ui.element).classes
-    assert element_of(user, f"status:{run_id}", ui.badge).text == "Recorded"
+    assert element_of(user, f"status:{run_id}", ui.label).text == ""
     assert env.jobs.watch.status(run_id) is None
+    await select_run(env, run_id)
+    assert "Recorded" in labels_in(user, "step:record")
+    assert has_marker(user, f"transcribe:{run_id}")
 
 
 async def test_an_imported_file_is_shown_as_saved_when_it_cannot_be_transcribed(
@@ -140,7 +144,7 @@ async def test_a_blank_worker_url_is_explained_when_a_recording_is_saved(env: En
     env.user.find(marker="stop").click()
     await settle()
 
-    assert env.user.notify.contains("Enter the worker's URL under Settings")
+    await until(lambda: env.user.notify.contains("Enter the worker's URL under Settings"))
     assert has_marker(env.user, f"title:{run_id}")
 
 

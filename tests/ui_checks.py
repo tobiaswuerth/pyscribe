@@ -62,3 +62,8 @@ def hint(user: User, marker: str) -> str:
         if element.props["target"] == target
     ]
     return str(tooltip.text)
+
+
+def list_dots(env: Env, run_id: str) -> list[str]:
+    [mini] = [e for e in env.page.run_list.items[run_id].descendants() if "ps-mini" in e.classes]
+    return [" ".join(e.classes) for e in mini.descendants() if e.tag == "i"]

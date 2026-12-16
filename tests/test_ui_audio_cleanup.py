@@ -6,6 +6,7 @@ import pytest
 from nicegui import ui
 from ui_checks import open_settings
 from ui_harness import (
+    MIC,
     NOW,
     Env,
     add_run,
@@ -17,7 +18,7 @@ from ui_harness import (
     sees,
     settle,
     shows,
-    transcribed_recording,
+    start_recording,
     until,
 )
 
@@ -110,6 +111,18 @@ async def test_a_confirmed_rule_deletes_the_audio_of_old_transcribed_recordings(
     assert element_of(env.user, "delete-audio-after", ui.select).value == "7d"
 
 
+async def test_a_rule_confirmed_once_nothing_was_due_any_more_says_so(env: Env) -> None:
+    old = _transcribed(env, OLD)
+    await _choose(env, "7d")
+    env.controller.actions.delete_audio(old)
+
+    env.user.find(marker="confirm").click()
+
+    await until(lambda: env.user.notify.contains("No audio was due for deletion any more."))
+    assert not env.user.notify.contains("Deleted the audio of 0 recordings.")
+    assert env.settings_store.load().delete_audio_after == "7d"
+
+
 async def test_a_rule_that_deletes_nothing_now_is_kept_without_asking(env: Env) -> None:
     recent = _transcribed(env, RECENT)
 
@@ -120,19 +133,25 @@ async def test_a_rule_that_deletes_nothing_now_is_kept_without_asking(env: Env) 
     assert _has_audio(env, recent)
 
 
-async def test_after_the_summary_the_audio_goes_once_a_summary_is_written(env: Env) -> None:
-    unsummarized = await transcribed_recording(env)
-    summarized = _transcribed(env, RECENT, RunNotes(summary=SUMMARY))
+async def test_after_the_transcription_the_audio_goes_once_a_transcript_is_saved(
+    env: Env,
+) -> None:
+    transcribed = _transcribed(env, RECENT)
+    recorded = add_run(env, OLD, audio=100).id
 
-    await _choose(env, "summary")
+    await _choose(env, "transcript")
     env.user.find(marker="confirm").click()
 
     await until(lambda: env.user.notify.contains("Deleted the audio of 1 recording."))
-    assert not _has_audio(env, summarized)
-    assert _has_audio(env, unsummarized)
+    assert not _has_audio(env, transcribed)
+    assert _has_audio(env, recorded)
     env.user.find(marker="settings-close").click()
-    env.user.find(marker=f"summarize:{unsummarized}").click()
-    await until(lambda: not _has_audio(env, unsummarized))
+    later = await start_recording(env)
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+    env.user.find(marker="stop").click()
+    await until(lambda: env.store.load_transcript(later) is not None)
+    await until(lambda: not _has_audio(env, later))
 
 
 async def test_a_recording_whose_transcript_cannot_be_read_keeps_its_audio(env: Env) -> None:

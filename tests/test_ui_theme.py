@@ -1,30 +1,17 @@
-from datetime import UTC, datetime
+import re
+from itertools import product
+from pathlib import Path
+from typing import get_args
 
 import pytest
 
-from pyscribe.domain.devices import RecorderState
-from pyscribe.domain.jobs import JobState, JobStatus
-from pyscribe.domain.runs import RecordingState, RunInfo
-from pyscribe.ui.formatting import status_kind
-from pyscribe.ui.theme import (
-    BADGE_TEXT,
-    BADGES,
-    CSS,
-    DARK,
-    LIGHT,
-    SPEAKER_COLOURS,
-    Palette,
-    badge_class,
-)
+from pyscribe.ui import view
+from pyscribe.ui.theme import CSS, DARK, LIGHT, SPEAKER_COLOURS, Palette
+from pyscribe.ui.view.elements import Look
 
 AA = 4.5
-INFO = RunInfo(
-    id="2026-11-26_09-30-00",
-    created=datetime(2026, 11, 26, 9, 30, tzinfo=UTC),
-    duration_s=1,
-    state=RecordingState.COMPLETE,
-    tracks=(),
-)
+NON_TEXT = 3.0
+"""WCAG's least contrast for marks that carry meaning, such as a step's dot."""
 
 
 def _channel(value: int) -> float:
@@ -55,6 +42,8 @@ def _text_colours(palette: Palette) -> dict[str, str]:
         "muted": palette.muted,
         "error": palette.error,
         "warning": palette.warning,
+        "accent": palette.accent,
+        "done": palette.done,
     }
     return named | {f"speaker {n}": c for n, c in enumerate(palette.speakers)}
 
@@ -64,47 +53,111 @@ def test_every_text_colour_is_readable_on_the_page_and_on_a_card(mode: str) -> N
     palette = LIGHT if mode == "light" else DARK
 
     for name, colour in _text_colours(palette).items():
-        for background in (palette.bg, palette.surface):
+        for background in (palette.bg, palette.surface, palette.card):
             ratio = contrast(colour, background)
             assert ratio >= AA, f"{mode} {name} {colour} on {background} is only {ratio:.2f}:1"
 
 
-def test_white_text_is_readable_on_every_status_badge() -> None:
-    for name, colour in BADGES.items():
-        ratio = contrast(BADGE_TEXT, colour)
-        assert ratio >= AA, f"badge {name} {colour} is only {ratio:.2f}:1"
+@pytest.mark.parametrize("palette", [LIGHT, DARK])
+def test_white_text_is_readable_on_a_filled_button(palette: Palette) -> None:
+    ratio = contrast("#ffffff", palette.fill)
+
+    assert ratio >= AA, f"white on {palette.fill} is only {ratio:.2f}:1"
 
 
-def test_every_status_the_window_can_show_has_a_badge_colour() -> None:
-    shown = {
-        status_kind(INFO, None, recording=RecorderState.RECORDING),
-        status_kind(INFO, None, recording=RecorderState.PAUSED),
-        status_kind(None, None, recording=None),
-        status_kind(
-            INFO.model_copy(update={"state": RecordingState.INTERRUPTED}), None, recording=None
-        ),
-        status_kind(INFO, None, recording=None),
-        *(status_kind(INFO, JobStatus(state=state), recording=None) for state in JobState),
-    }
+_TINTED = ("sel", "seg", "recbg", "hover")
+"""The see-through backgrounds text sits on: a selected row, a button, a recording, a hover."""
 
-    assert shown == set(BADGES)
+
+def _tints(mode: str) -> dict[str, tuple[int, int, int, float]]:
+    start = ":root {" if mode == "light" else "body.body--dark {"
+    [line] = [line for line in CSS.splitlines() if line.startswith(start) and "--ps-sel" in line]
+    found = re.findall(r"--ps-([\w-]+): rgba\((\d+),(\d+),(\d+),([.\d]+)\)", line)
+    return {name: (int(r), int(g), int(b), float(a)) for name, r, g, b, a in found}
+
+
+def _over(tint: tuple[int, int, int, float], background: str) -> str:
+    *rgb, alpha = tint
+    base = (int(background[i : i + 2], 16) for i in (1, 3, 5))
+    mixed = (round(c * alpha + b * (1 - alpha)) for c, b in zip(rgb, base, strict=True))
+    return "#" + "".join(f"{c:02x}" for c in mixed)
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_text_is_readable_on_every_tinted_background(mode: str) -> None:
+    palette = LIGHT if mode == "light" else DARK
+    tints = _tints(mode)
+    texts = {k: v for k, v in _text_colours(palette).items() if not k.startswith("speaker")}
+
+    for tint, base, (name, colour) in product(_TINTED, ("bg", "surface", "card"), texts.items()):
+        background = _over(tints[tint], getattr(palette, base))
+        ratio = contrast(colour, background)
+        assert ratio >= AA, f"{mode} {name} on {tint} over {base} is only {ratio:.2f}:1"
+
+
+@pytest.mark.parametrize("palette", [LIGHT, DARK])
+def test_the_grey_of_pending_marks_stands_out_from_every_background(palette: Palette) -> None:
+    for background in (palette.bg, palette.surface, palette.card):
+        ratio = contrast(palette.dim, background)
+        assert ratio >= NON_TEXT, f"{palette.dim} on {background} is only {ratio:.2f}:1"
+
+
+def _style_classes(text: str) -> set[str]:
+    return set(re.findall(r"(?<![-\w])ps-[a-z0-9-]+", text))
+
+
+def test_every_style_class_the_window_uses_is_styled_and_every_style_is_used() -> None:
+    views = "".join(
+        path.read_text(encoding="utf-8") for path in Path(view.__file__).parent.glob("*.py")
+    )
+    used = _style_classes(views) | {f"ps-{look}" for look in get_args(Look)}
+    animations = set(re.findall(r"@keyframes (ps-[a-z0-9-]+)", CSS))
+    styled = _style_classes(CSS) - animations
+
+    assert sorted(used - styled) == []
+    assert sorted(styled - used) == []
+
+
+def test_no_class_that_sets_its_own_display_is_put_on_a_row_or_a_column() -> None:
+    """Rows and columns are flex boxes; a class's display would lay their children out anew."""
+    displaying = set(re.findall(r"\.(ps-[\w-]+)\s*\{[^}]*\bdisplay:", CSS))
+    sources = "\n".join(
+        path.read_text(encoding="utf-8") for path in Path(view.__file__).parent.glob("*.py")
+    )
+    flexed = re.findall(r'ui\.(?:row|column)\([^)]*\)\.classes\(\s*"([^"]*)"', sources)
+
+    assert {name for classes in flexed for name in classes.split()} & displaying == set()
 
 
 def test_there_is_a_speaker_colour_for_each_speaker_class() -> None:
     assert len(LIGHT.speakers) == len(DARK.speakers) == SPEAKER_COLOURS == 8
 
 
+def test_a_menu_separator_keeps_its_margins_inside_the_menu() -> None:
+    [rule] = [line for line in CSS.splitlines() if line.startswith(".ps-menu .q-separator")]
+
+    assert "margin: 5px 8px" in rule
+    assert "width: auto" in rule
+
+
 def test_the_style_sheet_is_built_from_these_colours() -> None:
     for palette in (LIGHT, DARK):
-        for colour in (palette.bg, palette.surface, palette.text, palette.muted, palette.error):
+        for colour in (
+            palette.bg,
+            palette.surface,
+            palette.card,
+            palette.pop,
+            palette.text,
+            palette.muted,
+            palette.dim,
+            palette.accent,
+            palette.fill,
+            palette.done,
+            palette.error,
+            palette.warning,
+        ):
             assert colour in CSS
         for colour in palette.speakers:
             assert colour in CSS
-    for name, colour in BADGES.items():
-        assert f".{badge_class(name)} {{ background: {colour}; color: {BADGE_TEXT}; }}" in CSS
     for number in range(SPEAKER_COLOURS):
         assert f".transcript .spk-{number} {{ color: var(--ps-spk-{number}); }}" in CSS
-
-
-def test_no_two_statuses_share_a_badge_colour() -> None:
-    assert len(set(BADGES.values())) == len(BADGES)

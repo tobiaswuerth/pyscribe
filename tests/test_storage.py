@@ -309,7 +309,13 @@ def test_notes_are_stored_with_their_format_version(tmp_path: Path) -> None:
     store.save_notes(run_id, RunNotes(title="Weekly sync"))
 
     stored = json.loads((store.folders.run_dir(run_id) / "notes.json").read_text(encoding="utf-8"))
-    assert stored == {"version": 1, "title": "Weekly sync", "summary": None, "archived": False}
+    assert stored == {
+        "version": 1,
+        "title": "Weekly sync",
+        "summary": None,
+        "archived": False,
+        "exports": [],
+    }
 
 
 @pytest.mark.parametrize("text", ["{not json", "[]", '{"version": 2}'])

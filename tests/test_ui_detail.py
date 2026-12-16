@@ -13,9 +13,13 @@ from ui_harness import (
     element_of,
     has_marker,
     hides,
+    item_text,
     label_texts,
+    labels_in,
     long_transcript,
+    marked,
     page_env,
+    reload_folder,
     sees,
     select_run,
     settle,
@@ -54,11 +58,13 @@ async def test_a_transcript_that_vanished_is_not_copied(env: Env) -> None:
     env.user.find(marker=f"copy:{run_id}").click()
     await settle()
 
-    assert env.user.notify.contains("missing or unreadable")
+    await until(lambda: env.user.notify.contains("missing or unreadable"))
     assert env.clipboard.texts == []
 
 
 async def test_cancelled_dialogs_change_nothing(env: Env, tmp_path: Path) -> None:
+    env.user.find(marker="settings").click()
+    await settle()
     env.user.find(marker="browse").click()
     await settle()
     env.user.find(marker="add-file").click()
@@ -101,7 +107,7 @@ async def test_a_reload_leaves_the_transcript_being_read_as_it_is(env: Env) -> N
     await select_run(env, stored.id)
     shown = element_of(env.user, f"text:{stored.id}", ui.html)
 
-    env.user.find(marker="refresh-runs").click()
+    reload_folder(env.user)
     await settle()
 
     assert element_of(env.user, f"text:{stored.id}", ui.html) is shown
@@ -119,49 +125,70 @@ async def test_details_that_cannot_be_read_leave_the_transcript_unreadable(env: 
     assert not has_marker(user, f"text:{info.id}")
 
 
-async def test_the_stats_row_describes_a_transcribed_recording(env: Env) -> None:
+async def test_a_transcribed_recording_is_described_by_its_steps_and_meta_line(env: Env) -> None:
     user = env.user
     info = add_run(env, 1, audio=2500, transcript=long_transcript(), status=done_status())
 
     await select_run(env, info.id)
 
-    assert {"Transcribed", "1,202 words", "2 speakers", "2.5 kB"} <= set(label_texts(user))
+    assert {"Transcribed", "2", "1,202 words"} <= set(labels_in(user, "step:transcribe"))
+    assert "2.5 kB" in labels_in(user, f"meta:{info.id}")
 
 
-async def test_the_stats_row_of_an_untranscribed_recording_has_no_word_counts(env: Env) -> None:
+async def test_an_untranscribed_recording_has_no_word_counts(env: Env) -> None:
     user = env.user
     info = add_run(env, 1, audio=1000)
 
     await select_run(env, info.id)
 
-    labels = label_texts(user)
-    assert {"Recorded", "1.0 kB"} <= set(labels)
-    assert not [label for label in labels if label.endswith(("words", "speakers"))]
+    assert "Recorded" in labels_in(user, "step:record")
+    assert "1.0 kB" in labels_in(user, f"meta:{info.id}")
+    assert not [label for label in label_texts(user) if label.endswith(("word", "words"))]
+    assert not has_marker(user, f"counts:{info.id}")
 
 
-async def test_the_stats_row_omits_the_size_of_deleted_audio(env: Env) -> None:
+async def test_the_meta_line_omits_the_size_of_deleted_audio(env: Env) -> None:
     user = env.user
     info = add_run(env, 1, transcript=long_transcript(), status=done_status(), audio_deleted=True)
 
     await select_run(env, info.id)
 
-    labels = label_texts(user)
-    assert {"Transcribed", "1,202 words", "2 speakers"} <= set(labels)
-    assert not [label for label in labels if SIZE_LABEL.fullmatch(label)]
+    assert {"Transcribed", "2", "1,202 words"} <= set(labels_in(user, "step:transcribe"))
+    assert not [label for label in label_texts(user) if SIZE_LABEL.fullmatch(label)]
 
 
 async def test_the_transcribe_button_says_again_only_after_a_transcription(env: Env) -> None:
     user = env.user
-    fresh = add_run(env, 1)
-    done = add_run(env, 2, transcript=long_transcript(), status=done_status())
-    failed = add_run(env, 3, status=JobStatus(state=JobState.FAILED, error="x"))
+    fresh = add_run(env, 1, audio=10)
+    done = add_run(env, 2, audio=10, transcript=long_transcript(), status=done_status())
+    failed = add_run(env, 3, audio=10, status=JobStatus(state=JobState.FAILED, error="x"))
 
-    texts = {}
-    for info in (fresh, done, failed):
+    for info in (fresh, failed):
         await select_run(env, info.id)
-        texts[info.id] = element_of(user, f"transcribe:{info.id}", ui.dropdown_button).text
+        assert element_of(user, f"transcribe:{info.id}", ui.button).text == "Transcribe"
+        assert not has_marker(user, f"transcript-menu:{info.id}")
 
-    assert texts == {fresh.id: "Transcribe", done.id: "Transcribe again", failed.id: "Transcribe"}
+    await select_run(env, done.id)
+    user.find(marker=f"transcript-menu:{done.id}").click()
+    await settle()
+    assert (
+        item_text(element_of(user, f"transcribe-again:{done.id}", ui.menu_item))
+        == "Transcribe again"
+    )
+
+
+async def test_the_models_to_transcribe_again_with_open_on_hover(env: Env) -> None:
+    done = add_run(env, 2, audio=10, transcript=long_transcript(), status=done_status())
+    await select_run(env, done.id)
+    env.user.find(marker=f"transcript-menu:{done.id}").click()
+    await settle()
+
+    env.user.find(marker=f"transcribe-again:{done.id}").trigger("mouseenter")
+    await settle()
+    assert marked(env.user, f"transcribe-models:{done.id}", ui.menu).value
+    env.user.find(marker=f"copy:{done.id}").trigger("mouseenter")
+    await settle()
+    assert not marked(env.user, f"transcribe-models:{done.id}", ui.menu).value
 
 
 async def test_a_single_word_and_a_single_speaker_are_not_plural(env: Env) -> None:
@@ -174,7 +201,8 @@ async def test_a_single_word_and_a_single_speaker_are_not_plural(env: Env) -> No
 
     await select_run(env, info.id)
 
-    assert {"1 word", "1 speaker"} <= set(label_texts(env.user))
+    assert "1 word" in labels_in(env.user, "step:transcribe")
+    assert element_of(env.user, f"counts:{info.id}", ui.label).props["title"] == "1 speaker"
 
 
 async def test_the_audio_size_is_not_shown_while_it_is_still_growing(env: Env) -> None:
@@ -197,9 +225,8 @@ async def test_a_refused_copy_is_not_reported_as_done(env: Env) -> None:
     env.clipboard.allowed = False
 
     env.user.find(marker=f"copy:{run_id}").click()
-    await settle()
 
-    assert env.user.notify.contains("could not be copied")
+    await until(lambda: env.user.notify.contains("could not be copied"))
     assert not env.user.notify.contains("copied to the clipboard")
 
 
@@ -210,7 +237,11 @@ async def test_a_recording_with_audio_plays_as_one_stream_until_its_audio_is_del
     deleted = add_run(env, 4, audio_deleted=True)
 
     await select_run(env, kept.id)
-    player = element_of(env.user, f"player:{kept.id}", ui.audio)
+    [player] = [
+        e
+        for e in element_of(env.user, f"player:{kept.id}", ui.row).descendants()
+        if isinstance(e, ui.audio)
+    ]
     assert player.props["src"] == f"/playback/{kept.id}"
     assert player.props["preload"] == "none"
 
