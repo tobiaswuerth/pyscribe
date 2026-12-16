@@ -52,7 +52,7 @@ dependencies = [
     "nicegui>=4.1,<5",
     # FastAPI 0.165 calls opentelemetry._logs.get_logger as 1.45 defines it; 1.46 changed it, so
     # every request fails. Lift once FastAPI uses opentelemetry.logs.
-    "opentelemetry-api>=1.45.2,<1.46",
+    "opentelemetry-api>=1.45.2,<1.47",
     "numpy>=2",
     "platformdirs>=4.3",
     "pyaudiowpatch>=0.2.12.9; sys_platform == 'win32'",
@@ -131,7 +131,7 @@ gpu = [
 cpu = ["torch>=2.13", "torchaudio>=2.11", "torchcodec"]
 
 [build-system]
-requires = ["uv_build==0.13.12"]  # the uv that CI installs (a test keeps them equal)
+requires = ["uv_build==0.13.13"]  # the uv that CI installs (a test keeps them equal)
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
