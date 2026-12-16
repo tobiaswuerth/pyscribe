@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from fake_programs import put_on_path
 from hang_guards import WAIT_S
 
 from pyscribe.domain.summaries import SummaryChoice, SummaryTool
@@ -12,62 +13,62 @@ from pyscribe.summary.runner import Runner
 from pyscribe.summary.summarizers import Summarizers
 
 HERE = Path(__file__).parent
-FAKE_CLAUDE = [sys.executable, str(HERE / "fake_claude.py")]
-FAKE_CLI = [sys.executable, str(HERE / "fake_cli.py")]
+FAKE_CLAUDE = HERE / "fake_claude.py"
+FAKE_CLI_SCRIPT = HERE / "fake_cli.py"
+FAKE_CLI = [sys.executable, str(FAKE_CLI_SCRIPT)]
 TRANSCRIPT = "[00:00:01] Speaker 1: Grüezi, wir planen das Example-Projekt.\n"
 NOTES = Notes(title="Plan für Q1", markdown="## Summary\n\nÜbersicht.")
 
 
-def _summarizers() -> Summarizers:
-    commands: dict[SummaryTool, list[str]] = {
-        "claude": FAKE_CLAUDE,
-        "codex": FAKE_CLI,
-        "pi": FAKE_CLI,
-        "openclaw": FAKE_CLI,
-    }
-    return Summarizers(Runner(timeout_s=WAIT_S), commands)
+@pytest.fixture
+def summarizers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Summarizers:
+    programs = dict.fromkeys(("codex", "pi", "openclaw"), FAKE_CLI_SCRIPT) | {"claude": FAKE_CLAUDE}
+    put_on_path(monkeypatch, tmp_path / "bin", programs)
+    return Summarizers(Runner(timeout_s=WAIT_S))
 
 
 def _argv(seen: Path) -> list[str]:
     return cast("list[str]", json.loads(seen.read_text(encoding="utf-8"))["argv"])
 
 
-def test_claude_code_writes_the_notes_by_default() -> None:
-    assert _summarizers().summarize(TRANSCRIPT, SummaryChoice(), language="German") == NOTES
+def test_claude_code_writes_the_notes_by_default(summarizers: Summarizers) -> None:
+    assert summarizers.summarize(TRANSCRIPT, SummaryChoice(), language="German") == NOTES
 
 
 @pytest.mark.parametrize(
     ("tool", "first"), [("codex", "exec"), ("pi", "--print"), ("openclaw", "agent")]
 )
 def test_the_chosen_tool_writes_the_notes(
-    tool: SummaryTool, first: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tool: SummaryTool,
+    first: str,
+    summarizers: Summarizers,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     seen = tmp_path / "seen.json"
     monkeypatch.setenv("FAKE_CLI_SEEN", str(seen))
     monkeypatch.setenv("FAKE_CLI_MODE", "json")
     choice = SummaryChoice(tool=tool, model="model-x")
 
-    assert _summarizers().summarize(TRANSCRIPT, choice, language="German") == NOTES
+    assert summarizers.summarize(TRANSCRIPT, choice, language="German") == NOTES
     argv = _argv(seen)
     assert argv[0] == first
     assert argv[argv.index("--model") + 1] == "model-x"
 
 
 def test_the_users_own_command_writes_the_notes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    summarizers: Summarizers, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     seen = tmp_path / "seen.json"
     monkeypatch.setenv("FAKE_CLI_SEEN", str(seen))
     line = " ".join(f'"{part}"' for part in FAKE_CLI) + " --mine"
     choice = SummaryChoice(tool="custom", command=line)
 
-    assert _summarizers().summarize(TRANSCRIPT, choice, language="German") == NOTES
+    assert summarizers.summarize(TRANSCRIPT, choice, language="German") == NOTES
     assert _argv(seen) == ["--mine"]
 
 
-def test_closing_the_app_stops_every_summarizer() -> None:
-    summarizers = _summarizers()
-
+def test_closing_the_app_stops_every_summarizer(summarizers: Summarizers) -> None:
     summarizers.shutdown()
 
     with pytest.raises(SummaryError, match="PyScribe is closing"):
@@ -94,7 +95,8 @@ def test_claude_code_gets_haiku_unless_another_model_is_chosen(
     seen = tmp_path / "seen.json"
     monkeypatch.setenv("FAKE_CLI_SEEN", str(seen))
     monkeypatch.setenv("FAKE_CLI_MODE", "claude")
-    summarizers = Summarizers(Runner(timeout_s=WAIT_S), {"claude": FAKE_CLI})
+    put_on_path(monkeypatch, tmp_path / "other", {"claude": FAKE_CLI_SCRIPT})
+    summarizers = Summarizers(Runner(timeout_s=WAIT_S))
 
     summarizers.summarize(TRANSCRIPT, SummaryChoice(), language="German")
 
@@ -103,9 +105,12 @@ def test_claude_code_gets_haiku_unless_another_model_is_chosen(
     assert TRANSCRIPT in json.loads(seen.read_text(encoding="utf-8"))["stdin"]
 
 
-def test_every_summarizer_runs_on_the_runner_it_is_given() -> None:
+def test_every_summarizer_runs_on_the_runner_it_is_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    put_on_path(monkeypatch, tmp_path / "bin", {"pi": FAKE_CLI_SCRIPT})
     runner = Runner(timeout_s=WAIT_S)
-    summarizers = Summarizers(runner, {"pi": FAKE_CLI})
+    summarizers = Summarizers(runner)
 
     runner.shutdown()
 
@@ -115,20 +120,23 @@ def test_every_summarizer_runs_on_the_runner_it_is_given() -> None:
 
 @pytest.mark.parametrize("tool", ["pi", "custom"])
 def test_the_transcript_reaches_the_chosen_summarizer(
-    tool: SummaryTool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tool: SummaryTool, summarizers: Summarizers, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     seen = tmp_path / "seen.json"
     monkeypatch.setenv("FAKE_CLI_SEEN", str(seen))
     command = " ".join(f'"{part}"' for part in FAKE_CLI)
 
-    _summarizers().summarize(TRANSCRIPT, SummaryChoice(tool=tool, command=command), language="")
+    summarizers.summarize(TRANSCRIPT, SummaryChoice(tool=tool, command=command), language="")
 
     stdin = json.loads(seen.read_text(encoding="utf-8"))["stdin"]
     assert TRANSCRIPT in stdin
 
 
-def test_summarizers_given_no_runner_run_on_their_own() -> None:
-    summarizers = Summarizers(commands={"claude": FAKE_CLAUDE})
+def test_summarizers_given_no_runner_run_on_their_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    put_on_path(monkeypatch, tmp_path / "bin", {"claude": FAKE_CLAUDE})
+    summarizers = Summarizers()
 
     notes = summarizers.summarize(TRANSCRIPT, SummaryChoice(), language="German")
 

@@ -82,6 +82,7 @@ class FakePyAudioWorld(SetUpAgain[FakePaStream]):
         self.fail_stop = False
         self.error: Exception | None = None
         self.start_error: Exception | None = None
+        self.terminate_error: Exception | None = None
         self.starting = threading.Event()
         self.may_start = threading.Event()
         self.may_start.set()

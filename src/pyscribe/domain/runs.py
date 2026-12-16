@@ -22,6 +22,17 @@ class RecordingState(StrEnum):
     INTERRUPTED = "interrupted"
 
 
+_WINDOWS_DEVICES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"{device}{n}" for device in ("COM", "LPT") for n in range(10)}
+)
+
+
+def _is_windows_special(name: str) -> bool:
+    stem = name.split(".", 1)[0].rstrip(" ")
+    return ":" in name or stem.upper() in _WINDOWS_DEVICES or name.endswith((".", " "))
+
+
 class TrackInfo(BaseModel):
     model_config = STORED
 
@@ -34,6 +45,12 @@ class TrackInfo(BaseModel):
     @field_validator("file")
     @classmethod
     def _plain_file_name(cls, value: str) -> str:
+        if _is_windows_special(value):
+            msg = (
+                f"Track file {value!r} is a Windows device name or stream, not a file in the run "
+                "folder; use a name like 01-mic.flac."
+            )
+            raise ValueError(msg)
         if PurePath(value).name != value or value in {"", ".", ".."}:
             msg = f"Track file must be a plain file name inside the run folder, got {value!r}."
             raise ValueError(msg)

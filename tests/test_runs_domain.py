@@ -40,3 +40,33 @@ def test_track_file_must_stay_inside_the_run_folder() -> None:
             device_name="x",
             sample_rate=48_000,
         )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "CON",
+        "nul",
+        "COM1",
+        "lpt9",
+        "nul.flac",
+        "Aux.tar.gz",
+        "CON .flac",
+        "x:stream",
+        "a.flac.",
+        "a ",
+    ],
+)
+def test_track_file_cannot_be_a_windows_device_or_stream(name: str) -> None:
+    with pytest.raises(ValueError, match="Windows device name or stream"):
+        TrackInfo(file=name, label="Mic", kind=TrackKind.INPUT, device_name="x", sample_rate=1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["01-mic-Headset.flac", "01-audio", "01-audio.mp3", "console.flac", "com10.flac", "a b.wav"],
+)
+def test_track_files_that_pyscribe_writes_are_valid(name: str) -> None:
+    track = TrackInfo(file=name, label="Mic", kind=TrackKind.INPUT, device_name="x", sample_rate=1)
+
+    assert track.file == name

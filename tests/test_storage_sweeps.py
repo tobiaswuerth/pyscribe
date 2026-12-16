@@ -1,12 +1,14 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import override
 
 import pytest
 from fakes import make_old
 
+from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.storage import atomic
 from pyscribe.storage.atomic import sweep_stale_temps, write_text_atomic
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.runs import RunFolders, RunStore
 
 CREATED = datetime(2026, 11, 26, 9, 30, 0, tzinfo=UTC)
 STALE_TEMP = ".recording.json.ab12cd34.tmp"
@@ -85,3 +87,37 @@ def test_temp_files_of_a_run_are_swept_once_per_store(tmp_path: Path) -> None:
     assert late.exists()
     RunStore(tmp_path).save_notes(run_id, store.load_notes(run_id))
     assert not late.exists()
+
+
+class DeletingFolders(RunFolders):
+    def __init__(self, root: Path, victim: str) -> None:
+        super().__init__(root)
+        self._victim = victim
+
+    @override
+    def sweep(self, run_dir: Path) -> None:
+        if run_dir.name == self._victim:
+            self.delete(self._victim)
+        super().sweep(run_dir)
+
+
+def _saved(store: RunStore, created: datetime) -> str:
+    run_id, _ = store.folders.create(created)
+    info = RunInfo(
+        id=run_id, created=created, duration_s=1.0, state=RecordingState.COMPLETE, tracks=()
+    )
+    store.save_info(info)
+    return run_id
+
+
+def test_a_recording_deleted_while_the_list_is_read_is_left_out_of_it(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    kept = _saved(store, CREATED)
+    gone = _saved(store, CREATED.replace(second=1))
+    store.folders = DeletingFolders(tmp_path, gone)
+
+    assert [entry.id for entry in store.listing.runs()] == [kept]
+
+
+def test_sweeping_a_folder_that_is_gone_does_nothing(tmp_path: Path) -> None:
+    sweep_stale_temps(tmp_path / "gone")

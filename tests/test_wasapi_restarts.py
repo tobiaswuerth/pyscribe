@@ -1,4 +1,5 @@
 import itertools
+import logging
 import threading
 from collections.abc import Callable
 
@@ -192,3 +193,21 @@ def test_restarts_while_holders_poll_open_and_close_streams_leave_nothing_open(
     assert errors == []
     assert len(world.instances) > 200
     assert all(s.closed for s in world.streams)
+
+
+def test_a_restart_whose_shutdown_fails_leaves_no_dead_library_behind(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    world = headset()
+    backend = wasapi_backend(monkeypatch, world, FakeClock())
+    mic, _ = backend.list_devices()
+    world.terminate_error = OSError("PortAudio is stuck")
+
+    with pytest.raises(OSError, match="PortAudio is stuck"):
+        backend.list_devices()
+    world.terminate_error = None
+    with caplog.at_level(logging.INFO):
+        stream = backend.open_stream(mic, lambda *_: None)
+
+    assert is_active(stream)
+    assert "Restarted" not in caplog.text

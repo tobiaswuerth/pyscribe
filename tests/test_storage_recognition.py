@@ -45,6 +45,16 @@ def test_kept_words_are_read_back_as_they_were_saved(tmp_path: Path) -> None:
     assert _kept(store, run_id, info) == WORDS
 
 
+def test_kept_words_written_with_a_byte_order_mark_are_read(tmp_path: Path) -> None:
+    store, run_id, info = _run(tmp_path)
+    recognitions = Recognitions(store.folders)
+    recognitions.save(run_id, info, ENGLISH, WORDS)
+    path = store.folders.run_dir(run_id) / RECOGNITION_FILE
+    path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8-sig")
+
+    assert _kept(store, run_id, info) == WORDS
+
+
 def test_a_run_without_kept_words_has_none_and_says_nothing(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

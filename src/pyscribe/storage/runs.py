@@ -181,8 +181,8 @@ class RunStore:
 
     def save_transcript(self, run_id: str, transcript: Transcript) -> None:
         with self.folders.lock:
-            self.folders.write(run_id, TRANSCRIPT_JSON, transcript.model_dump_json(indent=2))
             self.folders.write(run_id, TRANSCRIPT_TXT, format_transcript(transcript))
+            self.folders.write(run_id, TRANSCRIPT_JSON, transcript.model_dump_json(indent=2))
 
     def has_transcript(self, run_id: str) -> bool:
         return (self.folders.run_dir(run_id) / TRANSCRIPT_JSON).exists()
@@ -210,11 +210,12 @@ class RunListing:
         if not folders.root.is_dir():
             return []
         folders.sweep_deleted()
-        entries = [
+        found = [
             self._entry(path.name)
             for path in folders.root.iterdir()
             if path.is_dir() and _RUN_ID.fullmatch(path.name) and (path / INFO_FILE).exists()
         ]
+        entries = [entry for entry in found if entry is not None]
         return sorted(entries, key=_sort_key, reverse=True)
 
     def entry(self, run_id: str) -> RunEntry | None:
@@ -223,13 +224,15 @@ class RunListing:
             return None
         return self._entry(run_id)
 
-    def _entry(self, run_id: str) -> RunEntry:
+    def _entry(self, run_id: str) -> RunEntry | None:
         store = self._store
         run_dir = store.folders.run_dir(run_id)
         store.folders.sweep(run_dir)
         try:
             info = store.load_info(run_id)
         except (OSError, UnicodeDecodeError, ValidationError) as error:
+            if not run_dir.is_dir():
+                return None
             problem = f"{INFO_FILE} in {run_dir} cannot be read: {error}"
             return RunEntry(run_id, None, problem)
         transcribed = store.has_transcript(run_id)
@@ -295,7 +298,7 @@ class AudioFiles:
         with store.folders.lock:
             info = store.load_info(run_id)
             paths = [store.folders.run_dir(run_id) / t.file for t in info.tracks]
-            return [p for p in paths if p.exists()]
+            return [p for p in paths if p.is_file()]
 
     def delete(self, run_id: str) -> RunInfo:
         store = self._store

@@ -2,6 +2,7 @@
 # command line, and the summarizers run without tools that could act on what it says.
 
 import json
+import re
 from dataclasses import dataclass
 
 from pyscribe.domain.notes import clean_title
@@ -36,6 +37,7 @@ SCHEMA = {
     "additionalProperties": False,
 }
 _DETAIL_CHARS = 500
+_CLOSING_TAG = re.compile("</transcript>", re.IGNORECASE)
 
 
 class SummaryError(RuntimeError):
@@ -57,7 +59,8 @@ def instruction(language: str) -> str:
 
 def task(transcript: str, *, language: str) -> str:
     """Nothing of a recording goes on a command line, which a `.cmd` shim hands to cmd.exe."""
-    return f"{instruction(language)} {DATA_ONLY}\n\n<transcript>\n{transcript}</transcript>\n"
+    data = _CLOSING_TAG.sub("</ transcript>", transcript)
+    return f"{instruction(language)} {DATA_ONLY}\n\n<transcript>\n{data}</transcript>\n"
 
 
 def whole_prompt(transcript: str, *, language: str, system: bool) -> str:

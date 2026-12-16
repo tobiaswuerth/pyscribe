@@ -23,7 +23,7 @@ def _stamps(run_dir: Path, info: RunInfo) -> tuple[AudioStamp, ...]:
 def _read(run_dir: Path) -> Recognition | None:
     path = run_dir / RECOGNITION_FILE
     try:
-        return Recognition.model_validate_json(path.read_text(encoding="utf-8"))
+        return Recognition.model_validate_json(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return None
     except (OSError, UnicodeDecodeError, ValidationError):

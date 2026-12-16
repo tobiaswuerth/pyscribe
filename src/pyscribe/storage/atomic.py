@@ -64,7 +64,11 @@ def _replace(tmp: Path, path: Path, sleep: Callable[[float], None]) -> None:
 def sweep_stale_temps(folder: Path) -> None:
     """Only old ones go, so a write in progress in another process is never touched."""
     oldest_kept = time.time() - STALE_TEMP_S
-    for entry in folder.iterdir():
+    try:
+        entries = list(folder.iterdir())
+    except FileNotFoundError:
+        return
+    for entry in entries:
         if not _TEMP_NAME.fullmatch(entry.name):
             continue
         try:

@@ -113,6 +113,8 @@ class FakePyAudio:
     def terminate(self) -> None:
         assert all(s.closed for s in self._streams), "PortAudio was stopped under open streams"
         self.terminated = True
+        if self._world.terminate_error is not None:
+            raise self._world.terminate_error
 
     def get_host_api_info_by_type(self, host_api_type: int) -> dict[str, int]:
         assert host_api_type == self._world.module.paWASAPI

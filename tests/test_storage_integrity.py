@@ -2,6 +2,7 @@ import json
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -10,7 +11,7 @@ from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript
-from pyscribe.storage.runs import RunStore, RunStoreError
+from pyscribe.storage.runs import TRANSCRIPT_TXT, RunFolders, RunStore, RunStoreError
 from pyscribe.storage.settings import Settings, SettingsStore
 
 CREATED = datetime(2026, 11, 26, 9, 30, 0, tzinfo=UTC)
@@ -208,3 +209,48 @@ def test_a_run_started_at_the_edge_of_time_is_listed_last(tmp_path: Path, create
     (path / "recording.json").write_text(json.dumps(info), encoding="utf-8")
 
     assert [entry.id for entry in store.listing.runs()] == [readable, edge]
+
+
+class _FullDiskForText(RunFolders):
+    @override
+    def write(self, run_id: str, name: str, text: str) -> None:
+        if name == TRANSCRIPT_TXT:
+            msg = "No space left on device"
+            raise OSError(msg)
+        super().write(run_id, name, text)
+
+
+def test_a_transcript_that_could_not_be_saved_completely_leaves_the_previous_one_in_place(
+    tmp_path: Path,
+) -> None:
+    store = RunStore(tmp_path)
+    run_id, _ = store.folders.create(datetime(2026, 11, 26, 9, 30, tzinfo=UTC))
+    before = Transcript(utterances=(), model="tiny", language="de")
+    store.save_transcript(run_id, before)
+    store.folders = _FullDiskForText(tmp_path)
+
+    with pytest.raises(OSError, match="No space left"):
+        store.save_transcript(run_id, before.model_copy(update={"model": "large"}))
+
+    assert store.load_transcript(run_id) == before
+
+
+def test_a_track_whose_file_is_a_folder_is_not_audio(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id, path = store.folders.create(datetime(2026, 11, 26, 9, 30, tzinfo=UTC))
+    tracks = tuple(
+        TrackInfo(file=name, label="Mic", kind=TrackKind.INPUT, device_name="x", sample_rate=1)
+        for name in ("01-mic.flac", "02-mic.flac")
+    )
+    info = RunInfo(
+        id=run_id,
+        created=datetime(2026, 11, 26, 9, 30, tzinfo=UTC),
+        duration_s=1.0,
+        state=RecordingState.COMPLETE,
+        tracks=tracks,
+    )
+    store.save_info(info)
+    (path / "01-mic.flac").write_bytes(b"audio")
+    (path / "02-mic.flac").mkdir()
+
+    assert store.audio.paths(run_id) == [path / "01-mic.flac"]
