@@ -33,7 +33,7 @@ def found_suppressions(root: Path, files: Iterable[Path]) -> Counter[tuple[str, 
             for match in SUPPRESSION.finditer(line):
                 found[(relative, _suppression_code(match))] += 1
             found[(relative, "warnings: ignore")] += len(SILENCED_WARNINGS.findall(line))
-    return +found  # without the files that silence no warning
+    return found
 
 
 def allowed_suppressions(text: str) -> Counter[tuple[str, str]]:

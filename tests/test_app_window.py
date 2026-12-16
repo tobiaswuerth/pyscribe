@@ -81,6 +81,7 @@ def test_a_maximized_window_opens_maximized_and_restores_to_its_size(launch: Lau
             [("maximized", {}), _resized(2560, 1400), ("restored", {}), _resized(1200, 800)],
             (1200, 800, False),
         ),
+        ([_resized(1500, 1000), _resized(0, 0)], (1500, 1000, False)),
         (
             [
                 ("maximized", {}),

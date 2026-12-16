@@ -30,6 +30,8 @@ class WindowKeeper:
         return WindowState(width=width, height=height, maximized=self._maximized)
 
     def resized(self, width: int, height: int) -> None:
+        if width < 1 or height < 1:
+            return  # a window going to the taskbar may report no size at all
         self._seen = True
         if not (self._maximized or self._minimized):
             self._size = (width, height)

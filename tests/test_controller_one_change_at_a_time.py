@@ -4,10 +4,13 @@ from pathlib import Path
 
 import pytest
 from controller_harness import running_controller, summarizer, transcribed_run
+from fake_core import ScriptedJob, ScriptedRunner
 from fakes import FakeClock
-from hang_guards import WAIT_S, threads_end
+from hang_guards import WAIT_S, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.jobs import FINISHED
+from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.ui.control.controller import AppController
 
 
@@ -60,3 +63,21 @@ def test_a_recording_is_summarized_once_at_a_time_and_transcribed_after(
         assert not writing.is_alive()
 
     assert len(fake.calls) == 1
+
+
+def test_a_recording_is_summarized_only_once_its_transcription_has_ended(
+    controller: AppController,
+) -> None:
+    run_id = transcribed_run(controller)
+    jobs = controller._s.jobs
+    jobs.enqueue(run_id, TranscriptionOptions(), ScriptedRunner(ScriptedJob()))
+    wait_until(lambda: jobs.watch.status(run_id) is not None)
+
+    with pytest.raises(InvalidTransitionError, match="Wait for the transcription to finish"):
+        controller.summaries.summarize(run_id)
+
+    controller.actions.abort(run_id)
+    wait_until(
+        lambda: (status := jobs.watch.status(run_id)) is not None and status.state in FINISHED
+    )
+    assert controller.summaries.summarize(run_id).summary is not None

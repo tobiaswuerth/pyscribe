@@ -7,6 +7,7 @@ import pytest
 from fake_core import TRACK, one_track_info, stored_run
 from jobs_harness import wait_idle
 
+from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
@@ -14,7 +15,7 @@ from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.recognition import Recognitions, kept_words
-from pyscribe.storage.runs import RECOGNITION_FILE, RunStore
+from pyscribe.storage.runs import RunStore
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 GERMAN = TranscriptionOptions(language="de", model="german-turbo")

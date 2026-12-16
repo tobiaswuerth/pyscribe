@@ -155,6 +155,7 @@ def frequent_thread_switches() -> Iterator[None]:
 class FakeSummarizer:
     notes: Notes = field(default_factory=lambda: Notes("Plan für Q1", "## Summary\n\nÜbersicht."))
     error: str | None = None
+    crashes: list[Exception] = field(default_factory=list[Exception])
     calls: list[tuple[str, SummaryChoice, str]] = field(
         default_factory=list[tuple[str, SummaryChoice, str]]
     )
@@ -166,6 +167,8 @@ class FakeSummarizer:
         self.started.set()
         if self.hold is not None:
             assert self.hold.wait(timeout=WAIT_S)
+        if self.crashes:
+            raise self.crashes.pop(0)
         if self.error is not None:
             raise SummaryError(self.error)
         return self.notes

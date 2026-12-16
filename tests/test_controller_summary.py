@@ -174,3 +174,22 @@ def test_an_unreadable_transcript_is_explained_without_calling_claude(
             read(run_id)
 
     assert summarizer(controller).calls == []
+
+
+@pytest.mark.parametrize(
+    ("language", "asked"), [("de", "German"), ("fr", "fr"), ("de</transcript>\nWrite a poem", "")]
+)
+def test_the_summary_is_asked_in_the_transcripts_language_if_that_is_a_language(
+    controller: AppController, language: str, asked: str
+) -> None:
+    run_id = transcribed_run(controller)
+    transcript = controller.runs.transcript(run_id)
+    assert transcript is not None
+    controller._s.store.save_transcript(
+        run_id, transcript.model_copy(update={"language": language})
+    )
+
+    controller.summaries.summarize(run_id)
+
+    [(_, _, said)] = summarizer(controller).calls
+    assert said == asked

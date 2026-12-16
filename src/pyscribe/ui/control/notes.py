@@ -54,9 +54,13 @@ def _owner(
         return lambda path: _recording_of(path) == run_id
     # A text note has no front matter: it is this recording's when the recording saved it there.
     return lambda path: any(
-        e.file == path.name and os.path.normcase(e.folder) == os.path.normcase(path.parent)
-        for e in exports
+        e.file == path.name and _same_folder(Path(e.folder), path.parent) for e in exports
     )
+
+
+def _same_folder(recorded: Path, folder: Path) -> bool:
+    # Recorded by an older version as it was typed, or by this one resolved.
+    return os.path.normcase(recorded.resolve()) == os.path.normcase(folder.resolve())
 
 
 def _list_first(settings: SettingsKeeper, folder: Path) -> None:

@@ -378,3 +378,22 @@ def test_every_rule_for_the_audio_is_read_as_it_was_saved(tmp_path: Path, rule: 
 
     assert settings.delete_audio_after == rule
     assert settings.selected_devices == ("mic-1",)
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        {"width": 0, "height": 900},
+        {"width": 1360, "height": -1},
+        {"width": 10**30, "height": 900},
+        {"width": 1360, "height": 100_001},
+        {"width": "wide", "height": 900},
+    ],
+)
+def test_a_window_size_no_screen_has_is_a_broken_settings_file(
+    tmp_path: Path, window: dict[str, object]
+) -> None:
+    path = _settings_path(tmp_path, window=window)
+
+    with pytest.raises(SettingsError, match="Fix it or delete it"):
+        SettingsStore(path).load()

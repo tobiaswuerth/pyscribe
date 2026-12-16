@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pyscribe
+from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.jobs import JobState, JobStatus, TranscriptCounts
 from pyscribe.domain.notes import RunNotes, Summary
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
@@ -20,7 +21,6 @@ from pyscribe.domain.transcript import (
 )
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.jobs.protocol import Manifest
-from pyscribe.storage.runs import RECOGNITION_FILE
 from pyscribe.storage.settings import Settings, TranscriptionSettings
 
 RUN_ID = "2026-11-26_09-30-00"

@@ -62,11 +62,15 @@ class PanelLayout(BaseModel):
     recorder: PanelState = PanelState(width=272)
 
 
+WIDEST_WINDOW = 100_000
+"""More logical pixels than any screen has; a larger size is damage, not a window."""
+
+
 class WindowState(BaseModel):
     model_config = STORED
 
-    width: int = Field(ge=1)
-    height: int = Field(ge=1)
+    width: int = Field(ge=1, le=WIDEST_WINDOW)
+    height: int = Field(ge=1, le=WIDEST_WINDOW)
     maximized: bool = False
 
 

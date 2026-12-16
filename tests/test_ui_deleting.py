@@ -24,7 +24,7 @@ from ui_harness import (
     until,
 )
 
-from pyscribe.storage.runs import INFO_FILE
+from pyscribe.domain.file_names import INFO_FILE
 from pyscribe.ui.view.describe import short_date
 
 

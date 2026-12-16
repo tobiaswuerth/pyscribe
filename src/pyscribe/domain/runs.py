@@ -2,11 +2,11 @@ from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
-from pathlib import PurePath
 from typing import Literal
 
 from pydantic import BaseModel, field_validator
 
+from pyscribe.domain.file_names import track_name_problem
 from pyscribe.domain.formats import STORED
 
 
@@ -22,17 +22,6 @@ class RecordingState(StrEnum):
     INTERRUPTED = "interrupted"
 
 
-_WINDOWS_DEVICES = frozenset(
-    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
-    | {f"{device}{n}" for device in ("COM", "LPT") for n in range(10)}
-)
-
-
-def _is_windows_special(name: str) -> bool:
-    stem = name.split(".", 1)[0].rstrip(" ")
-    return ":" in name or stem.upper() in _WINDOWS_DEVICES or name.endswith((".", " "))
-
-
 class TrackInfo(BaseModel):
     model_config = STORED
 
@@ -45,15 +34,8 @@ class TrackInfo(BaseModel):
     @field_validator("file")
     @classmethod
     def _plain_file_name(cls, value: str) -> str:
-        if _is_windows_special(value):
-            msg = (
-                f"Track file {value!r} is a Windows device name or stream, not a file in the run "
-                "folder; use a name like 01-mic.flac."
-            )
-            raise ValueError(msg)
-        if PurePath(value).name != value or value in {"", ".", ".."}:
-            msg = f"Track file must be a plain file name inside the run folder, got {value!r}."
-            raise ValueError(msg)
+        if (problem := track_name_problem(value)) is not None:
+            raise ValueError(problem)
         return value
 
 

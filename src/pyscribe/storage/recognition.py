@@ -4,10 +4,11 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import AudioStamp, Recognition, Word
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.storage.runs import RECOGNITION_FILE, RunFolders
+from pyscribe.storage.runs import RunFolders
 
 logger = logging.getLogger(__name__)
 

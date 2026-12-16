@@ -7,11 +7,12 @@ from typing import override
 import pytest
 
 from pyscribe.audio.importer import recover_interrupted
+from pyscribe.domain.file_names import TRANSCRIPT_TXT
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript
-from pyscribe.storage.runs import TRANSCRIPT_TXT, RunFolders, RunStore, RunStoreError
+from pyscribe.storage.runs import RunFolders, RunStore, RunStoreError
 from pyscribe.storage.settings import Settings, SettingsStore
 
 CREATED = datetime(2026, 11, 26, 9, 30, 0, tzinfo=UTC)

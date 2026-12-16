@@ -8,11 +8,12 @@ from pathlib import Path
 import pytest
 from hang_guards import WAIT_S
 
+from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.storage.recognition import Recognitions, kept_words
-from pyscribe.storage.runs import RECOGNITION_FILE, AudioFiles, RunStore
+from pyscribe.storage.runs import AudioFiles, RunStore
 
 NOW = datetime(2026, 12, 11, 9, 30, tzinfo=UTC)
 ENGLISH = TranscriptionOptions(language="en", model="english-parakeet")

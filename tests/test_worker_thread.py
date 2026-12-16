@@ -65,3 +65,22 @@ def test_a_worker_takes_a_turn_at_once_then_when_woken_or_its_time_has_come(
         worker.stop()
 
     assert worker.stopping
+
+
+def test_a_wake_brings_one_more_turn_not_a_stream_of_them() -> None:
+    turns = threading.Semaphore(0)
+    taken: list[int] = []
+
+    def turn() -> None:
+        taken.append(len(taken))
+        turns.release()
+
+    worker = Worker("once-per-wake", every_s=3600)
+    with threads_end():
+        worker.start(turn)
+        assert turns.acquire(timeout=WAIT_S)
+        worker.wake()
+        assert turns.acquire(timeout=WAIT_S)
+        worker.stop()
+
+    assert taken == [0, 1]

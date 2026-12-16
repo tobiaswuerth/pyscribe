@@ -11,7 +11,7 @@ import multiprocessing as mp
 import os
 import threading
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from multiprocessing.context import SpawnContext
 from multiprocessing.process import BaseProcess
 from typing import Protocol, cast
@@ -102,16 +102,20 @@ class _Engine:
     process: BaseProcess
     requests: _Sending[str]
     events: _Receiving[EngineEvent]
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    """The thread that follows a job and the one that aborts it or closes the app may end the
+    engine at once; a pipe closed twice at once fails on Windows."""
 
     def stop(self, timeout_s: float) -> None:
-        if self.process.is_alive():
-            self.process.terminate()
-            self.process.join(timeout_s)
-        if self.process.is_alive():
-            self.process.kill()
-            self.process.join(timeout_s)
-        self.requests.close()
-        self.events.close()
+        with self._lock:
+            if self.process.is_alive():
+                self.process.terminate()
+                self.process.join(timeout_s)
+            if self.process.is_alive():
+                self.process.kill()
+                self.process.join(timeout_s)
+            self.requests.close()
+            self.events.close()
 
     def end(self, timeout_s: float) -> None:
         self.requests.close()  # the engine ends once it reads the end of its requests
@@ -148,7 +152,7 @@ class EngineHost:
 
     def close(self) -> None:
         with self._lock:
-            engine, self._engine = self._engine, None
+            engine, self._engine, self._job = self._engine, None, None  # its job ends with it
         if engine is not None:
             engine.end(self._kill_timeout_s)
 

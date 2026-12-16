@@ -5,10 +5,10 @@ from pathlib import Path
 from controller_harness import corrupt, recorded_run, running_controller, transcribed_run
 from fakes import FakeClock
 
+from pyscribe.domain.file_names import TRANSCRIPT_TXT
 from pyscribe.domain.notes import RunNotes, Summary
 from pyscribe.domain.search import Where
 from pyscribe.domain.transcript import Transcript, Utterance
-from pyscribe.storage.runs import TRANSCRIPT_TXT
 from pyscribe.ui.control.controller import AppController
 
 

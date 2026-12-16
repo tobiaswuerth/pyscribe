@@ -298,3 +298,20 @@ async def test_summaries_still_waiting_are_not_started_once_the_app_stops(env: E
 
     assert [run for run in (first, waiting) if _summarized(env, run)] == [first]
     assert len(env.summarizer.calls) == 1
+
+
+async def test_an_automatic_summary_that_fails_unexpectedly_is_shown_and_the_next_is_written(
+    env: Env,
+) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+    first = await transcribed_recording(env)
+    await until(env, env.summarizer.started.is_set)
+    waiting = await _recorded_again(env)
+    env.summarizer.crashes.append(KeyError("summary"))
+
+    env.summarizer.hold.set()
+
+    await until(env, lambda: _summarized(env, waiting))
+    assert not _summarized(env, first)
+    assert env.controller.automatic.problem(first, None) == "KeyError: 'summary'"

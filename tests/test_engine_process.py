@@ -1,6 +1,7 @@
 import gc
 import multiprocessing as mp
 import os
+import threading
 from collections.abc import Callable, Iterator
 from multiprocessing.context import SpawnProcess
 from multiprocessing.synchronize import SemLock
@@ -8,7 +9,8 @@ from typing import override
 
 import pytest
 from engine_targets import app_running_a_hanging_job, explain, fail_and_linger, served
-from hang_guards import WAIT_S, process_ends, received, wait_until
+from fakes import at_line
+from hang_guards import WAIT_S, process_ends, received, threads_end, wait_until
 from jobs_harness import events_until_finished
 
 from pyscribe.domain.transcript import Word
@@ -309,3 +311,56 @@ def test_an_engine_job_leaves_nothing_to_python_s_garbage_collector(hosts: Hosts
 
     assert isinstance(events[-1], Done)
     assert _semaphores() <= before
+
+
+def test_closing_during_a_job_leaves_room_for_the_next_one(hosts: Hosts) -> None:
+    host = hosts(served.__name__)
+    hanging = host.start(_job("hang.flac"))
+    assert hanging.poll(WAIT_S) == Progress("Hanging", 0.1)
+
+    host.close()
+
+    assert isinstance(events_until_finished(host.start(_job("a.flac")))[-1], Done)
+    assert isinstance(events_until_finished(hanging)[-1], Failed)
+
+
+class _OneCloseAtATime(_Ends):
+    """A second close of the handle while the first one runs fails, as Windows does."""
+
+    def __init__(self) -> None:
+        self.closing = threading.Event()
+        self.release = threading.Event()
+
+    @override
+    def close(self) -> None:
+        if self.closing.is_set():
+            msg = "[WinError 6] The handle is invalid"
+            raise OSError(msg)
+        self.closing.set()
+        assert self.release.wait(WAIT_S)
+        self.closing.clear()
+
+
+def test_an_engine_ended_by_two_threads_at_once_is_ended_once() -> None:
+    events = _OneCloseAtATime()
+    engine = process._Engine(_StubbornProcess(), _Ends(), events)
+    errors: list[OSError] = []
+
+    def stop() -> None:
+        try:
+            engine.stop(KILL_TIMEOUT_S)
+        except OSError as error:
+            errors.append(error)
+
+    with threads_end():
+        first, second = (threading.Thread(target=stop) for _ in range(2))
+        first.start()
+        assert events.closing.wait(WAIT_S)
+        second.start()
+        wait_until(lambda: bool(errors) or at_line(second, "_Engine.stop", "with self._lock"))
+        events.release.set()
+        for stopper in (first, second):
+            stopper.join(WAIT_S)
+            assert not stopper.is_alive()
+
+    assert errors == []

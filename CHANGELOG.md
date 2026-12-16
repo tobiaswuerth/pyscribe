@@ -26,7 +26,7 @@
 - Saving the notes of several recordings into a folder whose name holds `{` or `}` works and says
   so; *Summarize* on several recordings counts only the summaries it wrote.
 - An automatic summary or audio cleanup that fails unexpectedly no longer stops them until the
-  next start; the failure goes to the log.
+  next start; the summary's failure is shown on its recording, and both go to the log.
 - On a Mac, changing a transcription setting while a transcription on the GPU fails no longer
   turns the GPU back on.
 - The recordings list no longer fails to load when a recording is deleted at the same moment.
@@ -35,9 +35,10 @@
 - Leaving a settings field without changing it no longer redraws the settings, which could swallow
   the click that followed. Adding a device that is being recorded already no longer reports a
   disk that does not answer.
-- A recording whose `recording.json` names a Windows device (such as `CON` or `NUL`) or a stream
-  as a track file is refused as damaged, and the transcript file is written before
-  `transcript.json`, which marks it complete.
+- A recording whose `recording.json` names one of its own files (such as `transcript.json`), a
+  Windows device (such as `CON`) or a name not every system can store as a track file is refused
+  as damaged, so *Delete audio* never deletes anything but audio. The transcript file is written
+  before `transcript.json`, which marks it complete.
 
 ## 3.0.0 - 2026-12-16
 

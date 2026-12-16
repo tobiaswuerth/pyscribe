@@ -14,6 +14,7 @@ from jobs_harness import wait_idle
 from remote_harness import FAST, Wire, status_answer, unreachable
 from worker_harness import AUTH, Worker, echo_worker
 
+from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.jobs import RESTARTED_BY_APP, JobState, JobStatus
 from pyscribe.domain.transcript import Transcript, Utterance, Word
 from pyscribe.domain.transcription import TranscriptionOptions
@@ -22,7 +23,7 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RESUME_OUTAGE_S, RemoteRunner
 from pyscribe.jobs.runners import CancelSignal, Resuming
 from pyscribe.jobs.workers import worker_runner
-from pyscribe.storage.runs import RECOGNITION_FILE, RunStore
+from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import TranscriptionSettings
 
 NOW = datetime(2026, 12, 11, 15, tzinfo=UTC)

@@ -55,7 +55,7 @@ def test_path_traversal_in_manifest_is_rejected(worker: Worker, name: str) -> No
     response = _upload(worker, name)
 
     assert response.status_code == 422
-    assert "cannot be stored on every system" in response.json()["detail"]
+    assert "must be a plain file name" in response.json()["detail"]
     assert not (worker.store.folders.root.parent / "evil.flac").exists()
 
 

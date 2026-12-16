@@ -4,8 +4,9 @@ from datetime import datetime
 
 from pydantic import ValidationError
 
+from pyscribe.domain.file_names import STATUS_FILE, TRANSCRIPT_JSON
 from pyscribe.domain.jobs import JobState, JobStatus, recover_after_restart, transition
-from pyscribe.storage.runs import STATUS_FILE, TRANSCRIPT_JSON, RunStore, RunStoreError
+from pyscribe.storage.runs import RunStore, RunStoreError
 
 _UNREADABLE = (OSError, UnicodeDecodeError, ValidationError)
 logger = logging.getLogger(__name__)

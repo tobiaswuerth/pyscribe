@@ -12,12 +12,13 @@ from fakes import FakeClock
 from repo_files import ROOT, read_pyproject, read_text
 
 import pyscribe
+from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import Manifest
 from pyscribe.storage.recognition import kept_words
-from pyscribe.storage.runs import RECOGNITION_FILE, RunStore
+from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import PanelLayout, PanelState, SettingsStore
 
 UPGRADES = ROOT / "tests" / "upgrades"

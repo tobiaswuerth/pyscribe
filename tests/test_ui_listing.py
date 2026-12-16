@@ -29,7 +29,7 @@ from ui_harness import (
 
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import RecorderState
-from pyscribe.storage.runs import INFO_FILE
+from pyscribe.domain.file_names import INFO_FILE
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.settings_folder import LTR_MARK
 

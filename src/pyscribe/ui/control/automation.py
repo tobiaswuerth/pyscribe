@@ -1,3 +1,4 @@
+import logging
 import threading
 from collections import deque
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from pyscribe.ui.control.state import AlreadySummarizingError, SettingsKeeper, W
 from pyscribe.ui.control.summaries import Summaries
 from pyscribe.ui.control.worker import Worker
 
+logger = logging.getLogger(__name__)
 WAKE_S = 60.0
 
 
@@ -94,7 +96,12 @@ class Automation:
             self._summaries.summarize(run_id)
         except AlreadySummarizingError:
             return  # pressed by hand meanwhile: that summary is the one wanted
-        except (*REFUSALS, SummaryError) as error:
+        except Exception as error:
+            # Shown on its recording, and the summaries waiting behind it are still written.
+            expected = isinstance(error, (*REFUSALS, SummaryError))
+            if not expected:
+                logger.exception("The automatic summary of %s failed", run_id)
+            message = str(error) if expected else f"{type(error).__name__}: {error}"
             with self._lock:
-                self._failures[run_id] = _Failure(str(error), before)
+                self._failures[run_id] = _Failure(message, before)
             self._guard.changed()

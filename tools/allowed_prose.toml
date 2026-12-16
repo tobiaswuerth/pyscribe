@@ -321,6 +321,14 @@ why = [
     "An action is not allowed in the current state, e.g. pausing twice.",
 ]
 
+["src/pyscribe/domain/file_names.py"]
+why = [
+    "Title, summary and whether it is archived; written by the app only, never by the recorder.",
+    "a lone surrogate, which no file system stores",
+    "Windows writes `a.json.` and `a.json::$DATA` into `a.json`, and `nul.flac` to no file; an invisible control or format character (such as a right-to-left mark) disguises a name.",
+    "What ext4 and APFS hold; NTFS holds 255 UTF-16 units, never more than the UTF-8 bytes.",
+]
+
 ["src/pyscribe/domain/formats.py"]
 why = [
     "Within a major version these formats only grow. Readers ignore fields they do not know, so an older PyScribe reads what a newer one wrote, and fields that were dropped do not break loading.",
@@ -546,6 +554,8 @@ why = [
 
 ["src/pyscribe/engine/process.py"]
 why = [
+    "its job ends with it",
+    "The thread that follows a job and the one that aborts it or closes the app may end the engine at once; a pipe closed twice at once fails on Windows.",
     "the engine ends once it reads the end of its requests",
     "the app closed the engine",
     "it ended, or was ended, since its last job",
@@ -617,12 +627,9 @@ why = [
 
 ["src/pyscribe/jobs/protocol.py"]
 why = [
-    "a lone surrogate, which no file system stores",
-    "What ext4 and APFS hold; NTFS holds 255 UTF-16 units, never more than the UTF-8 bytes.",
     "Empty from a worker that predates this field.",
     "Fields only get added: an older worker sends fewer.",
     "Speaker separation needs the token; None if the worker does not say.",
-    "Windows writes `a.json.` and `a.json::$DATA` into `a.json`, and `nul.flac` to no file.",
 ]
 outside = [
     "Unassigned at IANA and below the Windows dynamic port range (49152 and up).",
@@ -730,7 +737,6 @@ why = [
     "Remove what killed processes left of atomic writes.",
     "The folder is renamed first, which fails cleanly while another program (a player) holds a file in it; the renamed folder is then emptied. What cannot be removed from it is left for the next start to sweep; the run is gone either way.",
     "The only writer of the metadata files.",
-    "Title, summary and whether it is archived; written by the app only, never by the recorder.",
     "Whether it can be read is found out when it is opened.",
     "another window deleted it meanwhile",
 ]
@@ -741,6 +747,7 @@ outside = [
 
 ["src/pyscribe/storage/settings.py"]
 why = [
+    "More logical pixels than any screen has; a larger size is damage, not a window.",
     "On a Mac with Apple Silicon, transcribe on its GPU first; elsewhere it has no effect.",
     "One this version does not know was dropped: then this computer's default takes its place.",
     "Claude Code's model for summaries: an alias such as haiku, or a full model id.",
@@ -837,6 +844,7 @@ why = [
 
 ["src/pyscribe/ui/control/automation.py"]
 why = [
+    "Shown on its recording, and the summaries waiting behind it are still written.",
     "A summary takes seconds to minutes, which the job queue must not wait for.",
     "after a failure is noted, so a window sees both at once",
     "pressed by hand meanwhile: that summary is the one wanted",
@@ -874,6 +882,7 @@ outside = [
 
 ["src/pyscribe/ui/control/notes.py"]
 why = [
+    "Recorded by an older version as it was typed, or by this one resolved.",
     "Recorded first: a text note is this recording's only while its record says so.",
     "two notes of one name never both take it",
     "A text note has no front matter: it is this recording's when the recording saved it there.",
@@ -918,6 +927,7 @@ why = [
 
 ["src/pyscribe/ui/control/summaries.py"]
 why = [
+    "The code comes from a file anyone can edit, and goes into the instruction, not the data.",
     "Read once no transcription can change it.",
     "The title given meanwhile is kept.",
     "The longest end of a title that is dropped to avoid cutting a word in two.",
@@ -1345,6 +1355,11 @@ why = [
     "the recorder would wait for this thread",
 ]
 
+["tests/test_controller_note_saving.py"]
+why = [
+    "in the way, as a file another program holds would be",
+]
+
 ["tests/test_controller_recording.py"]
 why = [
     "\"gone\" stays selected for when it returns",
@@ -1452,6 +1467,7 @@ outside = [
 
 ["tests/test_engine_process.py"]
 outside = [
+    "A second close of the handle while the first one runs fails, as Windows does.",
     "like Task Manager or a crash: the app gets no chance to clean up",
 ]
 why = [
@@ -1908,11 +1924,6 @@ outside = [
     "A killed process ends at once, but on a busy machine later than a short report timeout.",
 ]
 
-["tools/suppressions.py"]
-why = [
-    "without the files that silence no warning",
-]
-
 ["tools/twins.py"]
 why = [
     "Shorter bodies (a return, a delegation) may repeat; longer ones belong in one function.",
@@ -2282,4 +2293,7 @@ why = [
 ["src/pyscribe/ui/control/window.py"]
 why = [
     "Both side panels at their widths and the five steps take 1300 px; the rest is the frame.",
+]
+outside = [
+    "a window going to the taskbar may report no size at all",
 ]

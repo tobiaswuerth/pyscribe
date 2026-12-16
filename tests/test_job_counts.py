@@ -9,12 +9,13 @@ from fake_core import PlayingRunner, started_manager, stored_run
 from fakes import FakeClock
 from hang_guards import WAIT_S
 
+from pyscribe.domain.file_names import TRANSCRIPT_JSON
 from pyscribe.domain.jobs import JobState, JobStatus, TranscriptCounts
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Failed
 from pyscribe.jobs.manager import JobManager
-from pyscribe.storage.runs import TRANSCRIPT_JSON, RunStore
+from pyscribe.storage.runs import RunStore
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 

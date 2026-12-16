@@ -13,19 +13,19 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from pyscribe.domain.file_names import (
+    INFO_FILE,
+    NOTES_FILE,
+    RECOGNITION_FILE,
+    STATUS_FILE,
+    TRANSCRIPT_JSON,
+    TRANSCRIPT_TXT,
+)
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript, format_transcript
 from pyscribe.storage.atomic import sweep_stale_temps, write_text_atomic
-
-INFO_FILE = "recording.json"
-STATUS_FILE = "transcription.json"
-TRANSCRIPT_JSON = "transcript.json"
-TRANSCRIPT_TXT = "transcript.txt"
-NOTES_FILE = "notes.json"
-"""Title, summary and whether it is archived; written by the app only, never by the recorder."""
-RECOGNITION_FILE = "recognition.json"
 
 _TOMBSTONE = ".deleting-"
 _STAMP_FORMAT = "%Y-%m-%d_%H-%M-%S"

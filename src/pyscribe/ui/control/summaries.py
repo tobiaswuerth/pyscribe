@@ -1,3 +1,5 @@
+import re
+
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.notes import TITLE_MAX, RunNotes, Summary, clean_title
 from pyscribe.domain.summaries import (
@@ -37,6 +39,9 @@ def _model_update(settings: Settings, model: str) -> dict[str, object]:
     if settings.summary_tool == "claude":
         return {"summary_model": model or CLAUDE_DEFAULT_MODEL}
     return {"summary_tool_models": _with_model(settings, model)}
+
+
+_LANGUAGE_CODE = re.compile(r"[a-z]{2,3}")
 
 
 class Summaries:
@@ -97,7 +102,7 @@ class Summaries:
             written = self._s.summarizer.summarize(
                 format_transcript(transcript),
                 choice,
-                language=LANGUAGES.get(transcript.language, transcript.language),
+                language=_language_name(transcript.language),
             )
             summary = Summary(
                 markdown=written.markdown, model=choice.credit(), created=self._s.now()
@@ -112,3 +117,10 @@ class Summaries:
             )
         self._guard.changed()
         return updated
+
+
+def _language_name(code: str) -> str:
+    # The code comes from a file anyone can edit, and goes into the instruction, not the data.
+    if code in LANGUAGES:
+        return LANGUAGES[code]
+    return code if _LANGUAGE_CODE.fullmatch(code) else ""
