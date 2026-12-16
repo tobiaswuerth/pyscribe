@@ -15,13 +15,14 @@ from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Progress
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.runs import RunStore, RunStoreError
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 OPTIONS = TranscriptionOptions()
-ECHO = LocalRunner("engine_targets:echo")
+ECHO = LocalRunner(EngineHost("engine_targets:echo"))
 TRANSCRIPT = Transcript(utterances=(), model="tiny", language="de")
 
 

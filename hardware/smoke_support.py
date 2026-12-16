@@ -20,6 +20,7 @@ from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import Runner
 from pyscribe.storage.instance import FolderLock
@@ -76,10 +77,12 @@ class Smoke:
     jobs: JobManager = field(init=False)
     run_id: str = field(init=False)
     folder_lock: FolderLock = field(init=False)
+    engine: EngineHost = field(init=False)
 
     def __post_init__(self) -> None:
         self.store = RunStore(self.root / "runs")
         self.folder_lock = FolderLock(self.store.folders.root)
+        self.engine = EngineHost()
         self.jobs = JobManager(self.store, now=now)
         self.jobs.start()
         self.run_id = import_audio(self.store, self.dialog("de"), now()).id
@@ -110,6 +113,7 @@ class Smoke:
                 summarizer=summarizer,
                 stop_summaries=summarizer.shutdown,
                 folder_lock=self.folder_lock,
+                engine=self.engine,
             ),
             settings,
         )

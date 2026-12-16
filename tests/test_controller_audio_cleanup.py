@@ -7,10 +7,14 @@ from pathlib import Path
 import pytest
 from controller_harness import NOW, fakes_of, rebuilt, running_controller, transcribed_run
 from fakes import FakeClock
-from hang_guards import wait_until
+from hang_guards import process_ends, wait_until
+from jobs_harness import events_until_finished
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState
+from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine.api import EngineRequest
+from pyscribe.engine.process import EngineHost
 from pyscribe.ui.control.cleanup import AudioCleanup
 from pyscribe.ui.control.controller import AppController
 
@@ -99,6 +103,16 @@ def test_shutting_down_ends_the_background_threads(controller: AppController) ->
 
     running = {thread.name for thread in threading.enumerate()}
     assert not {"automation", "audio-cleanup"} & running
+
+
+def test_shutting_down_ends_the_engine_and_its_models(controller: AppController) -> None:
+    engine = EngineHost("engine_targets:echo")
+    job = engine.start(EngineRequest(tracks=("a.flac",), options=TranscriptionOptions()))
+    events_until_finished(job)
+
+    rebuilt(replace(controller._s, engine=engine)).shutdown()
+
+    assert process_ends(job._engine.process.pid or 0)
 
 
 def test_a_transcription_starting_meanwhile_keeps_the_audio(controller: AppController) -> None:

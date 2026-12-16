@@ -109,6 +109,10 @@ video. All tracks are mixed before transcription; voices are numbered by first a
 [00:00:09] Speaker 2: Danke. Ich habe zwei Fragen dazu.
 ```
 
+The models load when first needed and stay in memory for the next transcription (a few GB of
+RAM while PyScribe runs); only the one at work is on the GPU, so the graphics card is free
+between transcriptions. **Abort** frees them all at once.
+
 ### Work with recordings
 
 - **The recording** (middle): its title (click to edit), date, inputs, models and audio size, and

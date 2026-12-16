@@ -10,6 +10,7 @@ from jobs_harness import wait_idle
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.recognition import Recognitions, kept_words
@@ -30,7 +31,7 @@ def _transcribe(store: RunStore, run_id: str, target: str, options: Transcriptio
     manager = JobManager(store, now=lambda: NOW, clock=lambda: 0.0)
     manager.start()
     try:
-        manager.enqueue(run_id, options, LocalRunner(f"engine_targets:{target}"))
+        manager.enqueue(run_id, options, LocalRunner(EngineHost(f"engine_targets:{target}")))
         assert wait_idle(manager)
     finally:
         manager.shutdown()

@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from fakes import (
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.engine.hub import Access
 from pyscribe.jobs.remote import RemoteRunner
+from pyscribe.jobs.runners import LocalRunner
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.transcription import runner_for
 
@@ -32,7 +34,8 @@ def test_remote_runner_uses_saved_url(controller: AppController) -> None:
     assert controller.settings.transcription.remote_url == WORKER
     assert controller.settings.transcription.backend == "remote"
     assert isinstance(
-        runner_for(controller.settings.transcription, controller._s.local_runner), RemoteRunner
+        runner_for(controller.settings.transcription, partial(LocalRunner, controller._s.engine)),
+        RemoteRunner,
     )
 
 

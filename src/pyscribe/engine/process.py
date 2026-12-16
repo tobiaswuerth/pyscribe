@@ -1,8 +1,9 @@
-"""Runs an engine target in a spawned child process, so Abort can kill it outright.
+"""Runs engine targets in a spawned child process that takes one job after another.
 
-Threads cannot interrupt CUDA or CTranslate2 work, and killing the process is the only way to free
-its GPU memory at once. The target is given as "module:function" and imported in the child only,
-which keeps torch out of the parent process.
+The process keeps what a job loaded, such as its models, for the next job. Threads cannot
+interrupt CUDA or CTranslate2 work, and killing the process is the only way to free its GPU
+memory at once: Abort ends it outright, and so does a job that fails. The target is given as
+"module:function" and imported in the child only, which keeps torch out of the parent process.
 """
 
 import importlib
@@ -10,12 +11,15 @@ import multiprocessing as mp
 import os
 import threading
 from collections.abc import Sequence
+from dataclasses import dataclass
 from multiprocessing.context import SpawnContext
-from typing import TYPE_CHECKING, Protocol, cast
+from multiprocessing.process import BaseProcess
+from typing import Protocol, cast
 
 from pyscribe.domain.errors import describe
 from pyscribe.domain.transcript import Word
 from pyscribe.engine.api import (
+    RUNTIME_TARGET,
     Done,
     EngineEvent,
     EngineRequest,
@@ -24,9 +28,6 @@ from pyscribe.engine.api import (
     Progress,
     Recognized,
 )
-
-if TYPE_CHECKING:
-    from multiprocessing.process import BaseProcess
 
 SPAWN = mp.get_context("spawn")
 KILL_TIMEOUT_S = 5.0
@@ -39,14 +40,14 @@ _DRAIN_AFTER_EXIT_S = 1.0
 _PARENT_WATCH_S = 5.0
 
 
-class _Sending(Protocol):
-    def send(self, event: EngineEvent, /) -> None: ...
+class _Sending[T](Protocol):
+    def send(self, item: T, /) -> None: ...
     def close(self) -> None: ...
 
 
-class _Receiving(Protocol):
+class _Receiving[T](Protocol):
     def poll(self, timeout: float, /) -> bool: ...
-    def recv(self) -> EngineEvent: ...
+    def recv(self) -> T: ...
     def close(self) -> None: ...
 
 
@@ -64,11 +65,7 @@ def _exit_with_parent() -> None:
         os._exit(1)
 
 
-def _child(target: str, request_json: str, events: _Sending) -> None:
-    for name, value in TELEMETRY_OFF.items():
-        os.environ.setdefault(name, value)
-    threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
-
+def _run(target: str, request_json: str, events: _Sending[EngineEvent]) -> None:
     def report(stage: str, fraction: float, stage_fraction: float | None = None, /) -> None:
         events.send(Progress(stage, fraction, stage_fraction))
 
@@ -83,32 +80,107 @@ def _child(target: str, request_json: str, events: _Sending) -> None:
         # Tell the parent why, then let the error end the process (traceback goes to stderr).
         events.send(Failed(describe(error)))
         raise
+
+
+def _serve(target: str, requests: _Receiving[str], events: _Sending[EngineEvent]) -> None:
+    for name, value in TELEMETRY_OFF.items():
+        os.environ.setdefault(name, value)
+    threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
+    try:
+        while True:
+            try:
+                request_json = requests.recv()
+            except EOFError:  # the app closed the engine
+                return
+            _run(target, request_json, events)
     finally:
         events.close()
 
 
-class EngineJob:
+@dataclass(frozen=True, slots=True)
+class _Engine:
+    process: BaseProcess
+    requests: _Sending[str]
+    events: _Receiving[EngineEvent]
+
+    def stop(self, timeout_s: float) -> None:
+        if self.process.is_alive():
+            self.process.terminate()
+            self.process.join(timeout_s)
+        if self.process.is_alive():
+            self.process.kill()
+            self.process.join(timeout_s)
+        self.requests.close()
+        self.events.close()
+
+    def end(self, timeout_s: float) -> None:
+        self.requests.close()  # the engine ends once it reads the end of its requests
+        self.process.join(timeout_s)
+        self.stop(timeout_s)
+
+
+class EngineHost:
     def __init__(
         self,
-        request: EngineRequest,
-        target: str,
+        target: str = RUNTIME_TARGET,
         kill_timeout_s: float = KILL_TIMEOUT_S,
         *,
         context: SpawnContext = SPAWN,
     ) -> None:
+        self._target = target
         self._kill_timeout_s = kill_timeout_s
-        # A pipe, not a queue: Python's garbage collector releases a queue's semaphores at a moment
+        self._context = context
+        self._lock = threading.Lock()
+        self._engine: _Engine | None = None
+        self._job: EngineJob | None = None
+
+    def start(self, request: EngineRequest) -> "EngineJob":
+        with self._lock:
+            if self._job is not None and not self._job.finished:
+                msg = "The engine runs one job at a time."
+                raise RuntimeError(msg)
+            request_json = request.model_dump_json()
+            if self._engine is None or not self._sent(self._engine, request_json):
+                self._engine = self._spawn()
+                self._engine.requests.send(request_json)
+            self._job = EngineJob(self._engine, self._kill_timeout_s)
+            return self._job
+
+    def close(self) -> None:
+        with self._lock:
+            engine, self._engine = self._engine, None
+        if engine is not None:
+            engine.end(self._kill_timeout_s)
+
+    def _sent(self, engine: _Engine, request_json: str) -> bool:
+        try:
+            engine.requests.send(request_json)
+        except OSError:  # it ended, or was ended, since its last job
+            engine.stop(self._kill_timeout_s)
+            return False
+        return True
+
+    def _spawn(self) -> _Engine:
+        # Pipes, not queues: Python's garbage collector releases a queue's semaphores at a moment
         # of its own, which can break multiprocessing's resource tracker and leak them.
-        receiving, sending = context.Pipe(duplex=False)
-        self._events: _Receiving = receiving
-        self._process: BaseProcess = context.Process(
-            target=_child,
-            args=(target, request.model_dump_json(), sending),
+        asked, asking = self._context.Pipe(duplex=False)
+        receiving, sending = self._context.Pipe(duplex=False)
+        process = self._context.Process(
+            target=_serve,
+            args=(self._target, asked, sending),
             name="pyscribe-engine",
             daemon=True,
         )
-        self._process.start()
+        process.start()
+        asked.close()
         sending.close()  # the engine then holds the only writing end: the pipe ends when it does
+        return _Engine(process, asking, receiving)
+
+
+class EngineJob:
+    def __init__(self, engine: _Engine, kill_timeout_s: float) -> None:
+        self._engine = engine
+        self._kill_timeout_s = kill_timeout_s
         self._finished = False
 
     @property
@@ -127,39 +199,30 @@ class EngineJob:
         if self._finished:
             return None
         event = self._next(timeout)
-        if event is None and not self._process.is_alive():
+        if event is None and not self._engine.process.is_alive():
             event = self._next(_DRAIN_AFTER_EXIT_S) or Failed(
-                f"The engine process exited unexpectedly (exit code {self._process.exitcode})."
+                "The engine process exited unexpectedly "
+                f"(exit code {self._engine.process.exitcode})."
             )
-        if isinstance(event, Done | Failed):
-            self._finish()
+        if isinstance(event, Done):
+            self._finished = True
+        elif isinstance(event, Failed):
+            self._end()
         return event
 
     def cancel(self) -> None:
-        self._stop()
-        self._finish()
-
-    def _stop(self) -> None:
-        if self._process.is_alive():
-            self._process.terminate()
-            self._process.join(self._kill_timeout_s)
-        if self._process.is_alive():
-            self._process.kill()
-            self._process.join(self._kill_timeout_s)
+        if not self._finished:
+            self._end()
 
     def _next(self, timeout: float) -> EngineEvent | None:
         try:
-            if not self._events.poll(timeout):
+            if not self._engine.events.poll(timeout):
                 return None
-            return self._events.recv()
+            return self._engine.events.recv()
         except (EOFError, OSError):  # the engine has closed its end: it is ending
-            self._process.join(timeout)
+            self._engine.process.join(timeout)
             return None
 
-    def _finish(self) -> None:
-        if self._finished:
-            return
+    def _end(self) -> None:
         self._finished = True
-        self._process.join(self._kill_timeout_s)
-        self._stop()  # an engine that hangs after its last event would keep its GPU memory
-        self._events.close()
+        self._engine.stop(self._kill_timeout_s)  # also one that would hang after its last event

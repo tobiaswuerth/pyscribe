@@ -227,7 +227,7 @@ def test_the_worker_deletes_jobs_that_finished_long_ago_when_it_starts(tmp_path:
         store,
         manager,
         AUTH,
-        outside=Outside(now=lambda: NOW + timedelta(days=2), runner=lambda: LocalRunner("x")),
+        outside=Outside(now=lambda: NOW + timedelta(days=2), runner=LocalRunner),
     )
 
     assert not store.folders.run_dir(old).exists()
@@ -241,9 +241,7 @@ def test_the_worker_keeps_recently_finished_jobs_when_it_starts(tmp_path: Path) 
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
 
-    create_app(
-        store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=lambda: LocalRunner("x"))
-    )
+    create_app(store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=LocalRunner))
 
     assert store.folders.run_dir(recent).exists()
 
@@ -261,9 +259,7 @@ def test_a_finished_job_without_a_readable_transcript_says_it_is_gone(
         (store.folders.run_dir(run_id) / "transcript.json").write_bytes(transcript)
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
-    app = create_app(
-        store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=lambda: LocalRunner("x"))
-    )
+    app = create_app(store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=LocalRunner))
 
     response = TestClient(app).get(f"/v1/jobs/{run_id}/transcript", headers=HEADERS)
 
@@ -277,9 +273,7 @@ def _worker_app(root: Path, now: datetime) -> tuple[RunStore, JobManager]:
     store = RunStore(root)
     manager = JobManager(store, now=lambda: now, clock=FakeClock().now)
     manager.load_existing()
-    create_app(
-        store, manager, AUTH, outside=Outside(now=lambda: now, runner=lambda: LocalRunner("x"))
-    )
+    create_app(store, manager, AUTH, outside=Outside(now=lambda: now, runner=LocalRunner))
     return store, manager
 
 

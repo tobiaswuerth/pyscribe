@@ -30,6 +30,7 @@ from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress, Recognized
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.runners import GpuSwitch, Runner
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings
@@ -161,8 +162,8 @@ async def page_env(
     summarizer = FakeSummarizer()
     folder_lock = SwitchFolderLock(tmp_path / "runs")
 
-    def runner(*, gpu: GpuSwitch | None = None) -> Runner:
-        del gpu  # the played transcription runs on no processor at all
+    def runner(engine: EngineHost, *, gpu: GpuSwitch | None = None) -> Runner:
+        del engine, gpu  # the played transcription runs in no engine at all
         return PlayingRunner(play)
 
     services = Services(

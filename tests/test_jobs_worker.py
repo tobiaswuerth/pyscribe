@@ -65,7 +65,7 @@ def _start_worker(root: Path) -> tuple[TestClient, JobManager, RunStore]:
         store,
         manager,
         AUTH,
-        outside=Outside(now=lambda: NOW, runner=lambda: ScriptedRunner(ScriptedJob())),
+        outside=Outside(now=lambda: NOW, runner=lambda _engine: ScriptedRunner(ScriptedJob())),
     )
     return TestClient(app), manager, store
 

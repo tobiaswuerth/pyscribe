@@ -13,6 +13,11 @@
 - The window opens as it was left: at its size, or maximized (#76). The first time it opens at
   1360 × 900, wide enough for both side panels, which 1280 × 900 folded; a window larger than the
   screen's free area is fitted to it (#77).
+- The second transcription and the ones after it start sooner: the engine keeps running between
+  transcriptions with its models in memory, a few GB of RAM. Only the model at work is on the
+  GPU: Whisper while it transcribes, the speaker model while it separates speakers, so a
+  transcription needs the GPU memory of the larger model, not of both, and none between
+  transcriptions. Abort, or a transcription that fails, still ends the engine at once (#81).
 
 ## 3.0.0 - 2026-12-16
 

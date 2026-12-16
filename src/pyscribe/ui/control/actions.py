@@ -64,7 +64,9 @@ class RunActions:
                     options.model_dump() | {"model": model}
                 )
             gpu = AppleGpu(self._settings) if self._s.apple_silicon else None
-            runner = runner_for(transcription, lambda: self._s.local_runner(gpu=gpu))
+            runner = runner_for(
+                transcription, lambda: self._s.local_runner(self._s.engine, gpu=gpu)
+            )
             with self._guard.transcribing(run_id):
                 self._s.jobs.enqueue(run_id, options, runner)
 

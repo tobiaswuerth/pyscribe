@@ -11,13 +11,16 @@ from fake_core import ScriptedJob, ScriptedRunner
 from fakes import FakeClock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from hang_guards import wait_until
-from jobs_harness import wait_idle
+from hang_guards import process_ends, wait_until
+from jobs_harness import events_until_finished, wait_idle
 from worker_main import main_without_port_check
 
 from pyscribe import __version__
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
+from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine.api import EngineRequest
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR, DEFAULT_PORT
 from pyscribe.jobs.watch import JobWatch
@@ -65,7 +68,10 @@ def _app(
     if started:
         manager.start()
     app = create_app(
-        store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=lambda: ScriptedRunner(job))
+        store,
+        manager,
+        AUTH,
+        outside=Outside(now=lambda: NOW, runner=lambda _engine: ScriptedRunner(job)),
     )
     return TestClient(app), manager, store
 
@@ -221,6 +227,24 @@ def test_a_restarted_worker_fails_the_jobs_a_crash_left_running_as_of_now(
     assert answer["state"] == "failed"
     assert datetime.fromisoformat(str(answer["finished_at"])) == NOW
     assert "remote worker was restarted" in str(answer["error"])  # not "PyScribe was closed"
+
+
+def test_a_stopped_worker_ends_its_engine_and_its_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = EngineHost("engine_targets:echo")
+    job = engine.start(EngineRequest(tracks=("a.flac",), options=TranscriptionOptions()))
+    events_until_finished(job)
+    monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
+
+    def serve(app: FastAPI, *, host: str, port: int) -> None:
+        del app, host, port
+
+    main_without_port_check(
+        ["--data-dir", str(tmp_path)], serve, Outside(now=lambda: NOW, engine=lambda: engine)
+    )
+
+    assert process_ends(job._engine.process.pid or 0)
 
 
 def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one(

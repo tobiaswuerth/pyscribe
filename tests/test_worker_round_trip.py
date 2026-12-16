@@ -15,10 +15,11 @@ from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.remote_job import RemoteError
-from pyscribe.jobs.runners import CancelSignal, LocalRunner, Runner, RunningJob
+from pyscribe.jobs.runners import CancelSignal, Runner, RunningJob
 from pyscribe.jobs.transport import UPLOAD_TIMEOUT
 from pyscribe.storage.runs import RunStore
 from pyscribe.worker.server import Outside, create_app
@@ -192,7 +193,8 @@ def test_job_that_cannot_be_queued_leaves_no_folder(
     store = RunStore(tmp_path / "worker")
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
-    def broken_runner() -> Runner:
+    def broken_runner(engine: EngineHost) -> Runner:
+        del engine
         msg = "no engine available"
         raise RuntimeError(msg)
 
@@ -223,11 +225,8 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
         store,
         manager,
         AUTH,
-        outside=Outside(
-            now=lambda: clock[0],
-            runner=lambda: LocalRunner("engine_targets:echo"),
-            stored_token=a_hugging_face_token,
-        ),
+        engine=EngineHost("engine_targets:echo"),
+        outside=Outside(now=lambda: clock[0], stored_token=a_hugging_face_token),
     )
     run_dir, info = local_run
     runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app), timing=FAST)

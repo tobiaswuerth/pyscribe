@@ -23,6 +23,7 @@ from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, track_labels
 from pyscribe.domain.transcript import Transcript
 from pyscribe.engine.hub import stored_token
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import API, AUTH_ENV_VAR, DEFAULT_PORT, Created, Health, Manifest
 from pyscribe.jobs.runners import LocalRunner, Runner
@@ -46,7 +47,8 @@ def utc_now() -> datetime:
 @dataclass(frozen=True)
 class Outside:
     now: Callable[[], datetime] = utc_now
-    runner: Callable[[], Runner] = LocalRunner
+    runner: Callable[[EngineHost], Runner] = LocalRunner
+    engine: Callable[[], EngineHost] = EngineHost
     stored_token: Callable[[], str | None] = stored_token
 
 
@@ -204,12 +206,14 @@ def create_app(
     manager: JobManager,
     token: str,
     *,
+    engine: EngineHost | None = None,
     outside: Outside = Outside(),
 ) -> FastAPI:
     check_token(token)
     cleanup = _Cleanup(store, manager, outside.now)
     cleanup.purge_old()
-    worker = _Worker(store, manager, outside.now, outside.runner, cleanup)
+    runner = partial(outside.runner, engine or EngineHost())
+    worker = _Worker(store, manager, outside.now, runner, cleanup)
     job = f"{API}/jobs/{{run_id}}"
     app = FastAPI(title="PyScribe worker", version="1")
 
@@ -318,7 +322,10 @@ def _serve(args: argparse.Namespace, token: str, serve: Serve, outside: Outside)
     manager = JobManager(store, now=outside.now, restart_message=RESTARTED)
     manager.load_existing()
     manager.start()
+    engine = outside.engine()
     try:
-        serve(create_app(store, manager, token, outside=outside), host=args.host, port=args.port)
+        app = create_app(store, manager, token, engine=engine, outside=outside)
+        serve(app, host=args.host, port=args.port)
     finally:
         manager.shutdown()
+        engine.close()

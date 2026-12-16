@@ -10,6 +10,7 @@ from fakes import FakeClock
 
 from pyscribe.domain.transcript import Transcript
 from pyscribe.engine.api import Done
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.runners import GpuSwitch, Runner
 from pyscribe.storage.settings import SettingsStore
 from pyscribe.ui.control.controller import AppController
@@ -20,8 +21,10 @@ DONE = Done(Transcript(utterances=(), model="german-turbo", language="de"))
 class _Runners:
     def __init__(self) -> None:
         self.switches: list[GpuSwitch | None] = []
+        self.engines: list[EngineHost] = []
 
-    def __call__(self, *, gpu: GpuSwitch | None = None) -> Runner:
+    def __call__(self, engine: EngineHost, *, gpu: GpuSwitch | None = None) -> Runner:
+        self.engines.append(engine)
         self.switches.append(gpu)
         return ScriptedRunner(ScriptedJob([DONE]))
 
@@ -50,6 +53,7 @@ def test_on_a_mac_a_transcription_tries_its_gpu_first_while_the_setting_is_on(
 
     switch = _transcribed_switch(controller, runners)
 
+    assert runners.engines == [controller._s.engine]
     assert switch is not None
     assert switch.on()
     assert controller.transcription.offers_apple_gpu

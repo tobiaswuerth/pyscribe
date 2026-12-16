@@ -1,7 +1,9 @@
 # Imported only inside the engine process. Importing it loads the cuDNN that CTranslate2 uses too,
 # so the engine imports it before the Whisper adapter.
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from typing import Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -11,6 +13,25 @@ from pyscribe.engine.hardware import Processor
 
 Device = torch.device
 Tensor = torch.Tensor
+_PROCESSOR = torch.device("cpu")
+
+
+class _Movable(Protocol):
+    def to(self, device: Device, /) -> object: ...
+
+
+@contextmanager
+def moved_to(model: _Movable, device: Device) -> Iterator[None]:
+    if device == _PROCESSOR:
+        yield
+        return
+    model.to(device)
+    try:
+        yield
+    finally:
+        model.to(_PROCESSOR)
+        if device.type == "cuda":
+            torch.cuda.empty_cache()  # torch keeps freed memory for itself; other models need it
 
 
 def stacked(tensors: Sequence[torch.Tensor]) -> torch.Tensor:

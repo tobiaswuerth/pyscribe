@@ -23,6 +23,7 @@ _ = (
     # Keyword parameters of the libraries the engine is handed, named as the libraries name them.
     mock.batch_size,
     mock.compute_type,
+    mock.to_cpu,
     mock.load_as_float16,
     mock.providers,
     mock.quantization,

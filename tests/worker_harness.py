@@ -6,8 +6,8 @@ from pathlib import Path
 from fakes import FakeClock
 from fastapi.testclient import TestClient
 
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.runs import RunStore
 from pyscribe.worker.server import Outside, create_app
 
@@ -23,16 +23,14 @@ class Worker:
     def __init__(self, root: Path, target: str) -> None:
         self.store = RunStore(root)
 
-        def runner() -> Runner:
-            return LocalRunner(target)
-
         self.manager = JobManager(self.store, now=lambda: NOW, clock=FakeClock().now)
         self.manager.start()
         self.app = create_app(
             self.store,
             self.manager,
             AUTH,
-            outside=Outside(now=lambda: NOW, runner=runner, stored_token=a_hugging_face_token),
+            engine=EngineHost(target),
+            outside=Outside(now=lambda: NOW, stored_token=a_hugging_face_token),
         )
 
     def client(self) -> TestClient:

@@ -468,6 +468,7 @@ outside = [
 
 ["src/pyscribe/engine/diarize.py"]
 why = [
+    "on the processor until it separates speakers",
     "Of the time speaker finding takes; the embeddings take the rest (3.6 s and 37.5 s of 41 s on the processor, with one embedding pass per window).",
     "Run community-1's embedding network once per window for all its speakers. pyannote runs the embedding network on each window once for every speaker it may hold (three), on the same audio, and pools the frames of one speaker each time: three times the work of one pass. Its WeSpeaker networks take the masks of all speakers at once and pool each of them, so one pass gives the same embeddings (test_engine_embeddings.py and the real-model tests).",
 ]
@@ -537,6 +538,7 @@ outside = [
 
 ["src/pyscribe/engine/pipeline.py"]
 why = [
+    "out of memory before the next model comes in",
     "Diarization gets the rest of the progress bar.",
     "Loaded first: a missing model licence or login then fails in seconds, not after hours.",
     "Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.",
@@ -545,22 +547,26 @@ why = [
 
 ["src/pyscribe/engine/process.py"]
 why = [
+    "the engine ends once it reads the end of its requests",
+    "the app closed the engine",
+    "it ended, or was ended, since its last job",
+    "also one that would hang after its last event",
     "the engine then holds the only writing end: the pipe ends when it does",
     "the engine has closed its end: it is ending",
-    "A pipe, not a queue: Python's garbage collector releases a queue's semaphores at a moment of its own, which can break multiprocessing's resource tracker and leak them.",
+    "Pipes, not queues: Python's garbage collector releases a queue's semaphores at a moment of its own, which can break multiprocessing's resource tracker and leak them.",
     "An app that was killed cannot terminate it.",
     "Ends with exactly one Done/Failed.",
     "Nothing to delete: an engine process keeps nothing once it has ended.",
     "Tell the parent why, then let the error end the process (traceback goes to stderr).",
-    "an engine that hangs after its last event would keep its GPU memory",
 ]
 outside = [
-    "Runs an engine target in a spawned child process, so Abort can kill it outright. Threads cannot interrupt CUDA or CTranslate2 work, and killing the process is the only way to free its GPU memory at once. The target is given as \"module:function\" and imported in the child only, which keeps torch out of the parent process.",
+    "Runs engine targets in a spawned child process that takes one job after another. The process keeps what a job loaded, such as its models, for the next job. Threads cannot interrupt CUDA or CTranslate2 work, and killing the process is the only way to free its GPU memory at once: Abort ends it outright, and so does a job that fails. The target is given as \"module:function\" and imported in the child only, which keeps torch out of the parent process.",
     "What the libraries of the engine process read before they import: on Linux, onnxruntime otherwise writes a device id and a telemetry database into the user's cache, and pyannote reports every diarization (duration, speaker settings, a session id) to its server. An explicit choice of the user, made in the environment, is kept.",
 ]
 
 ["src/pyscribe/engine/runtime.py"]
 why = [
+    "The engine process runs one job after another; the models of one stay for the next.",
     "Checked before any model loads; on a worker the message reaches the client.",
     "Imported only inside the engine process by its dotted path, so the UI never loads torch.",
     "a variable, so that no platform check hides the rest",
@@ -571,6 +577,7 @@ outside = [
 
 ["src/pyscribe/engine/tensors.py"]
 outside = [
+    "torch keeps freed memory for itself; other models need it",
     "Imported only inside the engine process. Importing it loads the cuDNN that CTranslate2 uses too, so the engine imports it before the Whisper adapter.",
     "Pyannote takes a tensor of one channel.",
     "The CPU build reports no CUDA version.",
@@ -578,6 +585,9 @@ outside = [
 ]
 
 ["src/pyscribe/engine/whisper.py"]
+why = [
+    "in memory for the next job, which then skips the disk",
+]
 outside = [
     "Also writes the tokenizer.json and preprocessor_config.json faster-whisper reads; large-v3 models need the 128 mel bins recorded there.",
 ]
@@ -1145,12 +1155,13 @@ why = [
 
 ["tests/engine_targets.py"]
 why = [
+    "Says how many jobs this engine process has run; fails or hangs where its track says so.",
+    "Fail, but leave a thread that is not a daemon, which keeps the process alive.",
     "Keep a word whose time is no number, then finish the job.",
     "Transcribes into the words it was given, or says there were none.",
 ]
 outside = [
     "Engine targets for process tests; imported by dotted path inside the spawned child.",
-    "Finish the job, then hang: a thread that is not a daemon keeps the process alive.",
 ]
 
 ["tests/fake_audio_libs.py"]
@@ -1437,8 +1448,8 @@ outside = [
 ]
 why = [
     "Python's garbage collector releases a semaphore, at a moment that can break the tracker.",
-    "it would keep the GPU memory and block the next job",
     "otherwise it would hold the GPU until it finished",
+    "it would keep its GPU memory",
 ]
 
 ["tests/test_engine_runtime.py"]
@@ -1827,7 +1838,7 @@ outside = [
 why = [
     "the page has caught up with the job",
     "NiceGUI serves a root function with 3 s to build its page, on the real clock; a page of the harness's own may take as long as any other wait of the tests.",
-    "the played transcription runs on no processor at all",
+    "the played transcription runs in no engine at all",
     "One condition, not two in turn: a call that ends starts its folder read in the same step.",
     "Wait for the folder reads it starts, not for a slow recorder call (a test may hold one).",
 ]

@@ -70,6 +70,7 @@ class AppController:
                 cleanup.callback(self.automatic.stop)
                 cleanup.callback(self.cleanup.stop)
                 cleanup.callback(self._s.folder_lock.close)
+                cleanup.callback(self._s.engine.close)
                 cleanup.callback(self._s.jobs.shutdown)
                 cleanup.callback(self._s.monitor.close)
                 cleanup.callback(self.window.keep)

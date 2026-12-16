@@ -303,7 +303,7 @@ def test_diarizer_returns_the_exclusive_turns_of_the_model() -> None:
     ).diarize(audio, _ignore)
 
     assert repos == [DIARIZATION_REPO]
-    assert pipeline.devices == [torch.device("cpu")]
+    assert pipeline.devices == []
     (inputs,) = pipeline.inputs
     assert inputs["sample_rate"] == SAMPLE_RATE
     waveform = inputs["waveform"]

@@ -12,6 +12,7 @@ from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed, Progress
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.runners import ON_THE_PROCESSOR, GpuFirstJob, LocalRunner, RunningJob
 from pyscribe.storage.runs import RunStore
 
@@ -85,7 +86,7 @@ def _transcribed(tmp_path: Path, switch: _Switch) -> tuple[JobState | None, Tran
     _, run_id = stored_run(tmp_path, NOW)
     store = RunStore(tmp_path)
     manager = started_manager(store, NOW)
-    runner = LocalRunner("engine_targets:fails_on_the_apple_gpu", gpu=switch)
+    runner = LocalRunner(EngineHost("engine_targets:fails_on_the_apple_gpu"), gpu=switch)
     try:
         manager.enqueue(run_id, TranscriptionOptions(diarize=False), runner)
         assert wait_idle(manager)
@@ -135,7 +136,7 @@ def test_aborting_a_transcription_on_the_apple_gpu_cancels_it(tmp_path: Path) ->
     _, run_id = stored_run(tmp_path, NOW)
     manager = started_manager(RunStore(tmp_path), NOW)
     switch = _Switch()
-    runner = LocalRunner("engine_targets:hang", gpu=switch)
+    runner = LocalRunner(EngineHost("engine_targets:hang"), gpu=switch)
     try:
         manager.enqueue(run_id, TranscriptionOptions(diarize=False), runner)
         wait_until(lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging")

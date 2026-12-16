@@ -13,15 +13,16 @@ from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Failed
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import CancelSignal, LocalRunner, RunningJob
 from pyscribe.storage.runs import RunStore
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 OPTIONS = TranscriptionOptions()
-ECHO = LocalRunner("engine_targets:echo")
-BOOM = LocalRunner("engine_targets:boom")
-HANG = LocalRunner("engine_targets:hang")
+ECHO = LocalRunner(EngineHost("engine_targets:echo"))
+BOOM = LocalRunner(EngineHost("engine_targets:boom"))
+HANG = LocalRunner(EngineHost("engine_targets:hang"))
 
 
 def _manager(store: RunStore) -> JobManager:

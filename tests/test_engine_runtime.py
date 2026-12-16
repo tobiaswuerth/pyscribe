@@ -13,7 +13,6 @@ from pyscribe.domain.transcription import (
 from pyscribe.engine import runtime
 from pyscribe.engine.api import EngineRequest
 from pyscribe.engine.audio_io import Audio
-from pyscribe.engine.diarize import PyannoteDiarizer
 from pyscribe.engine.hardware import Processor
 from pyscribe.engine.runtime import Gpu
 
@@ -147,7 +146,9 @@ def test_run_transcribes_with_the_real_adapters_when_the_device_is_usable(
     result = runtime.run(request, _ignore_progress, keep, transcribe=fake_transcribe, gpu=gpu)
 
     assert result is transcript
-    assert calls == [(request, _ignore_progress, runtime.load_recognizer, PyannoteDiarizer, keep)]
+    assert calls == [
+        (request, _ignore_progress, runtime.KEPT.recognizer, runtime.KEPT.diarizer, keep)
+    ]
 
 
 def test_an_apple_gpu_that_cannot_be_used_fails_before_any_model_loads() -> None:

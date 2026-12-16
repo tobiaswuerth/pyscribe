@@ -3,6 +3,7 @@ from collections.abc import Iterable
 
 import numpy as np
 import numpy.typing as npt
+from ctranslate2.models import Whisper
 
 class Word:
     start: float
@@ -21,6 +22,7 @@ class TranscriptionInfo:
     duration: float
 
 class WhisperModel:
+    model: Whisper
     def __init__(
         self,
         model_size_or_path: str,
@@ -30,6 +32,7 @@ class WhisperModel:
     ) -> None: ...
 
 class BatchedInferencePipeline:
+    model: WhisperModel
     def __init__(self, model: WhisperModel) -> None: ...
     def transcribe(
         self,
