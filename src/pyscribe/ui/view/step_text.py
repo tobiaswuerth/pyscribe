@@ -47,11 +47,17 @@ def _record(view: RunView, state: StageState, moment: Moment) -> StepText:
     return StepText("Recorded", _plain(length))
 
 
-def running_detail(status: JobStatus) -> str:
+def _running_detail(status: JobStatus) -> str:
     figures = [percent(status.progress)]
     if status.remaining_s is not None:
         figures.append(remaining_text(status.remaining_s).removeprefix("about "))
     return " \u00b7 ".join(figures)
+
+
+def transcribing(status: JobStatus) -> tuple[str, str]:
+    if status.state is JobState.QUEUED:
+        return "Transcribe", "Queued"
+    return "Transcribing", _running_detail(status)
 
 
 def _waiting(view: RunView, settings: Settings) -> str:
@@ -76,9 +82,8 @@ def _transcribe(
         )
         return StepText("Transcribed", counted)
     if state == "running" and status is not None:
-        if status.state is JobState.QUEUED:
-            return StepText("Transcribe", _plain("Queued"))
-        return StepText("Transcribing", _plain(running_detail(status)))
+        name, detail = transcribing(status)
+        return StepText(name, _plain(detail))
     if state == "failed" and status is not None:
         return StepText("Transcribe", _plain(_failure(status)))
     return StepText("Transcribe", _plain(_waiting(view, settings)))

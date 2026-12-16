@@ -135,6 +135,43 @@ async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
     await settle()
 
 
+async def _one_queued_behind_another(env: Env) -> str:
+    running, queued = (add_run(env, day, audio=10).id for day in (1, 2))
+    env.controller.actions.transcribe(running)
+    env.controller.actions.transcribe(queued)
+    await select_run(env, queued)
+    return queued
+
+
+async def test_a_queued_transcription_still_says_so_after_the_window_ticks(
+    hanging_env: Env,
+) -> None:
+    await _one_queued_behind_another(hanging_env)
+
+    await hanging_env.page.tick()
+
+    assert labels_in(hanging_env.user, "step:transcribe") == ["Transcribe", "Queued"]
+
+
+async def test_the_progress_shown_between_redraws_names_its_step_and_stage(
+    hanging_env: Env,
+) -> None:
+    env = hanging_env
+    queued = await _one_queued_behind_another(env)
+    waiting = env.jobs.watch.status(queued)
+    assert waiting is not None
+    started = waiting.model_copy(
+        update={"state": JobState.RUNNING, "progress": 0.1, "stage": "Separating speakers"}
+    )
+
+    env.page.detail.run.update_progress({queued: started})
+
+    assert labels_in(env.user, "step:transcribe") == ["Transcribing", "10%"]
+    root = element_of(env.user, "step:transcribe", ui.element)
+    tips = [e.text for e in root.descendants() if isinstance(e, ui.tooltip)]
+    assert tips == ["Separating speakers \u00b7 10%"]
+
+
 def _progress_bars(user: User) -> int:
     assert user.client
     return len(

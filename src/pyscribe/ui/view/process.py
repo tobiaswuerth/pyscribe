@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from typing import NamedTuple
 
 from nicegui import ui
 
@@ -9,6 +10,11 @@ from pyscribe.ui.view.step_actions import StepActions
 from pyscribe.ui.view.step_text import StepText
 
 _DOT_ICONS: dict[StageState, str] = {"done": "check"}
+
+
+class StepLabels(NamedTuple):
+    name: ui.label
+    details: list[ui.label]
 
 
 def _dot(state: StageState) -> None:
@@ -28,8 +34,8 @@ def _line(states: tuple[StageState, ...], number: int) -> None:
         ui.element("b").classes(after)
 
 
-def _texts(text: StepText, state: StageState) -> list[ui.label]:
-    ui.label(text.name).classes(f"ps-step-name {state}")
+def _texts(text: StepText, state: StageState) -> StepLabels:
+    name = ui.label(text.name).classes(f"ps-step-name {state}")
     shown: list[ui.label] = []
     with ui.element("div").classes("ps-step-detail"):
         for number, (icon, words) in enumerate(text.detail):
@@ -39,7 +45,7 @@ def _texts(text: StepText, state: StageState) -> list[ui.label]:
                 if icon:
                     ui.icon(icon).classes("text-sm")
                 shown.append(ui.label(words).classes("inline"))
-    return shown
+    return StepLabels(name, shown)
 
 
 def steps(
@@ -47,7 +53,7 @@ def steps(
     states: tuple[StageState, ...],
     texts: tuple[StepText, ...],
     actions: StepActions,
-    progress: Callable[[JobStatus, ui.label], None],
+    progress: Callable[[JobStatus, StepLabels], None],
 ) -> None:
     buttons = (
         None,
@@ -63,8 +69,8 @@ def steps(
                 _line(states, number)
                 shown = _texts(text, state)
                 running = number == TRANSCRIBE and state == "running"
-                if running and shown and view.status is not None:
-                    progress(view.status, shown[0])
+                if running and shown.details and view.status is not None:
+                    progress(view.status, shown)
                 with ui.row().classes("justify-center pt-3 min-h-[40px]"):
                     if button is not None:
                         button(view, state)

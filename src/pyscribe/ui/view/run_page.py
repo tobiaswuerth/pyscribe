@@ -12,13 +12,21 @@ from pyscribe.ui.formatting import format_bytes, stage_text
 from pyscribe.ui.view.describe import credited, short_date, sources
 from pyscribe.ui.view.lanes import RecordingLanes
 from pyscribe.ui.view.player import Player
-from pyscribe.ui.view.process import steps
+from pyscribe.ui.view.process import StepLabels, steps
 from pyscribe.ui.view.step_actions import StepActions
-from pyscribe.ui.view.step_text import Moment, running_detail, step_texts
+from pyscribe.ui.view.step_text import Moment, step_texts, transcribing
 from pyscribe.ui.view.tabs import NoteTabs
 from pyscribe.ui.view.window import Window
 
 _MODEL_NAMES = {p.id: p.label.split(" - ", 1)[-1] for p in PRESETS}
+
+
+@dataclass(frozen=True, slots=True)
+class _Progress:
+    run_id: str
+    fill: ui.element
+    labels: StepLabels
+    tip: ui.tooltip
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,7 +116,7 @@ class RunPage:
         self._w = w
         self._actions = actions
         self._played: tuple[str, float] | None = None
-        self._progress: tuple[str, ui.element, ui.label] | None = None
+        self._progress: _Progress | None = None
         self.tabs = NoteTabs(self.below.refresh)
         self.lanes = RecordingLanes(w)
 
@@ -173,16 +181,20 @@ class RunPage:
         if transcript or job is JobState.DONE or view.notes.summary is not None:
             self.tabs.render(view, details)
 
-    def bar(self, run_id: str, status: JobStatus, shown: ui.label) -> None:
+    def bar(self, run_id: str, status: JobStatus, labels: StepLabels) -> None:
         with ui.element("div").classes("ps-progress"):
             fill = ui.element("div").style(f"width: {status.progress * 100:.1f}%")
-        shown.tooltip(stage_text(status))
-        self._progress = (run_id, fill.mark(f"progress:{run_id}"), shown.mark(f"stage:{run_id}"))
+        with labels.details[0]:
+            tip = ui.tooltip(stage_text(status))
+        self._progress = _Progress(run_id, fill.mark(f"progress:{run_id}"), labels, tip)
 
     def update_progress(self, statuses: dict[str, JobStatus]) -> None:
-        if self._progress is not None:
-            run_id, fill, shown = self._progress
-            current = statuses.get(run_id)
-            if current is not None:
-                fill.style(f"width: {current.progress * 100:.1f}%")
-                shown.set_text(running_detail(current))
+        shown = self._progress
+        current = statuses.get(shown.run_id) if shown is not None else None
+        if shown is None or current is None:
+            return
+        shown.fill.style(f"width: {current.progress * 100:.1f}%")
+        name, detail = transcribing(current)
+        shown.labels.name.set_text(name)
+        shown.labels.details[0].set_text(detail)
+        shown.tip.set_text(stage_text(current))
