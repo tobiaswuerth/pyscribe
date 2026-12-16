@@ -150,12 +150,12 @@ _CONTROLS = """
 .q-btn.ps-row.ps-on-view { background: var(--ps-sel); color: var(--ps-text); }
 .q-btn.ps-record .q-icon { color: var(--ps-rec); }
 .ps-dot-rec { width: 15px; height: 15px; border-radius: 50%; background: var(--ps-rec); }
-.q-menu.ps-menu { padding: 5px; border-radius: 12px; background: var(--ps-pop); overflow-x: hidden;
+.q-menu.ps-menu { padding: 5px; border-radius: 12px; background: var(--ps-pop);
                   border: 1px solid var(--ps-line); box-shadow: 0 14px 36px rgba(0,0,0,.35); }
 .ps-menu .q-item { min-height: 30px; padding: 0 10px; border-radius: 6px; font-size: 13px; }
 .ps-menu .q-item__section--side { padding-left: 16px; color: var(--ps-muted); font-size: 12px; }
 .ps-menu .ps-label { padding: 6px 10px 4px; }
-.ps-menu .q-separator { margin: 5px 8px; background: var(--ps-line); }
+.ps-menu .q-separator { margin: 5px 8px; width: auto; background: var(--ps-line); }
 .q-tooltip { background: var(--ps-pop); color: var(--ps-text); border: 1px solid var(--ps-line);
              border-radius: 8px; font-size: 12px; line-height: 1.45; max-width: 280px;
              box-shadow: 0 12px 30px rgba(0,0,0,.35); }

@@ -60,6 +60,13 @@ def test_there_is_a_speaker_colour_for_each_speaker_class() -> None:
     assert len(LIGHT.speakers) == len(DARK.speakers) == SPEAKER_COLOURS == 8
 
 
+def test_a_menu_separator_keeps_its_margins_inside_the_menu() -> None:
+    [rule] = [line for line in CSS.splitlines() if line.startswith(".ps-menu .q-separator")]
+
+    assert "margin: 5px 8px" in rule
+    assert "width: auto" in rule
+
+
 def test_the_style_sheet_is_built_from_these_colours() -> None:
     for palette in (LIGHT, DARK):
         for colour in (
