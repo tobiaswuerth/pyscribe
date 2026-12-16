@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from worker_main import main_without_port_check
 
 from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.storage.runs import RunStore
@@ -65,6 +66,7 @@ def _start_worker(root: Path) -> tuple[TestClient, JobManager, RunStore]:
         store,
         manager,
         AUTH,
+        engine=EngineHost(),
         outside=Outside(now=lambda: NOW, runner=lambda _engine: ScriptedRunner(ScriptedJob())),
     )
     return TestClient(app), manager, store

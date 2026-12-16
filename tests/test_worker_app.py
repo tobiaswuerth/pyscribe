@@ -21,6 +21,7 @@ from worker_main import main_without_port_check
 from pyscribe import __version__
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR, Manifest
 from pyscribe.jobs.runners import LocalRunner
@@ -228,6 +229,7 @@ def test_the_worker_deletes_jobs_that_finished_long_ago_when_it_starts(tmp_path:
         store,
         manager,
         AUTH,
+        engine=EngineHost(),
         outside=Outside(now=lambda: NOW + timedelta(days=2), runner=LocalRunner),
     )
 
@@ -242,7 +244,13 @@ def test_the_worker_keeps_recently_finished_jobs_when_it_starts(tmp_path: Path) 
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
 
-    create_app(store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=LocalRunner))
+    create_app(
+        store,
+        manager,
+        AUTH,
+        engine=EngineHost(),
+        outside=Outside(now=lambda: NOW, runner=LocalRunner),
+    )
 
     assert store.folders.run_dir(recent).exists()
 
@@ -260,7 +268,13 @@ def test_a_finished_job_without_a_readable_transcript_says_it_is_gone(
         (store.folders.run_dir(run_id) / "transcript.json").write_bytes(transcript)
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
-    app = create_app(store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=LocalRunner))
+    app = create_app(
+        store,
+        manager,
+        AUTH,
+        engine=EngineHost(),
+        outside=Outside(now=lambda: NOW, runner=LocalRunner),
+    )
 
     response = TestClient(app).get(f"/v1/jobs/{run_id}/transcript", headers=HEADERS)
 
@@ -274,7 +288,13 @@ def _worker_app(root: Path, now: datetime) -> tuple[RunStore, JobManager]:
     store = RunStore(root)
     manager = JobManager(store, now=lambda: now, clock=FakeClock().now)
     manager.load_existing()
-    create_app(store, manager, AUTH, outside=Outside(now=lambda: now, runner=LocalRunner))
+    create_app(
+        store,
+        manager,
+        AUTH,
+        engine=EngineHost(),
+        outside=Outside(now=lambda: now, runner=LocalRunner),
+    )
     return store, manager
 
 

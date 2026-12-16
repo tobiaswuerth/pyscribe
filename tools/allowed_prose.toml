@@ -1694,10 +1694,20 @@ outside = [
     "a folder cannot be opened there; the journal commits the rename",
 ]
 
+["tests/test_storage_integrity.py"]
+why = [
+    "in the way of the text, which is written first",
+]
+
 ["tests/test_storage_resilience.py"]
 outside = [
     "Windows: a player holds a track open",
     "rmtree removes files with os.unlink",
+]
+
+["tests/test_storage_sweeps.py"]
+why = [
+    "The store of another window, which deletes one recording while this one lists them.",
 ]
 
 ["tests/test_summary_command_line.py"]

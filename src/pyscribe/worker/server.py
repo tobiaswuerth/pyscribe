@@ -206,13 +206,13 @@ def create_app(
     manager: JobManager,
     token: str,
     *,
-    engine: EngineHost | None = None,
+    engine: EngineHost,
     outside: Outside = Outside(),
 ) -> FastAPI:
     check_token(token)
     cleanup = _Cleanup(store, manager, outside.now)
     cleanup.purge_old()
-    runner = partial(outside.runner, engine or EngineHost())
+    runner = partial(outside.runner, engine)
     worker = _Worker(store, manager, outside.now, runner, cleanup)
     job = f"{API}/jobs/{{run_id}}"
     app = FastAPI(title="PyScribe worker", version="1")

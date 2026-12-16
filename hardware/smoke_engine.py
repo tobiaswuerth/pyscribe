@@ -26,6 +26,7 @@ from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner
@@ -121,7 +122,10 @@ def step_remote(smoke: Smoke) -> None:
     worker_jobs = JobManager(worker_store, now=now)
     worker_jobs.start()
     token, port = secrets.token_urlsafe(16), free_port()
-    app = create_app(worker_store, worker_jobs, token, outside=Outside(now=now))
+    worker_engine = EngineHost()
+    app = create_app(
+        worker_store, worker_jobs, token, engine=worker_engine, outside=Outside(now=now)
+    )
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -134,3 +138,4 @@ def step_remote(smoke: Smoke) -> None:
         server.should_exit = True
         thread.join(timeout=10)
         worker_jobs.shutdown()
+        worker_engine.close()

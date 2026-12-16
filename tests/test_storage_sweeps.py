@@ -110,13 +110,20 @@ def _saved(store: RunStore, created: datetime) -> str:
     return run_id
 
 
+class _StoreLosingOne(RunStore):
+    """The store of another window, which deletes one recording while this one lists them."""
+
+    def __init__(self, root: Path, victim: str) -> None:
+        super().__init__(root)
+        self.folders = DeletingFolders(root, victim)
+
+
 def test_a_recording_deleted_while_the_list_is_read_is_left_out_of_it(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     kept = _saved(store, CREATED)
     gone = _saved(store, CREATED.replace(second=1))
-    store.folders = DeletingFolders(tmp_path, gone)
 
-    assert [entry.id for entry in store.listing.runs()] == [kept]
+    assert [entry.id for entry in _StoreLosingOne(tmp_path, gone).listing.runs()] == [kept]
 
 
 def test_sweeping_a_folder_that_is_gone_does_nothing(tmp_path: Path) -> None:

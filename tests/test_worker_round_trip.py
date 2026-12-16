@@ -202,6 +202,7 @@ def test_job_that_cannot_be_queued_leaves_no_folder(
         store,
         manager,
         AUTH,
+        engine=EngineHost(),
         outside=Outside(now=lambda: NOW, runner=broken_runner, stored_token=a_hugging_face_token),
     )
     run_dir, info = local_run

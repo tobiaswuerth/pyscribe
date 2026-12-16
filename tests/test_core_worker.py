@@ -71,6 +71,7 @@ def _app(
         store,
         manager,
         AUTH,
+        engine=EngineHost(),
         outside=Outside(now=lambda: NOW, runner=lambda _engine: ScriptedRunner(job)),
     )
     return TestClient(app), manager, store
@@ -193,7 +194,7 @@ def test_a_worker_without_a_token_is_refused(tmp_path: Path) -> None:
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     with pytest.raises(ValueError, match=rf"The worker needs a token; set {AUTH_ENV_VAR}\."):
-        create_app(store, manager, "", outside=Outside(now=lambda: NOW))
+        create_app(store, manager, "", engine=EngineHost(), outside=Outside(now=lambda: NOW))
 
 
 def test_starting_the_worker_without_a_token_says_which_variable_to_set(
@@ -254,9 +255,9 @@ def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
 
     with pytest.raises(ValueError, match=r"at least 16 characters.*secrets\.token_urlsafe"):
-        create_app(store, manager, "short", outside=Outside(now=lambda: NOW))
+        create_app(store, manager, "short", engine=EngineHost(), outside=Outside(now=lambda: NOW))
 
-    create_app(store, manager, "a" * 16, outside=Outside(now=lambda: NOW))
+    create_app(store, manager, "a" * 16, engine=EngineHost(), outside=Outside(now=lambda: NOW))
 
 
 def test_starting_the_worker_with_a_short_token_exits_and_says_what_to_do(
@@ -329,6 +330,7 @@ def test_health_tells_the_version_and_whether_the_worker_has_a_hugging_face_toke
         store,
         manager,
         AUTH,
+        engine=EngineHost(),
         outside=Outside(now=lambda: NOW, stored_token=lambda: stored),
     )
 
