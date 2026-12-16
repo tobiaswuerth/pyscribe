@@ -1,7 +1,11 @@
 # Changelog
 
-## 2.9.0 - 2026-12-16
+## 3.0.0 - 2026-12-16
 
+- Breaking: Delete audio automatically no longer offers "After the summary"; it offers "After the
+  transcription" instead, and a setting of "After the summary" is turned into it. The audio of
+  recordings that are transcribed but not summarized is then deleted at the next check. PyScribe 2
+  reads the new setting as Never.
 - A new, calmer window. The recordings on the left, the Recorder on the right, both resizable and
   foldable to a narrow rail; their widths and whether they are open are kept for the next start.
   No header bar: the Record button sits above the microphones and system audio it records.
@@ -14,8 +18,6 @@
   (Copy transcript, Transcribe again with another model, whose models open on hover; Copy
   summary, Summarize again; Copy or save the note). A failed transcription keeps its name, in red,
   and says why below.
-- Delete audio automatically: "After the summary" is now "After the transcription", since the
-  summary needs only the transcript; a setting of "After the summary" is turned into it.
 - Notes can be copied or saved as plain text too (code in a summary stays as written), and a
   recording remembers where and when its note was saved; once its summary or transcript changes,
   Export is up next again. A text note, like a Markdown one, never replaces another recording's

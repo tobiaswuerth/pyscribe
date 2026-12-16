@@ -86,7 +86,7 @@ class Settings(BaseModel):
     @field_validator("delete_audio_after", mode="before")
     @classmethod
     def _after_the_transcription(cls, rule: object) -> object:
-        # PyScribe before 2.9 could delete the audio after the summary; that rule became this one.
+        # PyScribe 2 could delete the audio after the summary; that rule became this one.
         return "transcript" if rule == "summary" else rule
 
 
@@ -155,7 +155,7 @@ def _load_tolerantly(text: str, path: Path) -> Settings:
 
 
 def _from_a_newer_version(kind: str, location: tuple[int | str, ...], value: object) -> bool:
-    """Whether a setting holds a value a later 2.x added; the file's own version never does.
+    """Whether a setting holds a value a later release added; the file's own version never does.
 
     Every such value is text: a list or a number where a model or device belongs is damage.
     """

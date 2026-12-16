@@ -144,7 +144,7 @@ class RunList:
                 for view in active:
                     self.item(view)
         if archived and state.show_archived:
-            head = ui.label("Archived").classes("ps-label ps-divided px-2.5 pt-3 pb-1")
+            head = ui.label("Archived").classes("ps-label ps-divided")
             head.mark("archived-head")
             with listbox("Archived recordings"):
                 for view in archived:

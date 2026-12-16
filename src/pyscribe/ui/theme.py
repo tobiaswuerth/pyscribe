@@ -177,7 +177,8 @@ _LISTS = """
           border-radius: 8px; cursor: pointer; }
 .ps-run:hover { background: var(--ps-hover); }
 .ps-run.selected { background: var(--ps-sel); }
-.ps-divided { margin-top: 8px; border-top: 1px solid var(--ps-line); }
+.ps-divided { align-self: stretch; margin: 8px -8px 0; padding: 12px 18px 4px;
+              border-top: 1px solid var(--ps-line); }
 .ps-run.live { background: var(--ps-recbg); }
 .ps-run.live.selected { box-shadow: inset 0 0 0 1px var(--ps-rec); }
 .ps-run-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
