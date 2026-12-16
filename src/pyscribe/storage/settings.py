@@ -62,6 +62,14 @@ class PanelLayout(BaseModel):
     recorder: PanelState = PanelState(width=272)
 
 
+class WindowState(BaseModel):
+    model_config = STORED
+
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    maximized: bool = False
+
+
 class Settings(BaseModel):
     model_config = STORED
 
@@ -82,6 +90,7 @@ class Settings(BaseModel):
     auto_summarize: bool = False
     delete_audio_after: AudioRule = "never"
     layout: PanelLayout = PanelLayout()
+    window: WindowState | None = None
 
 
 class SettingsStore:

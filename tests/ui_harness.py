@@ -77,6 +77,7 @@ class FakeDialogs:
 class Machine:
     apple_silicon: bool = False
     microphones: MicrophonePermission | None = None
+    native_window: bool = True
 
 
 ANY_PC = Machine()
@@ -94,6 +95,14 @@ class FakeClipboard:
 
 
 @dataclass
+class FakePlacing:
+    where: tuple[int, int, int, int] | None = None
+
+    def place(self, x: int, y: int, width: int, height: int) -> None:
+        self.where = (x, y, width, height)
+
+
+@dataclass
 class Env:
     user: User
     controller: AppController
@@ -107,6 +116,7 @@ class Env:
     recorder: SwitchRecorder
     summarizer: FakeSummarizer
     disk: SwitchDisk
+    placing: FakePlacing | None
 
     @property
     def page(self) -> Page:
@@ -174,6 +184,7 @@ async def page_env(
         search=search,
     )
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
+    placing = FakePlacing() if machine.native_window else None
     PAGES.clear()
     with ExitStack() as cleanup:
         cleanup.callback(folder_lock.close)
@@ -187,7 +198,7 @@ async def page_env(
         jobs.start()
 
         async def build() -> None:
-            PAGES.append(Page(controller, dialogs, clipboard))
+            PAGES.append(Page(controller, dialogs, clipboard, placing))
             await PAGES[-1].render()
 
         async with user_simulation(build) as user:
@@ -208,6 +219,7 @@ async def page_env(
                 recorder,
                 summarizer,
                 disk,
+                placing,
             )
 
 

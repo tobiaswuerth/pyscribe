@@ -4,7 +4,7 @@ from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.jobs import JobStatus
 from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.control.controller import AppController
-from pyscribe.ui.ports import Clipboard, Dialogs
+from pyscribe.ui.ports import Clipboard, Dialogs, WindowPlacing
 from pyscribe.ui.theme import CSS, PRIMARY
 from pyscribe.ui.view.bulk import BulkCommands, BulkView
 from pyscribe.ui.view.commands import Copying, NoteSaving, RunCommands
@@ -19,6 +19,7 @@ from pyscribe.ui.view.panels import Panels
 from pyscribe.ui.view.recorder_panel import RecorderPanel
 from pyscribe.ui.view.run_list import RunList
 from pyscribe.ui.view.run_menu import RunMenu
+from pyscribe.ui.view.screen import SCREEN_EVENT, fit_to_screen
 from pyscribe.ui.view.selection import Selection
 from pyscribe.ui.view.settings import SettingsView
 from pyscribe.ui.view.state import Browsing
@@ -29,6 +30,7 @@ from pyscribe.ui.view.window import Window
 TICK_S = 0.2
 FOCUS_EVENT = "pyscribe-focus"
 RESIZE_EVENT = "pyscribe-resize"
+_DETAIL = "(e) => emit(e.detail)"
 _WINDOW_SCRIPT = f"""<script>
 window.addEventListener('focus', () => document.querySelector('.nicegui-content')
   .dispatchEvent(new Event('{FOCUS_EVENT}')));
@@ -37,6 +39,8 @@ window.addEventListener('focus', () => document.querySelector('.nicegui-content'
   const watch = () => {{
     const content = document.querySelector('.nicegui-content');
     if (!content) return requestAnimationFrame(watch);
+    content.dispatchEvent(new CustomEvent('{SCREEN_EVENT}', {{detail: {{x: screen.availLeft,
+      y: screen.availTop, width: screen.availWidth, height: screen.availHeight}}}}));
     new ResizeObserver(() => {{
       if (window.innerWidth === width) return;
       width = window.innerWidth;
@@ -49,12 +53,18 @@ window.addEventListener('focus', () => document.querySelector('.nicegui-content'
 
 
 class Page:
-    def __init__(self, controller: AppController, dialogs: Dialogs, clipboard: Clipboard) -> None:
+    def __init__(
+        self,
+        controller: AppController,
+        dialogs: Dialogs,
+        clipboard: Clipboard,
+        placing: WindowPlacing | None = None,
+    ) -> None:
         feedback = Feedback(ui.context.client)
         background = Background(feedback)
         confirm = Confirmation(background, self.refresh_recorder)
         self.w = w = Window(
-            controller, feedback, background, Browsing(), confirm, dialogs, clipboard
+            controller, feedback, background, Browsing(), confirm, dialogs, clipboard, placing
         )
 
         # The parts draw each other; these look a part up when called, once all exist.
@@ -130,9 +140,10 @@ class Page:
         content.on(
             RESIZE_EVENT,
             lambda e: self.panels.fit(float(e.args)),
-            js_handler="(e) => emit(e.detail)",
+            js_handler=_DETAIL,
             throttle=0.1,
         )
+        content.on(SCREEN_EVENT, lambda e: fit_to_screen(self.w, e.args), js_handler=_DETAIL)
         w = self.w
         w.c.microphones.ask_if_never_asked()
         self.listing.show(await self.listing.read())

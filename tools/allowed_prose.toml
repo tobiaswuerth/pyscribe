@@ -2249,3 +2249,8 @@ why = [
     "the window has room for it again",
     "a wider panel can leave too little room for the other",
 ]
+
+["src/pyscribe/ui/control/window.py"]
+why = [
+    "Both side panels at their widths and the five steps take 1300 px; the rest is the frame.",
+]

@@ -143,7 +143,7 @@ def test_window_mode_opens_a_native_window_with_native_dialogs(launch: Launch) -
 
     assert options["native"] is True
     assert options["show"] is True
-    assert options["window_size"] == (1280, 900)
+    assert options["window_size"] == (1360, 900)
     assert options["host"] == "127.0.0.1"
     assert options["port"] is None
     _controller, dialogs, clipboard = launch.pages[-1]

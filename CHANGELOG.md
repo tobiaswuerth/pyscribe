@@ -10,6 +10,9 @@
   audio goes once transcript, summary and note look right. The settings follow the same order.
 - Delete audio automatically offers *After the summary* and *After the export* (once the note is
   saved) besides *After the transcription* and the days (#80).
+- The window opens as it was left: at its size, or maximized (#76). The first time it opens at
+  1360 × 900, wide enough for both side panels, which 1280 × 900 folded; a window larger than the
+  screen's free area is fitted to it (#77).
 
 ## 3.0.0 - 2026-12-16
 

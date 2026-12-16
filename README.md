@@ -129,10 +129,12 @@ video. All tracks are mixed before transcription; voices are numbered by first a
   dots, and a running transcription's percentage. **Archive** takes a recording out of the list;
   **Archived** at its end shows them again, and **Unarchive** brings one back. The list is read
   again whenever the window comes to the front.
-- **Panels:** drag the edge of either side panel to resize it, or fold it to a narrow rail; widths
-  and folds are kept for the next start. A window too narrow for the five steps folds the
-  recordings first, then the Recorder, and opens them again, the Recorder first, once there is
-  room; a panel folded by hand stays folded.
+- **Window and panels:** the window opens as it was left, at its size or maximized; the first time
+  at 1360 × 900, room for both side panels, or filling a smaller screen. Drag the edge of either
+  side panel to resize it, or fold it to a narrow rail; widths and folds are kept for the next
+  start. A window too narrow for the five steps folds the recordings first, then the Recorder,
+  and opens them again, the Recorder first, once there is room; a panel folded by hand stays
+  folded.
 - **Several at once:** Ctrl-click (Cmd-click on a Mac) adds a recording to the selection,
   Shift-click selects a range: the middle pane then offers **Transcribe**, **Summarize**,
   **Save notes** (in a notes folder you pick), **Archive**, **Unarchive**, **Delete audio** and
@@ -274,7 +276,7 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 |---|---|---|
 | Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; an added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, archived, where its last 16 notes were saved), `recognition.json` | Written by PyScribe; deleted from the app or by you; a recording's audio also by *Delete audio automatically*. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. `recognition.json` keeps the words of a transcription stopped while it looked for speakers, for the next one with the same model and language; it is deleted once a transcript is saved or the audio is deleted. |
 | Saved notes | `YYYYMMDD - title.md` in a notes folder, or `.txt` where a text note was saved | Written when you save a note, under a new name or over one you agreed to replace; yours from then on: PyScribe never deletes them. |
-| Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change; delete to reset. |
+| Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change, and the window's size when PyScribe closes; delete to reset. |
 | Instance locks | `settings.lock` next to the settings file; `.pyscribe.lock` in the save folder; `worker.lock` in the worker's data folder | Never written; the OS releases them when PyScribe or the worker exits, even after a crash, so a leftover file is harmless. |
 | Log | `pyscribe.log` in `%LOCALAPPDATA%\PyScribe\Logs` · `~/Library/Logs/PyScribe` · `~/.local/state/PyScribe/log` | Written while PyScribe runs; kept to 1 MB plus three older files (`pyscribe.log.1` to `.3`). |
 | Converted models | `%LOCALAPPDATA%\PyScribe\Cache\models` · `~/Library/Caches/PyScribe/models` · `~/.cache/PyScribe/models` | Written on first use of a preset that needs conversion; delete to convert again. |
