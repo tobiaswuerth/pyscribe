@@ -9,6 +9,15 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7  # let a release prove itself for a week before adopting it
+    groups:
+      hooks:
+        patterns: ["*"]
   - package-ecosystem: uv
     directory: /
     schedule:

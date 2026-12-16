@@ -37,6 +37,9 @@ REQUIRED_SETTINGS: Mapping[tuple[str, ...], object] = {
     ("pytest", "ini_options", "faulthandler_timeout"): 25,
     ("pytest", "ini_options", "strict"): True,
     ("pytest", "ini_options", "addopts"): ADDOPTS,
+    ("mypy", "files"): ["src", "tests", "scripts", "hardware", "tools", "noxfile.py"],
+    ("vulture", "paths"): ["src", "tests", "tools", "scripts", "hardware", "noxfile.py"],
+    ("vulture", "min_confidence"): 60,
 }
 _FILTER = (
     "ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning:sounddevice"
@@ -65,7 +68,32 @@ ALLOWED_ENTRIES: Mapping[tuple[str, ...], frozenset[str]] = {
     ("vulture", "ignore_names"): frozenset(
         {"model_config", "cls", "pytest_*", "pytestmark", "numframes", "samplerate", "blocksize"}
     ),
+    ("vulture", "ignore_decorators"): frozenset(
+        {"@field_validator", "@model_validator", "@pytest.fixture", "@nox.session"}
+    ),
 }
+REQUIRED_CONTRACTS = frozenset(
+    {
+        "Layers point inward",
+        "The window's behaviour is apart from how NiceGUI draws it",
+        "The window's behaviour needs no UI toolkit",
+        "The window's behaviour knows nothing of how it is shown",
+        "No import cycles, at any level of the package",
+        "PyTorch is imported in its one module",
+        "The Whisper libraries are imported by its adapter alone",
+        "pyannote is imported by its adapter alone",
+        "onnx-asr is imported by its adapter alone",
+        "The Hugging Face Hub library is imported by the hub module alone",
+        "PyAudioWPatch is imported by the WASAPI backend alone",
+        "soundcard is imported by the PulseAudio backend alone",
+        "catap is imported by the Core Audio tap backend alone",
+        "rapidfuzz is imported by the search alone",
+        "The web server libraries are imported by the worker's server alone",
+        "pywebview is imported by the native window alone",
+        "Starlette is imported by the request checks of the window alone",
+        "Heavy ML libraries stay inside the engine adapters",
+    }
+)
 REQUIRED_ENTRIES: Mapping[tuple[str, ...], frozenset[str]] = {
     ("mypy", "enable_error_code"): _ERROR_CODES,
     ("pytest", "ini_options", "filterwarnings"): frozenset({"error"}),
@@ -113,9 +141,25 @@ def _pinned_settings(tool: Toml) -> list[str]:
     return problems
 
 
+def _loosened_contracts(tool: Toml) -> list[str]:
+    contracts = toml_tables(tool, ("importlinter", "contracts"))
+    names = {str(contract.get("name")) for contract in contracts}
+    problems = [
+        f"pyproject.toml: the import contract {name!r} is gone; fix the imports instead."
+        for name in sorted(REQUIRED_CONTRACTS - names)
+    ]
+    problems += [
+        f"pyproject.toml: the import contract {contract.get('name')!r} ignores imports; "
+        "fix the imports instead."
+        for contract in contracts
+        if "ignore_imports" in contract
+    ]
+    return problems
+
+
 def loosened_settings(config: Toml) -> list[str]:
     tool = toml_table(config, ("tool",))
-    problems = _pinned_settings(tool)
+    problems = _pinned_settings(tool) + _loosened_contracts(tool)
     problems += [
         f"pyproject.toml: [tool.coverage.{section}] {key} hides code from coverage; "
         "test the code instead."

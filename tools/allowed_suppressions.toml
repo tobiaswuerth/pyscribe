@@ -1,4 +1,4 @@
-# Every `noqa` and `type: ignore` in the code, with why it is right there. The suppressions check
+# Every `noqa`, `type: ignore` and silenced warning in the code, with why it is right there. The suppressions check
 # fails on any suppression not listed here and on entries that no longer match the code.
 
 [[allowed]]
@@ -16,3 +16,8 @@ reason = "sounddevice documents _terminate/_initialize as the way to read the de
 path = "src/pyscribe/summary/process_tree.py"
 code = "noqa: S603"
 reason = "Runs a summarizer with an argument list and no shell; the transcript goes in on stdin."
+
+[[allowed]]
+path = "src/pyscribe/engine/diarize.py"
+code = "warnings: ignore"
+reason = "torch warns while pyannote probes its network with a few samples, not the user's audio."

@@ -367,6 +367,12 @@ source_modules = ["pyscribe.ui.control"]
 forbidden_modules = ["nicegui", "webview", "starlette", "fastapi"]
 
 [[tool.importlinter.contracts]]
+name = "The window's behaviour knows nothing of how it is shown"
+type = "forbidden"
+source_modules = ["pyscribe.ui.control"]
+forbidden_modules = ["pyscribe.ui.formatting", "pyscribe.ui.theme", "pyscribe.ui.dialogs"]
+
+[[tool.importlinter.contracts]]
 name = "No import cycles, at any level of the package"
 type = "acyclic_siblings"
 ancestors = ["pyscribe"]
