@@ -4,6 +4,8 @@
 
 - Speaker separation no longer prints pyannote's TF32 warning: PyScribe now turns TF32 off itself
   before pyannote runs, as pyannote does, so the results stay as accurate as before (#79).
+- Windows: transcriptions on an NVIDIA GPU no longer log "triton not found": PyScribe installs
+  triton-windows, the community build of Triton that torch's CUDA build looks for (#78).
 
 ## 3.0.0 - 2026-12-16
 
