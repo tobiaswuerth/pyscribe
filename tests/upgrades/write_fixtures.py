@@ -1,6 +1,6 @@
-# It uses the models, fields and file names every 2.x release has, so it runs against any of
-# them, and the settings later releases added where the release has them; what it writes is how
-# that release serializes them. Everything in it is made up.
+# It uses the models, fields and file names every release since 2.0 has, so it runs against any
+# of them, and the settings and note fields later releases added where the release has them;
+# what it writes is how that release serializes them. Everything in it is made up.
 
 import sys
 from datetime import UTC, datetime
@@ -33,6 +33,18 @@ ADDED_SETTINGS: dict[str, object] = {
     "summary_command": "my-summarizer --fast",
     "auto_summarize": True,
     "delete_audio_after": "30d",
+    "layout": {"recordings": {"width": 320, "open": False}, "recorder": {"width": 240}},
+}
+ADDED_NOTES: dict[str, object] = {
+    "exports": (
+        {"folder": "/srv/vault", "file": "20261126 - Kick-off.md", "at": CREATED},
+        {
+            "folder": "/srv/texts",
+            "format": "text",
+            "file": "20261126 - Kick-off.txt",
+            "at": CREATED,
+        },
+    ),
 }
 OPTIONS = TranscriptionOptions(
     model="german-turbo", device=ComputeDevice.CPU, language="de", diarize=True
@@ -71,7 +83,10 @@ def _run_files() -> dict[str, str]:
         counts=TranscriptCounts(words=5, speakers=2),
     )
     summary = Summary(markdown="## Summary\n\nA greeting.", model="haiku", created=CREATED)
-    notes = RunNotes(title="Kick-off", summary=summary, archived=True)
+    added = {name: value for name, value in ADDED_NOTES.items() if name in RunNotes.model_fields}
+    notes = RunNotes.model_validate(
+        {"title": "Kick-off", "summary": summary, "archived": True} | added
+    )
     transcript = _transcript()
     stamp = AudioStamp(file=track.file, size=12, modified_ns=int(CREATED.timestamp()) * 10**9)
     kept = Recognition(
@@ -106,7 +121,7 @@ def _settings() -> str:
         notes_dir=Path("/srv/vault"),
     )
     added = {name: value for name, value in ADDED_SETTINGS.items() if name in Settings.model_fields}
-    return settings.model_copy(update=added).model_dump_json(indent=2)
+    return Settings.model_validate(settings.model_dump() | added).model_dump_json(indent=2)
 
 
 def main(fixtures: Path) -> Path:

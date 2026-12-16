@@ -18,12 +18,14 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import Manifest
 from pyscribe.storage.recognition import kept_words
 from pyscribe.storage.runs import RECOGNITION_FILE, RunStore
-from pyscribe.storage.settings import SettingsStore
+from pyscribe.storage.settings import PanelLayout, PanelState, SettingsStore
 
 UPGRADES = ROOT / "tests" / "upgrades"
 RELEASES = sorted(p.name for p in UPGRADES.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+", p.name))
 RUN_ID = "2026-11-26_09-30-00"
 STARTED = datetime(2026, 12, 9, 8, tzinfo=UTC)
+LAYOUT = PanelLayout(recordings=PanelState(width=320, open=False), recorder=PanelState(width=240))
+EXPORTS = [("markdown", "20261126 - Kick-off.md"), ("text", "20261126 - Kick-off.txt")]
 
 
 def _version(release: str) -> tuple[int, ...]:
@@ -133,6 +135,20 @@ def test_the_settings_of_an_earlier_release_are_kept(release: str, tmp_path: Pat
     assert PureWindowsPath(str(settings.notes_dir)) == PureWindowsPath("/srv/vault")
 
 
+@pytest.mark.parametrize("release", [r for r in RELEASES if _version(r) >= (3, 0, 0)])
+def test_the_panels_and_saved_notes_of_an_earlier_release_are_kept(
+    release: str, tmp_path: Path
+) -> None:
+    shutil.copy2(UPGRADES / release / "settings.json", tmp_path / "settings.json")
+    shutil.copytree(UPGRADES / release / "runs", tmp_path / "runs")
+
+    settings = SettingsStore(tmp_path / "settings.json").load()
+    [entry] = RunStore(tmp_path / "runs").listing.runs()
+
+    assert settings.layout == LAYOUT
+    assert [(e.format, e.file) for e in entry.notes.exports] == EXPORTS
+
+
 @pytest.mark.parametrize("release", RELEASES)
 def test_a_worker_reads_what_an_earlier_release_uploads(release: str) -> None:
     manifest = Manifest.model_validate_json(
@@ -167,3 +183,6 @@ def test_this_release_leaves_its_successor_the_settings_it_added(tmp_path: Path)
         "my-summarizer --fast",
     )
     assert (settings.auto_summarize, settings.delete_audio_after) == (True, "30d")
+    assert settings.layout == LAYOUT
+    [entry] = RunStore(written / "runs").listing.runs()
+    assert [(e.format, e.file) for e in entry.notes.exports] == EXPORTS
