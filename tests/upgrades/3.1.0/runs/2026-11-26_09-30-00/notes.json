@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "title": "Kick-off",
+  "summary": {
+    "markdown": "## Summary\n\nA greeting.",
+    "model": "haiku",
+    "created": "2026-11-26T09:30:00Z"
+  },
+  "archived": true,
+  "exports": [
+    {
+      "folder": "/srv/vault",
+      "format": "markdown",
+      "file": "20261126 - Kick-off.md",
+      "at": "2026-11-26T09:30:00Z"
+    },
+    {
+      "folder": "/srv/texts",
+      "format": "text",
+      "file": "20261126 - Kick-off.txt",
+      "at": "2026-11-26T09:30:00Z"
+    }
+  ]
+}

@@ -1,10 +1,12 @@
-# It uses the models, fields and file names every release since 2.0 has, so it runs against any
-# of them, and the settings and note fields later releases added where the release has them;
-# what it writes is how that release serializes them. Everything in it is made up.
+# It runs against the release it writes for, from 3.1.0 on: the models and fields every release
+# since 2.0 has, and the fields later releases added where the release has them. What it writes is
+# how that release serializes them. Everything in it is made up.
 
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+
+from pydantic import BaseModel
 
 import pyscribe
 from pyscribe.domain.file_names import RECOGNITION_FILE
@@ -34,6 +36,11 @@ ADDED_SETTINGS: dict[str, object] = {
     "auto_summarize": True,
     "delete_audio_after": "30d",
     "layout": {"recordings": {"width": 320, "open": False}, "recorder": {"width": 240}},
+    "window": {"width": 1500, "height": 1000, "maximized": True},
+}
+ADDED_TRANSCRIPTION_SETTINGS: dict[str, object] = {
+    "apple_gpu": False,
+    "apple_gpu_off_because": "The Apple GPU failed on a test recording.",
 }
 ADDED_NOTES: dict[str, object] = {
     "exports": (
@@ -83,7 +90,7 @@ def _run_files() -> dict[str, str]:
         counts=TranscriptCounts(words=5, speakers=2),
     )
     summary = Summary(markdown="## Summary\n\nA greeting.", model="haiku", created=CREATED)
-    added = {name: value for name, value in ADDED_NOTES.items() if name in RunNotes.model_fields}
+    added = _known(ADDED_NOTES, RunNotes)
     notes = RunNotes.model_validate(
         {"title": "Kick-off", "summary": summary, "archived": True} | added
     )
@@ -113,6 +120,9 @@ def _settings() -> str:
         remote_token=WORKER_ACCESS,
         auto_transcribe=False,
     )
+    transcription = TranscriptionSettings.model_validate(
+        transcription.model_dump() | _known(ADDED_TRANSCRIPTION_SETTINGS, TranscriptionSettings)
+    )
     settings = Settings(
         save_dir=Path("/srv/recordings"),
         selected_devices=("input:Example Headset",),
@@ -120,8 +130,12 @@ def _settings() -> str:
         summary_model="sonnet",
         notes_dir=Path("/srv/vault"),
     )
-    added = {name: value for name, value in ADDED_SETTINGS.items() if name in Settings.model_fields}
+    added = _known(ADDED_SETTINGS, Settings)
     return Settings.model_validate(settings.model_dump() | added).model_dump_json(indent=2)
+
+
+def _known(added: dict[str, object], model: type[BaseModel]) -> dict[str, object]:
+    return {name: value for name, value in added.items() if name in model.model_fields}
 
 
 def main(fixtures: Path) -> Path:

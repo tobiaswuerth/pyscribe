@@ -19,7 +19,14 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import Manifest
 from pyscribe.storage.recognition import kept_words
 from pyscribe.storage.runs import RunStore
-from pyscribe.storage.settings import PanelLayout, PanelState, SettingsStore
+from pyscribe.storage.settings import (
+    PanelLayout,
+    PanelState,
+    Settings,
+    SettingsStore,
+    TranscriptionSettings,
+    WindowState,
+)
 
 UPGRADES = ROOT / "tests" / "upgrades"
 RELEASES = sorted(p.name for p in UPGRADES.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+", p.name))
@@ -27,6 +34,8 @@ RUN_ID = "2026-11-26_09-30-00"
 STARTED = datetime(2026, 12, 9, 8, tzinfo=UTC)
 LAYOUT = PanelLayout(recordings=PanelState(width=320, open=False), recorder=PanelState(width=240))
 EXPORTS = [("markdown", "20261126 - Kick-off.md"), ("text", "20261126 - Kick-off.txt")]
+WINDOW = WindowState(width=1500, height=1000, maximized=True)
+APPLE_GPU_OFF = "The Apple GPU failed on a test recording."
 
 
 def _version(release: str) -> tuple[int, ...]:
@@ -150,6 +159,19 @@ def test_the_panels_and_saved_notes_of_an_earlier_release_are_kept(
     assert [(e.format, e.file) for e in entry.notes.exports] == EXPORTS
 
 
+@pytest.mark.parametrize("release", [r for r in RELEASES if _version(r) >= (3, 1, 0)])
+def test_the_window_and_the_apple_gpu_choice_of_an_earlier_release_are_kept(
+    release: str, tmp_path: Path
+) -> None:
+    shutil.copy2(UPGRADES / release / "settings.json", tmp_path / "settings.json")
+
+    settings = SettingsStore(tmp_path / "settings.json").load()
+
+    assert settings.window == WINDOW
+    transcription = settings.transcription
+    assert (transcription.apple_gpu, transcription.apple_gpu_off_because) == (False, APPLE_GPU_OFF)
+
+
 @pytest.mark.parametrize("release", RELEASES)
 def test_a_worker_reads_what_an_earlier_release_uploads(release: str) -> None:
     manifest = Manifest.model_validate_json(
@@ -187,3 +209,22 @@ def test_this_release_leaves_its_successor_the_settings_it_added(tmp_path: Path)
     assert settings.layout == LAYOUT
     [entry] = RunStore(written / "runs").listing.runs()
     assert [(e.format, e.file) for e in entry.notes.exports] == EXPORTS
+
+
+def test_the_fixture_writer_stores_every_setting_away_from_its_default(tmp_path: Path) -> None:
+    """A setting at its default loads the same whether its successor reads it or drops it."""
+    stored = json.loads((_fixture_writer()(tmp_path) / "settings.json").read_text(encoding="utf-8"))
+    defaults = Settings(save_dir=tmp_path).model_dump(mode="json")
+
+    at_default = [
+        name
+        for name in Settings.model_fields
+        if name != "version" and stored[name] == defaults[name]
+    ]
+    at_default += [
+        f"transcription.{name}"
+        for name in TranscriptionSettings.model_fields
+        # Its values are the ones every release's fixture is checked for.
+        if name != "options" and stored["transcription"][name] == defaults["transcription"][name]
+    ]
+    assert at_default == [], f"give {at_default} a value in tests/upgrades/write_fixtures.py"

@@ -1412,6 +1412,8 @@ outside = [
 
 ["tests/test_data_upgrades.py"]
 why = [
+    "A setting at its default loads the same whether its successor reads it or drops it.",
+    "Its values are the ones every release's fixture is checked for.",
     "the fixtures hold no audio: this stands in for it",
     "where 2.2 looks: the latest",
 ]
@@ -1880,7 +1882,7 @@ why = [
 
 ["tests/upgrades/write_fixtures.py"]
 why = [
-    "It uses the models, fields and file names every release since 2.0 has, so it runs against any of them, and the settings and note fields later releases added where the release has them; what it writes is how that release serializes them. Everything in it is made up.",
+    "It runs against the release it writes for, from 3.1.0 on: the models and fields every release since 2.0 has, and the fields later releases added where the release has them. What it writes is how that release serializes them. Everything in it is made up.",
 ]
 
 ["tests/vulture_whitelist.py"]
