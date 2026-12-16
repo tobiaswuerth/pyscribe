@@ -1,5 +1,8 @@
 from dataclasses import dataclass
 
+STEP_NARROWEST = 128
+"""The narrowest column of a recording's step: room for its widest button."""
+
 
 @dataclass(frozen=True, slots=True)
 class Palette:
@@ -24,12 +27,12 @@ LIGHT = Palette(
     card="#ffffff",
     pop="#ffffff",
     text="#1d1d1f",
-    muted="#6e6e73",
-    dim="#8e8e93",
-    accent="#0066cc",
+    muted="#65656a",
+    dim="#8b8b90",
+    accent="#0063c6",
     fill="#0071e3",
-    done="#1e7a35",
-    error="#d70015",
+    done="#1d7533",
+    error="#ce0014",
     warning="#92400e",
     speakers=(
         "#6d28d9",
@@ -50,10 +53,10 @@ DARK = Palette(
     text="#f2f2f4",
     muted="#a1a1aa",
     dim="#6b6b72",
-    accent="#3b9bff",
+    accent="#47a1ff",
     fill="#0071e3",
     done="#30d158",
-    error="#ff5a52",
+    error="#ff716a",
     warning="#fbbf24",
     speakers=(
         "#c4a5ff",
@@ -84,16 +87,16 @@ def _variables(palette: Palette) -> str:
 
 _LIGHT_ALPHAS = (
     "--ps-line: rgba(0,0,0,.09); --ps-line2: rgba(0,0,0,.2); --ps-seg: rgba(0,0,0,.055); "
-    "--ps-on: #ffffff; --ps-hover: rgba(0,0,0,.045); --ps-sel: rgba(0,102,204,.1); "
-    "--ps-recbg: rgba(215,0,21,.07); --ps-ping-r: rgba(215,0,21,.45); "
-    "--ps-ping-b: rgba(0,102,204,.45);"
+    "--ps-on: #ffffff; --ps-hover: rgba(0,0,0,.045); --ps-sel: rgba(0,99,198,.1); "
+    "--ps-recbg: rgba(206,0,20,.07); --ps-ping-r: rgba(206,0,20,.45); "
+    "--ps-ping-b: rgba(0,99,198,.45);"
 )
 _DARK_ALPHAS = (
     "--ps-line: rgba(255,255,255,.08); --ps-line2: rgba(255,255,255,.2); "
     "--ps-seg: rgba(255,255,255,.075); --ps-on: rgba(255,255,255,.17); "
-    "--ps-hover: rgba(255,255,255,.055); --ps-sel: rgba(59,155,255,.17); "
-    "--ps-recbg: rgba(255,90,82,.13); --ps-ping-r: rgba(255,90,82,.6); "
-    "--ps-ping-b: rgba(59,155,255,.6);"
+    "--ps-hover: rgba(255,255,255,.055); --ps-sel: rgba(71,161,255,.17); "
+    "--ps-recbg: rgba(255,113,106,.13); --ps-ping-r: rgba(255,113,106,.6); "
+    "--ps-ping-b: rgba(71,161,255,.6);"
 )
 
 _BASE = """
@@ -150,6 +153,7 @@ _CONTROLS = """
 .q-btn.ps-row.ps-on-view { background: var(--ps-sel); color: var(--ps-text); }
 .q-btn.ps-record .q-icon { color: var(--ps-rec); }
 .ps-dot-rec { width: 15px; height: 15px; border-radius: 50%; background: var(--ps-rec); }
+.ps-dot-rec.stop { width: 13px; height: 13px; border-radius: 3px; }
 .q-menu.ps-menu { padding: 5px; border-radius: 12px; background: var(--ps-pop);
                   border: 1px solid var(--ps-line); box-shadow: 0 14px 36px rgba(0,0,0,.35); }
 .ps-menu .q-item { min-height: 30px; padding: 0 10px; border-radius: 6px; font-size: 13px; }
@@ -173,6 +177,7 @@ _LISTS = """
           border-radius: 8px; cursor: pointer; }
 .ps-run:hover { background: var(--ps-hover); }
 .ps-run.selected { background: var(--ps-sel); }
+.ps-divided { margin-top: 8px; border-top: 1px solid var(--ps-line); }
 .ps-run.live { background: var(--ps-recbg); }
 .ps-run.live.selected { box-shadow: inset 0 0 0 1px var(--ps-rec); }
 .ps-run-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -194,7 +199,7 @@ _LISTS = """
 .ps-device { display: block; width: 100%; margin-bottom: 4px; padding: 9px 10px 8px;
              border-radius: 8px; border: 1px solid transparent; cursor: pointer; }
 .ps-device:hover { background: var(--ps-hover); }
-.ps-device.selected { border-color: var(--ps-line); background: var(--ps-card); }
+.ps-device.selected { border-color: var(--ps-line); background: var(--ps-sel); }
 .ps-device.lost { border: 1px dashed var(--ps-rec); }
 .ps-run:focus-visible, .ps-device:focus-visible { outline: 2px solid var(--ps-accent);
                                                   outline-offset: 1px; }
@@ -202,11 +207,6 @@ _LISTS = """
             align-items: center; justify-content: center; color: #fff;
             border: 1.5px solid var(--ps-dim); font-size: 12px; }
 .ps-device.selected .ps-check { background: var(--ps-fill); border: none; }
-.ps-meter { margin: 7px 0 1px 24px; height: 3px; border-radius: 2px; background: var(--ps-line);
-            overflow: hidden; }
-.ps-meter > div { height: 100%; border-radius: 2px; background: var(--ps-dim);
-                  transition: width .15s; }
-.ps-device.selected .ps-meter > div { background: var(--ps-accent); }
 .ps-recording { padding: 14px; border-radius: 12px; background: var(--ps-recbg); }
 .ps-live-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--ps-rec);
                flex: none; animation: ps-ping-r 1.4s ease-out infinite; }
@@ -221,8 +221,9 @@ _DETAIL = """
            color: var(--ps-muted); }
 .ps-meta > span { display: inline-flex; align-items: center; gap: 5px; }
 .ps-card { background: var(--ps-card); border: 1px solid var(--ps-line); border-radius: 12px; }
-.ps-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ps-card.failed { border-color: var(--ps-rec); }
 .ps-step { min-width: 0; text-align: center; }
+.ps-step > :last-child { margin-top: auto; }
 .ps-step-line { display: flex; align-items: center; height: 18px; }
 .ps-step-line > b { flex: 1; height: 2px; border-radius: 1px; background: var(--ps-line2); }
 .ps-step-line > b.done { background: var(--ps-done); }
@@ -255,9 +256,9 @@ _DETAIL = """
 .ps-wave path { stroke-width: 2px; fill: none; vector-effect: non-scaling-stroke; }
 .ps-wave .rest { stroke: var(--ps-dim); }
 .ps-wave .played { stroke: var(--ps-text); }
-.ps-lane { flex: 1; min-width: 0; height: 30px; display: block; }
-.ps-lane path { stroke: var(--ps-accent); stroke-width: 2px; fill: none;
-                vector-effect: non-scaling-stroke; }
+.ps-lane { display: block; width: 100%; height: 32px; }
+.ps-lane line { stroke: var(--ps-line2); stroke-width: 1px; }
+.ps-lane path { stroke: var(--ps-accent); stroke-width: 2px; fill: none; }
 .ps-lane.still path { stroke: var(--ps-dim); }
 .ps-tabs { display: flex; align-items: center; gap: 24px; border-bottom: 1px solid var(--ps-line); }
 .ps-tab { display: flex; align-items: center; height: 38px; font-size: 13px; font-weight: 600;
@@ -294,7 +295,7 @@ _SETTINGS = """
 .ps-group > .ps-setting + .ps-setting { border-top: 1px solid var(--ps-line); }
 .ps-setting { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 14px;
               font-size: 13px; }
-.ps-setting-sub { display: block; margin-top: 1px; font-size: 12px; color: var(--ps-muted); }
+.ps-setting-sub { margin-top: 1px; font-size: 12px; color: var(--ps-muted); }
 """
 
 _MOTION = """
@@ -315,6 +316,13 @@ def _speaker_classes() -> str:
     )
 
 
+def _step_columns() -> str:
+    return (
+        ".ps-steps { display: grid; grid-auto-flow: column; overflow-x: auto; "
+        f"grid-auto-columns: minmax({STEP_NARROWEST}px, 1fr); }}"
+    )
+
+
 CSS = "\n".join(
     [
         f":root {{ {_variables(LIGHT)} {_LIGHT_ALPHAS} }}",
@@ -322,6 +330,7 @@ CSS = "\n".join(
         _BASE,
         _CONTROLS,
         _LISTS,
+        _step_columns(),
         _DETAIL,
         _SETTINGS,
         _MOTION,

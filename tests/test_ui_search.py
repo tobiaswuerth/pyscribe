@@ -12,6 +12,7 @@ from ui_harness import (
     Env,
     add_run,
     echo_play,
+    element_of,
     has_marker,
     is_listed,
     page_env,
@@ -118,6 +119,35 @@ async def test_clearing_the_search_lists_every_recording_newest_first(env: Env) 
     await settle()
 
     await until(lambda: _listed_order(env) == [second.id, first.id])
+
+
+async def test_a_search_that_finds_only_archived_recordings_says_so(env: Env) -> None:
+    add_run(env, 1, notes=RunNotes(title="Budget", archived=True))
+    add_run(env, 2)
+    await _reload(env)
+
+    await _search(env, "Budget")
+
+    await sees(env.user, "Only archived recordings match.")
+
+
+async def test_coming_back_to_the_window_keeps_the_list_and_the_search_as_they_are(
+    env: Env,
+) -> None:
+    kept = add_run(env, 1, notes=RunNotes(title="Budget plan"))
+    archived = add_run(env, 2, notes=RunNotes(title="Budget old", archived=True))
+    await _reload(env)
+    await _search(env, "Budget")
+    await until(lambda: env.page.w.state.hits is not None)
+    env.user.find(marker="show-archived").click()
+    await settle()
+    item = env.page.run_list.items[kept.id]
+
+    await _reload(env)
+
+    assert env.page.run_list.items[kept.id] is item
+    assert element_of(env.user, "search", ui.input).value == "Budget"
+    assert has_marker(env.user, f"run:{archived.id}")
 
 
 class _HeldSearch(RunSearch):

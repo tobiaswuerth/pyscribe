@@ -36,6 +36,21 @@ async def test_claude_code_is_chosen_with_its_model_and_says_so(env: Env) -> Non
     await sees(env.user, "every tool off")
 
 
+async def test_an_empty_model_field_names_what_it_stands_for(env: Env) -> None:
+    await open_settings(env)
+    shown = {}
+    tools: tuple[SummaryTool, ...] = ("claude", "codex", "pi")
+    for tool in tools:
+        await _choose_tool(env, tool)
+        shown[tool] = element_of(env.user, "summary-tool-model", ui.input).props["placeholder"]
+
+    assert shown == {
+        "claude": "haiku",
+        "codex": CODEX_DEFAULT_MODEL,
+        "pi": "the tool's own default",
+    }
+
+
 async def test_another_tool_and_its_model_are_chosen_and_kept(env: Env) -> None:
     await open_settings(env)
 

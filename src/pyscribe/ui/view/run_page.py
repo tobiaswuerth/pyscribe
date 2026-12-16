@@ -1,0 +1,188 @@
+from dataclasses import dataclass
+from functools import partial
+
+from nicegui import ui
+
+from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.transcription import PRESETS
+from pyscribe.ui.control.automation import Automation
+from pyscribe.ui.control.stages import TRANSCRIBE, stage_states
+from pyscribe.ui.control.views import RunDetails, RunView
+from pyscribe.ui.formatting import format_bytes, stage_text
+from pyscribe.ui.view.describe import credited, short_date, sources
+from pyscribe.ui.view.lanes import RecordingLanes
+from pyscribe.ui.view.player import Player
+from pyscribe.ui.view.process import steps
+from pyscribe.ui.view.step_actions import StepActions
+from pyscribe.ui.view.step_text import Moment, running_detail, step_texts
+from pyscribe.ui.view.tabs import NoteTabs
+from pyscribe.ui.view.window import Window
+
+_MODEL_NAMES = {p.id: p.label.split(" - ", 1)[-1] for p in PRESETS}
+
+
+@dataclass(frozen=True, slots=True)
+class AutomaticSummary:
+    problem: str | None
+    summarizing: bool
+
+
+def automatic_summary(automatic: Automation, view: RunView) -> AutomaticSummary:
+    return AutomaticSummary(
+        automatic.problem(view.id, view.notes.summary), automatic.summarizing == view.id
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    view: RunView
+    details: RunDetails | None
+    automatic: AutomaticSummary
+    summarizing: bool
+
+
+def meta(view: RunView, details: RunDetails | None, *, year: int) -> None:
+    info = view.info
+    with ui.element("div").classes("ps-meta pt-1").mark(f"meta:{view.id}"):
+        if info is not None and not view.title_is_date:
+            ui.label(short_date(info.created, year=year))
+        if info is not None and info.tracks:
+            with ui.element("span"):
+                ui.icon("mic").classes("text-sm")
+                ui.label(sources(info))
+        transcript = details.transcript if details is not None else None
+        if transcript is not None:
+            with ui.element("span").tooltip("Transcribed with"):
+                ui.icon("subtitles").classes("text-sm")
+                ui.label(_MODEL_NAMES.get(transcript.model, transcript.model))
+        if view.notes.summary is not None:
+            with ui.element("span").tooltip("Summarized with"):
+                ui.icon("auto_awesome").classes("text-sm")
+                ui.label(credited(view.notes.summary.model))
+        if (
+            details is not None
+            and view.has_audio
+            and view.recording is None
+            and details.audio_bytes
+        ):
+            ui.label(format_bytes(details.audio_bytes))
+
+
+def hints(view: RunView, automatic: AutomaticSummary, *, auto_transcribe: bool) -> None:
+    job = view.status.state if view.status is not None else None
+    hint = ""
+    if view.recording is not None and auto_transcribe:
+        hint = "Transcription starts on its own when you stop the recording."
+    elif job in {JobState.QUEUED, JobState.RUNNING}:
+        hint = "The transcript appears here when the transcription is done."
+    if hint:
+        ui.label(hint).classes("text-xs ps-muted pt-2.5")
+    if view.problem:
+        ui.label(view.problem).classes("text-xs ps-error pt-2.5")
+    if automatic.problem:
+        ui.label(f"The automatic summary failed: {automatic.problem}").classes(
+            "text-xs ps-error whitespace-pre-wrap pt-2.5"
+        ).mark(f"summary-problem:{view.id}")
+
+
+def _playable(shown: Shown) -> tuple[str, float] | None:
+    view, details = shown.view, shown.details
+    if (
+        view.recording is None
+        and view.has_audio
+        and view.info is not None
+        and details is not None
+        and details.audio_bytes
+    ):
+        return view.id, view.info.duration_s
+    return None
+
+
+class RunPage:
+    """One recording; drawn again in parts as it changes, so that its player plays on."""
+
+    _shown: Shown
+    _card: ui.column
+
+    def __init__(self, w: Window, actions: StepActions) -> None:
+        self._w = w
+        self._actions = actions
+        self._played: tuple[str, float] | None = None
+        self._progress: tuple[str, ui.element, ui.label] | None = None
+        self.tabs = NoteTabs(self.below.refresh)
+        self.lanes = RecordingLanes(w)
+
+    def render(self, shown: Shown) -> None:
+        self._shown, self._played = shown, _playable(shown)
+        self.above()
+        card = ui.column().classes("ps-card w-full gap-0 mt-5 overflow-hidden")
+        with card.mark(f"card:{shown.view.id}") as self._card:
+            self.process()
+            self.player()
+        self.below()
+
+    def update(self, shown: Shown) -> None:
+        self._shown = shown
+        _ = self.above.refresh()
+        _ = self.process.refresh()
+        _ = self.below.refresh()
+        if _playable(shown) != self._played:
+            self._played = _playable(shown)
+            _ = self.player.refresh()
+
+    @ui.refreshable_method
+    def above(self) -> None:
+        meta(self._shown.view, self._shown.details, year=self._w.c.now().year)
+
+    @ui.refreshable_method
+    def process(self) -> None:
+        self._progress = None
+        self.lanes = RecordingLanes(self._w)
+        view, details = self._shown.view, self._shown.details
+        states = stage_states(view, summarizing=self._shown.summarizing)
+        c = self._w.c
+        recorded = c.recording.status().elapsed_s if view.recording is not None else 0.0
+        texts = step_texts(view, states, details, c.settings, Moment(c.now(), recorded))
+        failed = states[TRANSCRIBE] == "failed"
+        self._card.classes(add="failed" if failed else None, remove=None if failed else "failed")
+        steps(view, states, texts, self._actions, partial(self.bar, view.id))
+        if failed and view.status is not None and view.status.error:
+            with ui.column().classes("w-full gap-1 px-5 py-3 border-t border-[var(--ps-line)]"):
+                ui.label("Transcription failed.").classes("text-[13px] font-semibold ps-error")
+                ui.label(view.status.error).classes("text-xs ps-muted whitespace-pre-wrap").mark(
+                    f"error:{view.id}"
+                )
+        if view.recording is not None:
+            self.lanes.render()
+
+    @ui.refreshable_method
+    def player(self) -> None:
+        if self._played is not None:
+            run_id, duration_s = self._played
+            with ui.element("div").classes("w-full px-4 py-3 border-t border-[var(--ps-line)]"):
+                Player(self._w, run_id, duration_s).render()
+
+    @ui.refreshable_method
+    def below(self) -> None:
+        view, details = self._shown.view, self._shown.details
+        auto_transcribe = self._w.c.settings.transcription.auto_transcribe
+        hints(view, self._shown.automatic, auto_transcribe=auto_transcribe)
+        job = view.status.state if view.status is not None else None
+        transcript = details is not None and details.transcript is not None
+        # A finished job whose transcript is gone still shows its tab, which says so.
+        if transcript or job is JobState.DONE or view.notes.summary is not None:
+            self.tabs.render(view, details)
+
+    def bar(self, run_id: str, status: JobStatus, shown: ui.label) -> None:
+        with ui.element("div").classes("ps-progress"):
+            fill = ui.element("div").style(f"width: {status.progress * 100:.1f}%")
+        shown.tooltip(stage_text(status))
+        self._progress = (run_id, fill.mark(f"progress:{run_id}"), shown.mark(f"stage:{run_id}"))
+
+    def update_progress(self, statuses: dict[str, JobStatus]) -> None:
+        if self._progress is not None:
+            run_id, fill, shown = self._progress
+            current = statuses.get(run_id)
+            if current is not None:
+                fill.style(f"width: {current.progress * 100:.1f}%")
+                shown.set_text(running_detail(current))

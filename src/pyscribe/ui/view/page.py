@@ -18,6 +18,7 @@ from pyscribe.ui.view.main_area import MainArea
 from pyscribe.ui.view.panels import Panels
 from pyscribe.ui.view.recorder_panel import RecorderPanel
 from pyscribe.ui.view.run_list import RunList
+from pyscribe.ui.view.run_menu import RunMenu
 from pyscribe.ui.view.selection import Selection
 from pyscribe.ui.view.settings import SettingsView
 from pyscribe.ui.view.state import Browsing
@@ -26,11 +27,25 @@ from pyscribe.ui.view.title import TitleField
 from pyscribe.ui.view.window import Window
 
 TICK_S = 0.2
-FOCUS_EVENT = "ps-focus"
-_FOCUS_SCRIPT = (
-    "<script>window.addEventListener('focus', () => document.querySelector('.nicegui-content')"
-    f".dispatchEvent(new Event('{FOCUS_EVENT}')));</script>"
-)
+FOCUS_EVENT = "pyscribe-focus"
+RESIZE_EVENT = "pyscribe-resize"
+_WINDOW_SCRIPT = f"""<script>
+window.addEventListener('focus', () => document.querySelector('.nicegui-content')
+  .dispatchEvent(new Event('{FOCUS_EVENT}')));
+(() => {{
+  let width = 0;
+  const watch = () => {{
+    const content = document.querySelector('.nicegui-content');
+    if (!content) return requestAnimationFrame(watch);
+    new ResizeObserver(() => {{
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      content.dispatchEvent(new CustomEvent('{RESIZE_EVENT}', {{detail: width}}));
+    }}).observe(content);
+  }};
+  watch();
+}})();
+</script>"""
 
 
 class Page:
@@ -48,7 +63,11 @@ class Page:
             _ = self.run_list.archived.refresh()
 
         def redraw_detail() -> None:
-            _ = self.detail.render.refresh()
+            self.detail.redraw()
+
+        def redraw_both() -> None:  # the list shows a summary being written too
+            redraw_detail()
+            redraw_list()
 
         async def reload() -> None:
             await self.listing.refresh()
@@ -68,17 +87,18 @@ class Page:
         self.selection = Selection(w, items, self.title, self.picked)
         self.notes = NoteSaving(w, self._notes_folder_chosen)
         self.copying = Copying(w)
-        self.commands = RunCommands(w, redraw_detail, reload)
-        self.bulk = BulkCommands(w, self.notes, redraw_detail, reload)
+        self.commands = RunCommands(w, redraw_both, reload)
+        self.bulk = BulkCommands(w, self.notes, redraw_both, reload)
+        run_menu = RunMenu(w, self.bulk)
         self.detail = Detail(
             w,
             self.title,
             StepActions(w, self.commands, self.copying, self.notes),
             BulkView(w, self.bulk, self.selection.clear_marks),
-            self.bulk,
+            run_menu,
         )
         self.listing = Listing(w, self.selection, redraw_list, self.detail.show_run)
-        self.run_list = RunList(w, items, self.selection, self.listing)
+        self.run_list = RunList(w, items, self.selection, self.listing, run_menu)
         self.controls = RecorderControls(w, self.selection.choose, self.refresh_recorder)
         self.settings = SettingsView(
             w, settings_changed, self.notes.choose_folder, close_settings, reload
@@ -95,7 +115,7 @@ class Page:
 
     def _notes_folder_chosen(self) -> None:
         _ = self.settings.content.refresh()
-        _ = self.detail.render.refresh()  # the menus name the folder
+        self.detail.redraw()  # the menus name the folder
 
     def picked(self) -> None:
         self.main.close_settings()
@@ -104,9 +124,15 @@ class Page:
     async def render(self) -> None:
         ui.add_css(CSS)
         ui.colors(primary=PRIMARY)
-        ui.add_body_html(_FOCUS_SCRIPT)
+        ui.add_body_html(_WINDOW_SCRIPT)
         content = ui.context.client.content.classes("ps-root").mark("window")
         content.on(FOCUS_EVENT, self.listing.refresh)  # another program may have changed the folder
+        content.on(
+            RESIZE_EVENT,
+            lambda e: self.panels.fit(float(e.args)),
+            js_handler="(e) => emit(e.detail)",
+            throttle=0.1,
+        )
         w = self.w
         w.c.microphones.ask_if_never_asked()
         self.listing.show(await self.listing.read())
@@ -168,8 +194,8 @@ class Page:
             self._jobs_key = jobs_key
             await self.listing.refresh()
             _ = self.recorder.settings_row.refresh()
-        self.detail.update_progress(statuses)
-        self.detail.lanes.update()
+        self.detail.run.update_progress(statuses)
+        self.detail.run.lanes.update()
         self.run_list.update_figures(statuses, format_duration(status.elapsed_s))
         self.run_list.show_reading(reading=self.listing.reading > 0)
 

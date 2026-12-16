@@ -1,4 +1,3 @@
-import math
 import re
 import sys
 from collections import Counter
@@ -52,12 +51,12 @@ def sources(info: RunInfo) -> str:
     return ", ".join([*shown, *files])
 
 
-def deletion_text(due: datetime | None, *, waits_for_summary: bool, now: datetime) -> str:
-    if due is None:
-        return "After the summary" if waits_for_summary else "Kept"
-    days = math.ceil((due - now).total_seconds() / 86400)
-    if days <= 0:
+def deletion_text(due: datetime, *, now: datetime) -> str:
+    if due <= now:
         return "Deleted soon"
+    days = (due.astimezone().date() - now.astimezone().date()).days
+    if days == 0:
+        return "Automatic today"
     return "Automatic tomorrow" if days == 1 else f"Automatic in {days} days"
 
 

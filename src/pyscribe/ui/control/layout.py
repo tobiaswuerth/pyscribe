@@ -1,11 +1,18 @@
 from typing import Literal
 
 from pyscribe.storage.settings import PanelLayout, PanelState, Settings
+from pyscribe.ui.control.stages import STEP_NAMES
 from pyscribe.ui.control.state import SettingsKeeper
+from pyscribe.ui.theme import STEP_NARROWEST
 
 Panel = Literal["recordings", "recorder"]
 PANEL_NARROWEST = 220
 PANEL_WIDEST = 440
+RAIL_PX = 48
+MAIN_MARGINS = 100
+"""The main area's margins and the card's border and padding around the steps."""
+MAIN_NARROWEST = len(STEP_NAMES) * STEP_NARROWEST + MAIN_MARGINS
+FOLD_ORDER: tuple[Panel, ...] = ("recordings", "recorder")
 
 
 def _within(width: float) -> int:
@@ -42,3 +49,18 @@ class Layout:
             return {"layout": now.layout.model_copy(update={panel: side.model_copy(update=update)})}
 
         self._settings.edit(changed)
+
+
+def folded_for_space(
+    window: float, layout: PanelLayout, *, opened_by_hand: Panel | None = None
+) -> frozenset[Panel]:
+    sides = {"recordings": layout.recordings, "recorder": layout.recorder}
+    taken = {panel: state.width if state.open else RAIL_PX for panel, state in sides.items()}
+    folded: set[Panel] = set()
+    for panel in FOLD_ORDER:
+        if window - sum(taken.values()) >= MAIN_NARROWEST:
+            break
+        if sides[panel].open and panel != opened_by_hand:
+            taken[panel] = RAIL_PX
+            folded.add(panel)
+    return frozenset(folded)

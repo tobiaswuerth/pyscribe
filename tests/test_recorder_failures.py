@@ -50,6 +50,11 @@ def test_disk_full_stops_recording_visibly_and_stop_still_works(
     assert not any(s.active for s in backend.opened)
     with pytest.raises(InvalidTransitionError, match="No space left"):
         recorder.add_device(make_device("Mic C", DeviceKind.INPUT, RATE))
+    with pytest.raises(InvalidTransitionError, match="No space left"):
+        recorder.pause()
+    with pytest.raises(InvalidTransitionError, match="No space left"):
+        recorder.resume()
+    assert recorder.status().state is RecorderState.RECORDING
     info = recorder.stop()
     assert info.state is RecordingState.INTERRUPTED
     assert info.duration_s == pytest.approx(2.0)

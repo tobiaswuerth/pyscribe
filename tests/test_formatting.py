@@ -9,6 +9,7 @@ from pyscribe.domain.transcript import Transcript, Utterance, format_duration
 from pyscribe.ui.formatting import (
     count_label,
     format_bytes,
+    percent,
     remaining_text,
     stage_text,
     transcript_html,
@@ -44,9 +45,9 @@ def test_a_stage_without_a_measure_shows_its_name_alone() -> None:
 def test_a_stage_shows_how_far_it_is_and_its_time_left_when_known() -> None:
     stage = JobStatus(state=JobState.RUNNING, stage="Transcribing", progress=0.5)
 
-    assert stage_text(stage) == "Transcribing \u00b7 50 %"
+    assert stage_text(stage) == "Transcribing \u00b7 50%"
     assert stage_text(stage.model_copy(update={"stage_progress": 0.6, "remaining_s": 150.0})) == (
-        "Transcribing \u00b7 60 % \u00b7 about 3 min left"
+        "Transcribing \u00b7 60% \u00b7 about 3 min left"
     )
 
 
@@ -130,3 +131,18 @@ def test_speakers_after_the_eighth_reuse_the_colours_from_the_first() -> None:
 )
 def test_counts_say_one_word_not_one_words(count: int, noun: str, text: str) -> None:
     assert count_label(count, noun) == text
+
+
+@pytest.mark.parametrize(
+    ("fraction", "shown"),
+    [
+        (0.0, "0%"),
+        (0.29, "29%"),
+        (0.57, "57%"),
+        (0.996, "99%"),
+        (0.9999999999, "99%"),
+        (1.0, "100%"),
+    ],
+)
+def test_a_percentage_reaches_100_only_when_done(fraction: float, shown: str) -> None:
+    assert percent(fraction) == shown

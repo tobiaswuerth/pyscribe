@@ -12,10 +12,12 @@ from ui_harness import (
     has_marker,
     is_listed,
     long_transcript,
+    marked,
     page_env,
     reload_folder,
     sees,
     settle,
+    start_recording,
     transcribed_recording,
     until,
 )
@@ -120,6 +122,33 @@ async def test_an_archived_recording_leaves_the_list_until_the_archived_are_show
     assert not env.store.load_notes(older).archived
     assert not has_marker(env.user, "show-archived")
     assert is_listed(env.user, newest)
+
+
+async def test_a_right_click_on_a_recording_offers_what_its_more_menu_does(env: Env) -> None:
+    older, newer = add_run(env, 1).id, add_run(env, 2).id
+    live = await start_recording(env)
+    assert not has_marker(env.user, f"list-menu:{live}")
+    assert isinstance(marked(env.user, f"list-menu:{older}", ui.context_menu), ui.context_menu)
+
+    env.user.find(marker=f"list-show-folder:{older}").click()
+    await settle()
+    assert env.dialogs.opened == [str(env.controller.runs.run_dir(older))]
+    env.user.find(marker=f"list-archive:{older}").click()
+    await until(lambda: env.store.load_notes(older).archived)
+    env.user.find(marker=f"list-delete:{newer}").click()
+    await sees(env.user, "with its audio and transcript")
+
+
+async def test_the_archived_recordings_are_set_apart_by_a_line(env: Env) -> None:
+    add_run(env, 1, notes=RunNotes(archived=True))
+    add_run(env, 2)
+    reload_folder(env.user)
+    await settle()
+
+    env.user.find(marker="show-archived").click()
+    await settle()
+
+    assert "ps-divided" in element_of(env.user, "archived-head", ui.label).classes
 
 
 async def test_a_list_of_archived_recordings_only_says_so(env: Env) -> None:

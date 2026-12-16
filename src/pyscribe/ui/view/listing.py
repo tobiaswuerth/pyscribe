@@ -77,11 +77,13 @@ class Listing:
         views = await self.read()
         if ticket != self._reloads:  # a newer read is on its way; this one may be out of date
             return
-        before = self._w.state.listed()
+        state = self._w.state
+        before, shown = state.listed(), (state.views, state.hits, state.listing_failed)
         self.show(views)
         await self.find()
         self.keep_selection(before)
-        self._redraw()
+        if (state.views, state.hits, state.listing_failed) != shown:
+            self._redraw()  # an unchanged list keeps its elements, and with them the focus
         self._show_run()
 
     def keep_selection(self, before: list[RunView]) -> None:

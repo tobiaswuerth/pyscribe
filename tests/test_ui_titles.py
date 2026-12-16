@@ -192,7 +192,7 @@ async def test_a_title_that_cannot_be_saved_is_explained_and_the_saved_one_is_sh
     env.user.find(marker=f"title:{info.id}").trigger("blur")
     await settle()
 
-    assert env.user.notify.contains("at most 200 characters")
+    await until(lambda: env.user.notify.contains("at most 200 characters"))
     assert field.value == ""
     assert env.store.load_notes(info.id).title is None
 

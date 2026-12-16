@@ -49,7 +49,14 @@ FORMATS: list[tuple[type[BaseModel], dict[str, object]]] = [
         {
             "title": "Plan",
             "summary": {"markdown": "M", "model": "haiku", "created": "2026-11-26T10:00:00Z"},
-            "exported": {"folder": "Notes", "format": "text", "at": "2026-11-26T10:05:00Z"},
+            "exports": [
+                {
+                    "folder": "Notes",
+                    "format": "text",
+                    "file": "20261126 - Plan.txt",
+                    "at": "2026-11-26T10:05:00Z",
+                }
+            ],
         },
     ),
     (

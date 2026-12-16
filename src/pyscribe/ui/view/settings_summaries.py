@@ -6,7 +6,7 @@ from typing import Protocol
 from nicegui import ui
 from nicegui.events import GenericEventArguments
 
-from pyscribe.domain.summaries import SUMMARY_TOOLS, SummaryTool
+from pyscribe.domain.summaries import DEFAULT_MODELS, SUMMARY_TOOLS, SummaryTool
 from pyscribe.ui.view.elements import icon_button, text_button
 from pyscribe.ui.view.settings_layout import setting
 from pyscribe.ui.view.window import Window
@@ -73,7 +73,8 @@ class SummarySettings:
                 self._kept(command, summaries.set_command)
         else:
             with setting("Model", tip="The model's id, as the tool names it."):
-                model = ui.input(value=choice.model, placeholder="the tool's own default")
+                default = DEFAULT_MODELS.get(choice.tool) or "the tool's own default"
+                model = ui.input(value=choice.model, placeholder=default)
                 model.props('aria-label="Model"')
                 self._kept(model.mark("summary-tool-model"), summaries.set_tool_model)
 

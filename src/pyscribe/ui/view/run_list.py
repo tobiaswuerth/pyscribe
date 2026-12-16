@@ -8,11 +8,12 @@ from pyscribe.domain.search import Snippet
 from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.control.stages import StageState, stage_states
 from pyscribe.ui.control.views import RunView
-from pyscribe.ui.formatting import count_label
+from pyscribe.ui.formatting import count_label, percent
 from pyscribe.ui.view.describe import shown_title, snippet_parts, sources, when
 from pyscribe.ui.view.elements import icon_button, listbox, mark_selected, operable
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.listing import Listing
+from pyscribe.ui.view.run_menu import RunMenu
 from pyscribe.ui.view.selection import CLICK_KEYS, Selection
 from pyscribe.ui.view.window import Window
 
@@ -24,7 +25,7 @@ _SHOWN_STATES = frozenset({"done", "failed", "recording", "paused", "running"})
 def running_figure(status: JobStatus | None) -> str:
     if status is None or status.state not in {JobState.QUEUED, JobState.RUNNING}:
         return ""
-    return f"{round(status.progress * 100)}%" if status.state is JobState.RUNNING else "Queued"
+    return percent(status.progress) if status.state is JobState.RUNNING else "Queued"
 
 
 def stage_dots(states: tuple[StageState, ...]) -> None:
@@ -63,6 +64,12 @@ def snippet(run_id: str, found_in: Snippet) -> None:
                 part.classes("font-semibold").mark(f"snippet-mark:{run_id}")
 
 
+def _empty(query: str, *, archived: bool) -> str:
+    if not query:
+        return "Every recording is archived."
+    return "Only archived recordings match." if archived else "No recording matches."
+
+
 class RunList:
     def __init__(
         self,
@@ -70,12 +77,15 @@ class RunList:
         items: dict[str, ui.element],
         selection: Selection,
         listing: Listing,
+        run_menu: RunMenu,
     ) -> None:
         self._w = w
         self.items = items
         self._selection = selection
         self._listing = listing
+        self._menu = run_menu
         self.figures: dict[str, ui.label] = {}
+        self._recording: set[str] = set()
 
     def render(self, collapse: Callable[[], None]) -> None:
         with ui.element("div").classes("ps-panel-head"):
@@ -114,6 +124,7 @@ class RunList:
     def entries(self) -> None:
         self.items.clear()
         self.figures.clear()
+        self._recording.clear()
         state = self._w.state
         if state.listing_failed:
             ui.label(LISTING_FAILED).classes("text-sm ps-error p-2")
@@ -127,14 +138,14 @@ class RunList:
         active = [v for v in matches if not v.archived]
         archived = [v for v in matches if v.archived]
         if not active and not (archived and state.show_archived):
-            empty = "No recording matches." if state.query else "Every recording is archived."
-            ui.label(empty).classes("text-sm ps-muted p-2")
+            ui.label(_empty(state.query, archived=bool(archived))).classes("text-sm ps-muted p-2")
         if active:
             with listbox("Recordings"):
                 for view in active:
                     self.item(view)
         if archived and state.show_archived:
-            ui.label("Archived").classes("ps-label px-2.5 pt-3 pb-1")
+            head = ui.label("Archived").classes("ps-label ps-divided px-2.5 pt-3 pb-1")
+            head.mark("archived-head")
             with listbox("Archived recordings"):
                 for view in archived:
                     self.item(view)
@@ -156,14 +167,16 @@ class RunList:
             ).mark("show-archived")
 
     def item(self, view: RunView) -> None:
-        summarizing = view.id in self._w.state.summarizing
-        states = stage_states(view, summarizing=summarizing)
+        states = stage_states(view, summarizing=self._w.summarizing(view.id))
         item = ui.element("div").classes("ps-run" + (" live" if view.recording else ""))
         item.mark(f"run:{view.id}")
         operable(item, partial(self._selection.pick, view.id), role="option", keys=CLICK_KEYS)
         mark_selected(item, selected=view.id in self._w.state.marked)
         self.items[view.id] = item
         year = self._w.c.now().year
+        if view.recording is None:
+            with item, ui.context_menu().classes("ps-menu").mark(f"list-menu:{view.id}"):
+                self._menu.items(view, prefix="list-")
         with item, ui.column().classes("gap-0 min-w-0 flex-1"):
             with ui.row().classes("items-center no-wrap gap-2.5 w-full"):
                 title = shown_title(view, year=year)
@@ -184,6 +197,8 @@ class RunList:
             figure = ui.label(running_figure(view.status)).classes("ps-run-figure")
             figure.classes("ps-error" if view.recording else "ps-accent")
             self.figures[view.id] = figure.mark(f"status:{view.id}")
+            if view.recording is not None:
+                self._recording.add(view.id)
 
     def show_reading(self, *, reading: bool) -> None:
         if reading:
@@ -192,12 +207,11 @@ class RunList:
             self._search.props(remove="loading")
 
     def update_figures(self, statuses: dict[str, JobStatus], clock: str) -> None:
-        for run_id, figure in self.figures.items():
-            view = next((v for v in self._w.state.views if v.id == run_id), None)
-            if view is not None and view.recording is not None:
-                figure.set_text(clock)
-            elif run_id in statuses:
-                figure.set_text(running_figure(statuses[run_id]))
+        for run_id in self._recording:
+            self.figures[run_id].set_text(clock)
+        for run_id, status in statuses.items():
+            if run_id in self.figures:
+                self.figures[run_id].set_text(running_figure(status))
 
     async def add_file(self) -> None:
         source = await self._w.dialogs.pick_audio_file()

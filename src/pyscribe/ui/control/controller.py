@@ -50,6 +50,7 @@ class AppController:
         self.playback: Final = Playback(lambda: services.store)
         self.layout: Final = Layout(self._settings)
         self.guard.when_changed(self.cleanup.soon)
+        services.jobs.when_transcribed(lambda _run_id: self.cleanup.soon())
 
     @property
     def settings(self) -> Settings:

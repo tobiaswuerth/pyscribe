@@ -1,5 +1,7 @@
 import os
-from collections.abc import Iterable
+import threading
+from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -34,15 +36,31 @@ class NoteExistsError(InvalidTransitionError):
         self.path = path
 
 
-def _note_path(folder: Path, name: str, run_id: str) -> Path:
+def _note_path(folder: Path, name: str, owned: Callable[[Path], bool]) -> Path:
     # A file of that name holding another recording's note, or one of the user's own, is left alone:
     # the note gets a number instead, 'YYYYMMDD - title (2).md'.
     for number in range(1, NOTE_NUMBERS + 1):
         path = folder / (name if number == 1 else numbered_note(name, number))
-        if not path.exists() or _recording_of(path) == run_id:
+        if not path.exists() or owned(path):
             return path
     msg = f"{folder} holds {NOTE_NUMBERS} notes named like {name} already; rename some of them."
     raise InvalidTransitionError(msg)
+
+
+def _owner(
+    run_id: str, exports: tuple[Export, ...], note_format: NoteFormat
+) -> Callable[[Path], bool]:
+    if note_format == "markdown":
+        return lambda path: _recording_of(path) == run_id
+    # A text note has no front matter: it is this recording's when the recording saved it there.
+    return lambda path: any(
+        e.file == path.name and os.path.normcase(e.folder) == os.path.normcase(path.parent)
+        for e in exports
+    )
+
+
+def _list_first(settings: SettingsKeeper, folder: Path) -> None:
+    settings.edit(lambda now: _listed(folder, *_offered(now)))
 
 
 def _recording_of(path: Path) -> str | None:
@@ -77,6 +95,7 @@ class NoteFiles:
         self._reader = reader
         self._settings = settings
         self._guard = guard
+        self._writing = threading.Lock()  # two notes of one name never both take it
 
     def markdown(self, run_id: str) -> str:
         return self._note(run_id, "markdown")[1]
@@ -109,7 +128,7 @@ class NoteFiles:
         if not folder.is_dir():
             msg = f"{folder} is not an existing folder. Create it first or choose another one."
             raise ValueError(msg)
-        self._settings.edit(lambda now: _listed(folder, *_offered(now)))
+        _list_first(self._settings, folder)
 
     def forget_folder(self, folder: Path) -> None:
         gone = folder.expanduser().resolve()
@@ -130,20 +149,28 @@ class NoteFiles:
         if not folder.is_dir():  # a vault that was moved must not be made again, empty
             msg = f"The notes folder {folder} is gone. Choose it again, or another one."
             raise InvalidTransitionError(msg)
-        name, text = self._note(run_id, note_format)
-        # A text note has no front matter to tell this recording's note from another of its name.
-        path = _note_path(folder, name, run_id) if note_format == "markdown" else folder / name
-        if path.exists() and not replace:
-            raise NoteExistsError(path)
-        write_text_atomic(path, text)
+        with self._guard.work(), self._writing:
+            name, text = self._note(run_id, note_format)
+            owned = _owner(run_id, self._reader.notes(run_id).exports, note_format)
+            path = _note_path(folder, name, owned)
+            if path.exists() and not replace:
+                raise NoteExistsError(path)
+            try:
+                write_text_atomic(path, text)
+            except OSError as error:
+                msg = (
+                    f"{path.name} could not be written in {folder} ({error.strerror or error}). "
+                    "Choose a folder you can write to, or close whatever uses that file."
+                )
+                raise InvalidTransitionError(msg) from error
+            export = Export(
+                folder=str(folder), format=note_format, file=path.name, at=self._s.now()
+            )
+            self._reader.change_notes(run_id, lambda notes: notes.with_export(export))
         if note_format == "markdown":
-            self.set_folder(folder)
-        export = Export(folder=str(folder), format=note_format, at=self._s.now())
-        with self._guard.work():
-            notes = self._reader.notes(run_id)
-            self._s.store.save_notes(run_id, notes.model_copy(update={"exported": export}))
+            _list_first(self._settings, folder.expanduser().resolve())
         self._guard.changed()
         return path
 
-    def save_all(self, run_ids: Iterable[str]) -> Outcome:
-        return each(run_ids, self.save)
+    def save_all(self, run_ids: Iterable[str], folder: Path | None = None) -> Outcome:
+        return each(run_ids, partial(self.save, folder=folder))

@@ -17,6 +17,7 @@ from ui_harness import (
     label_texts,
     labels_in,
     long_transcript,
+    marked,
     page_env,
     reload_folder,
     sees,
@@ -57,7 +58,7 @@ async def test_a_transcript_that_vanished_is_not_copied(env: Env) -> None:
     env.user.find(marker=f"copy:{run_id}").click()
     await settle()
 
-    assert env.user.notify.contains("missing or unreadable")
+    await until(lambda: env.user.notify.contains("missing or unreadable"))
     assert env.clipboard.texts == []
 
 
@@ -130,7 +131,7 @@ async def test_a_transcribed_recording_is_described_by_its_steps_and_meta_line(e
 
     await select_run(env, info.id)
 
-    assert {"Transcribed", "2", "1,202 words"} <= set(labels_in(user, "step:1"))
+    assert {"Transcribed", "2", "1,202 words"} <= set(labels_in(user, "step:transcribe"))
     assert "2.5 kB" in labels_in(user, f"meta:{info.id}")
 
 
@@ -140,7 +141,7 @@ async def test_an_untranscribed_recording_has_no_word_counts(env: Env) -> None:
 
     await select_run(env, info.id)
 
-    assert "Recorded" in labels_in(user, "step:0")
+    assert "Recorded" in labels_in(user, "step:record")
     assert "1.0 kB" in labels_in(user, f"meta:{info.id}")
     assert not [label for label in label_texts(user) if label.endswith(("word", "words"))]
     assert not has_marker(user, f"counts:{info.id}")
@@ -152,7 +153,7 @@ async def test_the_meta_line_omits_the_size_of_deleted_audio(env: Env) -> None:
 
     await select_run(env, info.id)
 
-    assert {"Transcribed", "2", "1,202 words"} <= set(labels_in(user, "step:1"))
+    assert {"Transcribed", "2", "1,202 words"} <= set(labels_in(user, "step:transcribe"))
     assert not [label for label in label_texts(user) if SIZE_LABEL.fullmatch(label)]
 
 
@@ -176,6 +177,20 @@ async def test_the_transcribe_button_says_again_only_after_a_transcription(env: 
     )
 
 
+async def test_the_models_to_transcribe_again_with_open_on_hover(env: Env) -> None:
+    done = add_run(env, 2, audio=10, transcript=long_transcript(), status=done_status())
+    await select_run(env, done.id)
+    env.user.find(marker=f"transcript-menu:{done.id}").click()
+    await settle()
+
+    env.user.find(marker=f"transcribe-again:{done.id}").trigger("mouseenter")
+    await settle()
+    assert marked(env.user, f"transcribe-models:{done.id}", ui.menu).value
+    env.user.find(marker=f"copy:{done.id}").trigger("mouseenter")
+    await settle()
+    assert not marked(env.user, f"transcribe-models:{done.id}", ui.menu).value
+
+
 async def test_a_single_word_and_a_single_speaker_are_not_plural(env: Env) -> None:
     one = Transcript(
         utterances=(Utterance(start=0, end=1, speaker="Speaker 1", text="Hallo"),),
@@ -186,7 +201,7 @@ async def test_a_single_word_and_a_single_speaker_are_not_plural(env: Env) -> No
 
     await select_run(env, info.id)
 
-    assert "1 word" in labels_in(env.user, "step:1")
+    assert "1 word" in labels_in(env.user, "step:transcribe")
     assert element_of(env.user, f"counts:{info.id}", ui.label).props["title"] == "1 speaker"
 
 
@@ -210,9 +225,8 @@ async def test_a_refused_copy_is_not_reported_as_done(env: Env) -> None:
     env.clipboard.allowed = False
 
     env.user.find(marker=f"copy:{run_id}").click()
-    await settle()
 
-    assert env.user.notify.contains("could not be copied")
+    await until(lambda: env.user.notify.contains("could not be copied"))
     assert not env.user.notify.contains("copied to the clipboard")
 
 

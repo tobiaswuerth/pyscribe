@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from nicegui import ui
 from ui_bulk_checks import SUMMARY, button, confirm, press, select_all, transcribed
-from ui_harness import Env, add_run, echo_play, element_of, page_env, sees
+from ui_harness import Env, add_run, echo_play, element_of, is_enabled, page_env, sees
 
 from pyscribe.domain.notes import RunNotes
 
@@ -145,7 +145,7 @@ async def test_the_notes_of_several_are_saved_and_one_there_already_is_kept(
     await select_all(env, [first, second, recorded, summary_only])
     assert button(env, "bulk-save-notes").text == "Save notes (3)"
 
-    await press(env, "bulk-save-notes")
+    await press(env, "bulk-save-md")
 
     assert (tmp_path / "20261101 - Kick-off.md").read_text(encoding="utf-8") == "Mine"
     assert (tmp_path / "20261101 - Kick-off (2).md").exists()
@@ -161,7 +161,48 @@ async def test_saving_the_notes_of_several_asks_for_the_folder_first(
     first, second = transcribed(env, 1), transcribed(env, 2)
     await select_all(env, [first, second])
 
-    await press(env, "bulk-save-notes")
+    await press(env, "bulk-notes-dir")
 
     assert env.dialogs.picked_for == ["Folder for notes"]
     assert _notes_in(tmp_path) == []
+
+
+async def test_the_notes_of_several_go_to_the_folder_chosen_in_the_menu(
+    env: Env, tmp_path: Path
+) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    env.controller.notes.set_folder(second)
+    env.controller.notes.set_folder(first)
+    runs = [transcribed(env, 1, title="One"), transcribed(env, 2, title="Two")]
+    await select_all(env, runs)
+
+    await press(env, "bulk-save-md:1")
+
+    assert [p.name for p in _notes_in(second)] == ["20261101 - One.md", "20261102 - Two.md"]
+    assert _notes_in(first) == []
+    assert env.controller.notes.folder == second
+
+
+async def test_the_notes_of_several_go_to_a_new_folder_and_it_is_listed_first(
+    env: Env, tmp_path: Path
+) -> None:
+    vault = tmp_path / "Vault"
+    vault.mkdir()
+    env.dialogs.folder = vault
+    runs = [transcribed(env, 1, title="One"), transcribed(env, 2, title="Two")]
+    await select_all(env, runs)
+
+    await press(env, "bulk-notes-dir")
+
+    assert len(_notes_in(vault)) == 2
+    assert env.controller.notes.folder == vault
+
+
+async def test_save_notes_is_off_when_none_of_the_selected_has_anything_to_note(env: Env) -> None:
+    runs = [add_run(env, 1, audio=10).id, add_run(env, 2, audio=10).id]
+    await select_all(env, runs)
+
+    assert button(env, "bulk-save-notes").text == "Save notes (0)"
+    assert not is_enabled(env.user, "bulk-save-notes")

@@ -22,6 +22,7 @@ from fakes import (
 from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
+from pyscribe.domain.notes import Summary
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
@@ -111,6 +112,18 @@ def transcribed_run(controller: AppController) -> str:
     )
     transcript = Transcript(utterances=utterances, model="german-turbo", language="de")
     controller._s.store.save_transcript(run_id, transcript)
+    return run_id
+
+
+def summarized_run(controller: AppController, decision: str = "moves to March") -> str:
+    run_id = transcribed_run(controller)
+    summary = Summary(
+        markdown=f"## Decisions\n\n- **Calendar sync** {decision}.\n", model="haiku", created=NOW
+    )
+    controller._s.store.save_notes(
+        run_id,
+        controller.runs.notes(run_id).model_copy(update={"title": "Plan", "summary": summary}),
+    )
     return run_id
 
 

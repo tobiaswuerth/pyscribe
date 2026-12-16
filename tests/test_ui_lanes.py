@@ -65,6 +65,10 @@ async def test_a_paused_recording_keeps_its_lanes_still(env: Env) -> None:
     await settle()
 
     assert _wave(env).count("M") == 4
+    lane = element_of(env.user, f"lane:{device_marker(MIC.id)}", ui.element)
+    assert lane.classes == ["ps-lane", "still"]
+    env.user.find(marker="pause").click()
+    await until(lambda: lane.classes == ["ps-lane"])
 
 
 async def test_the_lanes_go_when_the_recording_stops(env: Env) -> None:
@@ -107,11 +111,7 @@ async def test_a_lane_is_a_line_at_silence_under_its_wave(env: Env) -> None:
 
     middle = f"{LANE_HEIGHT / 2:g}"
     assert (svg.tag, axis.tag, wave.tag) == ("svg", "line", "path")
-    assert (list(svg.classes), list(axis.classes), list(wave.classes)) == (
-        ["lane"],
-        ["lane-axis"],
-        ["lane-wave"],
-    )
+    assert (list(svg.classes), list(axis.classes), list(wave.classes)) == (["ps-lane"], [], [])
     assert svg.props["viewBox"] == f"0 0 {LANE_COLUMNS} {LANE_HEIGHT}"
     assert svg.props["preserveAspectRatio"] == "none"
     assert [axis.props[name] for name in ("x1", "y1", "x2", "y2")] == [

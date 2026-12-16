@@ -84,11 +84,13 @@ class NoteSaving:
         self._write(run_id, folder, "markdown")
 
     async def save_text(self, run_id: str) -> None:
-        c = self._w.c
-        start = c.notes.folder or c.folder.path
-        folder = await self._w.dialogs.pick_folder(start, "Folder for the note")
+        folder = await self._pick("Folder for the note")
         if folder is not None:
             self._write(run_id, folder, "text")
+
+    async def _pick(self, title: str) -> Path | None:
+        c = self._w.c
+        return await self._w.dialogs.pick_folder(c.notes.folder or c.folder.path, title)
 
     def _write(self, run_id: str, folder: Path | None, note_format: NoteFormat) -> None:
         notes = self._w.c.notes
@@ -107,18 +109,21 @@ class NoteSaving:
             return
         self.saved(path)
 
+    async def pick_notes_folder(self) -> Path | None:
+        return await self._pick("Folder for notes")
+
     async def save_elsewhere(self, run_id: str) -> None:
-        if await self.choose_folder():
-            self._write(run_id, None, "markdown")  # into the folder just chosen
+        folder = await self.pick_notes_folder()
+        if folder is not None:
+            self._write(run_id, folder, "markdown")  # listed once the note is in it
 
     def saved(self, path: Path) -> None:
         self._w.feedback.notify(f"Saved {path.name} in {path.parent}.", kind="positive")
-        self._chosen()  # the folder saved in comes first in the menus now
+        self._chosen()  # the step says where; a Markdown note's folder comes first in the menus
 
     async def choose_folder(self) -> bool:
         c = self._w.c
-        start = c.notes.folder or c.folder.path
-        folder = await self._w.dialogs.pick_folder(start, "Folder for notes")
+        folder = await self.pick_notes_folder()
         if folder is None or not self._w.feedback.ok(lambda: c.notes.set_folder(folder)):
             return False
         self._chosen()  # the settings and the menus name the folder

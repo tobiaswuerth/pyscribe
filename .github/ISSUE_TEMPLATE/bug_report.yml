@@ -49,5 +49,5 @@ body:
     id: log
     attributes:
       label: Messages or log lines
-      description: PyScribe prints its messages to the terminal that started it; copy them from there (README, Start). Remove names and paths you do not want public.
+      description: PyScribe prints its messages to the terminal that started it and keeps them in pyscribe.log (README, Files); paste the lines around the problem. Remove names and paths you do not want public.
       render: text

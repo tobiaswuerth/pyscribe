@@ -8,9 +8,9 @@ from pyscribe.domain.retention import AUDIO_RULES, audio_due
 from pyscribe.domain.runs import RecordingState
 from pyscribe.domain.transcript import format_duration
 from pyscribe.storage.settings import Settings
-from pyscribe.ui.control.stages import StageState
+from pyscribe.ui.control.stages import EXPORT, RECORD, SUMMARIZE, TRANSCRIBE, StageState
 from pyscribe.ui.control.views import RunDetails, RunView
-from pyscribe.ui.formatting import count_label, format_bytes, remaining_text
+from pyscribe.ui.formatting import count_label, format_bytes, percent, remaining_text
 from pyscribe.ui.view.describe import deletion_text, short_date
 
 
@@ -48,7 +48,7 @@ def _record(view: RunView, state: StageState, moment: Moment) -> StepText:
 
 
 def running_detail(status: JobStatus) -> str:
-    figures = [f"{round(status.progress * 100)}%"]
+    figures = [percent(status.progress)]
     if status.remaining_s is not None:
         figures.append(remaining_text(status.remaining_s).removeprefix("about "))
     return " \u00b7 ".join(figures)
@@ -76,10 +76,17 @@ def _transcribe(
         )
         return StepText("Transcribed", counted)
     if state == "running" and status is not None:
+        if status.state is JobState.QUEUED:
+            return StepText("Transcribe", _plain("Queued"))
         return StepText("Transcribing", _plain(running_detail(status)))
-    if state == "failed" and status is not None and status.error:
-        return StepText("Transcribe", _plain(status.error.splitlines()[0]))
+    if state == "failed" and status is not None:
+        return StepText("Transcribe", _plain(_failure(status)))
     return StepText("Transcribe", _plain(_waiting(view, settings)))
+
+
+def _failure(status: JobStatus) -> str:
+    lines = (line.strip() for line in (status.error or "").splitlines())
+    return next((line for line in lines if line), "Failed")
 
 
 def _summarize(view: RunView, state: StageState, settings: Settings, year: int) -> StepText:
@@ -100,10 +107,10 @@ def _export(view: RunView, state: StageState) -> StepText:
     if exported is not None and state == "done":
         folder = Path(exported.folder)
         return StepText("Exported", _plain(f"Saved in {folder.name or folder}"))
-    if state == "next":
-        return StepText("Export", _plain("Up next"))
     if view.transcribed and view.notes.summary is None and view.recording is None:
         return StepText("Export", _plain("Transcript only"))
+    if state == "next":
+        return StepText("Export", _plain("Up next"))
     return StepText(
         "Export", _plain("After the summary" if view.recording else "After the transcript")
     )
@@ -119,10 +126,9 @@ def _clean(
     if view.recording is not None:
         return StepText("Delete audio", _plain(AUDIO_RULES[rule] if rule != "never" else "Never"))
     settled = view.status is None or view.status.state is JobState.DONE
-    if info is not None and view.transcribed and settled and rule != "never":
-        due = audio_due(rule, created=info.created, summarized=view.notes.summary is not None)
-        text = deletion_text(due, waits_for_summary=rule == "summary", now=now)
-        return StepText("Delete audio", _plain(text))
+    due = audio_due(rule, created=info.created) if info is not None else None
+    if due is not None and view.transcribed and settled:
+        return StepText("Delete audio", _plain(deletion_text(due, now=now)))
     size = format_bytes(details.audio_bytes) if details is not None else ""
     return StepText("Delete audio", _plain(f"{size} of audio" if size else "Kept"))
 
@@ -136,9 +142,9 @@ def step_texts(
 ) -> tuple[StepText, ...]:
     year = moment.now.year
     return (
-        _record(view, states[0], moment),
-        _transcribe(view, states[1], details, settings),
-        _summarize(view, states[2], settings, year),
-        _export(view, states[3]),
+        _record(view, states[RECORD], moment),
+        _transcribe(view, states[TRANSCRIBE], details, settings),
         _clean(view, details, settings, moment.now),
+        _summarize(view, states[SUMMARIZE], settings, year),
+        _export(view, states[EXPORT]),
     )

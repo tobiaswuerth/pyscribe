@@ -314,7 +314,7 @@ def test_notes_are_stored_with_their_format_version(tmp_path: Path) -> None:
         "title": "Weekly sync",
         "summary": None,
         "archived": False,
-        "exported": None,
+        "exports": [],
     }
 
 

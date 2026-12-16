@@ -17,6 +17,20 @@ def recorder_word(status: RecorderStatus) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class _Rail:
+    button: ui.button
+    glyph: ui.element
+    tip: ui.tooltip
+
+    def show(self, *, idle: bool, enabled: bool) -> None:
+        label = "Record" if idle else "Stop"
+        self.button.set_enabled(enabled)
+        self.button.props(f'aria-label="{label}"')
+        self.tip.set_text(label)
+        self.glyph.classes(add=None if idle else "stop", remove="stop" if idle else None)
+
+
+@dataclass(frozen=True, slots=True)
 class _Open:
     record: ui.button
     block: ui.element
@@ -41,7 +55,7 @@ class RecorderControls:
         self._after = after
         # Filled as the panel and its rail are drawn; a window draws each once.
         self._panels: list[_Open] = []
-        self._rails: list[ui.button] = []
+        self._rails: list[_Rail] = []
         w.background.listeners.append(self.update)
 
     def render(self) -> None:
@@ -54,7 +68,7 @@ class RecorderControls:
         with ui.column().classes("ps-recording gap-3 w-full") as block:
             with ui.row().classes("items-center no-wrap gap-2.5 w-full"):
                 dot = ui.element("span").classes("ps-live-dot").mark("rec-dot")
-                word = ui.label().classes("text-sm font-semibold")
+                word = ui.label().classes("text-sm font-semibold").mark("rec-word")
                 ui.space()
                 clock = ui.label().classes("clock text-2xl font-semibold").mark("clock")
             with ui.element("div").classes("grid grid-cols-2 gap-2 w-full"):
@@ -76,45 +90,45 @@ class RecorderControls:
     def render_rail(self) -> None:
         rail = (
             ui.button(on_click=self.start_or_stop, color=None)
-            .props('round unelevated aria-label="Start recording"')
+            .props('round unelevated aria-label="Record"')
             .classes("ps-icon")
             .style("width: 38px; height: 38px; background: var(--ps-seg)")
             .mark("rail-record")
         )
         with rail:
-            ui.element("span").classes("ps-dot-rec")
-        self._rails = [rail]
+            glyph = ui.element("span").classes("ps-dot-rec")
+            tip = ui.tooltip("Record")
+        self._rails = [_Rail(rail, glyph, tip)]
         self.update()
 
     def update(self) -> None:
         # The buttons stay the same elements, so focus stays.
         recording = self._w.c.recording
-        state = recording.status().state
-        idle = state is RecorderState.IDLE
+        status = recording.status()
+        idle = status.state is RecorderState.IDLE
         free = not self._w.background.busy.locked()
-        label = "Start recording" if idle else "Stop the recording"
         for rail in self._rails:
-            rail.set_enabled(free and (not idle or bool(recording.recordable())))
-            rail.props(f'aria-label="{label}"')
-        paused = state is RecorderState.PAUSED
+            rail.show(idle=idle, enabled=free and (not idle or bool(recording.recordable())))
+        paused = status.state is RecorderState.PAUSED
         for shown in self._panels:
             shown.record.set_enabled(free and idle and bool(recording.recordable()))
             shown.record.set_visibility(idle)
             shown.block.set_visibility(not idle)
             shown.pause.set_text("Resume" if paused else "Pause")
             shown.pause.props(f"icon={'play_arrow' if paused else 'pause'}")
-            shown.pause.set_enabled(free and not idle)
+            shown.pause.set_enabled(free and not idle and status.error is None)
             shown.stop.set_enabled(free and not idle)
 
     def show_status(self, status: RecorderStatus) -> None:
         live = status.state is RecorderState.RECORDING and status.error is None
+        alarm = live or status.error is not None
         for shown in self._panels:
             shown.notice_text.set_text(status.notice or "")
             shown.notice.set_visibility(status.notice is not None)
             shown.clock.set_text(format_duration(status.elapsed_s))
             shown.word.set_text(recorder_word(status))
             shown.word.classes(
-                add="ps-error" if live else "ps-muted", remove="ps-muted" if live else "ps-error"
+                add="ps-error" if alarm else "ps-muted", remove="ps-muted" if alarm else "ps-error"
             )
             shown.dot.classes(add=None if live else "still", remove="still" if live else None)
 

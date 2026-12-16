@@ -6,7 +6,8 @@ import pytest
 from fake_core import Script
 from hang_guards import WAIT_S
 from nicegui import ui
-from ui_checks import open_settings
+from ui_bulk_checks import press, select_all, transcribed
+from ui_checks import list_dots, open_settings
 from ui_harness import (
     MIC,
     Env,
@@ -25,6 +26,7 @@ from ui_harness import (
 from pyscribe.domain.jobs import JobState
 from pyscribe.engine.api import EngineRequest, Failed
 from pyscribe.summary.prompt import Notes
+from pyscribe.ui.control.stages import SUMMARIZE
 
 
 @pytest.fixture
@@ -119,6 +121,35 @@ async def test_a_finished_transcription_is_summarized_without_a_click(env: Env) 
     await sees(env.user, marker=f"summary-menu:{run_id}")
 
 
+async def test_the_list_shows_the_automatic_summary_being_written(env: Env) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+    run_id = await transcribed_recording(env)
+    await until(env.summarizer.started.is_set)
+
+    await until(lambda: list_dots(env, run_id)[SUMMARIZE] == "running")
+    env.summarizer.hold.set()
+    await until(lambda: list_dots(env, run_id)[SUMMARIZE] == "done")
+
+
+async def test_summarizing_several_goes_past_one_the_automatic_summary_is_writing(
+    env: Env,
+) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+    automatic = await transcribed_recording(env)
+    await until(env.summarizer.started.is_set)
+    other = transcribed(env, 3)
+    await select_all(env, [automatic, other])
+
+    await press(env, "bulk-summarize")
+    env.summarizer.hold.set()
+
+    await until(lambda: _summarized(env, other))
+    await until(lambda: _summarized(env, automatic))
+    assert not env.user.notify.contains("already being summarized")
+
+
 async def test_the_recording_stops_showing_its_summary_being_written_once_it_is_written(
     env: Env,
 ) -> None:
@@ -209,19 +240,21 @@ async def test_transcribing_again_writes_the_summary_anew(env: Env) -> None:
 
 
 async def test_a_summary_pressed_by_hand_meanwhile_is_the_one_kept(env: Env) -> None:
-    by_hand = await transcribed_recording(env)
     env.controller.automatic.set_summaries(enabled=True)
-    env.summarizer.hold = threading.Event()
-    env.user.find(marker=f"summarize:{by_hand}").click()
+    first_written = env.summarizer.hold = threading.Event()
+    first = await transcribed_recording(env)
     await until(env.summarizer.started.is_set)
-    await _transcribe_again(env, by_hand)
+    by_hand = await _recorded_again(env)  # its automatic summary waits behind the first one's
+    hand_written = env.summarizer.hold = threading.Event()
+    await sees(env.user, marker=f"summarize:{by_hand}")
 
-    later = await _recorded_again(env)
-
-    # Summaries follow in turn: the later one has begun, so this one met the summary by hand.
+    env.user.find(marker=f"summarize:{by_hand}").click()
     await until(lambda: len(env.summarizer.calls) == 2)
-    env.summarizer.hold.set()
-    await until(lambda: _summarized(env, later) and _summarized(env, by_hand))
+    first_written.set()
+    await until(lambda: _summarized(env, first) and env.controller.automatic.summarizing is None)
+    hand_written.set()
+
+    await until(lambda: _summarized(env, by_hand))
     assert len(env.summarizer.calls) == 2
     assert env.controller.automatic.problem(by_hand, None) is None
 

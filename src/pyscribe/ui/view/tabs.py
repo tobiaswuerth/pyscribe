@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from functools import partial
+from typing import TYPE_CHECKING
 
 from nicegui import ui
 
@@ -8,15 +9,22 @@ from pyscribe.ui.control.views import RunDetails, RunView
 from pyscribe.ui.formatting import transcript_html
 from pyscribe.ui.view.elements import operable
 
+if TYPE_CHECKING:
+    from datetime import datetime
+
+EMPTY_TRANSCRIPT = "The transcript is empty: no speech was recognized."
+
 
 class NoteTabs:
-    """The summary and the transcript one at a time: once there is a summary, it is read first."""
+    """The summary and the transcript one at a time; the tab chosen stays for the next recording."""
 
     def __init__(self, redraw: Callable[[], object]) -> None:
         self._redraw = redraw
         self.tab = "summary"
+        self._last: tuple[str, datetime | None] | None = None
 
     def render(self, view: RunView, details: RunDetails | None) -> None:
+        self._show_a_new_summary(view)
         summary = view.notes.summary
         shown = self.tab if summary is not None else "transcript"
         with ui.element("div").classes("ps-tabs mt-7").props("role=tablist"):
@@ -30,10 +38,19 @@ class NoteTabs:
             ui.markdown(summary.markdown).classes("summary w-full pt-2").mark(f"summary:{view.id}")
         elif details is None or details.transcript is None:
             ui.label(MISSING_TRANSCRIPT).classes("text-xs ps-error pt-3")
+        elif not details.transcript.utterances:
+            ui.label(EMPTY_TRANSCRIPT).classes("text-sm italic ps-muted pt-3")
         else:
             ui.html(transcript_html(details.transcript)).classes("transcript w-full").mark(
                 f"text:{view.id}"
             )
+
+    def _show_a_new_summary(self, view: RunView) -> None:
+        summary = view.notes.summary
+        written = (view.id, summary.created if summary is not None else None)
+        if self._last is not None and self._last[0] == view.id and self._last != written:
+            self.tab = "summary"
+        self._last = written
 
     def choose(self, tab: str) -> None:
         self.tab = tab

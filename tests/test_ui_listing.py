@@ -1,7 +1,8 @@
 import asyncio
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from typing import override
 
 import pytest
 from fake_services import Hold
@@ -24,11 +25,13 @@ from ui_harness import (
     reload_folder,
     sees,
     settle,
+    until,
 )
 
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import RecorderState
 from pyscribe.storage.runs import INFO_FILE
+from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.settings_folder import LTR_MARK
 
 
@@ -70,11 +73,11 @@ async def test_a_folder_that_cannot_be_listed_is_explained(env: Env) -> None:
     reload_folder(env.user)
     await settle()
 
-    assert env.user.notify.contains("folder unreadable")
+    await until(lambda: env.user.notify.contains("folder unreadable"))
     await hides(env.user, "Nothing recorded yet")
 
 
-async def test_selecting_a_recording_reads_the_folder_once(env: Env) -> None:
+async def test_selecting_a_recording_reads_that_recording_only(env: Env) -> None:
     """The cost driver: recordings read from disk; the detail pane needs only the selected one."""
     ids = old_runs(env, 20)
     reload_folder(env.user)
@@ -83,7 +86,32 @@ async def test_selecting_a_recording_reads_the_folder_once(env: Env) -> None:
     env.user.find(marker=f"run:{ids[-2]}").click()
     await settle()
 
-    assert len(env.store.switches.info_loads) <= len(ids) + 2
+    assert set(env.store.switches.info_loads) == {ids[-2]}
+    assert len(env.store.switches.info_loads) <= 2
+
+
+class _Counted(list[RunView]):
+    def __init__(self, views: list[RunView]) -> None:
+        super().__init__(views)
+        self.passes = 0
+
+    @override
+    def __iter__(self) -> Iterator[RunView]:
+        self.passes += 1
+        return super().__iter__()
+
+
+async def test_the_live_figures_move_without_going_through_the_list(env: Env) -> None:
+    """The cost driver: passes over every recording, five times a second while a job runs."""
+    old_runs(env, 20)
+    reload_folder(env.user)
+    await settle()
+    state = env.page.w.state
+    state.views = counted = _Counted(state.views)
+
+    env.page.run_list.update_figures({}, "0:01")
+
+    assert counted.passes == 0
 
 
 async def _open_settings(env: Env) -> None:

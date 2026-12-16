@@ -13,7 +13,7 @@
 and turns them into a speaker-labelled transcript, a summary and Markdown notes. Tuned for German,
 Swiss German and English; runs on Windows, macOS 14.2+ (Apple Silicon) and Linux.
 
-![PyScribe: recordings on the left, the selected recording in the middle, devices on the right](https://raw.githubusercontent.com/tobiaswuerth/pyscribe/main/docs/screenshot.png)
+![PyScribe: the recordings on the left, the selected recording and its five steps in the middle, the Recorder on the right](https://raw.githubusercontent.com/tobiaswuerth/pyscribe/main/docs/screenshot.png)
 
 - **Records** every microphone and speaker at once, each to its own track, sharing them with
   Teams or Zoom.
@@ -81,12 +81,12 @@ errors are printed there and kept in `pyscribe.log` (see
 ### Record
 
 - **Recorder** (right panel): a live level meter per microphone and system audio output shows which
-  one is active. Tick the ones to record, also during a recording. The refresh button finds newly plugged devices;
-  a selected device that comes back is found on its own while nothing records. Devices with the
-  same name are numbered (2), (3).
+  one is active. Tick the ones to record, also during a recording. The refresh button finds newly
+  plugged devices; a selected device that comes back is found on its own while nothing records.
+  Devices with the same name are numbered (2), (3).
 - **Record**, then **Pause**/**Resume** and **Stop**, which show only while a recording runs, under
-  its clock (a pulsing dot while it records, a still one while paused). Each device is
-  written to its own FLAC track, all on one clock (a device added later starts with silence). A lane
+  its clock (a pulsing dot while it records, a still one while paused). Each device is written to
+  its own FLAC track, all on one clock (a device added later starts with silence). A lane
   per device draws what it records, so a device that captures nothing stands out as a flat line. A
   recording pauses while the computer sleeps (**Resume** continues it), and a speaker silent for a
   minute is pointed out: a call may use another output of the headset.
@@ -101,8 +101,8 @@ errors are printed there and kept in `pyscribe.log` (see
 
 Transcription starts by itself after **Stop** (setting *Transcribe automatically*), or with
 **Transcribe**; **Abort** stops a job at once, and **Transcript > Transcribe again** picks another
-model for this recording. The **+** above the recordings adds an audio file, or the sound of a video. All tracks are mixed before
-transcription; voices are numbered by first appearance:
+model for this recording. The **+** above the recordings adds an audio file, or the sound of a
+video. All tracks are mixed before transcription; voices are numbered by first appearance:
 
 ```
 [00:00:03] Speaker 1: Grüezi mitenand, wir beginnen mit dem Budget.
@@ -111,13 +111,16 @@ transcription; voices are numbered by first appearance:
 
 ### Work with recordings
 
-- **The recording** (middle): its title (click to edit), date, inputs, models and audio size, and its
-  way through five steps, **Record**, **Transcribe**, **Summarize**, **Export** and **Delete audio**:
-  green when done, blue when next or running, red when it failed. Each step has one button where it
-  makes sense; one with several actions opens a menu (copy the transcript, transcribe again, copy
-  the summary, summarize again, copy or save the note). **Delete now** deletes the audio and keeps
-  the transcript; the **...** menu opens the recording's folder, archives it or deletes it (both
-  deletions ask first; neither can be undone). Summary and transcript are two tabs.
+- **The recording** (middle): its title (click to edit), date, inputs, models and audio size, and
+  its way through five steps, **Record**, **Transcribe**, **Delete audio**, **Summarize** and
+  **Export**: green when done, blue when it can be done now or runs, red while it records or when
+  it failed, grey until it can be done. Once transcribed, Delete audio, Summarize and Export are all
+  blue: each is up to you. Each step has one button where it makes sense; one with several actions
+  opens a menu (copy the transcript, transcribe again, copy the summary, summarize again, copy or
+  save the note). **Delete now** deletes the audio and keeps the transcript. The **...** menu, or a
+  right click on the recording in the list, opens its folder, archives it or deletes it (both
+  deletions ask first; neither can be undone). Summary and transcript are two tabs; a new summary
+  shows itself, and an empty transcript says so.
 - **Listen:** a waveform player plays all tracks mixed into one stream, while the audio is kept;
   click the wave to play from there. It is mixed when it first plays and held in memory only, never
   written to disk.
@@ -126,10 +129,13 @@ transcription; voices are numbered by first appearance:
   **Archived** at its end shows them again, and **Unarchive** brings one back. The list is read
   again whenever the window comes to the front.
 - **Panels:** drag the edge of either side panel to resize it, or fold it to a narrow rail; widths
-  and folds are kept for the next start.
+  and folds are kept for the next start. A window too narrow for the five steps folds the
+  recordings first, then the Recorder, and opens them again, the Recorder first, once there is
+  room; a panel folded by hand stays folded.
 - **Several at once:** Ctrl-click (Cmd-click on a Mac) adds a recording to the selection,
   Shift-click selects a range: the middle pane then offers **Transcribe**, **Summarize**,
-  **Save notes**, **Archive**, **Unarchive**, **Delete audio** and **Delete** for all of them. Each
+  **Save notes** (in a notes folder you pick), **Archive**, **Unarchive**, **Delete audio** and
+  **Delete** for all of them. Each
   button says how many recordings it suits and leaves the others alone (a recording without audio
   is not transcribed, one with a transcript is not transcribed again), and says what it skipped and
   why.
@@ -144,9 +150,10 @@ transcription; voices are numbered by first appearance:
 **Export > Copy note as Markdown** gives title, summary and transcript with YAML front matter (date,
 duration, recording, speakers, words, language, model, tags). The same menu saves the note as
 `YYYYMMDD - title.md` in a notes folder (an Obsidian vault, say), offering the folders used before,
-the latest first, and **Other folder...** for a new one; or copies or saves it as plain text. Saving again replaces the recording's note
-only when you confirm, since you may have added to it; a note of that name from another recording,
-or one of your own, is kept, and the new one is saved as `YYYYMMDD - title (2).md`.
+the latest first, and **Other folder...** for a new one; or copies it as plain text, or saves it as
+`YYYYMMDD - title.txt` in a folder you pick. Saving again replaces the recording's note only when
+you confirm, since you may have added to it; a note of that name from another recording, or one of
+your own, is kept, and the new one is saved as `YYYYMMDD - title (2).md` (or `.txt`).
 
 ## First run
 
@@ -189,15 +196,15 @@ or one of your own, is kept, and the new one is saved as `YYYYMMDD - title (2).m
 | Recordings folder | where recordings go (default `Documents/PyScribe`); a click opens it, **Change** picks another |
 | Transcribe automatically | start a job when a recording stops or a file is added |
 | Transcribe on | *This PC* or *Remote worker* (URL and token) |
-| Device | *Graphics card (GPU)* or *Processor (CPU)* of the computer that transcribes; Parakeet always uses the CPU |
+| Device | *Graphics card (GPU)* or *Processor (CPU)* of the computer that transcribes (*Worker device* for a remote worker); Parakeet always uses the CPU |
 | Transcribe on the Apple GPU | Apple Silicon Macs only, on by default and experimental: Whisper and speaker separation run on the Mac's GPU (Metal); a job that fails there runs again on the processor, and the setting turns off, saying why |
 | Language, Model | German or English and one of its [models](https://github.com/tobiaswuerth/pyscribe#models) |
 | Separate speakers | name voices Speaker 1, 2, … (pyannote counts them) |
+| Delete audio automatically | *Never* (default), *After the transcription*, *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded, being transcribed or whose last transcription failed or was stopped. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour, after each change and after each transcription |
 | Summarize automatically | off by default; on: each transcription that ends well is summarized, a new one replacing the old; a summary that fails says why on its recording |
 | Summarize with | Claude Code (default), Codex, Pi, OpenClaw or your own command |
-| Model, Command | the tool's model id: `haiku` for Claude Code unless changed (`sonnet` is more thorough), Codex's own default model, empty for the others' defaults; or your own command line |
-| Notes folders | the folders notes were saved in, offered in **Export**, the latest first; **Add folder** adds one, the x takes one off the list (its notes stay) |
-| Delete audio automatically | *Never* (default), *After the summary*, *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded, being transcribed or whose last transcription failed or was stopped. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour and after each change |
+| Model, Command | the tool's model id: `haiku` for Claude Code unless changed (`sonnet` is more thorough), `gpt-6.2-sol` for Codex, empty for the others' own defaults; or your own command line |
+| Notes folders | the last eight folders Markdown notes were saved in, offered in **Export**, the latest first; **Add folder** adds one, the x takes one off the list (its notes stay) |
 
 ## Models
 
@@ -264,8 +271,8 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 
 | What | Where (Windows · macOS · Linux) | Owner and lifecycle |
 |---|---|---|
-| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; an added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, archived), `recognition.json` | Written by PyScribe; deleted from the app or by you; a recording's audio also by *Delete audio automatically*. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. `recognition.json` keeps the words of a transcription stopped while it looked for speakers, for the next one with the same model and language; it is deleted once a transcript is saved or the audio is deleted. |
-| Saved notes | `YYYYMMDD - title.md` in a notes folder | Written when you save a note, under a new name or over one you agreed to replace; yours from then on: PyScribe never deletes them. |
+| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; an added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, archived, where its last 16 notes were saved), `recognition.json` | Written by PyScribe; deleted from the app or by you; a recording's audio also by *Delete audio automatically*. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. `recognition.json` keeps the words of a transcription stopped while it looked for speakers, for the next one with the same model and language; it is deleted once a transcript is saved or the audio is deleted. |
+| Saved notes | `YYYYMMDD - title.md` in a notes folder, or `.txt` where a text note was saved | Written when you save a note, under a new name or over one you agreed to replace; yours from then on: PyScribe never deletes them. |
 | Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change; delete to reset. |
 | Instance locks | `settings.lock` next to the settings file; `.pyscribe.lock` in the save folder; `worker.lock` in the worker's data folder | Never written; the OS releases them when PyScribe or the worker exits, even after a crash, so a leftover file is harmless. |
 | Log | `pyscribe.log` in `%LOCALAPPDATA%\PyScribe\Logs` · `~/Library/Logs/PyScribe` · `~/.local/state/PyScribe/log` | Written while PyScribe runs; kept to 1 MB plus three older files (`pyscribe.log.1` to `.3`). |

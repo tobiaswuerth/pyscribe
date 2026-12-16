@@ -96,7 +96,7 @@ async def test_a_note_that_cannot_be_built_is_explained_instead_of_copied(env: E
     env.user.find(marker=f"copy-md:{run_id}").click()
     await settle()
 
-    assert env.user.notify.contains(f"cannot read {run_id}")
+    await until(lambda: env.user.notify.contains(f"cannot read {run_id}"))
     assert env.clipboard.texts == []
 
 
@@ -149,7 +149,7 @@ async def test_a_failed_summary_ends_the_loading_state(env: Env) -> None:
     await env.page.commands.summarize(run_id)
     await settle()
 
-    assert user.notify.contains("Not logged in")
+    await until(lambda: user.notify.contains("Not logged in"))
     button = element_of(user, f"summarize:{run_id}", ui.button)
     assert not button.props.get("loading")
 

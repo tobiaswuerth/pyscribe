@@ -159,7 +159,7 @@ async def test_an_action_refused_for_all_of_them_says_why(env: Env) -> None:
     with env.controller.guard.moving():
         await press(env, "bulk-archive")
 
-    assert env.user.notify.contains(MOVING)
+    await until(lambda: env.user.notify.contains(MOVING))
     assert not env.store.load_notes(first).archived
 
 
@@ -202,3 +202,23 @@ async def test_a_recording_being_transcribed_is_left_out_of_actions_on_several(
     await until(
         lambda: (s := env.jobs.watch.status(running)) is not None and s.state is JobState.CANCELLED
     )
+
+
+async def test_summarizing_several_leaves_out_one_being_transcribed_again(
+    hanging_env: Env,
+) -> None:
+    env = hanging_env
+    first, again, last = (transcribed(env, day) for day in (1, 2, 3))
+    env.controller.actions.transcribe(again)
+    await until(
+        lambda: (s := env.jobs.watch.status(again)) is not None and s.state is JobState.RUNNING
+    )
+    await select_all(env, [first, again, last])
+    assert button(env, "bulk-summarize").text == "Summarize (2)"
+
+    await press(env, "bulk-summarize")
+
+    await until(lambda: env.store.load_notes(first).summary is not None)
+    await until(lambda: env.store.load_notes(last).summary is not None)
+    assert env.store.load_notes(again).summary is None
+    env.controller.actions.abort(again)

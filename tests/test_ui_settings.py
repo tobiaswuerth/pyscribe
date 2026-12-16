@@ -55,7 +55,7 @@ async def test_switch_shows_the_saved_value_when_saving_fails(env: Env) -> None:
     user.find(marker="diarize").click()
     await settle()
 
-    assert user.notify.contains("read-only")
+    await until(lambda: user.notify.contains("read-only"))
     [switch] = user.find(marker="diarize").elements
     assert isinstance(switch, ui.switch)
     assert switch.value is True
@@ -204,6 +204,9 @@ async def test_the_setup_chip_goes_when_a_setting_makes_speakers_ready(
     await settle()
 
     assert not has_marker(user, "setup-needed")
+    await hides(user, marker="speaker-setup")
+    user.find(marker="diarize").click()
+    await sees(user, marker="speaker-setup")
 
 
 async def test_the_folder_can_only_be_changed_while_nothing_is_recorded(env: Env) -> None:
@@ -222,6 +225,8 @@ async def test_a_settings_change_leaves_the_other_settings_controls_as_they_are(
     await open_settings(env)
     switch = element_of(env.user, "auto-transcribe", ui.switch)
 
+    env.user.find(marker="diarize").click()
+    await settle()
     env.user.find(marker="auto-summarize").click()
     await settle()
 
@@ -267,6 +272,21 @@ async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
     await sees(env.user, marker="hf-stored")
 
 
+async def test_a_token_replacement_left_unfinished_keeps_the_stored_token(env: Env) -> None:
+    env.user.find(marker="settings").click()
+    await settle()
+    env.user.find(marker="hf-replace").click()
+    await sees(env.user, marker="hf-token")
+
+    env.user.find(marker="settings-close").click()
+    await settle()
+    env.user.find(marker="settings").click()
+    await settle()
+
+    await sees(env.user, marker="hf-stored")
+    await hides(env.user, marker="hf-token")
+
+
 @pytest.mark.parametrize(
     ("platform", "current", "offered"),
     [
@@ -280,3 +300,16 @@ def test_the_graphics_card_is_not_offered_where_it_can_never_work(
     platform: str, current: ComputeDevice, offered: set[ComputeDevice]
 ) -> None:
     assert set(device_choices(current, platform=platform)) == offered
+
+
+async def test_the_settings_follow_a_recordings_steps_in_their_order(env: Env) -> None:
+    await open_settings(env)
+
+    names = [
+        label.text
+        for stage in sorted(env.user.find(marker="stage-name").elements, key=lambda e: e.id)
+        for label in stage.descendants()
+        if isinstance(label, ui.label)
+    ]
+
+    assert names == ["Record", "Transcribe", "Delete audio", "Summarize", "Export"]

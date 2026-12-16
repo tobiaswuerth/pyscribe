@@ -23,9 +23,7 @@ def _due_now(rule: AudioRule, view: RunView, now: datetime) -> bool:
         and view.transcribed
         # A transcription that failed or was stopped may be tried again: that needs the audio.
         and (status is None or status.state is JobState.DONE)
-        and audio_expired(
-            rule, created=info.created, summarized=view.notes.summary is not None, now=now
-        )
+        and audio_expired(rule, created=info.created, now=now)
     )
 
 

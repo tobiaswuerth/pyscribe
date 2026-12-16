@@ -24,10 +24,16 @@ def remaining_text(seconds: float) -> str:
     return f"about {hours} h {minutes} min left" if minutes else f"about {hours} h left"
 
 
+def percent(fraction: float) -> str:
+    # Rounded down, so that 100% means done; first to a millionth, so that 0.29 stays 29%.
+    shown = math.floor(round(fraction * 100, 6))
+    return f"{min(shown, 99) if fraction < 1 else shown}%"
+
+
 def _stage_parts(status: JobStatus) -> list[str]:
     fraction = status.progress if status.stage_progress is None else status.stage_progress
-    percent = [f"{round(fraction * 100)} %"] if fraction > 0 else []
-    return [status.stage or STARTING, *percent]
+    shown = [percent(fraction)] if fraction > 0 else []
+    return [status.stage or STARTING, *shown]
 
 
 def stage_text(status: JobStatus) -> str:

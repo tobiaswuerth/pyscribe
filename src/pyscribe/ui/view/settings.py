@@ -79,6 +79,8 @@ class WorkerFields:
             self._redraw()
             return
         self.pending = False
+        if backend != "remote":
+            self.draft = None  # this PC needs no worker: what was typed for one is dropped
         self._change(lambda: self._w.c.transcription.set_backend(backend), rerender=True)
 
     def save(self, url: str, token: str) -> None:
@@ -100,6 +102,7 @@ class SpeakerSetupView:
         self._ready = ready
         self.replacing = False
 
+    @ui.refreshable_method
     def render(self) -> None:
         speakers = self._w.c.speakers
         if speakers.setup().speakers_ready and not self.replacing:
@@ -194,6 +197,7 @@ class SettingsView:
         self.audio = AudioDeletion(w, self.content.refresh)
 
     def left(self) -> None:
+        self.speakers.replacing = False  # a replacement not finished keeps the stored token
         if self.worker.unsaved():
             self._w.feedback.notify(UNSAVED_WORKER, kind="warning", timeout=8000)
 
@@ -224,18 +228,19 @@ class SettingsView:
             self.folder.render()
         with stage(2, "Transcribe"):
             self._transcription()
-        with stage(3, "Summarize"):
+        with stage(3, "Delete audio"):
+            self.audio.render()
+        with stage(4, "Summarize"):
             self.summaries.render()
         with stage(
-            4,
+            5,
             "Export",
             tip="Notes are saved in these folders as 'YYYYMMDD - title.md', for example into an "
-            "Obsidian vault; the folder last saved in comes first. Taking a folder off the list "
-            "leaves its notes where they are.",
+            "Obsidian vault; the folder last saved in comes first, and the last eight are kept. "
+            "Taking a folder off the list leaves its notes where they are.",
+            last=True,
         ):
             self.notes.render()
-        with stage(5, "Delete audio", last=True):
-            self.audio.render()
 
     def _transcription(self) -> None:
         c = self._w.c
@@ -278,11 +283,13 @@ class SettingsView:
                     self.speakers.stored()
             ui.switch(
                 value=options.diarize,
-                on_change=lambda e: self.change(
-                    lambda: c.transcription.set_diarize(enabled=e.value), rerender=True
-                ),
+                on_change=lambda e: self._diarize(enabled=e.value),
             ).props('dense aria-label="Separate speakers"').mark("diarize")
         self.speakers.render()
+
+    def _diarize(self, *, enabled: bool) -> None:
+        self.change(lambda: self._w.c.transcription.set_diarize(enabled=enabled))
+        _ = self.speakers.render.refresh()  # the setup shows while the token is missing
 
     def _model(self, language: str, model: str) -> None:
         c = self._w.c

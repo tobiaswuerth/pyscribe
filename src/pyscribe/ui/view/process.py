@@ -3,7 +3,7 @@ from collections.abc import Callable
 from nicegui import ui
 
 from pyscribe.domain.jobs import JobStatus
-from pyscribe.ui.control.stages import StageState
+from pyscribe.ui.control.stages import DELETE_AUDIO, EXPORT, STEP_NAMES, TRANSCRIBE, StageState
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.step_actions import StepActions
 from pyscribe.ui.view.step_text import StepText
@@ -52,16 +52,18 @@ def steps(
     buttons = (
         None,
         actions.transcript,
+        actions.delete_audio if states[DELETE_AUDIO] == "next" else None,
         actions.summary,
-        actions.export if view.transcribed or view.notes.summary else None,
-        actions.delete_audio if view.transcribed and view.has_audio and not view.busy else None,
+        actions.export if states[EXPORT] != "pending" else None,
     )
     with ui.element("div").classes("ps-steps px-3 pt-5 pb-4").mark(f"steps:{view.id}"):
         for number, (state, text, button) in enumerate(zip(states, texts, buttons, strict=True)):
-            with ui.column().classes("ps-step items-stretch gap-0").mark(f"step:{number}"):
+            step = ui.column().classes("ps-step items-stretch gap-0")
+            with step.mark(f"step:{STEP_NAMES[number]}"):
                 _line(states, number)
                 shown = _texts(text, state)
-                if number == 1 and state == "running" and shown and view.status is not None:
+                running = number == TRANSCRIBE and state == "running"
+                if running and shown and view.status is not None:
                     progress(view.status, shown[0])
                 with ui.row().classes("justify-center pt-3 min-h-[40px]"):
                     if button is not None:

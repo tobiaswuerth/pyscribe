@@ -1,8 +1,12 @@
 from collections.abc import Callable, Sequence
+from functools import partial
+from pathlib import Path
 from typing import Literal
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments
+
+from pyscribe.ui.view.describe import folder_labels
 
 Action = Callable[[GenericEventArguments], object] | Callable[[], object]
 Look = Literal["quiet", "filled", "busy", "danger"]
@@ -66,3 +70,32 @@ def menu() -> ui.menu:
 
 def menu_label(text: str) -> None:
     ui.label(text).classes("ps-label")
+
+
+def menu_entry(
+    text: str, action: Callable[[], object], marker: str, side: str = ""
+) -> ui.menu_item:
+    with (
+        ui.menu_item(on_click=action).mark(marker) as item,
+        ui.row().classes("items-center w-full no-wrap gap-4"),
+    ):
+        ui.label(text)
+        if side:
+            ui.space()
+            ui.label(side).classes("text-xs ps-muted pl-4")
+    return item
+
+
+def folder_items(
+    folders: Sequence[Path],
+    save: Callable[[Path], object],
+    elsewhere: Callable[[], object],
+    *,
+    marker: str,
+    other_marker: str,
+) -> None:
+    for number, (folder, label) in enumerate(zip(folders, folder_labels(folders), strict=True)):
+        numbered = marker if number == 0 else f"{marker}:{number}"
+        side = "last used" if number == 0 else ""
+        menu_entry(label, partial(save, folder), numbered, side).tooltip(str(folder))
+    menu_entry("Other folder…" if folders else "Choose a folder…", elsewhere, other_marker)

@@ -1,14 +1,17 @@
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from functools import partial
+from pathlib import Path
 
 from nicegui import run, ui
 
 from pyscribe.ui.control.outcome import Outcome
+from pyscribe.ui.control.summaries import AlreadySummarizingError
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.formatting import count_label
 from pyscribe.ui.view.commands import NoteSaving
-from pyscribe.ui.view.elements import text_button
+from pyscribe.ui.view.elements import folder_items, menu, menu_label, text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.window import Window
 
@@ -37,13 +40,16 @@ class BulkCommands:
             "Archived {}." if archived else "Took {} out of the archive.",
         )
 
-    async def save_notes(self, run_ids: list[str]) -> None:
-        c = self._w.c
-        if c.notes.folder is None and not await self._notes.choose_folder():
-            return
+    async def save_notes(self, run_ids: list[str], folder: Path) -> None:
         await self.apply(
-            lambda: c.notes.save_all(run_ids), f"Saved the notes of {{}} in {c.notes.folder}."
+            lambda: self._w.c.notes.save_all(run_ids, folder),
+            f"Saved the notes of {{}} in {folder}.",
         )
+
+    async def save_notes_elsewhere(self, run_ids: list[str]) -> None:
+        folder = await self._notes.pick_notes_folder()
+        if folder is not None:
+            await self.save_notes(run_ids, folder)
 
     def delete_audio(self, run_ids: list[str]) -> None:
         self._w.confirm.ask(
@@ -70,7 +76,8 @@ class BulkCommands:
         done = 0
         try:
             for run_id in waiting:
-                await run.io_bound(self._w.c.summaries.summarize, run_id)
+                with suppress(AlreadySummarizingError):  # its automatic summary is on the way
+                    await run.io_bound(self._w.c.summaries.summarize, run_id)
                 done += 1
                 summarizing.discard(run_id)
                 await self._reload()
@@ -127,13 +134,27 @@ class BulkView:
             with ui.row().classes("w-full items-center gap-2 pt-2"):
                 self.button("Transcribe", _transcribable, commands.transcribe)
                 self.button("Summarize", _summarizable, commands.summarize)
-                self.button("Save notes", _notable, commands.save_notes)
+                self.save_notes()
                 self.button("Archive", _archivable, partial(commands.archive, archived=True))
                 if any(v.archived for v in views):
                     self.button("Unarchive", _archived, partial(commands.archive, archived=False))
                 ui.space()
                 self.button("Delete audio", _audio_deletable, commands.delete_audio, danger=True)
                 self.button("Delete", _deletable, commands.delete, danger=True)
+
+    def save_notes(self) -> None:
+        notable = [v.id for v in self._w.state.marked_views() if _notable(v)]
+        button = text_button(f"Save notes ({len(notable)})").props("icon-right=expand_more")
+        button.mark("bulk-save-notes").set_enabled(bool(notable))
+        with button, menu():
+            menu_label("Save the notes as Markdown in")
+            folder_items(
+                self._w.c.notes.folders,
+                partial(self._commands.save_notes, notable),
+                partial(self._commands.save_notes_elsewhere, notable),
+                marker="bulk-save-md",
+                other_marker="bulk-notes-dir",
+            )
 
     def button(
         self,
@@ -158,7 +179,7 @@ def _transcribable(view: RunView) -> bool:
 
 
 def _summarizable(view: RunView) -> bool:
-    return view.transcribed and view.notes.summary is None
+    return view.transcribed and view.notes.summary is None and not view.busy
 
 
 def _notable(view: RunView) -> bool:

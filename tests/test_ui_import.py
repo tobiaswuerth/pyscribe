@@ -102,7 +102,7 @@ async def test_a_recording_is_shown_as_saved_when_it_cannot_be_transcribed(
     user.find(marker="stop").click()
     await settle()
 
-    assert user.notify.contains("The audio is saved but was not transcribed.")
+    await until(lambda: user.notify.contains("The audio is saved but was not transcribed."))
     assert user.notify.contains("Hugging Face token")
     assert user.notify.contains("Then press Transcribe.")
     assert has_marker(user, f"title:{run_id}")
@@ -110,7 +110,7 @@ async def test_a_recording_is_shown_as_saved_when_it_cannot_be_transcribed(
     assert element_of(user, f"status:{run_id}", ui.label).text == ""
     assert env.jobs.watch.status(run_id) is None
     await select_run(env, run_id)
-    assert "Recorded" in labels_in(user, "step:0")
+    assert "Recorded" in labels_in(user, "step:record")
     assert has_marker(user, f"transcribe:{run_id}")
 
 
@@ -144,7 +144,7 @@ async def test_a_blank_worker_url_is_explained_when_a_recording_is_saved(env: En
     env.user.find(marker="stop").click()
     await settle()
 
-    assert env.user.notify.contains("Enter the worker's URL under Settings")
+    await until(lambda: env.user.notify.contains("Enter the worker's URL under Settings"))
     assert has_marker(env.user, f"title:{run_id}")
 
 

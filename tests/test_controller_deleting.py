@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -6,6 +7,7 @@ from controller_harness import recorded_run, running_controller
 from fakes import (
     FakeClock,
 )
+from hang_guards import WAIT_S, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.transcript import Transcript, Utterance
@@ -65,3 +67,26 @@ def test_deleting_a_recording_another_window_deleted_says_so(controller: AppCont
     outcome = controller.several.delete([run_id])
 
     assert outcome.skipped == ((run_id, "It was deleted already."),)
+
+
+def test_a_recording_is_deleted_once_nothing_reads_its_audio(controller: AppController) -> None:
+    run_id = recorded_run(controller)
+    store = controller._s.store
+
+    def being_deleted() -> bool:
+        try:
+            with store.audio.reading(run_id):
+                return False
+        except FileNotFoundError:
+            return True
+
+    with threads_end():
+        with store.audio.reading(run_id):
+            deleter = threading.Thread(target=controller.actions.delete_run, args=(run_id,))
+            deleter.start()
+            wait_until(being_deleted)
+            assert store.folders.run_dir(run_id).exists()
+        deleter.join(WAIT_S)
+        assert not deleter.is_alive()
+
+    assert not store.folders.run_dir(run_id).exists()

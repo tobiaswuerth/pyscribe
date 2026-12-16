@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from functools import partial
 
 from nicegui import ui
@@ -7,21 +6,16 @@ from pyscribe.ui.control.stages import StageState
 from pyscribe.ui.control.transcription import presets_for
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.commands import Copying, NoteSaving, RunCommands
-from pyscribe.ui.view.describe import folder_labels, summarizer_name
-from pyscribe.ui.view.elements import Look, menu, menu_label, text_button
+from pyscribe.ui.view.describe import summarizer_name
+from pyscribe.ui.view.elements import (
+    Look,
+    folder_items,
+    menu,
+    menu_entry,
+    menu_label,
+    text_button,
+)
 from pyscribe.ui.view.window import Window
-
-
-def _item(text: str, action: Callable[[], object], marker: str, side: str = "") -> ui.menu_item:
-    with (
-        ui.menu_item(on_click=action).mark(marker) as item,
-        ui.row().classes("items-center w-full no-wrap gap-4"),
-    ):
-        ui.label(text)
-        if side:
-            ui.space()
-            ui.label(side).classes("text-xs ps-muted pl-4")
-    return item
 
 
 class StepActions:
@@ -39,31 +33,37 @@ class StepActions:
             text_button("Abort", partial(self._commands.abort, run_id), look="busy").mark(
                 f"abort:{run_id}"
             )
+        elif state == "done" and not view.has_audio:
+            copy = partial(self._copying.transcript, run_id)
+            text_button("Copy transcript", copy).mark(f"copy:{run_id}")
         elif state == "done":
             with self._menu_button("Transcript", f"transcript-menu:{run_id}"), menu() as outer:
-                _item(
+                copy_item = menu_entry(
                     "Copy transcript", partial(self._copying.transcript, run_id), f"copy:{run_id}"
                 )
-                if view.has_audio:
-                    self._again(run_id, outer)
+                copy_item.on("mouseenter", self._again(run_id, outer).close)
         elif view.has_audio and view.recording is None:
             text_button(
                 "Transcribe", partial(self._commands.transcribe, run_id), look="filled"
             ).mark(f"transcribe:{run_id}")
 
-    def _again(self, run_id: str, outer: ui.menu) -> None:
-        with ui.menu_item("Transcribe again", auto_close=False).mark(f"transcribe-again:{run_id}"):
+    def _again(self, run_id: str, outer: ui.menu) -> ui.menu:
+        again = ui.menu_item("Transcribe again", auto_close=False)
+        with again.mark(f"transcribe-again:{run_id}"):
             with ui.item_section().props("side"):
                 ui.icon("chevron_right")
-            with menu().props('anchor="top end" self="top start"'):
+            models = menu().props('anchor="top end" self="top start"')
+            with models.mark(f"transcribe-models:{run_id}"):
                 options = self._w.c.settings.transcription.options
                 for model in presets_for(options.language):
-                    _item(
+                    menu_entry(
                         model.label.split(" - ", 1)[-1],
                         partial(self._transcribe_with, outer, run_id, model.id),
                         f"transcribe-with:{run_id}:{model.id}",
                         "default" if model.id == options.model else "",
                     )
+        again.on("mouseenter", models.open)
+        return models
 
     async def _transcribe_with(self, outer: ui.menu, run_id: str, model: str) -> None:
         outer.close()  # the submenu closes itself
@@ -75,12 +75,12 @@ class StepActions:
             with self._menu_button("Summary", f"summary-menu:{run_id}"), menu():
                 summary = view.notes.summary
                 text = summary.markdown if summary is not None else ""
-                _item(
+                menu_entry(
                     "Copy summary",
                     partial(self._copying.copy, text, "Summary"),
                     f"copy-summary:{run_id}",
                 )
-                _item(
+                menu_entry(
                     "Summarize again",
                     partial(self._commands.summarize, run_id),
                     f"summarize:{run_id}",
@@ -101,37 +101,31 @@ class StepActions:
         run_id = view.id
         look: Look = "filled" if state == "next" else "quiet"
         with self._menu_button("Export", f"export:{run_id}", look=look), menu():
-            _item(
+            menu_entry(
                 "Copy note as Markdown",
                 partial(self._copying.markdown, run_id),
                 f"copy-md:{run_id}",
             )
-            _item("Copy note as text", partial(self._copying.text, run_id), f"copy-text:{run_id}")
+            menu_entry(
+                "Copy note as text", partial(self._copying.text, run_id), f"copy-text:{run_id}"
+            )
             ui.separator()
             menu_label("Save note as Markdown in")
             self._folders(run_id)
             ui.separator()
-            _item(
+            menu_entry(
                 "Save note as text…",
                 partial(self._notes.save_text, run_id),
                 f"save-text:{run_id}",
             )
 
     def _folders(self, run_id: str) -> None:
-        folders = self._w.c.notes.folders
-        for number, (folder, label) in enumerate(zip(folders, folder_labels(folders), strict=True)):
-            marker = f"save-md:{run_id}" if number == 0 else f"save-md:{run_id}:{number}"
-            item = _item(
-                label,
-                partial(self._notes.save, run_id, folder),
-                marker,
-                "last used" if number == 0 else "",
-            )
-            item.tooltip(str(folder))
-        _item(
-            "Other folder…" if folders else "Choose a folder…",
+        folder_items(
+            self._w.c.notes.folders,
+            partial(self._notes.save, run_id),
             partial(self._notes.save_elsewhere, run_id),
-            f"notes-dir:{run_id}",
+            marker=f"save-md:{run_id}",
+            other_marker=f"notes-dir:{run_id}",
         )
 
     def delete_audio(self, view: RunView, _state: StageState) -> None:

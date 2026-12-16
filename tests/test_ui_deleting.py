@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from nicegui import ui
 from ui_checks import old_runs
 from ui_harness import (
     NOW,
@@ -9,6 +10,7 @@ from ui_harness import (
     add_run,
     done_status,
     echo_play,
+    element_of,
     has_marker,
     hides,
     long_transcript,
@@ -19,9 +21,11 @@ from ui_harness import (
     settle,
     start_recording,
     transcribed_recording,
+    until,
 )
 
 from pyscribe.storage.runs import INFO_FILE
+from pyscribe.ui.view.describe import short_date
 
 
 @pytest.fixture
@@ -42,10 +46,9 @@ async def test_audio_and_then_the_whole_entry_can_be_deleted(env: Env) -> None:
 
     assert env.store.load_info(run_id).audio_deleted
     await sees(user, "Audio deleted")
-    user.find(marker=f"transcript-menu:{run_id}").click()
-    await sees(user, marker=f"copy:{run_id}")
+    assert not has_marker(user, f"transcript-menu:{run_id}")
+    assert element_of(user, f"copy:{run_id}", ui.button).text == "Copy transcript"
     assert not has_marker(user, f"transcribe-again:{run_id}")
-    user.find(marker=f"transcript-menu:{run_id}").click()
 
     user.find(marker=f"delete:{run_id}").click()
     await settle()
@@ -55,6 +58,17 @@ async def test_audio_and_then_the_whole_entry_can_be_deleted(env: Env) -> None:
 
     assert not env.store.folders.run_dir(run_id).exists()
     await hides(user, marker=f"run:{run_id}")
+
+
+async def test_the_delete_question_names_an_untitled_recording_as_the_list_does(env: Env) -> None:
+    run_id = add_run(env, 2, audio=100).id
+    await select_run(env, run_id)
+    created = env.store.load_info(run_id).created
+    shown = short_date(created, year=env.controller.now().year)
+
+    env.user.find(marker=f"delete:{run_id}").click()
+
+    await sees(env.user, f"Delete the recording '{shown}' with its audio and transcript?")
 
 
 async def test_confirming_with_nothing_pending_deletes_nothing(env: Env) -> None:
@@ -113,7 +127,7 @@ async def test_a_recording_that_cannot_be_stopped_is_reported_and_keeps_running(
     env.user.find(marker="stop").click()
     await settle()
 
-    assert env.user.notify.contains("The disk is gone")
+    await until(lambda: env.user.notify.contains("The disk is gone"))
     assert env.controller.recording.status().run_id == run_id
     assert has_marker(env.user, f"title:{other.id}")
     env.recorder.stop_error = None

@@ -10,7 +10,7 @@ from pyscribe.ui.control.views import RunView
 
 NOW = datetime(2026, 11, 26, 9, 30).astimezone()
 SUMMARY = Summary(markdown="## Summary", model="haiku", created=NOW)
-EXPORT = Export(folder=str(Path("notes")), at=NOW)
+EXPORT = Export(folder=str(Path("notes")), file="20261126 - Plan.md", at=NOW)
 
 
 class Parts(TypedDict, total=False):
@@ -40,7 +40,7 @@ def stage_view(**parts: Unpack[Parts]) -> RunView:
         status = JobStatus(state=job, stage="", progress=0.5)
     notes = RunNotes(
         summary=SUMMARY if parts.get("summary") else None,
-        exported=EXPORT if parts.get("exported") else None,
+        exports=(EXPORT,) if parts.get("exported") else (),
     )
     return RunView(
         id="r",

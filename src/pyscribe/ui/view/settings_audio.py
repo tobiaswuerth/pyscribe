@@ -17,8 +17,8 @@ class AudioDeletion:
         with setting(
             "Delete audio automatically",
             sub="The transcript and the notes stay",
-            tip="Only of recordings with a transcript. PyScribe looks when it starts, every hour "
-            "and after each change.",
+            tip="Only of recordings with a transcript. PyScribe looks when it starts, every hour, "
+            "after each change and after each transcription.",
         ):
             ui.select(
                 dict(AUDIO_RULES),
@@ -43,6 +43,9 @@ class AudioDeletion:
 
     def _deleted(self, count: int) -> None:
         self._rerender()
+        if not count:  # the recordings changed while the question was open
+            self._w.feedback.notify("No audio was due for deletion any more.", kind="info")
+            return
         self._w.feedback.notify(
             f"Deleted the audio of {count_label(count, 'recording')}.", kind="positive"
         )

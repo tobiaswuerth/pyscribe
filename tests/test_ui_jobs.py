@@ -110,7 +110,8 @@ async def test_a_failed_transcription_shows_its_error(failing_env: Env) -> None:
     await sees(env.user, marker=f"error:{run_id}")
     await sees(env.user, "Grafikkarte überhitzt")
     await sees(env.user, "Transcription failed.")
-    assert "Transcribe" in labels_in(env.user, "step:1")
+    assert "Transcribe" in labels_in(env.user, "step:transcribe")
+    assert "failed" in element_of(env.user, f"card:{run_id}", ui.element).classes
 
 
 async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
@@ -122,13 +123,13 @@ async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
     await settle()
     await until(lambda: (s := env.jobs.watch.status(run_id)) is not None and s.stage == "Hanging")
     await sees(env.user, marker=f"progress:{run_id}")
-    assert "10%" in labels_in(env.user, "step:1")
+    assert "10%" in labels_in(env.user, "step:transcribe")
 
     env.jobs.switches.empty_reads = 1
     await env.page.tick()
 
     await sees(env.user, marker=f"progress:{run_id}")
-    assert "10%" in labels_in(env.user, "step:1")
+    assert "10%" in labels_in(env.user, "step:transcribe")
     await settle()
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()
@@ -156,8 +157,8 @@ async def test_a_running_transcription_shows_progress_until_it_is_aborted(
     await settle()
 
     await until(lambda: _progress_bars(user) == bars + 1)
-    await until(lambda: "10%" in labels_in(user, "step:1"))
-    assert "Transcribing" in labels_in(user, "step:1")
+    await until(lambda: "10%" in labels_in(user, "step:transcribe"))
+    assert "Transcribing" in labels_in(user, "step:transcribe")
 
     user.find(marker=f"abort:{run_id}").click()
     await settle()
@@ -217,7 +218,7 @@ async def test_a_job_cut_off_by_closing_the_window_says_so_and_can_be_started_ag
 
     assert "PyScribe was closed before this job finished. Start it again." in label_texts(env.user)
     assert "Transcription failed." in label_texts(env.user)
-    assert "Transcribe" in labels_in(env.user, "step:1")
+    assert "Transcribe" in labels_in(env.user, "step:transcribe")
     assert has_marker(env.user, f"transcribe:{info.id}")
 
 
@@ -246,7 +247,7 @@ async def test_a_running_job_shows_its_percentage_in_the_list_and_under_the_titl
     )
 
     await until(lambda: _figure(env, run_id) == "42%")
-    await until(lambda: "42%" in labels_in(env.user, "step:1"))
+    await until(lambda: "42%" in labels_in(env.user, "step:transcribe"))
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()
 
@@ -280,8 +281,8 @@ async def test_the_list_follows_a_running_job_from_stage_to_stage(
     step.set()
 
     await until(lambda: _figure(env, run_id) == "90%")
-    await until(lambda: any(t.startswith("90%") for t in labels_in(env.user, "step:1")))
-    assert "Transcribing" in labels_in(env.user, "step:1")
+    await until(lambda: any(t.startswith("90%") for t in labels_in(env.user, "step:transcribe")))
+    assert "Transcribing" in labels_in(env.user, "step:transcribe")
     env.user.find(marker=f"abort:{run_id}").click()
     await settle()
 

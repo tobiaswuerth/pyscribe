@@ -5,9 +5,8 @@ from pyscribe.domain.jobs import JobState
 from pyscribe.ui.control.views import RunView
 
 StageState = Literal["done", "next", "running", "failed", "pending", "recording", "paused"]
-_BUSY = frozenset({"running", "failed", "recording", "paused"})
-_CAN_BE_NEXT = (1, 2, 3)
-"""Transcribe, summarize and export; the audio is deleted by a rule or on request, never next."""
+RECORD, TRANSCRIBE, DELETE_AUDIO, SUMMARIZE, EXPORT = range(5)
+STEP_NAMES = ("record", "transcribe", "delete-audio", "summarize", "export")
 
 
 def _recorded(view: RunView) -> StageState:
@@ -34,7 +33,7 @@ def _exported(view: RunView) -> StageState:
     summary, status = view.notes.summary, view.status
     changed = [
         summary.created if summary is not None else None,
-        status.finished_at if status is not None else None,
+        status.finished_at if status is not None and status.state is JobState.DONE else None,
     ]
     return "pending" if any(at is not None and at > exported.at for at in changed) else "done"
 
@@ -46,12 +45,20 @@ def stage_states(view: RunView, *, summarizing: bool) -> tuple[StageState, ...]:
     states: list[StageState] = [
         _recorded(view),
         _transcribed(view),
+        "done" if view.info is not None and view.info.audio_deleted else "pending",
         summarized,
         _exported(view),
-        "done" if view.info is not None and view.info.audio_deleted else "pending",
     ]
-    if not _BUSY & set(states):
-        first = next((i for i in _CAN_BE_NEXT if states[i] == "pending"), None)
-        if first is not None:
-            states[first] = "next"
+    if view.info is None or view.recording is not None:
+        return tuple(states)
+    transcribing = view.busy
+    can = (
+        (TRANSCRIBE, view.has_audio),
+        (DELETE_AUDIO, view.transcribed and not transcribing),
+        (SUMMARIZE, view.transcribed and not transcribing),
+        (EXPORT, view.transcribed or view.notes.summary is not None),
+    )
+    for step, able in can:
+        if able and states[step] == "pending":
+            states[step] = "next"
     return tuple(states)

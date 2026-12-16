@@ -29,11 +29,20 @@ NAME_TITLE_BYTES = 180
 255 bytes (or UTF-16 units) systems allow."""
 _HEADING = re.compile(r"#{1,6}[ \t]")
 _HEADING_MARK = re.compile(r"^#{1,6}[ \t]+", re.MULTILINE)
-_FENCED = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.MULTILINE | re.DOTALL)
-_CODE_SPAN = re.compile(r"(`+).+?\1", re.DOTALL)
+_FENCED = re.compile(
+    r"^[ \t]*(?P<fence>`{3,}|~{3,}).*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+"""A fence closes with one at least as long as itself, or with the text."""
+_KEPT = re.compile(r"(`+)(?:(?!\n[ \t]*\n).)+?\1|https?://\S+?(?=[*_]*(?:\s|\Z))", re.DOTALL)
+"""Code spans and web addresses; a code span ends with its paragraph, so a lone backtick quotes
+nothing after it."""
 _STRONG = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
 _STRONG_WORDS = re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)")
 """Underscores mark emphasis only around whole words: snake__case__names stay as they are."""
+_EMPHASIS = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])")
+"""Not between digits or before a space, so that 2*3*4 and a '* ' list stay as they are."""
+_EMPHASIS_WORDS = re.compile(r"(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)")
 _NOT_IN_NAMES = re.compile(r'[<>:"/\\|?*#^\[\]\u200e\u200f\u202a-\u202e\u2066-\u2069]')
 """Characters Windows refuses in file names, those that break Obsidian's links to a note, and the
 direction marks that would show a name reversed."""
@@ -59,7 +68,11 @@ class Export(BaseModel):
 
     folder: str
     format: NoteFormat = "markdown"
+    file: str
     at: datetime
+
+
+EXPORTS_KEPT = 16
 
 
 class RunNotes(BaseModel):
@@ -69,7 +82,18 @@ class RunNotes(BaseModel):
     title: str | None = None
     summary: Summary | None = None
     archived: bool = False
-    exported: Export | None = None
+    exports: tuple[Export, ...] = ()
+    """The notes saved, the latest last; one per file."""
+
+    @property
+    def exported(self) -> Export | None:
+        return self.exports[-1] if self.exports else None
+
+    def with_export(self, export: Export) -> "RunNotes":
+        others = tuple(
+            e for e in self.exports if (e.folder, e.file) != (export.folder, export.file)
+        )
+        return self.model_copy(update={"exports": (*others, export)[-EXPORTS_KEPT:]})
 
 
 def note_file_name(title: str, created: datetime, note_format: NoteFormat = "markdown") -> str:
@@ -82,7 +106,8 @@ def note_file_name(title: str, created: datetime, note_format: NoteFormat = "mar
 
 
 def numbered_note(name: str, number: int) -> str:
-    return f"{name.removesuffix('.md')} ({number}).md"
+    stem, dot, suffix = name.rpartition(".")
+    return f"{stem} ({number}){dot}{suffix}"
 
 
 def note_recording(text: str) -> str | None:
@@ -139,15 +164,22 @@ def markdown_note(
 
 
 def _plain_words(text: str) -> str:
-    return _STRONG_WORDS.sub(r"\1", _STRONG.sub(r"\1", text))
+    for marks in (_STRONG, _STRONG_WORDS, _EMPHASIS, _EMPHASIS_WORDS):
+        text = marks.sub(r"\1", text)
+    return text
 
 
 def _plain_prose(markdown: str) -> str:
-    text, parts, at = _HEADING_MARK.sub("", markdown), [], 0
-    for code in _CODE_SPAN.finditer(text):
-        parts += [_plain_words(text[at : code.start()]), code.group()]
-        at = code.end()
-    return "".join([*parts, _plain_words(text[at:])])
+    # What is kept waits behind a mark the text does not hold, so that the marks around it pair.
+    mark = next(chr(code) for code in range(0xE000, 0xF900) if chr(code) not in markdown)
+    kept: list[str] = []
+
+    def keep(found: re.Match[str]) -> str:
+        kept.append(found.group())
+        return f"{mark}{len(kept) - 1}{mark}"
+
+    text = _plain_words(_HEADING_MARK.sub("", _KEPT.sub(keep, markdown)))
+    return re.sub(f"{mark}(\\d+){mark}", lambda found: kept[int(found[1])], text)
 
 
 def _plain(markdown: str) -> str:

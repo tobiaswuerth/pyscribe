@@ -57,6 +57,7 @@ class StoreSwitches:
     after_listing: Hook = _nothing
     before_create: Hook = _nothing
     before_save_status: Hook = _nothing
+    after_save_notes: Hook = _nothing
     listing_threads: list[int] = field(default_factory=list[int])
     info_loads: list[str] = field(default_factory=list[str])
     notes_saved: list[RunNotes] = field(default_factory=list[RunNotes])
@@ -138,6 +139,7 @@ class SwitchStore(RunStore):
     def save_notes(self, run_id: str, notes: RunNotes) -> None:
         self.switches.notes_saved.append(notes)
         super().save_notes(run_id, notes)
+        self.switches.after_save_notes()
 
 
 class SwitchRecorder(Recorder):

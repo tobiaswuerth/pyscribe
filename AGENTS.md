@@ -30,6 +30,10 @@ The rules for contributions, the commands and the code layout are in
 - Summaries run only through command-line tools that can be kept from using tools on the
   transcript, which is untrusted text: Claude Code, Pi and OpenClaw with every tool off, and Codex
   in its read-only sandbox. Any other tool is the user's own "custom command".
+- Continuous improvement: an issue found while working (by a review, a test, an adversary or by
+  chance) is fixed in the same change, test-first, also when the change did not cause it. This
+  replaces "report and do not fix" for pre-existing problems; only a fix that needs a decision of
+  the owner (a breaking change, a new dependency) is asked about first.
 
 ## Before a release
 

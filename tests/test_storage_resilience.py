@@ -368,3 +368,14 @@ def test_a_summary_model_that_is_no_text_is_a_broken_settings_file(tmp_path: Pat
 
     with pytest.raises(SettingsError, match="Fix it or delete it"):
         SettingsStore(path).load()
+
+
+def test_audio_deleted_after_the_summary_before_2_9_is_deleted_after_the_transcription(
+    tmp_path: Path,
+) -> None:
+    path = _settings_path(tmp_path, delete_audio_after="summary", selected_devices=["mic-1"])
+
+    settings = SettingsStore(path).load()
+
+    assert settings.delete_audio_after == "transcript"
+    assert settings.selected_devices == ("mic-1",)

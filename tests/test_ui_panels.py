@@ -9,16 +9,18 @@ from ui_harness import (
     echo_play,
     element_of,
     has_marker,
+    is_enabled,
+    marked,
     page_env,
     sees,
     settle,
+    until,
 )
 
 from pyscribe.domain.devices import RecorderState
 from pyscribe.storage.settings import PanelState
-from pyscribe.ui.control.layout import PANEL_WIDEST
+from pyscribe.ui.control.layout import PANEL_WIDEST, RAIL_PX
 from pyscribe.ui.view.describe import device_marker
-from pyscribe.ui.view.panels import RAIL_PX
 
 
 @pytest.fixture
@@ -71,13 +73,35 @@ async def test_the_folded_recorder_still_starts_and_stops_a_recording(env: Env) 
     env.user.find(marker="collapse-recorder").click()
     await settle()
 
+    rail = element_of(env.user, "rail-record", ui.button)
+    assert _rail_says(rail) == ("Record", "Record", "")
+
     env.user.find(marker="rail-record").click()
     await settle()
     assert env.controller.recording.status().state is RecorderState.RECORDING
+    assert _rail_says(rail) == ("Stop", "Stop", "stop")
+    env.clock.advance(65.0)
+    await until(lambda: marked(env.user, "clock", ui.label).text == "1:05")
+    env.user.find(marker="expand-recorder").click()
+    await settle()
+    assert is_enabled(env.user, "pause")
+    env.user.find(marker="collapse-recorder").click()
+    await settle()
 
     env.user.find(marker="rail-record").click()
     await settle()
     assert env.controller.recording.status().state is RecorderState.IDLE
+    assert _rail_says(rail) == ("Record", "Record", "")
+
+
+def _rail_says(rail: ui.button) -> tuple[str, str, str]:
+    [tip] = [e for e in rail.descendants() if isinstance(e, ui.tooltip)]
+    [glyph] = [e for e in rail.descendants() if "ps-dot-rec" in e.classes]
+    return (
+        str(rail.props["aria-label"]),
+        tip.text,
+        " ".join(c for c in glyph.classes if c == "stop"),
+    )
 
 
 async def test_the_rail_opens_and_closes_the_settings(env: Env) -> None:

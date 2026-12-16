@@ -54,6 +54,23 @@ async def test_another_folder_is_asked_for_saved_in_and_listed(env: Env, tmp_pat
     await sees(env.user, "Elsewhere")
 
 
+async def test_another_folder_is_listed_only_once_a_note_is_saved_in_it(
+    env: Env, tmp_path: Path
+) -> None:
+    listed, other = notes_folder(tmp_path, "Project A"), notes_folder(tmp_path, "Elsewhere")
+    env.controller.notes.set_folder(listed)
+    run_id = transcribed(env, 2, title="Plan")
+    await select_all(env, [run_id])
+    env.dialogs.folder = other
+
+    with env.controller.guard.moving():
+        await press(env, f"export:{run_id}")
+        await press(env, f"notes-dir:{run_id}")
+
+    assert list(other.iterdir()) == []
+    assert env.controller.notes.folders == (listed,)
+
+
 async def test_folders_of_the_same_name_are_told_apart_by_their_parent(
     env: Env, tmp_path: Path
 ) -> None:

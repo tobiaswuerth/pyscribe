@@ -36,7 +36,7 @@ class MainArea:
             return
         self._settings.left()
         self._show(settings=False)
-        _ = self._detail.render.refresh()
+        self._detail.redraw()
 
     def _show(self, *, settings: bool) -> None:
         self.settings_open = settings

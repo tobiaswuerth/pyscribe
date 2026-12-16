@@ -4,16 +4,19 @@ from pathlib import Path
 
 import pytest
 from controller_harness import (
+    fakes_of,
     rebuilt,
     recorded_run,
     running_controller,
     summarizer,
     transcribed_run,
 )
+from fake_services import Hold
 from fakes import FakeClock
-from hang_guards import threads_end, wait_until
+from hang_guards import WAIT_S, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.jobs import JobState
 from pyscribe.domain.summaries import CODEX_DEFAULT_MODEL, SummaryChoice
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.ui.control.controller import AppController
@@ -168,6 +171,57 @@ def test_another_recording_is_summarized_while_one_is(controller: AppController)
                 controller.summaries.summarize(first)
         finally:
             fake.hold.set()
+
+
+def test_no_summary_is_written_while_the_recording_is_transcribed_again(
+    controller: AppController,
+) -> None:
+    run_id = transcribed_run(controller)
+    controller.actions.transcribe(run_id)  # queued: no job runs here
+
+    with pytest.raises(InvalidTransitionError, match=r"^Wait for the transcription to finish"):
+        controller.summaries.summarize(run_id)
+
+    assert summarizer(controller).calls == []
+
+
+def test_no_summary_starts_while_a_transcription_is_being_queued(
+    controller: AppController,
+) -> None:
+    run_id = transcribed_run(controller)
+    hold = Hold()
+    fakes_of(controller).store.switches.before_save_status = hold.block
+    queuer = threading.Thread(target=controller.actions.transcribe, args=(run_id,))
+    queuer.start()
+    try:
+        assert hold.started.wait(WAIT_S)
+        with pytest.raises(InvalidTransitionError, match=r"^Wait for the transcription to finish"):
+            controller.summaries.summarize(run_id)
+    finally:
+        hold.release.set()
+        queuer.join(WAIT_S)
+        assert not queuer.is_alive()
+    assert summarizer(controller).calls == []
+
+
+def test_a_recording_is_not_transcribed_again_while_its_summary_is_written(
+    controller: AppController,
+) -> None:
+    run_id = transcribed_run(controller)
+    fake = summarizer(controller)
+    fake.hold = threading.Event()
+
+    with threads_end():
+        threading.Thread(target=controller.summaries.summarize, args=(run_id,)).start()
+        try:
+            wait_until(lambda: len(fake.calls) == 1)
+            with pytest.raises(InvalidTransitionError, match=r"^Wait for the summary"):
+                controller.actions.transcribe(run_id)
+        finally:
+            fake.hold.set()
+
+    controller.actions.transcribe(run_id)
+    assert controller.runs.statuses()[run_id].state is JobState.QUEUED
 
 
 def test_a_language_pyscribe_does_not_name_is_passed_on_as_written(

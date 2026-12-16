@@ -13,7 +13,7 @@ def stage(number: int, name: str, *, tip: str = "", last: bool = False) -> Itera
         if not last:
             ui.element("b")
     with ui.column().classes("min-w-0 gap-0 pb-8"):
-        with ui.element("div").classes("ps-stage-name"):
+        with ui.element("div").classes("ps-stage-name").mark("stage-name"):
             ui.label(name)
             if tip:
                 help_tip(tip, f"About {name}")

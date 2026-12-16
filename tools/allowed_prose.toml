@@ -340,6 +340,11 @@ why = [
 
 ["src/pyscribe/domain/notes.py"]
 why = [
+    "A fence closes with one at least as long as itself, or with the text.",
+    "The notes saved, the latest last; one per file.",
+    "What is kept waits behind a mark the text does not hold, so that the marks around it pair.",
+    "Code spans and web addresses; a code span ends with its paragraph, so a lone backtick quotes nothing after it.",
+    "Not between digits or before a space, so that 2*3*4 and a '* ' list stay as they are.",
     "Stored as notes.json in the run folder, apart from recording.json, which the recorder rewrites while it records.",
     "a character cut in two is dropped",
     "tells this recording's note from others of its name",
@@ -707,6 +712,8 @@ outside = [
 
 ["src/pyscribe/storage/runs.py"]
 why = [
+    "How long deleting audio waits for the player to finish reading it.",
+    "Windows cannot delete a file that is open: deleting waits for the readings of the audio to end, and none starts meanwhile.",
     "A newer PyScribe may add job states. The run stays visible, with a message that says why it cannot be shown as it is, instead of being reported as damaged.",
     "Also those without metadata (an upload that was killed).",
     "Finish the deletions that a crash or a locked file interrupted.",
@@ -725,6 +732,7 @@ outside = [
 
 ["src/pyscribe/storage/settings.py"]
 why = [
+    "PyScribe before 2.9 could delete the audio after the summary; that rule became this one.",
     "On a Mac with Apple Silicon, transcribe on its GPU first; elsewhere it has no effect.",
     "One this version does not know was dropped: then this computer's default takes its place.",
     "Claude Code's model for summaries: an alias such as haiku, or a full model id.",
@@ -859,7 +867,8 @@ outside = [
 
 ["src/pyscribe/ui/control/notes.py"]
 why = [
-    "A text note has no front matter to tell this recording's note from another of its name.",
+    "two notes of one name never both take it",
+    "A text note has no front matter: it is this recording's when the recording saved it there.",
     "A file of that name holding another recording's note, or one of the user's own, is left alone: the note gets a number instead, 'YYYYMMDD - title (2).md'.",
     "A note of that name is replaced only when asked to: it may hold what the user added.",
     "Name the first folder in `notes_dir` too, for PyScribe 2.2.",
@@ -880,6 +889,11 @@ why = [
     "the recorder reports the recording once its devices open",
 ]
 
+["src/pyscribe/ui/control/runs.py"]
+why = [
+    "One change at a time, read to written, so that two at once (a summary and a note saved, say) never drop each other's.",
+]
+
 ["src/pyscribe/ui/control/search.py"]
 why = [
     "It reads the transcripts not read before or changed since: call it off the event loop.",
@@ -888,6 +902,8 @@ why = [
 
 ["src/pyscribe/ui/control/state.py"]
 why = [
+    "A summary is written from the transcript, so it waits for the transcription, and the transcription for it.",
+    "seen by a summary until queued",
     "Saved first, so a failed write leaves recordings going where the UI says they go.",
     "Windows change settings at once: each change starts from the one before.",
     "one step with the start of any work, so none can slip in between",
@@ -895,7 +911,8 @@ why = [
 
 ["src/pyscribe/ui/control/summaries.py"]
 why = [
-    "Read now: the title may have changed meanwhile.",
+    "Read once no transcription can change it.",
+    "The title given meanwhile is kept.",
     "The longest end of a title that is dropped to avoid cutting a word in two.",
     "a notes file that cannot be read would lose the summary",
 ]
@@ -921,6 +938,7 @@ outside = [
 
 ["src/pyscribe/ui/formatting.py"]
 why = [
+    "Rounded down, so that 100% means done; first to a millionth, so that 0.29 stays 29%.",
     "One element keeps hour-long transcripts fast.",
 ]
 
@@ -937,16 +955,17 @@ why = [
 
 ["src/pyscribe/ui/view/bulk.py"]
 why = [
+    "its automatic summary is on the way",
     "A failure such as a Claude that is not logged in would fail every one of them alike.",
 ]
 
 ["src/pyscribe/ui/view/commands.py"]
 why = [
-    "into the folder just chosen",
+    "listed once the note is in it",
     "Claude takes seconds to minutes; the window stays usable meanwhile.",
     "a refused second press must not hide the first",
     "the button stops loading even when the summary failed",
-    "the folder saved in comes first in the menus now",
+    "the step says where; a Markdown note's folder comes first in the menus",
     "the settings and the menus name the folder",
 ]
 
@@ -967,7 +986,6 @@ outside = [
 
 ["src/pyscribe/ui/view/detail.py"]
 why = [
-    "A finished job whose transcript is gone still shows its tab, which says so.",
     "A title field in use keeps its text and focus.",
     "The automatic summary (why it failed, whether it is being written) is no part of the view, so it is compared on its own.",
 ]
@@ -992,6 +1010,7 @@ why = [
 
 ["src/pyscribe/ui/view/listing.py"]
 why = [
+    "an unchanged list keeps its elements, and with them the focus",
     "One recording stays shown until it is deleted, even where the list leaves it out (archived, or not found by the search).",
     "a newer read is on its way; this one may be out of date",
     "else a newer search has its own answer on the way",
@@ -999,6 +1018,7 @@ why = [
 
 ["src/pyscribe/ui/view/page.py"]
 why = [
+    "the list shows a summary being written too",
     "a change can make speakers ready, or need setting up",
     "the folder can change only while nothing records",
     "another program may have changed the folder",
@@ -1015,6 +1035,12 @@ why = [
     "the browser's own tip, for a cut-off title",
 ]
 
+["src/pyscribe/ui/view/run_page.py"]
+why = [
+    "A finished job whose transcript is gone still shows its tab, which says so.",
+    "One recording; drawn again in parts as it changes, so that its player plays on.",
+]
+
 ["src/pyscribe/ui/view/selection.py"]
 why = [
     "The list is not rebuilt, so it keeps its scroll.",
@@ -1026,6 +1052,9 @@ outside = [
 
 ["src/pyscribe/ui/view/settings.py"]
 why = [
+    "a replacement not finished keeps the stored token",
+    "the setup shows while the token is missing",
+    "this PC needs no worker: what was typed for one is dropped",
     "No re-render on failure here: the typed text must stay for correcting.",
     "Text typed into a field (`typed`) that is refused stays there for correcting.",
     "The worker needs its URL first, so it waits for Save.",
@@ -1033,6 +1062,7 @@ why = [
 
 ["src/pyscribe/ui/view/settings_audio.py"]
 why = [
+    "the recordings changed while the question was open",
     "shows the rule in force: a deletion waits for its confirmation",
 ]
 
@@ -1696,7 +1726,7 @@ why = [
 
 ["tests/test_ui_auto_summary.py"]
 why = [
-    "Summaries follow in turn: the later one has begun, so this one met the summary by hand.",
+    "its automatic summary waits behind the first one's",
 ]
 
 ["tests/test_ui_bulk_notes.py"]
@@ -1723,14 +1753,13 @@ why = [
 
 ["tests/test_ui_listing.py"]
 why = [
+    "The cost driver: passes over every recording, five times a second while a job runs.",
     "The cost driver: recordings read from disk; the detail pane needs only the selected one.",
 ]
 
 ["tests/test_ui_recording.py"]
 why = [
     "the second press of a double click",
-]
-outside = [
 ]
 
 ["tests/test_ui_security.py"]
@@ -1742,6 +1771,16 @@ outside = [
 why = [
     "another window (or tab) pressing Summarize",
 ]
+
+["tests/test_ui_theme.py"]
+why = [
+    "Rows and columns are flex boxes; a class's display would lay their children out anew.",
+    "The see-through backgrounds text sits on: a selected row, a button, a recording, a hover.",
+]
+outside = [
+    "WCAG's least contrast for marks that carry meaning, such as a step's dot.",
+]
+
 
 ["tests/test_ui_titles.py"]
 why = [
@@ -2157,30 +2196,30 @@ why = [
     "One range; at most 18 digits, which no audio reaches and int() reads in an instant.",
 ]
 
-["src/pyscribe/domain/retention.py"]
-why = [
-    "once summarized it is due at once",
-]
 
 ["src/pyscribe/ui/control/layout.py"]
 why = [
+    "The main area's margins and the card's border and padding around the steps.",
     "A width edited by hand, or stored by a later version, is shown within today's limits.",
 ]
 
-["src/pyscribe/ui/control/stages.py"]
-why = [
-    "Transcribe, summarize and export; the audio is deleted by a rule or on request, never next.",
-]
 
 ["src/pyscribe/ui/theme.py"]
 outside = [
     "Quasar's one primary colour, which its switches and sliders use in both modes.",
 ]
+why = [
+    "The narrowest column of a recording's step: room for its widest button.",
+]
 
 ["src/pyscribe/ui/view/player.py"]
 why = [
+    "at once, not when the audio gets there",
     "the player still plays what it can; the wave stays empty",
     "a long recording takes a while to read",
+]
+outside = [
+    "the media event carries no time",
 ]
 
 ["src/pyscribe/ui/view/settings_folder.py"]
@@ -2190,7 +2229,7 @@ outside = [
 
 ["src/pyscribe/ui/view/tabs.py"]
 why = [
-    "The summary and the transcript one at a time: once there is a summary, it is read first.",
+    "The summary and the transcript one at a time; the tab chosen stays for the next recording.",
 ]
 
 ["src/pyscribe/ui/view/step_actions.py"]
@@ -2200,5 +2239,12 @@ outside = [
 
 ["tests/test_controller_summary_tools.py"]
 why = [
+    "queued: no job runs here",
     "what an older version reads, too",
+]
+
+["src/pyscribe/ui/view/panels.py"]
+why = [
+    "the window has room for it again",
+    "a wider panel can leave too little room for the other",
 ]

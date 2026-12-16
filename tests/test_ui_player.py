@@ -13,11 +13,15 @@ from ui_harness import (
     has_marker,
     labels_in,
     page_env,
+    reload_folder,
+    sees,
     select_run,
     settle,
     until,
 )
 
+from pyscribe.domain.notes import RunNotes
+from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.view.player import WAVE_HEIGHT, wave_path
 
 
@@ -86,10 +90,51 @@ async def test_play_pause_and_the_end_change_the_button(env: Env) -> None:
     assert button.props["icon"] == "play_arrow"
 
 
+async def test_a_click_on_the_wave_shows_the_time_it_plays_from(env: Env) -> None:
+    run_id = await _with_audio(env)
+    duration = env.store.load_info(run_id).duration_s
+
+    shown = []
+    for at in (0.25, 1.5, -1):
+        env.user.find(marker=f"wave:{run_id}").trigger("click", at)
+        played = str(_path(env, run_id, "played").style["clip-path"])
+        shown.append((labels_in(env.user, f"player:{run_id}")[0], played))
+
+    assert shown == [
+        (format_duration(duration / 4), "inset(0 75.00% 0 0)"),
+        (format_duration(duration), "inset(0 0.00% 0 0)"),
+        ("0:00", "inset(0 100.00% 0 0)"),
+    ]
+
+
+async def test_audio_that_cannot_be_loaded_puts_the_play_button_back(env: Env) -> None:
+    run_id = await _with_audio(env)
+    button = element_of(env.user, f"play:{run_id}", ui.button)
+    env.user.find(marker=f"play:{run_id}").click()
+
+    env.user.find(marker=f"audio:{run_id}").trigger("error")
+
+    assert button.props["icon"] == "play_arrow"
+    await sees(env.user, "The audio of this recording cannot be played.")
+
+
+async def test_the_player_plays_on_while_the_recording_changes(env: Env) -> None:
+    run_id = await _with_audio(env)
+    audio = element_of(env.user, f"audio:{run_id}", ui.audio)
+    env.user.find(marker=f"play:{run_id}").click()
+
+    env.store.save_notes(run_id, RunNotes(title="Renamed elsewhere"))
+    reload_folder(env.user)
+    await sees(env.user, "Renamed elsewhere")
+
+    assert element_of(env.user, f"audio:{run_id}", ui.audio) is audio
+    assert element_of(env.user, f"play:{run_id}", ui.button).props["icon"] == "pause"
+
+
 async def test_the_time_and_the_played_part_follow_the_audio(env: Env) -> None:
     run_id = await _with_audio(env)
 
-    env.user.find(marker=f"audio:{run_id}").trigger("timeupdate", {"currentTime": 931.25})
+    env.user.find(marker=f"audio:{run_id}").trigger("timeupdate", 931.25)
 
     assert labels_in(env.user, f"player:{run_id}")[0] == "15:31"
     assert "inset(0 75.00% 0 0)" in str(_path(env, run_id, "played").style)

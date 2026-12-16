@@ -98,10 +98,22 @@ async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
     await until(lambda: user.notify.contains("cannot write the audio files"))
     await sees(user, "Stopped")
     assert "still" in element_of(user, "rec-dot", ui.element).classes
+    assert "ps-error" in element_of(user, "rec-word", ui.label).classes
+    assert not is_enabled(user, "pause")
     user.find(marker="stop").click()
     await settle()
     await hides(user, "Stopped")
     assert env.store.load_info(run_id).state is RecordingState.INTERRUPTED
+
+
+async def test_the_list_shows_the_clock_of_the_recording(env: Env) -> None:
+    run_id = await start_recording(env)
+
+    env.clock.advance(65.0)
+
+    await until(lambda: element_of(env.user, f"status:{run_id}", ui.label).text == "1:05")
+    env.user.find(marker="stop").click()
+    await settle()
 
 
 async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
@@ -204,7 +216,7 @@ async def test_the_level_meters_are_not_red_while_recording(env: Env) -> None:
 
     meter = env.user.find(marker="level-" + device_marker(MIC.id)).elements.pop()
 
-    assert "negative" not in str(meter.props["color"])
+    assert meter.props["color"] == "primary"
     env.user.find(marker="stop").click()
     await settle()
 

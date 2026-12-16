@@ -57,6 +57,34 @@ async def test_level_meters_move_without_recording(env: Env) -> None:
     assert env.controller.recording.status().run_id is None
 
 
+async def test_every_level_meter_is_blue_whether_its_device_is_ticked_or_not(env: Env) -> None:
+    def colours() -> list[str]:
+        return [
+            str(
+                element_of(env.user, "level-" + device_marker(d.id), ui.linear_progress).props[
+                    "color"
+                ]
+            )
+            for d in (MIC, SPEAKERS)
+        ]
+
+    assert colours() == ["primary", "primary"]
+    env.user.find(marker=device_marker(MIC.id)).click()
+    await settle()
+    assert colours() == ["primary", "primary"]
+
+
+async def test_level_meters_keep_moving_once_the_devices_are_drawn_again(env: Env) -> None:
+    env.user.find(marker=device_marker(SPEAKERS.id)).click()
+    await settle()
+
+    env.backend.emit(MIC.id, 0.02, at=env.clock.now(), value=0.3)
+
+    meter = env.user.find(marker="level-" + device_marker(MIC.id)).elements.pop()
+    assert isinstance(meter, ui.linear_progress)
+    await until(lambda: float(meter.value) > 0.5)
+
+
 async def test_device_can_be_added_while_recording(env: Env) -> None:
     user = env.user
     await start_recording(env)
@@ -215,8 +243,10 @@ async def test_the_last_recording_device_cannot_be_unticked(env: Env) -> None:
     user.find(marker="confirm").click()
     await settle()
 
-    assert user.notify.contains(
-        "A recording needs at least one device. Stop the recording instead."
+    await until(
+        lambda: user.notify.contains(
+            "A recording needs at least one device. Stop the recording instead."
+        )
     )
     assert env.controller.recording.status().devices == {MIC.id}
     assert _check_icons(user, device_marker(MIC.id)) == ["check"]

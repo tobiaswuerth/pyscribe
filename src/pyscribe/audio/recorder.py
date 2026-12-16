@@ -179,11 +179,12 @@ class Recorder:
 
     def pause(self) -> None:
         with self._lock:
-            _require(self._session).timeline.pause(at=self._clock.now())
+            session = require_capturing(self._session, _require(self._session))
+            session.timeline.pause(at=self._clock.now())
 
     def resume(self) -> None:
         with self._lock:
-            session = _require(self._session)
+            session = require_capturing(self._session, _require(self._session))
             now = self._clock.now()
             session.timeline.resume(at=now)
             session.last_tick, session.notice = now, None

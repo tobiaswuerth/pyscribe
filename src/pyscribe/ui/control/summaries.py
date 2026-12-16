@@ -93,7 +93,8 @@ class Summaries:
 
     def summarize(self, run_id: str) -> RunNotes:
         # Blocks for seconds to minutes; the UI calls it off its event loop.
-        with self._guard.work():
+        with self._guard.work(), self._slot(run_id), self._guard.summarizing(run_id):
+            # Read once no transcription can change it.
             transcript = self._reader.transcript(run_id)
             if transcript is None:
                 msg = "Transcribe the recording first; the summary is written from the transcript."
@@ -103,19 +104,22 @@ class Summaries:
                 msg = "Enter the command that summarizes in the settings first."
                 raise InvalidTransitionError(msg)
             self._reader.notes(run_id)  # a notes file that cannot be read would lose the summary
-            with self._slot(run_id):
-                written = self._s.summarizer.summarize(
-                    format_transcript(transcript),
-                    choice,
-                    language=LANGUAGES.get(transcript.language, transcript.language),
-                )
-                # Read now: the title may have changed meanwhile.
-                notes = self._reader.notes(run_id)
-                credit = choice.credit()
-                summary = Summary(markdown=written.markdown, model=credit, created=self._s.now())
-                title = notes.title or _fit(clean_title(written.title)) or None
-                updated = notes.model_copy(update={"summary": summary, "title": title})
-                self._s.store.save_notes(run_id, updated)
+            written = self._s.summarizer.summarize(
+                format_transcript(transcript),
+                choice,
+                language=LANGUAGES.get(transcript.language, transcript.language),
+            )
+            summary = Summary(
+                markdown=written.markdown, model=choice.credit(), created=self._s.now()
+            )
+            fitted = _fit(clean_title(written.title)) or None
+            # The title given meanwhile is kept.
+            updated = self._reader.change_notes(
+                run_id,
+                lambda notes: notes.model_copy(
+                    update={"summary": summary, "title": notes.title or fitted}
+                ),
+            )
         self._guard.changed()
         return updated
 

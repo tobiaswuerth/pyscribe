@@ -139,7 +139,7 @@ class DevicesPane:
                     value=devices.levels().get(device.id, 0.0),
                     show_value=False,
                     size="3px",
-                    color="primary" if chosen else "grey-7",
+                    color="primary",
                 )
                 .props("instant-feedback rounded")
                 .classes("mt-2 ml-6 w-auto")
