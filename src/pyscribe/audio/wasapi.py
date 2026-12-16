@@ -23,9 +23,9 @@ class _Wasapi:
         self._pa: pa.PyAudio | None = None
 
     def restart(self) -> None:
-        if self._pa is not None:
-            self._pa.terminate()
-            self._pa = None
+        old, self._pa = self._pa, None
+        if old is not None:
+            old.terminate()
         self._instance()
 
     def scan(self) -> list[tuple[AudioDevice, int]]:

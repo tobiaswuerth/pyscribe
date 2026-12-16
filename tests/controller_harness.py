@@ -1,7 +1,6 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
-from datetime import datetime
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from fake_services import (
@@ -11,66 +10,111 @@ from fake_services import (
     SwitchSettingsStore,
     SwitchStore,
 )
-from fakes import (
-    FakeBackend,
-    FakeClock,
-    FakeHub,
-    FakeSummarizer,
-    make_device,
-)
+from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, SwitchDisk
+from samples import MIC, NOW
 
 from pyscribe.audio.monitor import LevelMonitor
+from pyscribe.audio.permission import MicrophonePermission
 from pyscribe.audio.run_files import RunFiles
-from pyscribe.domain.devices import DeviceKind
+from pyscribe.domain.devices import AudioDevice
 from pyscribe.domain.notes import Summary
 from pyscribe.domain.transcript import Transcript, Utterance
+from pyscribe.engine.process import EngineHost
+from pyscribe.jobs.runners import LocalRunner
+from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
-from pyscribe.ui.control.services import Services
-
-NOW = datetime(2026, 11, 26, 9, 30).astimezone()
-
-
-MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
-
-
-SPEAKERS = make_device("Speakers B", DeviceKind.OUTPUT, 1000)
-
+from pyscribe.ui.control.search import RunSearch
+from pyscribe.ui.control.services import LocalRunners, Services
 
 WORKER = "http://gpu-box:41738"
 
 
+@dataclass(frozen=True)
+class Wiring:
+    devices: tuple[AudioDevice, ...] = (MIC,)
+    selected_devices: tuple[str, ...] = (MIC.id, "gone")
+    local_runner: LocalRunners = LocalRunner
+    apple_silicon: bool = False
+    microphones: MicrophonePermission | None = None
+    hub: FakeHub = field(default_factory=FakeHub)
+    search: Callable[[RunStore], RunSearch] = RunSearch
+
+
+@dataclass(frozen=True)
+class WiredServices:
+    services: Services
+    settings_store: SwitchSettingsStore
+    store: SwitchStore
+    backend: FakeBackend
+    recorder: SwitchRecorder
+    jobs: SwitchJobs
+    folder_lock: SwitchFolderLock
+    summarizer: FakeSummarizer
+    disk: SwitchDisk
+
+
 @contextmanager
-def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
+def wired_services(
+    tmp_path: Path, clock: FakeClock, wiring: Wiring | None = None
+) -> Iterator[WiredServices]:
+    wiring = wiring or Wiring()
     settings_store = SwitchSettingsStore(tmp_path / "settings.json")
-    settings_store.save(Settings(save_dir=tmp_path / "runs", selected_devices=(MIC.id, "gone")))
+    settings_store.save(
+        Settings(save_dir=tmp_path / "runs", selected_devices=wiring.selected_devices)
+    )
     store = SwitchStore(tmp_path / "runs")
-    backend = FakeBackend(devices=[MIC])
+    backend = FakeBackend(devices=list(wiring.devices))
+    disk = SwitchDisk()
+    files = RunFiles(store, wall_clock=lambda: NOW, clock=clock, open_track=disk)
+    recorder = SwitchRecorder(backend, files, pump=None)
     jobs = SwitchJobs(store, now=lambda: NOW, clock=clock.now)
     folder_lock = SwitchFolderLock(tmp_path / "runs")
+    summarizer = FakeSummarizer()
+    engine = EngineHost()
     services = Services(
         backend=backend,
         monitor=LevelMonitor(backend, clock=clock),
-        recorder=SwitchRecorder(
-            backend, RunFiles(store, wall_clock=lambda: NOW, clock=FakeClock()), pump=None
-        ),
+        recorder=recorder,
         store=store,
         jobs=jobs,
         settings_store=settings_store,
         now=lambda: NOW,
-        summarizer=FakeSummarizer(),
+        summarizer=summarizer,
         stop_summaries=lambda: None,
-        hub=FakeHub().hub(tmp_path / "models"),
         folder_lock=folder_lock,
+        engine=engine,
+        hub=wiring.hub.hub(tmp_path / "models"),
+        local_runner=wiring.local_runner,
+        apple_silicon=wiring.apple_silicon,
+        microphones=wiring.microphones,
         clock=clock.now,
+        search=wiring.search,
     )
     try:
-        controller = AppController(services, settings_store.load())
-        controller.devices.refresh()
-        yield controller
+        yield WiredServices(
+            services,
+            settings_store,
+            store,
+            backend,
+            recorder,
+            jobs,
+            folder_lock,
+            summarizer,
+            disk,
+        )
     finally:
         jobs.shutdown()
         folder_lock.close()
+        engine.close()
+
+
+@contextmanager
+def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
+    with wired_services(tmp_path, clock) as wired:
+        controller = AppController(wired.services, wired.settings_store.load())
+        controller.devices.refresh()
+        yield controller
 
 
 def backend_of(controller: AppController) -> FakeBackend:

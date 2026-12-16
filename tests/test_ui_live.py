@@ -28,7 +28,7 @@ async def test_a_vanished_transcript_is_reported_once(env: Env) -> None:
     (env.store.folders.run_dir(run_id) / "transcript.json").unlink()
 
     env.user.find(marker=f"copy:{run_id}").click()
-    await settle()
+    await settle(env)
 
     shown = [m for m in env.user.notify.messages if "missing or unreadable" in m]
     assert len(shown) == 1
@@ -39,7 +39,7 @@ async def test_a_title_that_was_not_touched_follows_the_one_saved_elsewhere(env:
     env.controller.actions.set_title(info.id, "Renamed elsewhere")
 
     await env.page.listing.refresh()
-    await settle()
+    await settle(env)
 
     renamed = element_of(env.user, f"title:{info.id}", ui.input)
     assert renamed is not field
@@ -52,7 +52,7 @@ async def test_a_title_field_that_was_left_follows_the_one_saved_elsewhere(env: 
     env.controller.actions.set_title(info.id, "Renamed elsewhere")
 
     await env.page.listing.refresh()
-    await settle()
+    await settle(env)
 
     renamed = element_of(env.user, f"title:{info.id}", ui.input)
     assert renamed is not field
@@ -63,7 +63,7 @@ async def test_a_rename_made_in_another_window_shows_up_here(env: Env) -> None:
     run_id = await transcribed_recording(env)
 
     env.controller.actions.set_title(run_id, "Budget Q1")
-    await settle()
+    await settle(env)
 
     await sees(env.user, "Budget Q1")
 
@@ -71,12 +71,12 @@ async def test_a_rename_made_in_another_window_shows_up_here(env: Env) -> None:
 async def test_a_recording_deleted_in_another_window_leaves_the_list_here(env: Env) -> None:
     first, second = old_runs(env, 2)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     env.user.find(marker=f"run:{second}").click()
-    await settle()
+    await settle(env)
 
     env.controller.actions.delete_run(second)
-    await settle()
+    await settle(env)
 
     await hides(env.user, marker=f"run:{second}")
     await sees(env.user, marker=f"title:{first}")
@@ -87,6 +87,6 @@ async def test_a_change_elsewhere_does_not_redraw_the_shown_recording(env: Env) 
     shown = env.user.find(marker=f"text:{run_id}").elements.pop().id
 
     await env.page.listing.refresh()
-    await settle()
+    await settle(env)
 
     assert env.user.find(marker=f"text:{run_id}").elements.pop().id == shown

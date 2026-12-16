@@ -2,46 +2,38 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import ExitStack
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Literal, TypedDict, Unpack
 
+from controller_harness import Wiring, wired_services
 from engine_targets import echo
 from fake_core import PlayingRunner, Script
 from fake_services import (
-    SwitchFolderLock,
     SwitchJobs,
     SwitchRecorder,
     SwitchSettingsStore,
     SwitchStore,
 )
-from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, SwitchDisk, make_device
+from fakes import FakeBackend, FakeClock, FakeHub, FakeSummarizer, SwitchDisk
 from hang_guards import WAIT_S, poll
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
+from samples import MIC, NOW, SPEAKERS
 
-from pyscribe.audio.monitor import LevelMonitor
 from pyscribe.audio.permission import MicrophonePermission
-from pyscribe.audio.run_files import RunFiles
-from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript, Utterance
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress, Recognized
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.runners import GpuSwitch, Runner
 from pyscribe.storage.runs import RunStore
-from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.search import RunSearch
-from pyscribe.ui.control.services import Services
 from pyscribe.ui.view.describe import device_marker
 from pyscribe.ui.view.page import FOCUS_EVENT, Page
-
-NOW = datetime(2026, 11, 26, 9, 30).astimezone()
-MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
-SPEAKERS = make_device("Speakers B", DeviceKind.OUTPUT, 1000)
 
 
 @dataclass
@@ -77,6 +69,7 @@ class FakeDialogs:
 class Machine:
     apple_silicon: bool = False
     microphones: MicrophonePermission | None = None
+    native_window: bool = True
 
 
 ANY_PC = Machine()
@@ -94,6 +87,19 @@ class FakeClipboard:
 
 
 @dataclass
+class FakePlacing:
+    where: tuple[int, int, int, int] | None = None
+
+    def place(self, x: int, y: int, width: int, height: int) -> None:
+        self.where = (x, y, width, height)
+
+
+@dataclass
+class Pages:
+    built: list[Page] = field(default_factory=list[Page])
+
+
+@dataclass
 class Env:
     user: User
     controller: AppController
@@ -107,10 +113,12 @@ class Env:
     recorder: SwitchRecorder
     summarizer: FakeSummarizer
     disk: SwitchDisk
+    placing: FakePlacing | None
+    pages: Pages
 
     @property
     def page(self) -> Page:
-        return PAGES[-1]
+        return self.pages.built[-1]
 
 
 Play = Callable[[EngineRequest], Script]
@@ -139,56 +147,36 @@ async def page_env(
     *,
     machine: Machine = ANY_PC,
 ) -> AsyncIterator[Env]:
-    settings_store = SwitchSettingsStore(tmp_path / "settings.json")
-    settings_store.save(Settings(save_dir=tmp_path / "runs"))
-    store = SwitchStore(tmp_path / "runs")
-    backend = FakeBackend(devices=[MIC, SPEAKERS])
     clock = FakeClock()
-    disk = SwitchDisk()
-    files = RunFiles(store, wall_clock=lambda: NOW, clock=clock, open_track=disk)
-    recorder = SwitchRecorder(backend, files, pump=None)
-    jobs = SwitchJobs(store, now=lambda: NOW, clock=clock.now)
-    summarizer = FakeSummarizer()
-    folder_lock = SwitchFolderLock(tmp_path / "runs")
 
-    def runner(*, gpu: GpuSwitch | None = None) -> Runner:
-        del gpu  # the played transcription runs on no processor at all
+    def runner(engine: EngineHost, *, gpu: GpuSwitch | None = None) -> Runner:
+        del engine, gpu  # the played transcription runs in no engine at all
         return PlayingRunner(play)
 
-    services = Services(
-        backend=backend,
-        monitor=LevelMonitor(backend, clock=clock),
-        recorder=recorder,
-        store=store,
-        jobs=jobs,
-        settings_store=settings_store,
-        now=lambda: NOW,
+    wiring = Wiring(
+        devices=(MIC, SPEAKERS),
+        selected_devices=(),
         local_runner=runner,
         apple_silicon=machine.apple_silicon,
         microphones=machine.microphones,
-        summarizer=summarizer,
-        stop_summaries=lambda: None,
-        hub=(hub or FakeHub()).hub(tmp_path / "models"),
-        folder_lock=folder_lock,
-        clock=clock.now,
+        hub=hub or FakeHub(),
         search=search,
     )
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
-    PAGES.clear()
-    with ExitStack() as cleanup:
-        cleanup.callback(folder_lock.close)
-        cleanup.callback(jobs.shutdown)
-        controller = AppController(services, settings_store.load())
+    placing = FakePlacing() if machine.native_window else None
+    pages = Pages()
+    with ExitStack() as cleanup, wired_services(tmp_path, clock, wiring) as wired:
+        controller = AppController(wired.services, wired.settings_store.load())
         controller.devices.refresh()
         controller.automatic.start()
         cleanup.callback(controller.automatic.stop)
         controller.cleanup.start()
         cleanup.callback(controller.cleanup.stop)
-        jobs.start()
+        wired.jobs.start()
 
         async def build() -> None:
-            PAGES.append(Page(controller, dialogs, clipboard))
-            await PAGES[-1].render()
+            pages.built.append(Page(controller, dialogs, clipboard, placing))
+            await pages.built[-1].render()
 
         async with user_simulation(build) as user:
             # NiceGUI serves a root function with 3 s to build its page, on the real clock; a page
@@ -198,51 +186,54 @@ async def page_env(
             yield Env(
                 user,
                 controller,
-                jobs,
-                store,
+                wired.jobs,
+                wired.store,
                 clock,
-                backend,
+                wired.backend,
                 dialogs,
                 clipboard,
-                settings_store,
-                recorder,
-                summarizer,
-                disk,
+                wired.settings_store,
+                wired.recorder,
+                wired.summarizer,
+                wired.disk,
+                placing,
+                pages,
             )
 
 
-PAGES: list[Page] = []
-
-
-async def settle() -> None:
+async def settle(env: Env) -> None:
     for _ in range(10):
         await asyncio.sleep(0)
-    await catch_up()
+    await catch_up(env)
     # One condition, not two in turn: a call that ends starts its folder read in the same step.
     await poll(
-        lambda: not any(page.listing.reading or page.w.background.busy.locked() for page in PAGES)
+        lambda: (
+            not any(
+                page.listing.reading or page.w.background.busy.locked() for page in env.pages.built
+            )
+        )
     )
     for _ in range(10):
         await asyncio.sleep(0)
 
 
-async def catch_up() -> None:
+async def catch_up(env: Env) -> None:
     """Wait for the folder reads it starts, not for a slow recorder call (a test may hold one)."""
-    for page in PAGES:
+    for page in env.pages.built:
         await page.tick()
-    await poll(lambda: not any(page.listing.reading for page in PAGES))
+    await poll(lambda: not any(page.listing.reading for page in env.pages.built))
 
 
-async def until(predicate: Callable[[], bool]) -> None:
-    await poll(predicate, catch_up)
-    await catch_up()
+async def until(env: Env, predicate: Callable[[], bool]) -> None:
+    await poll(predicate, lambda: catch_up(env))
+    await catch_up(env)
 
 
 async def start_recording(env: Env) -> str:
     env.user.find(marker=device_marker(MIC.id)).click()
-    await settle()
+    await settle(env)
     env.user.find(marker="start").click()
-    await settle()
+    await settle(env)
     run_id = env.controller.recording.status().run_id
     assert run_id is not None
     return run_id
@@ -254,9 +245,9 @@ async def transcribed_recording(env: Env) -> str:
     env.clock.advance(1.0)
     env.backend.emit(MIC.id, 1.0, at=env.clock.now())
     user.find(marker="stop").click()
-    await settle()
+    await settle(env)
     await until(
-        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
+        env, lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
     )
     await sees(user, marker=f"transcript-menu:{run_id}")  # the page has caught up with the job
     return run_id
@@ -317,10 +308,17 @@ def is_enabled(user: User, marker: str) -> bool:
     return bool(marked(user, marker, ui.button).enabled)
 
 
-def marked[T: ui.element](user: User, marker: str, kind: type[T]) -> T:
-    """Find the element whether it is shown or hidden (user.find sees shown ones only)."""
+def elements_marked(user: User, wanted: Callable[[str], bool]) -> list[ui.element]:
+    """Find the elements with a marker `wanted` accepts, hidden or shown.
+
+    user.find sees shown ones only. This is the one place that reads NiceGUI's private markers.
+    """
     assert user.client
-    [element] = [e for e in user.client.elements.values() if marker in e._markers]
+    return [e for e in user.client.elements.values() if any(wanted(m) for m in e._markers)]
+
+
+def marked[T: ui.element](user: User, marker: str, kind: type[T]) -> T:
+    [element] = elements_marked(user, lambda m: m == marker)
     assert isinstance(element, kind)
     return element
 
@@ -382,6 +380,6 @@ def reload_folder(user: User) -> None:
 
 async def select_run(env: Env, run_id: str) -> None:
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     env.user.find(marker=f"run:{run_id}").click()
-    await settle()
+    await settle(env)

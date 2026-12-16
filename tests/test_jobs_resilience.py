@@ -9,19 +9,17 @@ import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
 from fakes import FakeClock
 from hang_guards import WAIT_S
-from jobs_harness import LOCKED, state_of, wait_idle
+from jobs_harness import LOCKED, EngineRunners, state_of, wait_idle
 
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Progress
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.runs import RunStore, RunStoreError
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 OPTIONS = TranscriptionOptions()
-ECHO = LocalRunner("engine_targets:echo")
 TRANSCRIPT = Transcript(utterances=(), model="tiny", language="de")
 
 
@@ -58,12 +56,15 @@ def test_a_locked_status_file_does_not_stop_the_app_from_starting(
     assert f"Could not save the recovered status of {stuck}" in caplog.text
 
 
-def test_progress_that_cannot_be_saved_does_not_fail_the_job(tmp_path: Path) -> None:
+def test_progress_that_cannot_be_saved_does_not_fail_the_job(
+    tmp_path: Path, engine_runners: EngineRunners
+) -> None:
+    echo = engine_runners("echo")
     _, run_id = stored_run(tmp_path, NOW)
     store = _Store(tmp_path, lambda s: s.state is JobState.RUNNING and s.progress > 0)
     manager = started_manager(store, NOW)
     try:
-        manager.enqueue(run_id, OPTIONS, ECHO)
+        manager.enqueue(run_id, OPTIONS, echo)
         assert wait_idle(manager)
     finally:
         manager.shutdown()
@@ -74,18 +75,21 @@ def test_progress_that_cannot_be_saved_does_not_fail_the_job(tmp_path: Path) -> 
     assert store.load_status(run_id) == status
 
 
-def test_enqueue_that_cannot_be_saved_changes_nothing(tmp_path: Path) -> None:
+def test_enqueue_that_cannot_be_saved_changes_nothing(
+    tmp_path: Path, engine_runners: EngineRunners
+) -> None:
+    echo = engine_runners("echo")
     _, run_id = stored_run(tmp_path, NOW)
     full = [True]
     store = _Store(tmp_path, lambda _: full[0])
     manager = started_manager(store, NOW)
     try:
         with pytest.raises(PermissionError):
-            manager.enqueue(run_id, OPTIONS, ECHO)
+            manager.enqueue(run_id, OPTIONS, echo)
         assert manager.watch.status(run_id) is None
         assert not manager.watch.busy
         full[0] = False
-        manager.enqueue(run_id, OPTIONS, ECHO)
+        manager.enqueue(run_id, OPTIONS, echo)
         assert wait_idle(manager)
     finally:
         manager.shutdown()
@@ -95,17 +99,20 @@ def test_enqueue_that_cannot_be_saved_changes_nothing(tmp_path: Path) -> None:
     assert status.state is JobState.DONE
 
 
-def test_job_whose_start_cannot_be_saved_fails_and_the_queue_goes_on(tmp_path: Path) -> None:
+def test_job_whose_start_cannot_be_saved_fails_and_the_queue_goes_on(
+    tmp_path: Path, engine_runners: EngineRunners
+) -> None:
+    echo = engine_runners("echo")
     _, first = stored_run(tmp_path, NOW)
     _, second = stored_run(tmp_path, NOW)
     broken = [first]
     store = _Store(tmp_path, lambda s: bool(broken) and s.stage == "Starting")
     manager = started_manager(store, NOW)
     try:
-        manager.enqueue(first, OPTIONS, ECHO)
+        manager.enqueue(first, OPTIONS, echo)
         assert manager.watch.wait_finished(first, timeout=WAIT_S)
         broken.clear()
-        manager.enqueue(second, OPTIONS, ECHO)
+        manager.enqueue(second, OPTIONS, echo)
         assert wait_idle(manager)
     finally:
         manager.shutdown()

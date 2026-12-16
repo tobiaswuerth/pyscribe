@@ -6,10 +6,9 @@ from fake_services import Hold
 from fakes import FakeHub
 from hang_guards import poll
 from nicegui import ui
+from samples import MIC, NOW
 from ui_checks import button_of, choose_remote, old_runs
 from ui_harness import (
-    MIC,
-    NOW,
     Env,
     add_run,
     echo_play,
@@ -50,7 +49,7 @@ async def test_recordings_and_devices_are_focusable_controls_with_a_role(env: En
     assert (mic_row.props["role"], str(mic_row.props["tabindex"])) == ("checkbox", "0")
     assert mic_row.props["aria-checked"] == "false"
     env.user.find(marker=device_marker(MIC.id)).click()
-    await settle()
+    await settle(env)
     assert element_of(env.user, device_marker(MIC.id), ui.element).props["aria-checked"] == "true"
 
 
@@ -61,7 +60,7 @@ async def test_a_recording_is_selected_with_the_keyboard(env: Env, key: str) -> 
     assert has_marker(env.user, f"title:{newer}")
 
     env.user.find(marker=f"run:{older}").trigger(key)
-    await settle()
+    await settle(env)
 
     assert has_marker(env.user, f"title:{older}")
     assert "selected" in element_of(env.user, f"run:{older}", ui.element).classes
@@ -85,7 +84,7 @@ async def test_a_device_is_ticked_with_the_keyboard_and_keeps_the_focus(
     env.user.find(marker=device_marker(MIC.id)).trigger(key)
     await poll(hold.started.is_set)
     hold.release.set()
-    await settle()
+    await settle(env)
 
     assert env.controller.devices.selected == {MIC.id}
     assert focused == [element_of(env.user, device_marker(MIC.id), ui.element)]
@@ -140,7 +139,7 @@ async def test_the_buttons_keep_their_elements_so_keyboard_focus_survives(env: E
 
     assert button_of(env, "stop").id == stop_before
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
 
 def _all_buttons(env: Env) -> list[ui.button]:
@@ -149,10 +148,10 @@ def _all_buttons(env: Env) -> list[ui.button]:
 
 async def test_every_button_text_is_written_as_typed_not_in_capitals(env: Env) -> None:
     env.user.find(marker="settings").click()
-    await settle()
+    await settle(env)
     env.controller.transcription.set_remote("http://worker.example.com:41738", "")
     _ = env.page.settings.content.refresh()
-    await settle()
+    await settle(env)
 
     buttons = _all_buttons(env)
 

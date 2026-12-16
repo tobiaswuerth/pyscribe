@@ -6,12 +6,13 @@ import pytest
 from fake_core import Script
 from nicegui import ui
 from nicegui.testing.user import User
+from samples import MIC
 from ui_harness import (
-    MIC,
     Env,
     add_run,
     echo_play,
     element_of,
+    elements_marked,
     hang_play,
     has_marker,
     label_texts,
@@ -56,18 +57,22 @@ async def test_abort_running_transcription(hanging_env: Env) -> None:
     run_id = env.controller.recording.status().run_id
     assert run_id is not None
     user.find(marker="stop").click()
-    await settle()
+    await settle(hanging_env)
     await sees(user, "Recorded")
 
     user.find(marker=f"transcribe:{run_id}").click()
-    await settle()
-    await until(lambda: (s := env.jobs.watch.status(run_id)) is not None and s.stage == "Hanging")
+    await settle(hanging_env)
+    await until(
+        hanging_env,
+        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.stage == "Hanging",
+    )
     await sees(user, marker=f"abort:{run_id}")
     user.find(marker=f"abort:{run_id}").click()
-    await settle()
+    await settle(hanging_env)
 
     await until(
-        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.CANCELLED
+        hanging_env,
+        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.CANCELLED,
     )
     await sees(user, marker=f"transcribe:{run_id}")
     assert not has_marker(user, f"abort:{run_id}")
@@ -78,13 +83,14 @@ async def test_entry_can_be_transcribed_again_with_another_model(env: Env) -> No
     run_id = await transcribed_recording(env)
 
     env.user.find(marker=f"transcribe-with:{run_id}:multilingual-large-v3").click()
-    await settle()
+    await settle(env)
 
     await until(
+        env,
         lambda: (
             (s := env.jobs.watch.status(run_id)) is not None
             and (s.state, s.model) == (JobState.DONE, "multilingual-large-v3")
-        )
+        ),
     )
     assert env.controller.settings.transcription.options.model == "german-turbo"
 
@@ -102,10 +108,11 @@ async def test_a_failed_transcription_shows_its_error(failing_env: Env) -> None:
     env.backend.emit(MIC.id, 1.0, at=env.clock.now())
 
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(failing_env)
 
     await until(
-        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.FAILED
+        failing_env,
+        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.FAILED,
     )
     await sees(env.user, marker=f"error:{run_id}")
     await sees(env.user, "Grafikkarte überhitzt")
@@ -120,8 +127,11 @@ async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
     env = hanging_env
     run_id = await start_recording(env)
     env.user.find(marker="stop").click()
-    await settle()
-    await until(lambda: (s := env.jobs.watch.status(run_id)) is not None and s.stage == "Hanging")
+    await settle(hanging_env)
+    await until(
+        hanging_env,
+        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.stage == "Hanging",
+    )
     await sees(env.user, marker=f"progress:{run_id}")
     assert "10%" in labels_in(env.user, "step:transcribe")
 
@@ -130,9 +140,9 @@ async def test_progress_stays_put_when_the_job_list_is_empty_for_a_moment(
 
     await sees(env.user, marker=f"progress:{run_id}")
     assert "10%" in labels_in(env.user, "step:transcribe")
-    await settle()
+    await settle(hanging_env)
     env.user.find(marker=f"abort:{run_id}").click()
-    await settle()
+    await settle(hanging_env)
 
 
 async def _one_queued_behind_another(env: Env) -> str:
@@ -173,14 +183,7 @@ async def test_the_progress_shown_between_redraws_names_its_step_and_stage(
 
 
 def _progress_bars(user: User) -> int:
-    assert user.client
-    return len(
-        [
-            e
-            for e in user.client.elements.values()
-            if any(m.startswith("progress:") for m in e._markers)
-        ]
-    )
+    return len(elements_marked(user, lambda marker: marker.startswith("progress:")))
 
 
 async def test_a_running_transcription_shows_progress_until_it_is_aborted(
@@ -191,15 +194,15 @@ async def test_a_running_transcription_shows_progress_until_it_is_aborted(
     run_id = await start_recording(env)
     bars = _progress_bars(user)
     user.find(marker="stop").click()
-    await settle()
+    await settle(hanging_env)
 
-    await until(lambda: _progress_bars(user) == bars + 1)
-    await until(lambda: "10%" in labels_in(user, "step:transcribe"))
+    await until(hanging_env, lambda: _progress_bars(user) == bars + 1)
+    await until(hanging_env, lambda: "10%" in labels_in(user, "step:transcribe"))
     assert "Transcribing" in labels_in(user, "step:transcribe")
 
     user.find(marker=f"abort:{run_id}").click()
-    await settle()
-    await until(lambda: _progress_bars(user) == bars)
+    await settle(hanging_env)
+    await until(hanging_env, lambda: _progress_bars(user) == bars)
     assert "10%" not in label_texts(user)
 
 
@@ -235,13 +238,14 @@ async def test_transcribing_shows_the_queued_job_at_once(hanging_env: Env) -> No
     await select_run(env, info.id)
 
     env.user.find(marker=f"transcribe:{info.id}").click()
-    await settle()
+    await settle(hanging_env)
 
     assert has_marker(env.user, f"abort:{info.id}")
     env.user.find(marker=f"abort:{info.id}").click()
-    await settle()
+    await settle(hanging_env)
     await until(
-        lambda: (s := env.jobs.watch.status(info.id)) is not None and s.state is JobState.CANCELLED
+        hanging_env,
+        lambda: (s := env.jobs.watch.status(info.id)) is not None and s.state is JobState.CANCELLED,
     )
 
 
@@ -278,15 +282,16 @@ async def test_a_running_job_shows_its_percentage_in_the_list_and_under_the_titl
     env.clock.advance(1.0)
     env.backend.emit(MIC.id, 1.0, at=env.clock.now())
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(transcribing_env)
     await until(
-        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.RUNNING
+        transcribing_env,
+        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.RUNNING,
     )
 
-    await until(lambda: _figure(env, run_id) == "42%")
-    await until(lambda: "42%" in labels_in(env.user, "step:transcribe"))
+    await until(transcribing_env, lambda: _figure(env, run_id) == "42%")
+    await until(transcribing_env, lambda: "42%" in labels_in(env.user, "step:transcribe"))
     env.user.find(marker=f"abort:{run_id}").click()
-    await settle()
+    await settle(transcribing_env)
 
 
 @pytest.fixture
@@ -312,16 +317,19 @@ async def test_the_list_follows_a_running_job_from_stage_to_stage(
     env.clock.advance(1.0)
     env.backend.emit(MIC.id, 1.0, at=env.clock.now())
     env.user.find(marker="stop").click()
-    await settle()
-    await until(lambda: _figure(env, run_id) == "0%")
+    await settle(stepping_env)
+    await until(stepping_env, lambda: _figure(env, run_id) == "0%")
 
     step.set()
 
-    await until(lambda: _figure(env, run_id) == "90%")
-    await until(lambda: any(t.startswith("90%") for t in labels_in(env.user, "step:transcribe")))
+    await until(stepping_env, lambda: _figure(env, run_id) == "90%")
+    await until(
+        stepping_env,
+        lambda: any(t.startswith("90%") for t in labels_in(env.user, "step:transcribe")),
+    )
     assert "Transcribing" in labels_in(env.user, "step:transcribe")
     env.user.find(marker=f"abort:{run_id}").click()
-    await settle()
+    await settle(stepping_env)
 
 
 def _figure(env: Env, run_id: str) -> str:

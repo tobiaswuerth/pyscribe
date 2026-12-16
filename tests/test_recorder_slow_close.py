@@ -10,7 +10,7 @@ from hang_guards import WAIT_S, guarded, wait_until
 from recorder_harness import NOW, RATE
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, BlockCallback
-from pyscribe.audio.recorder import Recorder
+from pyscribe.audio.recorder import DISK_STUCK, Recorder
 from pyscribe.audio.run_files import OpenTrack, RunFiles, open_flac
 from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
@@ -184,6 +184,35 @@ def test_stopping_twice_at_once_stops_once_and_refuses_the_other(tmp_path: Path)
 
     assert sorted(type(r).__name__ for r in results) == ["InvalidTransitionError", "RunInfo"]
     assert [str(r) for r in results if isinstance(r, Exception)] == ["No recording is running."]
+
+
+def test_status_does_not_wait_for_a_refused_device_to_close(tmp_path: Path) -> None:
+    recorder, backend, _ = _slow_close_recorder(tmp_path)
+    recorder.start(backend.devices)
+    backend.slow_open = reopen = threading.Event()
+    out = make_device("Out A", DeviceKind.OUTPUT, RATE)
+    adder = _in_background(lambda: _refused(recorder, out))
+    assert backend.opening.wait(WAIT_S)
+    stopper = _in_background(recorder.stop)
+    try:
+        assert backend.closing.wait(WAIT_S)
+        reopen.set()
+        wait_until(lambda: len(backend.begun) == 2)
+
+        assert guarded(recorder.status).notice != DISK_STUCK
+    finally:
+        reopen.set()
+        backend.release.set()
+        for thread in (adder, stopper):
+            thread.join(WAIT_S)
+            assert not thread.is_alive()
+
+    assert not any(s.active for s in backend.opened)
+
+
+def _refused(recorder: Recorder, device: AudioDevice) -> None:
+    with pytest.raises(InvalidTransitionError):
+        recorder.add_device(device)
 
 
 def test_a_device_cannot_be_added_once_stop_has_begun(tmp_path: Path) -> None:

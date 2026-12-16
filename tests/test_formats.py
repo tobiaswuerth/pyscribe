@@ -61,7 +61,11 @@ FORMATS: list[tuple[type[BaseModel], dict[str, object]]] = [
     ),
     (
         Settings,
-        {"transcription": {"options": {}}, "layout": {"recorder": {"width": 300, "open": False}}},
+        {
+            "transcription": {"options": {}},
+            "layout": {"recorder": {"width": 300, "open": False}},
+            "window": {"width": 1500, "height": 1000},
+        },
     ),
     (Manifest, {"options": {}, "tracks": ["01-mic.flac"]}),
     (Health, {}),

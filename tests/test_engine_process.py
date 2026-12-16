@@ -1,29 +1,56 @@
 import gc
 import multiprocessing as mp
 import os
-from multiprocessing.context import SpawnContext, SpawnProcess
+import threading
+from collections.abc import Callable, Iterator
+from multiprocessing.context import SpawnProcess
 from multiprocessing.synchronize import SemLock
-from typing import ClassVar, override
+from typing import override
 
 import pytest
-from engine_targets import app_running_a_hanging_job, explain, linger
-from hang_guards import WAIT_S, process_ends, received, wait_until
+from engine_targets import app_running_a_hanging_job, explain, fail_and_linger, served
+from fakes import at_line
+from hang_guards import WAIT_S, process_ends, received, threads_end, wait_until
 from jobs_harness import events_until_finished
 
 from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
-from pyscribe.engine.api import Done, EngineRequest, Failed, Progress, Recognized
-from pyscribe.engine.process import KILL_TIMEOUT_S, EngineJob
+from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Failed, Progress, Recognized
+from pyscribe.engine.process import KILL_TIMEOUT_S, EngineHost
 
 REQUEST = EngineRequest(
     tracks=("a.flac", "b.flac"),
     options=TranscriptionOptions(),
 )
+Hosts = Callable[[str], EngineHost]
 
 
-def test_successful_job_reports_progress_then_transcript() -> None:
-    events = events_until_finished(EngineJob(REQUEST, "engine_targets:echo"))
+@pytest.fixture
+def hosts() -> Iterator[Hosts]:
+    started: list[EngineHost] = []
+
+    def host(target: str) -> EngineHost:
+        started.append(EngineHost(f"engine_targets:{target}"))
+        return started[-1]
+
+    yield host
+    for engine in started:
+        engine.close()
+
+
+def _job(track: str) -> EngineRequest:
+    return EngineRequest(tracks=(track,), options=TranscriptionOptions())
+
+
+def _said(events: list[EngineEvent]) -> str:
+    done = events[-1]
+    assert isinstance(done, Done)
+    return done.transcript.utterances[0].text
+
+
+def test_successful_job_reports_progress_then_transcript(hosts: Hosts) -> None:
+    events = events_until_finished(hosts("echo").start(REQUEST))
 
     assert events[0] == Progress("Working", 0.5, 0.25)
     assert events[1] == Recognized((Word(start=0.0, end=1.0, text="Hallo"),))
@@ -31,20 +58,93 @@ def test_successful_job_reports_progress_then_transcript() -> None:
     assert [u.speaker for u in events[-1].transcript.utterances] == ["Speaker 1", "Speaker 2"]
 
 
-def test_exception_in_child_becomes_failed_event() -> None:
-    events = events_until_finished(EngineJob(REQUEST, "engine_targets:boom"))
+def test_the_next_job_runs_in_the_engine_the_last_one_left(hosts: Hosts) -> None:
+    host = hosts(served.__name__)
+
+    said = [_said(events_until_finished(host.start(_job("a.flac")))) for _ in range(3)]
+
+    assert said == ["job 1", "job 2", "job 3"]
+
+
+@pytest.mark.parametrize("ending", ["fail.flac", "crash", "abort"])
+def test_a_job_that_fails_crashes_or_is_aborted_leaves_the_next_a_new_engine(
+    hosts: Hosts, ending: str
+) -> None:
+    host = hosts(served.__name__)
+    events_until_finished(host.start(_job("a.flac")))
+    if ending == "abort":
+        job = host.start(_job("hang.flac"))
+        assert job.poll(WAIT_S) == Progress("Hanging", 0.1)
+        job.cancel()
+    elif ending == "crash":
+        job = host.start(_job("hang.flac"))
+        assert job.poll(WAIT_S) == Progress("Hanging", 0.1)
+        job._engine.process.kill()
+        assert isinstance(events_until_finished(job)[-1], Failed)
+    else:
+        assert events_until_finished(host.start(_job(ending))) == [
+            Failed("RuntimeError: The model ran out of memory.")
+        ]
+
+    assert _said(events_until_finished(host.start(_job("a.flac")))) == "job 1"
+
+
+def test_an_engine_that_ended_while_idle_is_started_again(hosts: Hosts) -> None:
+    host = hosts(served.__name__)
+    first = host.start(_job("a.flac"))
+    events_until_finished(first)
+    first._engine.process.kill()
+    first._engine.process.join(WAIT_S)
+    assert not first._engine.process.is_alive()
+
+    assert _said(events_until_finished(host.start(_job("a.flac")))) == "job 1"
+
+
+def test_the_engine_takes_one_job_at_a_time(hosts: Hosts) -> None:
+    host = hosts(served.__name__)
+    running = host.start(_job("hang.flac"))
+
+    with pytest.raises(RuntimeError, match="one job at a time"):
+        host.start(_job("a.flac"))
+    running.cancel()
+    assert _said(events_until_finished(host.start(_job("a.flac")))) == "job 1"
+
+
+def test_closing_ends_the_engine(hosts: Hosts) -> None:
+    host = hosts("echo")
+    job = host.start(REQUEST)
+    events_until_finished(job)
+
+    host.close()
+
+    assert process_ends(job._engine.process.pid or 0)
+    assert job._engine.process.exitcode == 0
+    assert isinstance(events_until_finished(host.start(REQUEST))[-1], Done)
+
+
+def test_an_engine_that_would_hang_after_its_failure_is_ended(hosts: Hosts) -> None:
+    job = hosts(fail_and_linger.__name__).start(REQUEST)
+
+    events = events_until_finished(job)
+
+    assert isinstance(events[-1], Failed)
+    wait_until(lambda: not job._engine.process.is_alive())  # it would keep its GPU memory
+
+
+def test_exception_in_child_becomes_failed_event(hosts: Hosts) -> None:
+    events = events_until_finished(hosts("boom").start(REQUEST))
 
     assert events == [Failed("RuntimeError: Grafikkarte überhitzt")]
 
 
-def test_an_error_meant_for_the_user_is_reported_without_its_class_name() -> None:
-    events = events_until_finished(EngineJob(REQUEST, f"engine_targets:{explain.__name__}"))
+def test_an_error_meant_for_the_user_is_reported_without_its_class_name(hosts: Hosts) -> None:
+    events = events_until_finished(hosts(explain.__name__).start(REQUEST))
 
     assert events == [Failed("Choose another device in the settings.")]
 
 
-def test_child_crash_without_event_is_reported() -> None:
-    events = events_until_finished(EngineJob(REQUEST, "engine_targets:die"))
+def test_child_crash_without_event_is_reported(hosts: Hosts) -> None:
+    events = events_until_finished(hosts("die").start(REQUEST))
 
     assert len(events) == 1
     assert isinstance(events[0], Failed)
@@ -52,14 +152,14 @@ def test_child_crash_without_event_is_reported() -> None:
 
 
 @pytest.mark.timeout(60)
-def test_cancel_kills_a_hanging_job() -> None:
-    job = EngineJob(REQUEST, "engine_targets:hang")
+def test_cancel_kills_a_hanging_job(hosts: Hosts) -> None:
+    job = hosts("hang").start(REQUEST)
     assert job.poll(timeout=WAIT_S) == Progress("Hanging", 0.1)
 
     job.cancel()
 
     assert job.finished
-    assert not job._process.is_alive()
+    assert not job._engine.process.is_alive()
     assert job.poll(timeout=0) is None
 
 
@@ -78,24 +178,15 @@ def test_engine_ends_itself_when_the_app_is_killed() -> None:
     assert process_ends(engine_pid)  # otherwise it would hold the GPU until it finished
 
 
-def test_an_engine_that_hangs_after_its_last_event_is_ended() -> None:
-    job = EngineJob(REQUEST, f"engine_targets:{linger.__name__}", kill_timeout_s=0)
-
-    events = events_until_finished(job)
-
-    assert isinstance(events[-1], Done)
-    # it would keep the GPU memory and block the next job
-    wait_until(lambda: not job._process.is_alive())
-
-
-def test_a_finished_job_can_be_cancelled_without_effect() -> None:
-    job = EngineJob(REQUEST, "engine_targets:echo")
+def test_a_finished_job_can_be_cancelled_without_ending_the_engine(hosts: Hosts) -> None:
+    job = hosts("echo").start(REQUEST)
     events_until_finished(job)
 
     job.cancel()
 
     assert job.finished
     assert job.poll(timeout=0) is None
+    assert job._engine.process.is_alive()
 
 
 class _StubbornProcess(SpawnProcess):
@@ -125,35 +216,59 @@ class _StubbornProcess(SpawnProcess):
         self.calls.append(("join", timeout))
 
 
-class _StubbornContext(SpawnContext):
-    Process: ClassVar[type[SpawnProcess]] = _StubbornProcess
+class _Ends:
+    def send(self, item: str, /) -> None:
+        del item
+
+    def poll(self, timeout: float, /) -> bool:
+        del timeout
+        return False
+
+    def recv(self) -> EngineEvent:
+        raise EOFError
+
+    def close(self) -> None:
+        return None
 
 
-def test_cancel_kills_a_process_that_survives_terminate() -> None:
-    job = EngineJob(REQUEST, "engine_targets:hang", context=_StubbornContext())
+def _stubborn_engine() -> tuple[process._Engine, _StubbornProcess]:
+    stubborn = _StubbornProcess()
+    return process._Engine(stubborn, _Ends(), _Ends()), stubborn
 
-    job.cancel()
 
-    stubborn = job._process
-    assert isinstance(stubborn, _StubbornProcess)
+def test_an_engine_that_survives_terminate_is_killed() -> None:
+    engine, stubborn = _stubborn_engine()
+
+    engine.stop(KILL_TIMEOUT_S)
+
     assert stubborn.calls == [
         ("terminate", None),
         ("join", KILL_TIMEOUT_S),
         ("kill", None),
         ("join", KILL_TIMEOUT_S),
+    ]
+
+
+def test_an_engine_is_waited_for_as_long_as_it_was_told() -> None:
+    engine, stubborn = _stubborn_engine()
+
+    engine.stop(3 * WAIT_S)
+
+    assert {timeout for name, timeout in stubborn.calls if name == "join"} == {3 * WAIT_S}
+
+
+def test_ending_an_engine_that_does_not_end_on_its_own_kills_it() -> None:
+    engine, stubborn = _stubborn_engine()
+
+    engine.end(KILL_TIMEOUT_S)
+
+    assert stubborn.calls == [
+        ("join", KILL_TIMEOUT_S),
+        ("terminate", None),
+        ("join", KILL_TIMEOUT_S),
+        ("kill", None),
         ("join", KILL_TIMEOUT_S),
     ]
-    assert job.finished
-
-
-def test_cancel_waits_for_the_process_as_long_as_the_job_was_told() -> None:
-    job = EngineJob(REQUEST, "engine_targets:hang", 3 * WAIT_S, context=_StubbornContext())
-
-    job.cancel()
-
-    stubborn = job._process
-    assert isinstance(stubborn, _StubbornProcess)
-    assert {timeout for name, timeout in stubborn.calls if name == "join"} == {3 * WAIT_S}
 
 
 def test_without_a_parent_process_the_engine_watch_does_nothing() -> None:
@@ -188,11 +303,64 @@ def _semaphores() -> set[int]:
     return {id(thing) for thing in gc.get_objects() if isinstance(thing, SemLock)}
 
 
-def test_an_engine_job_leaves_nothing_to_python_s_garbage_collector() -> None:
+def test_an_engine_job_leaves_nothing_to_python_s_garbage_collector(hosts: Hosts) -> None:
     before = _semaphores()
-    job = EngineJob(REQUEST, "engine_targets:echo")
+    job = hosts("echo").start(REQUEST)
 
     events = events_until_finished(job)
 
     assert isinstance(events[-1], Done)
     assert _semaphores() <= before
+
+
+def test_closing_during_a_job_leaves_room_for_the_next_one(hosts: Hosts) -> None:
+    host = hosts(served.__name__)
+    hanging = host.start(_job("hang.flac"))
+    assert hanging.poll(WAIT_S) == Progress("Hanging", 0.1)
+
+    host.close()
+
+    assert isinstance(events_until_finished(host.start(_job("a.flac")))[-1], Done)
+    assert isinstance(events_until_finished(hanging)[-1], Failed)
+
+
+class _OneCloseAtATime(_Ends):
+    """A second close of the handle while the first one runs fails, as Windows does."""
+
+    def __init__(self) -> None:
+        self.closing = threading.Event()
+        self.release = threading.Event()
+
+    @override
+    def close(self) -> None:
+        if self.closing.is_set():
+            msg = "[WinError 6] The handle is invalid"
+            raise OSError(msg)
+        self.closing.set()
+        assert self.release.wait(WAIT_S)
+        self.closing.clear()
+
+
+def test_an_engine_ended_by_two_threads_at_once_is_ended_once() -> None:
+    events = _OneCloseAtATime()
+    engine = process._Engine(_StubbornProcess(), _Ends(), events)
+    errors: list[OSError] = []
+
+    def stop() -> None:
+        try:
+            engine.stop(KILL_TIMEOUT_S)
+        except OSError as error:
+            errors.append(error)
+
+    with threads_end():
+        first, second = (threading.Thread(target=stop) for _ in range(2))
+        first.start()
+        assert events.closing.wait(WAIT_S)
+        second.start()
+        wait_until(lambda: bool(errors) or at_line(second, "_Engine.stop", "with self._lock"))
+        events.release.set()
+        for stopper in (first, second):
+            stopper.join(WAIT_S)
+            assert not stopper.is_alive()
+
+    assert errors == []

@@ -1,4 +1,5 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -40,7 +41,24 @@ class _Segment(Protocol):
     def words(self) -> Iterable[_Word] | None: ...
 
 
+class _DeviceModel(Protocol):
+    @property
+    def model_is_loaded(self) -> bool: ...
+
+    def load_model(self) -> None: ...
+
+    def unload_model(self, *, to_cpu: bool) -> None: ...
+
+
+class _LoadedModel(Protocol):
+    @property
+    def model(self) -> _DeviceModel: ...
+
+
 class _Pipeline(Protocol):
+    @property
+    def model(self) -> _LoadedModel: ...
+
     def transcribe(
         self, audio: Audio, *, language: str, batch_size: int, word_timestamps: bool
     ) -> tuple[Iterable[_Segment], object]: ...
@@ -102,13 +120,19 @@ class WhisperRecognizer:
     def transcribe(
         self, audio: Audio, language: str, on_progress: Callable[[float], None]
     ) -> list[Word]:
+        with self._on_the_gpu():
+            return self._words(audio, language, on_progress)
+
+    def _words(
+        self, audio: Audio, language: str, on_progress: Callable[[float], None]
+    ) -> list[Word]:
         duration = len(audio) / SAMPLE_RATE
         if duration == 0:
             return []
+        words: list[Word] = []
         segments, _ = self._pipeline.transcribe(
             audio, language=language, batch_size=_BATCH[self._device], word_timestamps=True
         )
-        words: list[Word] = []
         for segment in segments:
             words.extend(
                 Word(start=float(w.start), end=float(w.end), text=w.word)
@@ -116,6 +140,19 @@ class WhisperRecognizer:
             )
             on_progress(min(float(segment.end) / duration, 1.0))
         return words
+
+    @contextmanager
+    def _on_the_gpu(self) -> Iterator[None]:
+        if self._device is not Processor.CUDA:
+            yield
+            return
+        model = self._pipeline.model.model
+        if not model.model_is_loaded:
+            model.load_model()
+        try:
+            yield
+        finally:
+            model.unload_model(to_cpu=True)  # in memory for the next job, which then skips the disk
 
 
 class _Converter(Protocol):

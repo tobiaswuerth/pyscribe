@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Self
 
@@ -61,10 +61,27 @@ class FakeOnnxAsr:
 
 
 @dataclass
+class FakeDeviceModel:
+    on_device: bool = True
+
+    @property
+    def model_is_loaded(self) -> bool:
+        return self.on_device
+
+    def load_model(self) -> None:
+        self.on_device = True
+
+    def unload_model(self, *, to_cpu: bool) -> None:
+        assert to_cpu, "a model unloaded entirely would have to be read from disk again"
+        self.on_device = False
+
+
+@dataclass
 class FakeWhisperModel:
     path: str
     device: str
     compute_type: str
+    model: FakeDeviceModel = field(default_factory=FakeDeviceModel, compare=False)
 
 
 class FakeWhisperPipeline:
@@ -72,10 +89,19 @@ class FakeWhisperPipeline:
         self.model = model
         self.calls: list[tuple[object, dict[str, object]]] = []
         self.segments: list[FakeSegment] = []
+        self.on_device_while_running: list[bool] = []
+        self.failure: Exception | None = None
 
     def transcribe(self, audio: object, **options: object) -> tuple[Iterable[FakeSegment], str]:
         self.calls.append((audio, options))
-        return iter(self.segments), "info"
+        return self._running(), "info"
+
+    def _running(self) -> Iterator[FakeSegment]:
+        for segment in self.segments:
+            self.on_device_while_running.append(self.model.model.on_device)
+            if self.failure is not None:
+                raise self.failure
+            yield segment
 
 
 class FakeStreams:

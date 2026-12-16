@@ -1,5 +1,4 @@
 import logging
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import monotonic
@@ -127,13 +126,13 @@ class RemoteJob:
         self._client = client
         self._url = url
         self._timing = timing
-        self._reader = _JobReader(client, url, cancel or CancelSignal(), update_hint)
+        self._cancel = cancel or CancelSignal()
+        self._reader = _JobReader(client, url, self._cancel, update_hint)
         self._finished = False
         self._delivered = False
         self._deleted = False
         self._last_check: float | None = None
         self._unreachable_since: float | None = None
-        self._wait = threading.Event()
 
     @property
     def finished(self) -> bool:
@@ -144,13 +143,9 @@ class RemoteJob:
         return None if self._deleted else self._url
 
     def poll(self, timeout: float) -> EngineEvent | None:
-        if self._finished or self._delivered:
+        # An abort ends the wait: the job loop then cancels the job.
+        if self._finished or self._delivered or self._cancel.wait(timeout) or not self._due():
             return None
-        self._wait.wait(timeout)
-        asked = self._last_check
-        if asked is not None and self._timing.clock() - asked < self._timing.status_every_s:
-            return None
-        self._last_check = self._timing.clock()
         try:
             status = self._reader.status()
             event = self._reader.event(status)
@@ -170,6 +165,13 @@ class RemoteJob:
         elif isinstance(event, Failed):
             self._close(delete=True)
         return event
+
+    def _due(self) -> bool:
+        now = self._timing.clock()
+        if self._last_check is not None and now - self._last_check < self._timing.status_every_s:
+            return False
+        self._last_check = now
+        return True
 
     def acknowledge(self) -> None:
         if self._delivered and not self._finished:

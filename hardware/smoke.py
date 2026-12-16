@@ -87,6 +87,7 @@ def main() -> None:
                     print(f"PASS  {name:9} {description} ({time.perf_counter() - started:.1f} s)")
         finally:
             smoke.jobs.shutdown()
+            smoke.engine.close()
             smoke.folder_lock.close()
     finally:
         if problem := removal_failure(root):

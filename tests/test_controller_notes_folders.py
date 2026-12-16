@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 from controller_harness import (
-    NOW,
     notes_folder,
     rebuilt,
     running_controller,
@@ -14,6 +13,7 @@ from controller_harness import (
 )
 from fakes import FakeClock
 from hang_guards import WAIT_S
+from samples import NOW
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.notes import Export

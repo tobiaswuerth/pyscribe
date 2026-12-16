@@ -10,13 +10,17 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import platformdirs
 import pytest
 from hypothesis import settings
 
-from pyscribe.engine.process import TELEMETRY_OFF
+from pyscribe.engine.process import TELEMETRY_OFF, EngineHost
+from pyscribe.jobs.runners import GpuSwitch, LocalRunner
+
+if TYPE_CHECKING:
+    from jobs_harness import EngineRunners
 
 pytest_plugins = ["pytester"]
 collect_ignore = ["models", "devices"]
@@ -253,6 +257,19 @@ def pytest_configure(config: pytest.Config) -> None:
         setattr(platformdirs, folder, _redirected(home, folder))
     if models_cache := os.environ.get(MODELS_CACHE_VARIABLE):
         os.environ["HF_HOME"] = models_cache
+
+
+@pytest.fixture
+def engine_runners() -> Iterator["EngineRunners"]:
+    hosts: list[EngineHost] = []
+
+    def runner(target: str, *, gpu: GpuSwitch | None = None) -> LocalRunner:
+        hosts.append(EngineHost(f"engine_targets:{target}"))
+        return LocalRunner(hosts[-1], gpu=gpu)
+
+    yield runner
+    for host in hosts:
+        host.close()
 
 
 @pytest.fixture

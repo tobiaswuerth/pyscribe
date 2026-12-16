@@ -84,7 +84,7 @@ outside = [
     "GitHub's API refuses requests without a User-Agent (403).",
 ]
 shown = [
-    "Decide in CI whether this commit on main is a release, and write its release notes. A version is released once CHANGELOG.md dates its section (`## 2.1.0 - 2026-12-24`, the newest one, not in the future). Until then the section reads `## 2.1.0 - unreleased` and merges do nothing. Once dated, two things are planned independently, so a run that failed halfway is finished by the next one: publish to PyPI while PyPI lacks the version, and create the GitHub release (and its tag) while that is missing. Only the standard library runs here: this is the first step of the job that builds what is published. python scripts/release.py plan --notes notes.md # prints version=, publish=, github_release= Reads GITHUB_REPOSITORY (owner/name) and, if set, GITHUB_TOKEN.",
+    "Decide in CI whether this commit on main is a release, and write its release notes. A version is released once CHANGELOG.md dates its section (`## X.Y.Z - YYYY-MM-DD`, the newest one, not in the future). Until then the section reads `## X.Y.Z - unreleased` and merges do nothing. Once dated, two things are planned independently, so a run that failed halfway is finished by the next one: publish to PyPI while PyPI lacks the version, and create the GitHub release (and its tag) while that is missing. Only the standard library runs here: this is the first step of the job that builds what is published. python scripts/release.py plan --notes notes.md # prints version=, publish=, github_release= Reads GITHUB_REPOSITORY (owner/name) and, if set, GITHUB_TOKEN.",
 ]
 
 ["src/pyscribe/app.py"]
@@ -97,7 +97,6 @@ why = [
     "main ran before in this process",
     "one line per poll of a worker",
     "the window shows it, and its refresh button tries again",
-    "before any job can end",
     "after the job states: they tell which audio a job may need",
 ]
 
@@ -322,6 +321,14 @@ why = [
     "An action is not allowed in the current state, e.g. pausing twice.",
 ]
 
+["src/pyscribe/domain/file_names.py"]
+why = [
+    "Title, summary and whether it is archived; written by the app only, never by the recorder.",
+    "a lone surrogate, which no file system stores",
+    "Windows writes `a.json.` and `a.json::$DATA` into `a.json`, and `nul.flac` to no file; an invisible control or format character (such as a right-to-left mark) disguises a name.",
+    "What ext4 and APFS hold; NTFS holds 255 UTF-16 units, never more than the UTF-8 bytes.",
+]
+
 ["src/pyscribe/domain/formats.py"]
 why = [
     "Within a major version these formats only grow. Readers ignore fields they do not know, so an older PyScribe reads what a newer one wrote, and fields that were dropped do not break loading.",
@@ -468,6 +475,7 @@ outside = [
 
 ["src/pyscribe/engine/diarize.py"]
 why = [
+    "on the processor until it separates speakers",
     "Of the time speaker finding takes; the embeddings take the rest (3.6 s and 37.5 s of 41 s on the processor, with one embedding pass per window).",
     "Run community-1's embedding network once per window for all its speakers. pyannote runs the embedding network on each window once for every speaker it may hold (three), on the same audio, and pools the frames of one speaker each time: three times the work of one pass. Its WeSpeaker networks take the masks of all speakers at once and pool each of them, so one pass gives the same embeddings (test_engine_embeddings.py and the real-model tests).",
 ]
@@ -537,6 +545,7 @@ outside = [
 
 ["src/pyscribe/engine/pipeline.py"]
 why = [
+    "out of memory before the next model comes in",
     "Diarization gets the rest of the progress bar.",
     "Loaded first: a missing model licence or login then fails in seconds, not after hours.",
     "Model adapters are passed in, so this module stays free of heavy imports and testable with fakes.",
@@ -545,22 +554,28 @@ why = [
 
 ["src/pyscribe/engine/process.py"]
 why = [
+    "its job ends with it",
+    "The thread that follows a job and the one that aborts it or closes the app may end the engine at once; a pipe closed twice at once fails on Windows.",
+    "the engine ends once it reads the end of its requests",
+    "the app closed the engine",
+    "it ended, or was ended, since its last job",
+    "also one that would hang after its last event",
     "the engine then holds the only writing end: the pipe ends when it does",
     "the engine has closed its end: it is ending",
-    "A pipe, not a queue: Python's garbage collector releases a queue's semaphores at a moment of its own, which can break multiprocessing's resource tracker and leak them.",
+    "Pipes, not queues: Python's garbage collector releases a queue's semaphores at a moment of its own, which can break multiprocessing's resource tracker and leak them.",
     "An app that was killed cannot terminate it.",
     "Ends with exactly one Done/Failed.",
     "Nothing to delete: an engine process keeps nothing once it has ended.",
     "Tell the parent why, then let the error end the process (traceback goes to stderr).",
-    "an engine that hangs after its last event would keep its GPU memory",
 ]
 outside = [
-    "Runs an engine target in a spawned child process, so Abort can kill it outright. Threads cannot interrupt CUDA or CTranslate2 work, and killing the process is the only way to free its GPU memory at once. The target is given as \"module:function\" and imported in the child only, which keeps torch out of the parent process.",
+    "Runs engine targets in a spawned child process that takes one job after another. The process keeps what a job loaded, such as its models, for the next job. Threads cannot interrupt CUDA or CTranslate2 work, and killing the process is the only way to free its GPU memory at once: Abort ends it outright, and so does a job that fails. The target is given as \"module:function\" and imported in the child only, which keeps torch out of the parent process.",
     "What the libraries of the engine process read before they import: on Linux, onnxruntime otherwise writes a device id and a telemetry database into the user's cache, and pyannote reports every diarization (duration, speaker settings, a session id) to its server. An explicit choice of the user, made in the environment, is kept.",
 ]
 
 ["src/pyscribe/engine/runtime.py"]
 why = [
+    "The engine process runs one job after another; the models of one stay for the next.",
     "Checked before any model loads; on a worker the message reaches the client.",
     "Imported only inside the engine process by its dotted path, so the UI never loads torch.",
     "a variable, so that no platform check hides the rest",
@@ -571,12 +586,17 @@ outside = [
 
 ["src/pyscribe/engine/tensors.py"]
 outside = [
+    "torch keeps freed memory for itself; other models need it",
     "Imported only inside the engine process. Importing it loads the cuDNN that CTranslate2 uses too, so the engine imports it before the Whisper adapter.",
     "Pyannote takes a tensor of one channel.",
     "The CPU build reports no CUDA version.",
+    "torch turns TF32 on for cuDNN; pyannote turns it off, as it lowers its accuracy, and warns.",
 ]
 
 ["src/pyscribe/engine/whisper.py"]
+why = [
+    "in memory for the next job, which then skips the disk",
+]
 outside = [
     "Also writes the tokenizer.json and preprocessor_config.json faster-whisper reads; large-v3 models need the 128 mel bins recorded there.",
 ]
@@ -584,7 +604,6 @@ outside = [
 ["src/pyscribe/jobs/loop.py"]
 why = [
     "a job followed again after a restart has no options to keep its words with",
-    "The kept words only spare time: losing them is not worth failing the job over.",
     "Even saving the failure can fail (disk full); keep serving the queue regardless.",
     "Leaving the queue and becoming RUNNING is one step, so `cancel` never sees a job that is QUEUED but no longer in the queue.",
     "Saved before anyone waiting for the end can see it, so that they may delete the run. Not under the lock: a slow disk must not stop everybody who reads a status.",
@@ -608,12 +627,9 @@ why = [
 
 ["src/pyscribe/jobs/protocol.py"]
 why = [
-    "a lone surrogate, which no file system stores",
-    "What ext4 and APFS hold; NTFS holds 255 UTF-16 units, never more than the UTF-8 bytes.",
     "Empty from a worker that predates this field.",
     "Fields only get added: an older worker sends fewer.",
     "Speaker separation needs the token; None if the worker does not say.",
-    "Windows writes `a.json.` and `a.json::$DATA` into `a.json`, and `nul.flac` to no file.",
 ]
 outside = [
     "Unassigned at IANA and below the Windows dynamic port range (49152 and up).",
@@ -654,7 +670,7 @@ why = [
     "a damaged transcript is no proof that the job finished",
 ]
 outside = [
-    "A file held by a virus scanner or sync client is not worth failing hours of work (or the start of the app) over: the in-memory status is what counts.",
+    "A file that only keeps work in memory safe, held by a virus scanner or sync client, is not worth failing hours of work (or the start of the app) over.",
 ]
 
 ["src/pyscribe/jobs/table.py"]
@@ -721,7 +737,6 @@ why = [
     "Remove what killed processes left of atomic writes.",
     "The folder is renamed first, which fails cleanly while another program (a player) holds a file in it; the renamed folder is then emptied. What cannot be removed from it is left for the next start to sweep; the run is gone either way.",
     "The only writer of the metadata files.",
-    "Title, summary and whether it is archived; written by the app only, never by the recorder.",
     "Whether it can be read is found out when it is opened.",
     "another window deleted it meanwhile",
 ]
@@ -732,7 +747,7 @@ outside = [
 
 ["src/pyscribe/storage/settings.py"]
 why = [
-    "PyScribe 2 could delete the audio after the summary; that rule became this one.",
+    "More logical pixels than any screen has; a larger size is damage, not a window.",
     "On a Mac with Apple Silicon, transcribe on its GPU first; elsewhere it has no effect.",
     "One this version does not know was dropped: then this computer's default takes its place.",
     "Claude Code's model for summaries: an alias such as haiku, or a full model id.",
@@ -809,11 +824,6 @@ why = [
     "More than a summarizer writes for any meeting.",
 ]
 
-["src/pyscribe/summary/summarizers.py"]
-why = [
-    "`commands` starts a tool another way than by its name on the PATH (for tests).",
-]
-
 ["src/pyscribe/summary/tools.py"]
 why = [
     "Where it writes its answer, in that folder; on standard output if None.",
@@ -829,12 +839,12 @@ outside = [
 why = [
     "read: a damaged one must keep its audio",
     "The queue counts the job only once its first status is written.",
-    "Its audio is checked and then used or deleted: nothing else may act on it in between.",
     "the save folder stays the one the list was read from",
 ]
 
 ["src/pyscribe/ui/control/automation.py"]
 why = [
+    "Shown on its recording, and the summaries waiting behind it are still written.",
     "A summary takes seconds to minutes, which the job queue must not wait for.",
     "after a failure is noted, so a window sees both at once",
     "pressed by hand meanwhile: that summary is the one wanted",
@@ -853,6 +863,11 @@ why = [
     "the status tells the next start",
 ]
 
+["src/pyscribe/ui/control/device_notices.py"]
+outside = [
+    "0 keeps the notice until the user closes it.",
+]
+
 ["src/pyscribe/ui/control/devices.py"]
 why = [
     "Held while the devices are listed or a recording starts with them, so a recording never starts from a list that is being replaced.",
@@ -867,6 +882,8 @@ outside = [
 
 ["src/pyscribe/ui/control/notes.py"]
 why = [
+    "Recorded by an older version as it was typed, or by this one resolved.",
+    "Recorded first: a text note is this recording's only while its record says so.",
     "two notes of one name never both take it",
     "A text note has no front matter: it is this recording's when the recording saved it there.",
     "A file of that name holding another recording's note, or one of the user's own, is left alone: the note gets a number instead, 'YYYYMMDD - title (2).md'.",
@@ -902,8 +919,7 @@ why = [
 
 ["src/pyscribe/ui/control/state.py"]
 why = [
-    "A summary is written from the transcript, so it waits for the transcription, and the transcription for it.",
-    "seen by a summary until queued",
+    "Each checks a recording and then acts on it, so `_REFUSED` keeps apart those that would act on what another has just changed.",
     "Saved first, so a failed write leaves recordings going where the UI says they go.",
     "Windows change settings at once: each change starts from the one before.",
     "one step with the start of any work, so none can slip in between",
@@ -911,6 +927,7 @@ why = [
 
 ["src/pyscribe/ui/control/summaries.py"]
 why = [
+    "The code comes from a file anyone can edit, and goes into the instruction, not the data.",
     "Read once no transcription can change it.",
     "The title given meanwhile is kept.",
     "The longest end of a title that is dropped to avoid cutting a word in two.",
@@ -922,9 +939,15 @@ outside = [
 
 ["src/pyscribe/ui/control/transcription.py"]
 why = [
+    "Read and written in one step: the Apple GPU switch writes from the job thread.",
     "An error can name a path with bytes no codec reads, which no settings file can hold.",
     "The transcript the processor made is what counts: a setting that cannot be saved leaves the GPU on, to be tried again next time.",
     "A remote worker transcribes on the device chosen here too.",
+]
+
+["src/pyscribe/ui/control/worker.py"]
+why = [
+    "Its next turn may well work: one failure must not end what the app does unasked.",
 ]
 
 ["src/pyscribe/ui/dialogs.py"]
@@ -994,7 +1017,6 @@ why = [
 why = [
     "Record depends on which selected devices are plugged in",
     "Reopening every device's meter takes a moment; keep the page responsive meanwhile.",
-    "the list must keep the devices the recording still holds",
     "the rows were rebuilt; keep the keyboard where it was",
 ]
 
@@ -1078,6 +1100,7 @@ why = [
 
 ["src/pyscribe/worker/server.py"]
 why = [
+    "its files are gone: so is the job",
     "A folder that no job owns is an upload killed before it was queued.",
     "False if a concurrent call already did.",
     "No usable finish time: unreadable, without a time zone, or from a clock that was ahead.",
@@ -1145,12 +1168,13 @@ why = [
 
 ["tests/engine_targets.py"]
 why = [
+    "Says how many jobs this engine process has run; fails or hangs where its track says so.",
+    "Fail, but leave a thread that is not a daemon, which keeps the process alive.",
     "Keep a word whose time is no number, then finish the job.",
     "Transcribes into the words it was given, or says there were none.",
 ]
 outside = [
     "Engine targets for process tests; imported by dotted path inside the spawned child.",
-    "Finish the job, then hang: a thread that is not a daemon keeps the process alive.",
 ]
 
 ["tests/fake_audio_libs.py"]
@@ -1210,7 +1234,7 @@ why = [
     "The longest a test waits for a whole inner pytest session, which starts several Python processes: a busy machine slowed one from 5 s past WAIT_S (test_repo_waits.py keeps it there).",
     "Call function on a thread of its own, so a call that hangs fails the test, naming itself. An error of the type the test expects is raised again here; any other fails the test as an error on a thread.",
     "How long a fake program that never answers runs: past the hang guard of every wait for one thing, and then it ends, so a test that failed to stop it leaves nothing for long.",
-    "The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the whole xdist worker, and CI shows only \"worker crashed\" (test_repo_hygiene.py checks this).",
+    "The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the whole xdist worker, and CI shows only \"worker crashed\" (test_repo_waits.py checks this).",
     "The one module of the tests that reads the real clock (test_repo_time.py checks this). Tests wait for events, never for time. A hang guard gives up on a wait that should have ended long before, so that a hang fails as an assertion that names what was awaited.",
     "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
     "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
@@ -1252,6 +1276,7 @@ outside = [
     "NiceGUI sets the title bar's and the taskbar's icon from a favicon file on Windows.",
 ]
 why = [
+    "after the app: a second store skips its lock",
     "Even with its own settings file: it would mark the first one's work as interrupted.",
 ]
 
@@ -1294,6 +1319,11 @@ outside = [
     "mypy calls it a stub \"argument\" up to some version and a stub \"parameter\" after",
 ]
 
+["tests/test_check_suppressions.py"]
+why = [
+    "spelled apart, so this file silences nothing itself",
+]
+
 ["tests/test_claude_answers.py"]
 outside = [
     "a Windows variable holds 32767",
@@ -1324,6 +1354,11 @@ why = [
     "as the next one starts",
     "as the recording stops",
     "the recorder would wait for this thread",
+]
+
+["tests/test_controller_note_saving.py"]
+why = [
+    "in the way, as a file another program holds would be",
 ]
 
 ["tests/test_controller_recording.py"]
@@ -1433,12 +1468,13 @@ outside = [
 
 ["tests/test_engine_process.py"]
 outside = [
+    "A second close of the handle while the first one runs fails, as Windows does.",
     "like Task Manager or a crash: the app gets no chance to clean up",
 ]
 why = [
     "Python's garbage collector releases a semaphore, at a moment that can break the tracker.",
-    "it would keep the GPU memory and block the next job",
     "otherwise it would hold the GPU until it finished",
+    "it would keep its GPU memory",
 ]
 
 ["tests/test_engine_runtime.py"]
@@ -1659,10 +1695,20 @@ outside = [
     "a folder cannot be opened there; the journal commits the rename",
 ]
 
+["tests/test_storage_integrity.py"]
+why = [
+    "in the way of the text, which is written first",
+]
+
 ["tests/test_storage_resilience.py"]
 outside = [
     "Windows: a player holds a track open",
     "rmtree removes files with os.unlink",
+]
+
+["tests/test_storage_sweeps.py"]
+why = [
+    "The store of another window, which deletes one recording while this one lists them.",
 ]
 
 ["tests/test_summary_command_line.py"]
@@ -1822,12 +1868,12 @@ outside = [
 ["tests/ui_harness.py"]
 outside = [
     "NiceGUI keeps a menu item's text in the item's first section.",
-    "Find the element whether it is shown or hidden (user.find sees shown ones only).",
 ]
 why = [
+    "Find the elements with a marker `wanted` accepts, hidden or shown. user.find sees shown ones only. This is the one place that reads NiceGUI's private markers.",
     "the page has caught up with the job",
     "NiceGUI serves a root function with 3 s to build its page, on the real clock; a page of the harness's own may take as long as any other wait of the tests.",
-    "the played transcription runs on no processor at all",
+    "the played transcription runs in no engine at all",
     "One condition, not two in turn: a call that ends starts its folder read in the same step.",
     "Wait for the folder reads it starts, not for a slow recorder call (a test may hold one).",
 ]
@@ -1857,6 +1903,7 @@ outside = [
     "Audio adapters loaded per OS by dotted path in pyscribe.audio.platform.ADAPTERS.",
     "nox reads its options from the noxfile.",
     "uvicorn's server stops when the smoke script sets this.",
+    "torch reads them, and pyannote checks them before it runs.",
     "Keyword parameters of the libraries the engine is handed, named as the libraries name them.",
     "Options of NiceGUI's ui.run, passed by keyword.",
 ]
@@ -1901,6 +1948,12 @@ why = [
 outside = [
     "A join or get with an argument is the string or mapping method of that name.",
     "Where the method takes its timeout among its positional arguments.",
+]
+
+["tools/wheel.py"]
+outside = [
+    "below its one top folder",
+    "What the build backend writes into a source archive besides the tracked files.",
 ]
 
 ["typings/catap/__init__.pyi"]
@@ -2141,6 +2194,7 @@ why = [
     "Fails type checking once JobState gains a state not handled above.",
     "Between upload attempts that failed before the worker could have the whole upload.",
     "Abort ends a status request that is still waiting for the worker.",
+    "An abort ends the wait: the job loop then cancels the job.",
     "A failed request is either an outage the job may wait out (`UnreachableError`) or an answer the user has to act on (`RemoteError`).",
 ]
 
@@ -2199,6 +2253,7 @@ why = [
 
 ["src/pyscribe/ui/control/layout.py"]
 why = [
+    "The narrowest column of a recording's step: room for its widest button.",
     "The main area's margins and the card's border and padding around the steps.",
     "A width edited by hand, or stored by a later version, is shown within today's limits.",
 ]
@@ -2207,9 +2262,6 @@ why = [
 ["src/pyscribe/ui/theme.py"]
 outside = [
     "Quasar's one primary colour, which its switches and sliders use in both modes.",
-]
-why = [
-    "The narrowest column of a recording's step: room for its widest button.",
 ]
 
 ["src/pyscribe/ui/view/player.py"]
@@ -2247,4 +2299,12 @@ why = [
 why = [
     "the window has room for it again",
     "a wider panel can leave too little room for the other",
+]
+
+["src/pyscribe/ui/control/window.py"]
+why = [
+    "Both side panels at their widths and the five steps take 1300 px; the rest is the frame.",
+]
+outside = [
+    "a window going to the taskbar may report no size at all",
 ]

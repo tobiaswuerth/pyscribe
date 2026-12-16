@@ -3,14 +3,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import torch
 from engine_pipeline_helpers import keep_nothing, write_tone
 from fake_engine_libs import (
     FakeWhisperModel,
     FakeWhisperPipeline,
     fake_whisper_libs,
-    no_fetch,
-    no_report,
 )
 
 from pyscribe.domain.transcript import SpeakerTurn, Word
@@ -18,7 +15,6 @@ from pyscribe.domain.transcription import ComputeDevice, ModelPreset, Transcript
 from pyscribe.engine import whisper
 from pyscribe.engine.api import EngineRequest, Report
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
-from pyscribe.engine.diarize import PyannoteDiarizer
 from pyscribe.engine.hardware import Processor
 from pyscribe.engine.pipeline import Diarizer, Recognizer, transcribe_tracks
 
@@ -93,26 +89,3 @@ def test_whisper_on_the_apple_gpu_runs_in_half_precision_without_cublas() -> Non
     assert pipeline.model == FakeWhisperModel(f"/models/{german.id}", "mps", "float16")
     assert [options["batch_size"] for _, options in pipeline.calls] == [8]
     assert cublas == []
-
-
-class _Movable:
-    def __init__(self) -> None:
-        self.moved_to: list[torch.device] = []
-
-    def to(self, device: torch.device) -> "_Movable":
-        self.moved_to.append(device)
-        return self
-
-    def __call__(self, inputs: dict[str, object], hook: object) -> object:
-        del inputs, hook
-        return None
-
-
-def test_speakers_are_separated_on_the_apple_gpu_when_it_was_chosen() -> None:
-    pipeline = _Movable()
-
-    PyannoteDiarizer(
-        Processor.APPLE_GPU, no_report, fetch=no_fetch, load_pipeline=lambda _repo: pipeline
-    )
-
-    assert pipeline.moved_to == [torch.device("mps")]

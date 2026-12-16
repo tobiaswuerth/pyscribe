@@ -7,8 +7,8 @@ from typing import Protocol
 
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.engine.api import RUNTIME_TARGET, Done, EngineEvent, EngineRequest, Failed, Progress
-from pyscribe.engine.process import EngineJob
+from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Failed, Progress
+from pyscribe.engine.process import EngineHost
 from pyscribe.storage.recognition import kept_words
 
 logger = logging.getLogger(__name__)
@@ -147,8 +147,8 @@ class GpuFirstJob:
 
 
 class LocalRunner:
-    def __init__(self, target: str = RUNTIME_TARGET, *, gpu: GpuSwitch | None = None) -> None:
-        self._target = target
+    def __init__(self, engine: EngineHost, *, gpu: GpuSwitch | None = None) -> None:
+        self._engine = engine
         self._gpu = gpu
 
     @property
@@ -167,7 +167,7 @@ class LocalRunner:
             request = EngineRequest(
                 tracks=tracks, options=options, apple_gpu=apple_gpu, recognized=recognized
             )
-            return EngineJob(request, self._target)
+            return self._engine.start(request)
 
         if self._gpu is not None and self._gpu.on():
             return GpuFirstJob(engine, self._gpu)

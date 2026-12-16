@@ -18,6 +18,7 @@ from pyscribe.ui.control.services import Services
 from pyscribe.ui.control.state import SaveFolder, SettingsKeeper, WorkGuard
 from pyscribe.ui.control.summaries import Summaries
 from pyscribe.ui.control.transcription import SpeakerSetup, TranscriptionChoices
+from pyscribe.ui.control.window import WindowKeeper
 
 
 class AppController:
@@ -49,6 +50,7 @@ class AppController:
         self.microphones: Final = MicrophoneAccess(services.microphones)
         self.playback: Final = Playback(lambda: services.store)
         self.layout: Final = Layout(self._settings)
+        self.window: Final = WindowKeeper(self._settings)
         self.guard.when_changed(self.cleanup.soon)
         services.jobs.when_transcribed(lambda _run_id: self.cleanup.soon())
 
@@ -68,7 +70,9 @@ class AppController:
                 cleanup.callback(self.automatic.stop)
                 cleanup.callback(self.cleanup.stop)
                 cleanup.callback(self._s.folder_lock.close)
+                cleanup.callback(self._s.engine.close)
                 cleanup.callback(self._s.jobs.shutdown)
                 cleanup.callback(self._s.monitor.close)
+                cleanup.callback(self.window.keep)
                 if self._s.recorder.status().state is not RecorderState.IDLE:
                     self.recording.stop()  # the status tells the next start

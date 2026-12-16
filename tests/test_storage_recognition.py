@@ -8,11 +8,12 @@ from pathlib import Path
 import pytest
 from hang_guards import WAIT_S
 
+from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.storage.recognition import Recognitions, kept_words
-from pyscribe.storage.runs import RECOGNITION_FILE, AudioFiles, RunStore
+from pyscribe.storage.runs import AudioFiles, RunStore
 
 NOW = datetime(2026, 12, 11, 9, 30, tzinfo=UTC)
 ENGLISH = TranscriptionOptions(language="en", model="english-parakeet")
@@ -41,6 +42,16 @@ def test_kept_words_are_read_back_as_they_were_saved(tmp_path: Path) -> None:
     store, run_id, info = _run(tmp_path)
 
     Recognitions(store.folders).save(run_id, info, ENGLISH, WORDS)
+
+    assert _kept(store, run_id, info) == WORDS
+
+
+def test_kept_words_written_with_a_byte_order_mark_are_read(tmp_path: Path) -> None:
+    store, run_id, info = _run(tmp_path)
+    recognitions = Recognitions(store.folders)
+    recognitions.save(run_id, info, ENGLISH, WORDS)
+    path = store.folders.run_dir(run_id) / RECOGNITION_FILE
+    path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8-sig")
 
     assert _kept(store, run_id, info) == WORDS
 

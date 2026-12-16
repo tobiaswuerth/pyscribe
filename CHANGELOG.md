@@ -1,5 +1,45 @@
 # Changelog
 
+## 3.1.0 - 2026-12-16
+
+- Speaker separation no longer prints pyannote's TF32 warning: PyScribe now turns TF32 off itself
+  before pyannote runs, as pyannote does, so the results stay as accurate as before (#79).
+- Windows: transcriptions on an NVIDIA GPU no longer log "triton not found": PyScribe installs
+  triton-windows, the community build of Triton that torch's CUDA build looks for (#78).
+- Delete audio is the last step again: Record, Transcribe, Summarize, Export, Delete audio, so the
+  audio goes once transcript, summary and note look right. The settings follow the same order.
+- Delete audio automatically offers *After the summary* and *After the export* (once the note is
+  saved) besides *After the transcription* and the days (#80).
+- The window opens as it was left: at its size, or maximized (#76). The first time it opens at
+  1360 × 900, wide enough for both side panels, which 1280 × 900 folded; a window larger than the
+  screen's free area is fitted to it (#77).
+- The second transcription and the ones after it start sooner: the engine keeps running between
+  transcriptions with its models in memory, a few GB of RAM. Only the model at work is on the
+  GPU: Whisper while it transcribes, the speaker model while it separates speakers, so a
+  transcription needs the GPU memory of the larger model, not of both, and between transcriptions
+  the GPU holds only CUDA's own few hundred MB. Abort, or a transcription that fails, still ends
+  the engine at once (#81).
+- Deleting a recording while its summary is being written is refused, instead of losing the
+  summary once it is done.
+- A note whose saving cannot be recorded in the recording is not written, so the next save does
+  not leave a second file named "… (2)".
+- Saving the notes of several recordings into a folder whose name holds `{` or `}` works and says
+  so; *Summarize* on several recordings counts only the summaries it wrote.
+- An automatic summary or audio cleanup that fails unexpectedly no longer stops them until the
+  next start; the summary's failure is shown on its recording, and both go to the log.
+- On a Mac, changing a transcription setting while a transcription on the GPU fails no longer
+  turns the GPU back on.
+- The recordings list no longer fails to load when a recording is deleted at the same moment.
+- Whisper leaves the GPU also after a recording without sound. Abort ends the wait for a remote
+  worker's next status at once, and a worker forgets a job whose files were deleted.
+- Leaving a settings field without changing it no longer redraws the settings, which could swallow
+  the click that followed. Adding a device that is being recorded already no longer reports a
+  disk that does not answer.
+- A recording whose `recording.json` names one of its own files (such as `transcript.json`), a
+  Windows device (such as `CON`) or a name not every system can store as a track file is refused
+  as damaged, so *Delete audio* never deletes anything but audio. The transcript file is written
+  before `transcript.json`, which marks it complete.
+
 ## 3.0.0 - 2026-12-16
 
 - Breaking: Delete audio automatically no longer offers "After the summary"; it offers "After the

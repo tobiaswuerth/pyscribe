@@ -8,20 +8,19 @@ from typing import Unpack
 
 import platformdirs
 import pytest
-from fakes import FakeBackend, FakeClock, make_device
+from fakes import FakeBackend, FakeClock
+from nicegui.events import NativeEventArguments
+from samples import MIC
 from starlette.applications import Starlette
 
-from pyscribe.app import Outside, Rendering, Root, UiOptions, main
-from pyscribe.domain.devices import DeviceKind
+from pyscribe.app import Outside, Rendering, Root, UiOptions, WindowHandler, main
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device
 from pyscribe.jobs.workers import WorkerRunner
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.control.controller import AppController
-from pyscribe.ui.ports import Clipboard, Dialogs
+from pyscribe.ui.ports import Clipboard, Dialogs, WindowPlacing
 from pyscribe.ui.security import protect
-
-MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
 
 
 @dataclass
@@ -39,6 +38,9 @@ class Launch:
     platform: str = "win32"
     window_icons: list[str] = field(default_factory=list)
     worker_runner: WorkerRunner = field(default=lambda _settings: None)
+    window_events: dict[str, list[WindowHandler]] = field(default_factory=dict)
+    maximized_starts: int = 0
+    placings: list[WindowPlacing | None] = field(default_factory=list)
 
     def main(self, *args: str) -> None:
         main(["--settings", str(self.settings), *args], outside=self._outside())
@@ -48,6 +50,15 @@ class Launch:
         root, options = self.runs[-1]
         asyncio.run(root())
         return options
+
+    def window_event(self, name: str, args: dict[str, int]) -> None:
+        for handler in self.window_events.get(name, []):
+            handler(NativeEventArguments(type=name, args=args))
+
+    def shut_down(self) -> None:
+        for handler in self.shutdown_handlers:
+            handler()
+        self.shutdown_handlers.clear()
 
     @property
     def controller(self) -> AppController:
@@ -65,9 +76,21 @@ class Launch:
             self.asked_ports.append(port)
             return port not in self.busy_ports
 
-        def page(controller: AppController, dialogs: Dialogs, clipboard: Clipboard) -> Rendering:
+        def page(
+            controller: AppController,
+            dialogs: Dialogs,
+            clipboard: Clipboard,
+            placing: WindowPlacing | None,
+        ) -> Rendering:
+            self.placings.append(placing)
             self.pages.append((controller, dialogs, clipboard))
             return _RecordingPage(self)
+
+        def on_window(name: str, handler: WindowHandler) -> None:
+            self.window_events.setdefault(name, []).append(handler)
+
+        def open_maximized() -> None:
+            self.maximized_starts += 1
 
         return Outside(
             backend=lambda: self.backend,
@@ -81,6 +104,8 @@ class Launch:
             platform=self.platform,
             window_icon=self.window_icons.append,
             worker_runner=self.worker_runner,
+            on_window=on_window,
+            open_maximized=open_maximized,
         )
 
 

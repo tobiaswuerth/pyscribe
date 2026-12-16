@@ -13,6 +13,10 @@ SUPPRESSION = re.compile(
     re.IGNORECASE,
 )
 
+SILENCED_WARNINGS = re.compile(
+    r"""warnings\.(?:filterwarnings|simplefilter)\(\s*(?:action\s*=\s*)?["']ignore["']"""
+)
+
 
 def _suppression_code(match: re.Match[str]) -> str:
     keyword = " ".join(match["keyword"].lower().split())
@@ -25,8 +29,10 @@ def found_suppressions(root: Path, files: Iterable[Path]) -> Counter[tuple[str, 
     found: Counter[tuple[str, str]] = Counter()
     for path in files:
         for line in path.read_text(encoding="utf-8").splitlines():
+            relative = path.relative_to(root).as_posix()
             for match in SUPPRESSION.finditer(line):
-                found[(path.relative_to(root).as_posix(), _suppression_code(match))] += 1
+                found[(relative, _suppression_code(match))] += 1
+            found[(relative, "warnings: ignore")] += len(SILENCED_WARNINGS.findall(line))
     return found
 
 

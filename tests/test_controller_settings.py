@@ -1,11 +1,13 @@
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 
 import pytest
-from controller_harness import MIC, WORKER, running_controller
+from controller_harness import WORKER, running_controller
 from fakes import (
     FakeClock,
 )
+from samples import MIC
 
 from pyscribe.domain.transcription import ComputeDevice, preset
 from pyscribe.jobs.runners import LocalRunner
@@ -35,7 +37,8 @@ def test_device_and_model_settings_are_saved(controller: AppController, tmp_path
     assert saved.options.device is ComputeDevice.CPU
     assert (saved.options.model, saved.options.diarize) == ("parakeet-cpu", False)
     assert isinstance(
-        runner_for(controller.settings.transcription, controller._s.local_runner), LocalRunner
+        runner_for(controller.settings.transcription, partial(LocalRunner, controller._s.engine)),
+        LocalRunner,
     )
 
 

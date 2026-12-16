@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from worker_main import main_without_port_check
 
 from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR
 from pyscribe.storage.runs import RunStore
@@ -65,7 +66,8 @@ def _start_worker(root: Path) -> tuple[TestClient, JobManager, RunStore]:
         store,
         manager,
         AUTH,
-        outside=Outside(now=lambda: NOW, runner=lambda: ScriptedRunner(ScriptedJob())),
+        engine=EngineHost(),
+        outside=Outside(now=lambda: NOW, runner=lambda _engine: ScriptedRunner(ScriptedJob())),
     )
     return TestClient(app), manager, store
 
@@ -112,9 +114,16 @@ def test_the_lock_of_a_worker_is_released_when_it_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
+    served: list[Path] = []
 
-    main_without_port_check(["--data-dir", str(tmp_path)], _serve_nothing)
-    main_without_port_check(["--data-dir", str(tmp_path)], _serve_nothing)
+    def serve(app: FastAPI, *, host: str, port: int) -> None:
+        del app, host, port
+        served.append(tmp_path)
+
+    main_without_port_check(["--data-dir", str(tmp_path)], serve)
+    main_without_port_check(["--data-dir", str(tmp_path)], serve)
+
+    assert served == [tmp_path, tmp_path]
 
 
 def test_old_folders_without_a_status_are_purged_when_the_worker_starts(tmp_path: Path) -> None:

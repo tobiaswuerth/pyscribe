@@ -26,6 +26,7 @@ from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.jobs import JobState
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner
@@ -71,7 +72,7 @@ def step_recording(smoke: Smoke) -> None:
 
 
 def step_gpu(smoke: Smoke) -> None:
-    found = smoke.transcribe(GPU, LocalRunner())
+    found = smoke.transcribe(GPU, LocalRunner(smoke.engine))
     if len(found) < EXPECTED_SPEAKERS:
         fail(f"expected two speakers, got {found}")
     transcript = smoke.store.load_transcript(smoke.run_id)
@@ -80,7 +81,7 @@ def step_gpu(smoke: Smoke) -> None:
 
 
 def step_abort(smoke: Smoke) -> None:
-    smoke.jobs.enqueue(smoke.run_id, GPU, LocalRunner())
+    smoke.jobs.enqueue(smoke.run_id, GPU, LocalRunner(smoke.engine))
 
     def running() -> bool:
         status = smoke.jobs.watch.status(smoke.run_id)
@@ -96,14 +97,14 @@ def step_abort(smoke: Smoke) -> None:
 
 
 def step_cpu(smoke: Smoke) -> None:
-    smoke.transcribe(CPU, LocalRunner())
+    smoke.transcribe(CPU, LocalRunner(smoke.engine))
 
 
 def step_english(smoke: Smoke) -> None:
     run_id = import_audio(smoke.store, smoke.dialog("en"), now()).id
     expected = set(normalise(clips("en")[0].text).split())
     for options in ENGLISH:
-        found = smoke.transcribe(options, LocalRunner(), run_id)
+        found = smoke.transcribe(options, LocalRunner(smoke.engine), run_id)
         if len(found) < EXPECTED_SPEAKERS:
             fail(f"{options.model}: expected two speakers, got {found}")
         transcript = smoke.store.load_transcript(run_id)
@@ -121,7 +122,10 @@ def step_remote(smoke: Smoke) -> None:
     worker_jobs = JobManager(worker_store, now=now)
     worker_jobs.start()
     token, port = secrets.token_urlsafe(16), free_port()
-    app = create_app(worker_store, worker_jobs, token, outside=Outside(now=now))
+    worker_engine = EngineHost()
+    app = create_app(
+        worker_store, worker_jobs, token, engine=worker_engine, outside=Outside(now=now)
+    )
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -134,3 +138,4 @@ def step_remote(smoke: Smoke) -> None:
         server.should_exit = True
         thread.join(timeout=10)
         worker_jobs.shutdown()
+        worker_engine.close()

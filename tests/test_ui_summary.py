@@ -6,14 +6,15 @@ from pathlib import Path
 import pytest
 from hang_guards import poll
 from nicegui import ui
+from samples import NOW
 from ui_checks import old_runs, open_settings
 from ui_harness import (
-    NOW,
     Env,
     add_run,
     done_status,
     echo_play,
     element_of,
+    elements_marked,
     hides,
     label_texts,
     labels_in,
@@ -42,13 +43,13 @@ async def test_a_summary_names_the_entry_and_can_be_copied(env: Env) -> None:
 
     user.find(marker=f"summarize:{run_id}").click()
 
-    await until(lambda: user.notify.contains("Summary of 'Plan für Q1' ready"))
-    await settle()
+    await until(env, lambda: user.notify.contains("Summary of 'Plan für Q1' ready"))
+    await settle(env)
     await sees(user, "Plan für Q1")
     await sees(user, "Summarize again")
     await sees(user, marker=f"summary:{run_id}")
     user.find(marker=f"copy-summary:{run_id}").click()
-    await settle()
+    await settle(env)
     assert env.clipboard.texts[-1] == "## Summary\n\nÜbersicht."
 
 
@@ -58,7 +59,7 @@ async def test_a_failed_summary_explains_why(env: Env) -> None:
 
     env.user.find(marker=f"summarize:{run_id}").click()
 
-    await until(lambda: env.user.notify.contains("Not logged in"))
+    await until(env, lambda: env.user.notify.contains("Not logged in"))
     assert env.store.load_notes(run_id).summary is None
 
 
@@ -66,7 +67,7 @@ async def test_the_markdown_note_is_copied(env: Env) -> None:
     run_id = await transcribed_recording(env)
 
     env.user.find(marker=f"copy-md:{run_id}").click()
-    await settle()
+    await settle(env)
 
     note = env.clipboard.texts[-1]
     assert note.startswith("---\ntitle: ")
@@ -94,9 +95,9 @@ async def test_a_note_that_cannot_be_built_is_explained_instead_of_copied(env: E
     run_id = await transcribed_recording(env)
     env.store.switches.info_error = OSError(f"cannot read {run_id}")
     env.user.find(marker=f"copy-md:{run_id}").click()
-    await settle()
+    await settle(env)
 
-    await until(lambda: env.user.notify.contains(f"cannot read {run_id}"))
+    await until(env, lambda: env.user.notify.contains(f"cannot read {run_id}"))
     assert env.clipboard.texts == []
 
 
@@ -118,13 +119,8 @@ async def test_a_summary_shows_loading_and_a_refused_second_press_keeps_it(env: 
     slow.hold = threading.Event()
 
     def loading() -> bool:
-        assert user.client
-        buttons = [
-            e
-            for e in user.client.elements.values()
-            if f"summarize:{run_id}" in e._markers and isinstance(e, ui.button)
-        ]
-        return any(b.props.get("loading") for b in buttons)
+        buttons = elements_marked(user, lambda m: m == f"summarize:{run_id}")
+        return any(b.props.get("loading") for b in buttons if isinstance(b, ui.button))
 
     assert not loading()
     first = asyncio.create_task(env.page.commands.summarize(run_id))
@@ -132,12 +128,12 @@ async def test_a_summary_shows_loading_and_a_refused_second_press_keeps_it(env: 
     assert loading()
 
     await env.page.commands.summarize(run_id)
-    await settle()
+    await settle(env)
 
     assert loading()
     slow.hold.set()
     await first
-    await settle()
+    await settle(env)
     assert not loading()
 
 
@@ -147,9 +143,9 @@ async def test_a_failed_summary_ends_the_loading_state(env: Env) -> None:
     env.summarizer.error = "Not logged in"
 
     await env.page.commands.summarize(run_id)
-    await settle()
+    await settle(env)
 
-    await until(lambda: user.notify.contains("Not logged in"))
+    await until(env, lambda: user.notify.contains("Not logged in"))
     button = element_of(user, f"summarize:{run_id}", ui.button)
     assert not button.props.get("loading")
 
@@ -172,7 +168,7 @@ async def test_a_summary_is_not_paid_for_when_the_notes_file_cannot_be_read(env:
 
     env.user.find(marker=f"summarize:{run_id}").click()
 
-    await until(lambda: env.user.notify.contains("notes.json"))
+    await until(env, lambda: env.user.notify.contains("notes.json"))
     assert env.summarizer.calls == []
     assert not env.user.notify.contains("validation")
 
@@ -183,13 +179,13 @@ async def test_the_claude_model_chosen_in_the_settings_is_named_on_the_summary(e
     await open_settings(env)
 
     env.user.find(marker="summary-tool-model").clear().type("sonnet").trigger("keydown.enter")
-    await settle()
+    await settle(env)
     assert env.controller.summaries.choice.model == "sonnet"
     env.user.find(marker="settings-close").click()
-    await settle()
+    await settle(env)
     env.user.find(marker=f"summarize:{info.id}").click()
-    await until(lambda: env.store.load_notes(info.id).summary is not None)
-    await settle()
+    await until(env, lambda: env.store.load_notes(info.id).summary is not None)
+    await settle(env)
 
     assert "Claude Sonnet" in labels_in(env.user, f"meta:{info.id}")
 
@@ -197,9 +193,9 @@ async def test_the_claude_model_chosen_in_the_settings_is_named_on_the_summary(e
 async def test_markdown_is_offered_only_when_there_is_something_to_copy(env: Env) -> None:
     [run_id] = old_runs(env, 1)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     env.user.find(marker=f"run:{run_id}").click()
-    await settle()
+    await settle(env)
     await sees(env.user, marker=f"delete:{run_id}")
 
     await hides(env.user, marker=f"copy-md:{run_id}")
@@ -208,5 +204,5 @@ async def test_markdown_is_offered_only_when_there_is_something_to_copy(env: Env
         run_id, RunNotes(summary=Summary(markdown="M", model="sonnet", created=NOW))
     )
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     await sees(env.user, marker=f"copy-md:{run_id}")

@@ -3,16 +3,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from controller_harness import (
-    MIC,
-    SPEAKERS,
-    backend_of,
-    fakes_of,
-    running_controller,
-    transcribed_run,
-)
+from controller_harness import backend_of, fakes_of, running_controller, transcribed_run
 from fakes import FakeBackend, FakeClock, at_line, make_device
 from hang_guards import WAIT_S, guarded, threads_end, wait_until
+from samples import MIC, SPEAKERS
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState

@@ -11,14 +11,17 @@ from jobs_harness import events_until_finished
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
 from pyscribe.engine.api import Done, EngineRequest
-from pyscribe.engine.process import EngineJob
+from pyscribe.engine.process import EngineHost
 
 REQUEST = EngineRequest(tracks=("a.flac",), options=TranscriptionOptions())
 
 
 def _switches_in_engine() -> str:
-    job = EngineJob(REQUEST, f"engine_targets:{say_telemetry.__name__}")
-    done = events_until_finished(job)[-1]
+    engine = EngineHost(f"engine_targets:{say_telemetry.__name__}")
+    try:
+        done = events_until_finished(engine.start(REQUEST))[-1]
+    finally:
+        engine.close()
     assert isinstance(done, Done), done
     return done.transcript.utterances[0].text
 

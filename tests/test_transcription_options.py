@@ -17,6 +17,10 @@ def test_every_preset_is_resolvable_and_ids_are_unique() -> None:
     assert all(preset(i).id == i for i in ids)
 
 
+def test_every_preset_label_ends_with_the_name_of_its_model() -> None:
+    assert all(p.label.endswith(f" - {p.name}") for p in PRESETS)
+
+
 def test_unknown_preset_lists_the_choices() -> None:
     with pytest.raises(ValueError, match="german-turbo"):
         preset("nope")

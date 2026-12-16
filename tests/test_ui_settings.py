@@ -39,7 +39,7 @@ async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
     await open_settings(env)
 
     env.user.find(marker="browse").click()
-    await settle()
+    await settle(env)
 
     await sees(env.user, "anderer Ordner")
     assert env.settings_store.load().save_dir == tmp_path / "anderer Ordner"
@@ -49,13 +49,13 @@ async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
 async def test_switch_shows_the_saved_value_when_saving_fails(env: Env) -> None:
     user = env.user
     user.find(marker="settings").click()
-    await settle()
+    await settle(env)
 
     env.settings_store.save_error = PermissionError("settings.json is read-only")
     user.find(marker="diarize").click()
-    await settle()
+    await settle(env)
 
-    await until(lambda: user.notify.contains("read-only"))
+    await until(env, lambda: user.notify.contains("read-only"))
     [switch] = user.find(marker="diarize").elements
     assert isinstance(switch, ui.switch)
     assert switch.value is True
@@ -74,13 +74,13 @@ async def test_a_missing_hugging_face_token_is_flagged_and_fixed_in_settings(
     await sees(user, marker="setup-needed")
 
     user.find(marker="settings").click()
-    await settle()
+    await settle(env_without_token)
     await sees(user, marker="speaker-setup")
     user.find(marker="hf-token").type("hf_fixture")
     user.find(marker="hf-save").click()
 
-    await until(lambda: user.notify.contains("Speaker separation is ready"))
-    await settle()
+    await until(env_without_token, lambda: user.notify.contains("Speaker separation is ready"))
+    await settle(env_without_token)
     await hides(user, marker="setup-needed")
     await hides(user, marker="speaker-setup")
 
@@ -103,7 +103,7 @@ async def test_no_download_is_announced_for_a_model_that_is_there(env_with_model
 
     env.controller.transcription.set_language("en")
     reload_folder(env.user)
-    await settle()
+    await settle(env_with_model)
 
     await hides(env.user, marker="model-download")
     await sees(env.user, "Ready to record")
@@ -125,12 +125,12 @@ async def test_a_rejected_hugging_face_token_is_explained_and_not_stored(
 ) -> None:
     user = env_rejecting_token.user
     user.find(marker="settings").click()
-    await settle()
+    await settle(env_rejecting_token)
     user.find(marker="hf-token").type("hf_mistyped")
 
     user.find(marker="hf-save").click()
 
-    await until(lambda: user.notify.contains("not valid"))
+    await until(env_rejecting_token, lambda: user.notify.contains("not valid"))
     assert rejecting_hub.stored == []
     await sees(user, marker="setup-needed")
 
@@ -159,7 +159,7 @@ async def test_a_changed_language_changes_the_model_choices(env: Env) -> None:
 
     user.find(marker="language").click()
     user.find("English").click()
-    await settle()
+    await settle(env)
 
     model = element_of(user, "model", ui.select)
     assert set(model.options) == {"english-distil", "english-parakeet", "multilingual-large-v3"}
@@ -173,7 +173,7 @@ async def test_a_changed_model_changes_the_model_note(env: Env) -> None:
 
     user.find(marker="model").click()
     user.find(preset("parakeet-cpu").label.split(" - ", 1)[-1]).click()
-    await settle()
+    await settle(env)
 
     assert env.controller.settings.transcription.options.model == "parakeet-cpu"
     assert preset("parakeet-cpu").note in tip_texts(user)
@@ -201,7 +201,7 @@ async def test_the_setup_chip_goes_when_a_setting_makes_speakers_ready(
     await open_settings(env_without_token)
 
     user.find(marker="diarize").click()
-    await settle()
+    await settle(env_without_token)
 
     assert not has_marker(user, "setup-needed")
     await hides(user, marker="speaker-setup")
@@ -217,7 +217,7 @@ async def test_the_folder_can_only_be_changed_while_nothing_is_recorded(env: Env
     assert not is_enabled(env.user, "browse")
 
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
     assert is_enabled(env.user, "browse")
 
 
@@ -226,9 +226,9 @@ async def test_a_settings_change_leaves_the_other_settings_controls_as_they_are(
     switch = element_of(env.user, "auto-transcribe", ui.switch)
 
     env.user.find(marker="diarize").click()
-    await settle()
+    await settle(env)
     env.user.find(marker="auto-summarize").click()
-    await settle()
+    await settle(env)
 
     assert element_of(env.user, "auto-transcribe", ui.switch) is switch
 
@@ -243,45 +243,45 @@ async def test_the_settings_help_names_the_command_without_markup(env: Env) -> N
 async def test_the_two_tokens_are_told_apart(env_without_token: Env) -> None:
     env = env_without_token
     env.user.find(marker="settings").click()
-    await settle()
+    await settle(env_without_token)
     token = env.user.find(marker="hf-token").elements.pop()
     assert token.props["label"] == "Hugging Face token"
 
     env.controller.transcription.set_remote("http://worker.example.com:41738", "")
     _ = env.page.settings.content.refresh()
-    await settle()
+    await settle(env_without_token)
 
     assert env.user.find(marker="remote-token").elements.pop().props["label"] == "Worker token"
 
 
 async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
     env.user.find(marker="settings").click()
-    await settle()
+    await settle(env)
     await sees(env.user, marker="hf-stored")
     await hides(env.user, marker="hf-token")
 
     env.user.find(marker="hf-replace").click()
-    await settle()
+    await settle(env)
     env.user.find(marker="hf-token").type("hf_replacement")
     env.user.find(marker="hf-save").click()
 
-    await until(lambda: env.user.notify.contains("Speaker separation is ready"))
+    await until(env, lambda: env.user.notify.contains("Speaker separation is ready"))
     assert env.controller._s.hub.token() == "hf_replacement"
-    await settle()
+    await settle(env)
     await hides(env.user, marker="hf-token")
     await sees(env.user, marker="hf-stored")
 
 
 async def test_a_token_replacement_left_unfinished_keeps_the_stored_token(env: Env) -> None:
     env.user.find(marker="settings").click()
-    await settle()
+    await settle(env)
     env.user.find(marker="hf-replace").click()
     await sees(env.user, marker="hf-token")
 
     env.user.find(marker="settings-close").click()
-    await settle()
+    await settle(env)
     env.user.find(marker="settings").click()
-    await settle()
+    await settle(env)
 
     await sees(env.user, marker="hf-stored")
     await hides(env.user, marker="hf-token")
@@ -312,4 +312,4 @@ async def test_the_settings_follow_a_recordings_steps_in_their_order(env: Env) -
         if isinstance(label, ui.label)
     ]
 
-    assert names == ["Record", "Transcribe", "Delete audio", "Summarize", "Export"]
+    assert names == ["Record", "Transcribe", "Summarize", "Export", "Delete audio"]

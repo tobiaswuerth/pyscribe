@@ -3,9 +3,10 @@ from typing import Literal
 from pyscribe.storage.settings import PanelLayout, PanelState, Settings
 from pyscribe.ui.control.stages import STEP_NAMES
 from pyscribe.ui.control.state import SettingsKeeper
-from pyscribe.ui.theme import STEP_NARROWEST
 
 Panel = Literal["recordings", "recorder"]
+STEP_NARROWEST = 128
+"""The narrowest column of a recording's step: room for its widest button."""
 PANEL_NARROWEST = 220
 PANEL_WIDEST = 440
 RAIL_PX = 48

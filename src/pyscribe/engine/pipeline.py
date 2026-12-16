@@ -45,6 +45,33 @@ RecognizerFactory = Callable[[ModelPreset, Processor, Report], Recognizer]
 DiarizerFactory = Callable[[Processor, Report], Diarizer]
 
 
+class _Kept[K, M]:
+    def __init__(self) -> None:
+        self._kept: tuple[K, M] | None = None
+
+    def get(self, key: K, load: Callable[[], M]) -> M:
+        if self._kept is None or self._kept[0] != key:
+            self._kept = None  # out of memory before the next model comes in
+            self._kept = (key, load())
+        return self._kept[1]
+
+
+class KeptModels:
+    def __init__(self, load_recognizer: RecognizerFactory, load_diarizer: DiarizerFactory) -> None:
+        self._load_recognizer = load_recognizer
+        self._load_diarizer = load_diarizer
+        self._recognizer = _Kept[tuple[str, Processor], Recognizer]()
+        self._diarizer = _Kept[Processor, Diarizer]()
+
+    def recognizer(self, model: ModelPreset, device: Processor, report: Report) -> Recognizer:
+        return self._recognizer.get(
+            (model.id, device), lambda: self._load_recognizer(model, device, report)
+        )
+
+    def diarizer(self, device: Processor, report: Report) -> Diarizer:
+        return self._diarizer.get(device, lambda: self._load_diarizer(device, report))
+
+
 def processor_for(request: EngineRequest) -> Processor:
     if request.options.device is ComputeDevice.CUDA:
         return Processor.CUDA

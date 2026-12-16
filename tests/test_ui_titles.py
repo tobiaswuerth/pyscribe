@@ -40,7 +40,7 @@ async def test_an_entry_can_be_renamed(env: Env) -> None:
     title = user.find(marker=f"title:{run_id}")
     title.type("Weekly sync")
     title.trigger("blur")
-    await settle()
+    await settle(env)
 
     assert env.store.load_notes(run_id).title == "Weekly sync"
     await sees(user, "Weekly sync")
@@ -89,7 +89,7 @@ async def test_renaming_shows_the_title_in_the_list_at_once(env: Env) -> None:
     title = user.find(marker=f"title:{info.id}")
     title.type("Weekly sync")
     title.trigger("blur")
-    await settle()
+    await settle(env)
 
     assert "Weekly sync" in label_texts(user)
 
@@ -108,8 +108,8 @@ async def test_a_title_being_typed_survives_the_refresh_a_job_change_causes(env:
     env.controller.summaries.summarize(info.id)
     other = add_run(env, 2, status=done_status())
 
-    await until(lambda: is_listed(user, other.id))
-    await until(lambda: has_marker(user, f"summary:{info.id}"))
+    await until(env, lambda: is_listed(user, other.id))
+    await until(env, lambda: has_marker(user, f"summary:{info.id}"))
 
     assert element_of(user, f"title:{info.id}", ui.input) is field
     assert field.value == "Weekly sy"
@@ -122,7 +122,7 @@ async def test_a_focused_title_is_not_rebuilt_by_a_refresh(env: Env) -> None:
     env.user.find(marker=f"title:{info.id}").trigger("focus")
 
     await env.page.listing.refresh()
-    await settle()
+    await settle(env)
 
     assert element_of(env.user, f"title:{info.id}", ui.input) is field
 
@@ -134,7 +134,7 @@ async def test_a_title_that_is_not_being_edited_follows_the_saved_one(env: Env) 
     env.controller.summaries.summarize(info.id)
 
     await env.page.listing.refresh()
-    await settle()
+    await settle(env)
 
     renamed = element_of(env.user, f"title:{info.id}", ui.input)
     assert renamed is not field
@@ -150,7 +150,7 @@ async def test_leaving_the_title_field_unchanged_saves_and_redraws_nothing(env: 
     row = element_of(env.user, f"run:{info.id}", ui.element)
 
     env.user.find(marker=f"title:{info.id}").trigger("focus").trigger("blur")
-    await settle()
+    await settle(env)
 
     assert saved == []
     assert element_of(env.user, f"title:{info.id}", ui.input) is field
@@ -163,7 +163,7 @@ async def test_a_changed_title_is_saved_once_however_often_the_field_is_left(env
     saved.clear()
 
     env.user.find(marker=f"title:{info.id}").trigger("blur").trigger("blur")
-    await settle()
+    await settle(env)
 
     assert [notes.title for notes in saved] == ["Weekly sync"]
     assert env.store.load_notes(info.id).title == "Weekly sync"
@@ -178,7 +178,7 @@ async def test_blanks_around_the_saved_title_are_no_change(env: Env) -> None:
     field = element_of(env.user, f"title:{info.id}", ui.input)
 
     env.user.find(marker=f"title:{info.id}").trigger("focus").type("   ").trigger("blur")
-    await settle()
+    await settle(env)
 
     assert saved == []
     assert field.value == "Budget review"
@@ -190,9 +190,9 @@ async def test_a_title_that_cannot_be_saved_is_explained_and_the_saved_one_is_sh
     field, info = await _editing(env, "x" * 201)
 
     env.user.find(marker=f"title:{info.id}").trigger("blur")
-    await settle()
+    await settle(env)
 
-    await until(lambda: env.user.notify.contains("at most 200 characters"))
+    await until(env, lambda: env.user.notify.contains("at most 200 characters"))
     assert field.value == ""
     assert env.store.load_notes(info.id).title is None
 
@@ -203,10 +203,10 @@ async def test_what_is_typed_in_the_title_is_saved_before_another_recording_is_s
     field, info = await _editing(env, "Weekly sync")
     other = add_run(env, 2)
     await env.page.listing.refresh()
-    await settle()
+    await settle(env)
 
     env.page.selection.select(other.id)  # e.g. an import finishing while the title is being typed
-    await settle()
+    await settle(env)
 
     assert field.value == "Weekly sync"
     assert env.store.load_notes(info.id).title == "Weekly sync"
@@ -221,12 +221,12 @@ async def test_a_title_typed_for_an_unreadable_recording_is_not_saved_onto_it_la
     env.user.find(marker=f"title:{info.id}").trigger("focus").type(" and more")
     env.store.switches.entry_error = OSError("folder unreadable")
     await env.page.listing.refresh()
-    await settle()
+    await settle(env)
     env.store.switches.entry_error = None
 
     await env.page.listing.refresh()
     env.user.find(marker=f"run:{other.id}").click()
-    await settle()
+    await settle(env)
 
     assert field.value != ""
     assert env.store.load_notes(info.id).title == "Budget review"
@@ -246,7 +246,7 @@ async def test_escape_in_the_title_drops_what_was_typed(env: Env) -> None:
 
     title.type("Typo")
     title.trigger("keydown.escape")
-    await settle()
+    await settle(env)
 
     assert env.store.load_notes(run_id).title is None
     [field] = title.elements

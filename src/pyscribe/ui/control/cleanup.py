@@ -1,10 +1,12 @@
 import logging
 import threading
+from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
+from typing import Literal
 
 from pyscribe.domain.jobs import JobState
-from pyscribe.domain.retention import AudioRule, audio_expired
+from pyscribe.domain.retention import AudioRule, audio_due, audio_expired
 from pyscribe.ui.control.actions import SeveralRuns
 from pyscribe.ui.control.outcome import REFUSALS
 from pyscribe.ui.control.state import SettingsKeeper
@@ -15,15 +17,35 @@ logger = logging.getLogger(__name__)
 CHECK_EVERY_S = 3600.0
 
 
+@dataclass(frozen=True, slots=True)
+class AudioPlan:
+    fate: Literal["deleted", "recording", "scheduled", "waiting", "kept"]
+    rule: AudioRule
+    due: datetime | None = None
+
+
+def audio_plan(rule: AudioRule, view: RunView) -> AudioPlan:
+    if view.info is not None and view.info.audio_deleted:
+        return AudioPlan("deleted", rule)
+    if view.recording is not None:
+        return AudioPlan("recording", rule)
+    milestones = view.milestones
+    due = audio_due(rule, milestones) if milestones is not None else None
+    # A transcription that failed or was stopped may be tried again: that needs the audio.
+    settled = view.status is None or view.status.state is JobState.DONE
+    if due is not None and view.transcribed and settled:
+        return AudioPlan("scheduled", rule, due)
+    if due is None and rule != "never":
+        return AudioPlan("waiting", rule)
+    return AudioPlan("kept", rule)
+
+
 def _due_now(rule: AudioRule, view: RunView, now: datetime) -> bool:
-    info, status = view.info, view.status
+    milestones = view.milestones
     return (
-        info is not None
-        and not info.audio_deleted
-        and view.transcribed
-        # A transcription that failed or was stopped may be tried again: that needs the audio.
-        and (status is None or status.state is JobState.DONE)
-        and audio_expired(rule, created=info.created, now=now)
+        audio_plan(rule, view).fate == "scheduled"
+        and milestones is not None
+        and audio_expired(rule, milestones, now=now)
     )
 
 
@@ -33,10 +55,8 @@ class AudioCleanup:
     ) -> None:
         self._several = several
         self._settings = settings
-        self._every_s = every_s
-        self._worker = Worker("audio-cleanup")
+        self._worker = Worker("audio-cleanup", every_s=every_s)
         self._cleaning = threading.Lock()
-        self._asked = False
 
     @property
     def rule(self) -> AudioRule:
@@ -57,26 +77,16 @@ class AudioCleanup:
             return self._several.delete_due_audio(partial(_due_now, rule))
 
     def soon(self) -> None:
-        with self._worker.lock:
-            self._asked = True
-            self._worker.lock.notify_all()
+        self._worker.wake()
 
     def start(self) -> None:
-        self._worker.start(self._run)
+        self._worker.start(self._turn)
 
     def stop(self) -> None:
         self._worker.stop()
 
-    def _run(self) -> None:
-        while True:
-            try:
-                self.clean_up()
-            except REFUSALS as error:  # the save folder's drive may be back by the next look
-                logger.warning("Could not look for audio to delete: %s", error)
-            with self._worker.lock:
-                while not self._asked and not self._worker.stopping:
-                    if not self._worker.lock.wait(self._every_s):
-                        break
-                if self._worker.stopping:
-                    return
-                self._asked = False
+    def _turn(self) -> None:
+        try:
+            self.clean_up()
+        except REFUSALS as error:  # the save folder's drive may be back by the next look
+            logger.warning("Could not look for audio to delete: %s", error)

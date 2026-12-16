@@ -50,6 +50,10 @@ _FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 _RECORDING = re.compile(r'^recording: (".*")$', re.MULTILINE)
 
 
+def format_created(created: datetime) -> str:
+    return created.astimezone().strftime("%d %b %Y, %H:%M")
+
+
 def clean_title(title: str) -> str:
     one_line = " ".join(title.split())
     return "".join(c for c in one_line if unicodedata.category(c) != "Cc")

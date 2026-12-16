@@ -18,7 +18,6 @@ import shutil
 import stat
 import sys
 import tomllib
-import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -242,12 +241,12 @@ def package(session: nox.Session) -> None:
     (wheel,) = DIST.glob("*.whl")
     (sdist,) = DIST.glob("*.tar.gz")
     session.run("uvx", TWINE, "check", "--strict", str(wheel), str(sdist), external=True)
-    with zipfile.ZipFile(wheel) as archive:
-        # nox loads this file by path, so the repository's own package is imported from ROOT.
-        sys.path.insert(0, str(ROOT))
-        contents = importlib.import_module("tools.wheel")
-        if problems := contents.wheel_problems(archive.namelist()):
-            session.error("\n".join(problems))
+    # nox loads this file by path, so the repository's own package is imported from ROOT.
+    sys.path.insert(0, str(ROOT))
+    contents = importlib.import_module("tools.wheel")
+    tracked = _said(session, "git", "ls-files").splitlines()
+    if problems := contents.package_problems(wheel, sdist, tracked):
+        session.error("\n".join(problems))
     version = _said(session, "uv", "version", "--short")
     for command in COMMANDS:
         reported = _said(

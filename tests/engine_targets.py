@@ -10,7 +10,7 @@ from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript, Utterance, Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import EngineRequest, Keep, Progress, Report
-from pyscribe.engine.process import EngineJob
+from pyscribe.engine.process import EngineHost
 
 HALLO = Word(start=0.0, end=1.0, text="Hallo")
 
@@ -79,12 +79,6 @@ def hang(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
     raise AssertionError
 
 
-def linger(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
-    """Finish the job, then hang: a thread that is not a daemon keeps the process alive."""
-    threading.Thread(target=threading.Event().wait, args=(600,)).start()
-    return echo(request, report, keep)
-
-
 def say_telemetry(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
     del keep
     del report
@@ -111,10 +105,33 @@ def die(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
     os._exit(3)
 
 
+_SERVED = [0]
+
+
+def served(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    """Says how many jobs this engine process has run; fails or hangs where its track says so."""
+    _SERVED[0] += 1
+    if request.tracks[0] == "fail.flac":
+        msg = "The model ran out of memory."
+        raise RuntimeError(msg)
+    if request.tracks[0] == "hang.flac":
+        return hang(request, report, keep)
+    utterance = Utterance(start=0, end=1, speaker="Speaker 1", text=f"job {_SERVED[0]}")
+    return Transcript(utterances=(utterance,), model=request.options.model, language="de")
+
+
+def fail_and_linger(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    """Fail, but leave a thread that is not a daemon, which keeps the process alive."""
+    del request, report, keep
+    threading.Thread(target=threading.Event().wait, args=(600,)).start()
+    msg = "The model ran out of memory."
+    raise RuntimeError(msg)
+
+
 def app_running_a_hanging_job(engine_pids: Sending[int]) -> None:
     request = EngineRequest(tracks=("never-read.flac",), options=TranscriptionOptions())
-    job = EngineJob(request, "engine_targets:hang")
+    job = EngineHost("engine_targets:hang").start(request)
     while not isinstance(job.poll(WAIT_S), Progress):
         pass
-    engine_pids.send(job._process.pid or 0)
+    engine_pids.send(job._engine.process.pid or 0)
     threading.Event().wait(600)

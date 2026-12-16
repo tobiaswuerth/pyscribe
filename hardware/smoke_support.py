@@ -1,3 +1,4 @@
+import os
 import socket
 import sys
 import threading
@@ -20,6 +21,8 @@ from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
 from pyscribe.engine.audio_io import SAMPLE_RATE, decode_mono_16k
+from pyscribe.engine.hub import HuggingFace
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import Runner
 from pyscribe.storage.instance import FolderLock
@@ -50,6 +53,22 @@ def now() -> datetime:
     return datetime.now().astimezone()
 
 
+def put_fakes_on_path(folder: Path) -> None:
+    folder.mkdir(exist_ok=True)
+    programs = {"claude": FAKE_CLAUDE, "pi": FAKE_CLI, "codex": FAKE_CLI}
+    for name, script in programs.items():
+        if os.name == "nt":
+            shim = folder / f"{name}.cmd"
+            shim.write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+        else:
+            shim = folder / name
+            shim.write_text(
+                f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8"
+            )
+            shim.chmod(0o755)
+    os.environ["PATH"] = f"{folder}{os.pathsep}{os.environ['PATH']}"
+
+
 def fail(message: str) -> NoReturn:
     raise AssertionError(message)
 
@@ -76,10 +95,12 @@ class Smoke:
     jobs: JobManager = field(init=False)
     run_id: str = field(init=False)
     folder_lock: FolderLock = field(init=False)
+    engine: EngineHost = field(init=False)
 
     def __post_init__(self) -> None:
         self.store = RunStore(self.root / "runs")
         self.folder_lock = FolderLock(self.store.folders.root)
+        self.engine = EngineHost()
         self.jobs = JobManager(self.store, now=now)
         self.jobs.start()
         self.run_id = import_audio(self.store, self.dialog("de"), now()).id
@@ -94,10 +115,8 @@ class Smoke:
         )
         settings_store = SettingsStore(self.root / "flows-settings.json")
         settings_store.save(settings)
-        tool = [sys.executable, str(FAKE_CLI)]
-        summarizer = Summarizers(
-            commands={"claude": [sys.executable, str(FAKE_CLAUDE)], "pi": tool, "codex": tool}
-        )
+        put_fakes_on_path(self.root / "bin")
+        summarizer = Summarizers()
         return AppController(
             Services(
                 backend=backend,
@@ -110,6 +129,8 @@ class Smoke:
                 summarizer=summarizer,
                 stop_summaries=summarizer.shutdown,
                 folder_lock=self.folder_lock,
+                engine=self.engine,
+                hub=HuggingFace(),
             ),
             settings,
         )

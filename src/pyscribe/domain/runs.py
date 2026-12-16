@@ -2,11 +2,11 @@ from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
-from pathlib import PurePath
 from typing import Literal
 
 from pydantic import BaseModel, field_validator
 
+from pyscribe.domain.file_names import track_name_problem
 from pyscribe.domain.formats import STORED
 
 
@@ -34,9 +34,8 @@ class TrackInfo(BaseModel):
     @field_validator("file")
     @classmethod
     def _plain_file_name(cls, value: str) -> str:
-        if PurePath(value).name != value or value in {"", ".", ".."}:
-            msg = f"Track file must be a plain file name inside the run folder, got {value!r}."
-            raise ValueError(msg)
+        if (problem := track_name_problem(value)) is not None:
+            raise ValueError(problem)
         return value
 
 

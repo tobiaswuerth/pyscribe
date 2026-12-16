@@ -4,10 +4,11 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import AudioStamp, Recognition, Word
 from pyscribe.domain.transcription import TranscriptionOptions
-from pyscribe.storage.runs import RECOGNITION_FILE, RunFolders
+from pyscribe.storage.runs import RunFolders
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ def _stamps(run_dir: Path, info: RunInfo) -> tuple[AudioStamp, ...]:
 def _read(run_dir: Path) -> Recognition | None:
     path = run_dir / RECOGNITION_FILE
     try:
-        return Recognition.model_validate_json(path.read_text(encoding="utf-8"))
+        return Recognition.model_validate_json(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return None
     except (OSError, UnicodeDecodeError, ValidationError):

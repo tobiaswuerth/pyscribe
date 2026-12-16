@@ -22,3 +22,7 @@ class Dialogs(Protocol):
 
 class Clipboard(Protocol):
     async def copy(self, text: str) -> bool: ...
+
+
+class WindowPlacing(Protocol):
+    def place(self, x: int, y: int, width: int, height: int) -> None: ...

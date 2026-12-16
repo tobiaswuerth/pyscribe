@@ -2,7 +2,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from fakes import FakeBackend, FakeClock
+from fakes import FakeBackend, FakeClock, SwitchDisk
 from hang_guards import WAIT_S, guarded, wait_until
 from recorder_harness import recorder_env
 
@@ -186,14 +186,24 @@ def test_a_device_reopened_after_it_was_removed_is_closed_again(
     recorder.stop()
 
 
-def test_a_device_reopened_after_the_recording_failed_is_closed_again(
-    env: tuple[Recorder, FakeBackend, FakeClock, RunStore],
-) -> None:
-    recorder, backend, pump, release = _reopen_in_flight(env)
-    session = recorder._session
-    assert session is not None
-    with recorder._lock:
-        session.fail("No space left on device", at=recorder._clock.now())
+def test_a_device_reopened_after_the_recording_failed_is_closed_again(tmp_path: Path) -> None:
+    disk = SwitchDisk()
+    recorder, backend, clock, _ = recorder_env(tmp_path, disk)
+    mic, out = backend.devices
+    recorder.start([mic, out])
+    backend.streams[mic.id].active = False
+    clock.advance(RECONNECT_EVERY_S)
+    backend.slow_open = release = threading.Event()
+    pump = threading.Thread(target=recorder.pump, daemon=True)
+    pump.start()
+    assert backend.opening.wait(WAIT_S)
+    backend.emit(out.id, 1.0, at=clock.now())
+    recorder.pump()
+    disk.files[1].fill()
+    clock.advance(1.0)
+    backend.emit(out.id, 1.0, at=clock.now())
+    recorder.pump()
+    assert "No space left" in (recorder.status().error or "")
     release.set()
     pump.join(WAIT_S)
     assert not pump.is_alive()

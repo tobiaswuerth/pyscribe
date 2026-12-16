@@ -7,13 +7,15 @@ import pytest
 from fake_core import TRACK, one_track_info, stored_run
 from jobs_harness import wait_idle
 
+from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.runners import LocalRunner
 from pyscribe.storage.recognition import Recognitions, kept_words
-from pyscribe.storage.runs import RECOGNITION_FILE, RunStore
+from pyscribe.storage.runs import RunStore
 
 NOW = datetime(2026, 12, 11, 12, tzinfo=UTC)
 GERMAN = TranscriptionOptions(language="de", model="german-turbo")
@@ -30,7 +32,7 @@ def _transcribe(store: RunStore, run_id: str, target: str, options: Transcriptio
     manager = JobManager(store, now=lambda: NOW, clock=lambda: 0.0)
     manager.start()
     try:
-        manager.enqueue(run_id, options, LocalRunner(f"engine_targets:{target}"))
+        manager.enqueue(run_id, options, LocalRunner(EngineHost(f"engine_targets:{target}")))
         assert wait_idle(manager)
     finally:
         manager.shutdown()

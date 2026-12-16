@@ -36,6 +36,7 @@ CLIP_SECONDS = 3
 TINY_WHISPER = ModelPreset(
     id="tiny",
     label="Tiny Whisper",
+    name="Tiny Whisper",
     engine=AsrEngine.WHISPER,
     source="Systran/faster-whisper-tiny",
     languages=("en",),

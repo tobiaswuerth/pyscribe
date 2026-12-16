@@ -74,21 +74,23 @@ def test_ending_a_program_again_returns_only_once_its_processes_are_gone(tmp_pat
     )
     first.start()
     assert jobs.ending.wait(WAIT_S)
-    assert tree._lock.locked()
+    ended_when_it_returned: list[list[int]] = []
     again = threading.Event()
 
     def end_again() -> None:
-        tree.end()
         again.set()
+        tree.end()
+        ended_when_it_returned.append(list(jobs.ended))
 
     second = threading.Thread(target=end_again)
     second.start()
+    assert again.wait(WAIT_S)
     jobs.release.set()
     first.join(WAIT_S)
     assert not first.is_alive()
     second.join(WAIT_S)
     assert not second.is_alive()
-    assert again.is_set()
+    assert ended_when_it_returned == [jobs.started]
     assert jobs.ended == jobs.started
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import platformdirs
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError
 
 from pyscribe.domain.formats import STORED
 from pyscribe.domain.retention import AudioRule
@@ -62,6 +62,18 @@ class PanelLayout(BaseModel):
     recorder: PanelState = PanelState(width=272)
 
 
+WIDEST_WINDOW = 100_000
+"""More logical pixels than any screen has; a larger size is damage, not a window."""
+
+
+class WindowState(BaseModel):
+    model_config = STORED
+
+    width: int = Field(ge=1, le=WIDEST_WINDOW)
+    height: int = Field(ge=1, le=WIDEST_WINDOW)
+    maximized: bool = False
+
+
 class Settings(BaseModel):
     model_config = STORED
 
@@ -82,12 +94,7 @@ class Settings(BaseModel):
     auto_summarize: bool = False
     delete_audio_after: AudioRule = "never"
     layout: PanelLayout = PanelLayout()
-
-    @field_validator("delete_audio_after", mode="before")
-    @classmethod
-    def _after_the_transcription(cls, rule: object) -> object:
-        # PyScribe 2 could delete the audio after the summary; that rule became this one.
-        return "transcript" if rule == "summary" else rule
+    window: WindowState | None = None
 
 
 class SettingsStore:

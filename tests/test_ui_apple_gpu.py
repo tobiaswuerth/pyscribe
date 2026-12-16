@@ -31,7 +31,7 @@ async def test_turning_the_apple_gpu_off_is_saved(mac: Env) -> None:
     await open_settings(mac)
 
     mac.user.find(marker="apple-gpu").click()
-    await settle()
+    await settle(mac)
 
     assert mac.settings_store.load().transcription.apple_gpu is False
 

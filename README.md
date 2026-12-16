@@ -109,13 +109,18 @@ video. All tracks are mixed before transcription; voices are numbered by first a
 [00:00:09] Speaker 2: Danke. Ich habe zwei Fragen dazu.
 ```
 
+The models load when first needed and stay in memory for the next transcription (a few GB of
+RAM while PyScribe runs); only the one at work is on the GPU, so between transcriptions the
+graphics card holds only CUDA's own few hundred MB. **Abort** frees them all at once.
+
 ### Work with recordings
 
 - **The recording** (middle): its title (click to edit), date, inputs, models and audio size, and
-  its way through five steps, **Record**, **Transcribe**, **Delete audio**, **Summarize** and
-  **Export**: green when done, blue when it can be done now or runs, red while it records or when
-  it failed, grey until it can be done. Once transcribed, Delete audio, Summarize and Export are all
-  blue: each is up to you. Each step has one button where it makes sense; one with several actions
+  its way through five steps, **Record**, **Transcribe**, **Summarize**, **Export** and
+  **Delete audio**: green when done, blue when it can be done now or runs, red while it records or
+  when it failed, grey until it can be done. Once transcribed, Summarize, Export and Delete audio
+  are all blue: each is up to you, and the audio can go last, once transcript, summary and note
+  look right. Each step has one button where it makes sense; one with several actions
   opens a menu (copy the transcript, transcribe again, copy the summary, summarize again, copy or
   save the note). **Delete now** deletes the audio and keeps the transcript. The **...** menu, or a
   right click on the recording in the list, opens its folder, archives it or deletes it (both
@@ -128,10 +133,12 @@ video. All tracks are mixed before transcription; voices are numbered by first a
   dots, and a running transcription's percentage. **Archive** takes a recording out of the list;
   **Archived** at its end shows them again, and **Unarchive** brings one back. The list is read
   again whenever the window comes to the front.
-- **Panels:** drag the edge of either side panel to resize it, or fold it to a narrow rail; widths
-  and folds are kept for the next start. A window too narrow for the five steps folds the
-  recordings first, then the Recorder, and opens them again, the Recorder first, once there is
-  room; a panel folded by hand stays folded.
+- **Window and panels:** the window opens as it was left, at its size or maximized; the first time
+  at 1360 × 900, room for both side panels, or filling a smaller screen. Drag the edge of either
+  side panel to resize it, or fold it to a narrow rail; widths and folds are kept for the next
+  start. A window too narrow for the five steps folds the recordings first, then the Recorder,
+  and opens them again, the Recorder first, once there is room; a panel folded by hand stays
+  folded.
 - **Several at once:** Ctrl-click (Cmd-click on a Mac) adds a recording to the selection,
   Shift-click selects a range: the middle pane then offers **Transcribe**, **Summarize**,
   **Save notes** (in a notes folder you pick), **Archive**, **Unarchive**, **Delete audio** and
@@ -200,11 +207,11 @@ your own, is kept, and the new one is saved as `YYYYMMDD - title (2).md` (or `.t
 | Transcribe on the Apple GPU | Apple Silicon Macs only, on by default and experimental: Whisper and speaker separation run on the Mac's GPU (Metal); a job that fails there runs again on the processor, and the setting turns off, saying why |
 | Language, Model | German or English and one of its [models](https://github.com/tobiaswuerth/pyscribe#models) |
 | Separate speakers | name voices Speaker 1, 2, … (pyannote counts them) |
-| Delete audio automatically | *Never* (default), *After the transcription*, *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded, being transcribed or whose last transcription failed or was stopped. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour, after each change and after each transcription |
 | Summarize automatically | off by default; on: each transcription that ends well is summarized, a new one replacing the old; a summary that fails says why on its recording |
 | Summarize with | Claude Code (default), Codex, Pi, OpenClaw or your own command |
 | Model, Command | the tool's model id: `haiku` for Claude Code unless changed (`sonnet` is more thorough), `gpt-6.2-sol` for Codex, empty for the others' own defaults; or your own command line |
 | Notes folders | the last eight folders Markdown notes were saved in, offered in **Export**, the latest first; **Add folder** adds one, the x takes one off the list (its notes stay) |
+| Delete audio automatically | *Never* (default), *After the transcription*, *After the summary*, *After the export* (once its note is saved), *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded, being transcribed or whose last transcription failed or was stopped. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour, after each change and after each transcription |
 
 ## Models
 
@@ -262,7 +269,7 @@ Recording, transcription and speaker separation run on your computer. What leave
   first use), with your stored token if there is one; PyScribe also checks that token against the
   speaker model's terms.
 - The transcript, to the summarizer you chose (Anthropic through Claude Code by default), only when
-  you press **Summarize** or turn on *Summarize automatically after transcribing*.
+  you press **Summarize** or turn on *Summarize automatically*.
 - The audio, to your own worker, only if **Transcribe on** is *Remote worker*.
 
 Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
@@ -273,7 +280,7 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 |---|---|---|
 | Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; an added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, archived, where its last 16 notes were saved), `recognition.json` | Written by PyScribe; deleted from the app or by you; a recording's audio also by *Delete audio automatically*. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. `recognition.json` keeps the words of a transcription stopped while it looked for speakers, for the next one with the same model and language; it is deleted once a transcript is saved or the audio is deleted. |
 | Saved notes | `YYYYMMDD - title.md` in a notes folder, or `.txt` where a text note was saved | Written when you save a note, under a new name or over one you agreed to replace; yours from then on: PyScribe never deletes them. |
-| Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change; delete to reset. |
+| Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change, and the window's size when PyScribe closes; delete to reset. |
 | Instance locks | `settings.lock` next to the settings file; `.pyscribe.lock` in the save folder; `worker.lock` in the worker's data folder | Never written; the OS releases them when PyScribe or the worker exits, even after a crash, so a leftover file is harmless. |
 | Log | `pyscribe.log` in `%LOCALAPPDATA%\PyScribe\Logs` · `~/Library/Logs/PyScribe` · `~/.local/state/PyScribe/log` | Written while PyScribe runs; kept to 1 MB plus three older files (`pyscribe.log.1` to `.3`). |
 | Converted models | `%LOCALAPPDATA%\PyScribe\Cache\models` · `~/Library/Caches/PyScribe/models` · `~/.cache/PyScribe/models` | Written on first use of a preset that needs conversion; delete to convert again. |

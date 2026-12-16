@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from samples import NOW
 from ui_checks import old_runs
 from ui_harness import (
-    NOW,
     Env,
     add_run,
     done_status,
@@ -26,9 +26,8 @@ from ui_harness import (
     until,
 )
 
-from pyscribe.domain.notes import RunNotes
+from pyscribe.domain.notes import RunNotes, format_created
 from pyscribe.domain.transcript import format_duration
-from pyscribe.ui.formatting import format_created
 from pyscribe.ui.view.describe import short_date
 
 
@@ -43,10 +42,10 @@ async def test_search_narrows_the_list(env: Env) -> None:
     first, second = old_runs(env, 2)
     env.store.save_notes(second, RunNotes(title="Budget review"))
     reload_folder(user)
-    await settle()
+    await settle(env)
 
     user.find(marker="search").type("budget")
-    await until(lambda: is_listed(user, first) is False)
+    await until(env, lambda: is_listed(user, first) is False)
 
     await sees(user, marker=f"run:{second}")
 
@@ -54,7 +53,7 @@ async def test_search_narrows_the_list(env: Env) -> None:
 async def test_a_search_without_a_hit_says_so(env: Env) -> None:
     old_runs(env, 1)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
 
     env.user.find(marker="search").type("zzz")
 
@@ -85,7 +84,7 @@ async def test_the_highlight_follows_the_selection(env: Env) -> None:
     await user.open("/")
 
     user.find(marker=f"run:{older}").click()
-    await settle()
+    await settle(env)
 
     assert "selected" in element_of(user, f"run:{older}", ui.element).classes
     assert "selected" not in element_of(user, f"run:{newer}", ui.element).classes
@@ -97,14 +96,14 @@ async def test_the_no_match_message_comes_and_goes_with_the_search(env: Env) -> 
     user = env.user
     old_runs(env, 1)
     reload_folder(user)
-    await settle()
+    await settle(env)
     assert NO_MATCH not in label_texts(user)
 
     user.find(marker="search").type("zzz")
-    await until(lambda: NO_MATCH in label_texts(user))
+    await until(env, lambda: NO_MATCH in label_texts(user))
 
     user.find(marker="search").clear()
-    await until(lambda: NO_MATCH not in label_texts(user))
+    await until(env, lambda: NO_MATCH not in label_texts(user))
 
 
 async def test_a_search_matches_the_date_and_the_id_not_only_the_title(env: Env) -> None:
@@ -112,15 +111,15 @@ async def test_a_search_matches_the_date_and_the_id_not_only_the_title(env: Env)
     first = add_run(env, 1, notes=RunNotes(title="Alpha"))
     second = add_run(env, 2, notes=RunNotes(title="Beta"))
     reload_folder(user)
-    await settle()
+    await settle(env)
 
     user.find(marker="search").type(format_created(second.created))
-    await until(lambda: not is_listed(user, first.id))
+    await until(env, lambda: not is_listed(user, first.id))
     assert is_listed(user, second.id)
 
     user.find(marker="search").clear()
     user.find(marker="search").type(first.id)
-    await until(lambda: not is_listed(user, second.id))
+    await until(env, lambda: not is_listed(user, second.id))
     assert is_listed(user, first.id)
 
 
@@ -146,24 +145,24 @@ async def test_the_subtitles_of_a_running_recording_have_no_duration(env: Env) -
     run_id = await start_recording(env)
     env.clock.advance(5.0)
 
-    await until(lambda: labels_in(user, f"run:{run_id}")[1:2] == ["Microphone"])
+    await until(env, lambda: labels_in(user, f"run:{run_id}")[1:2] == ["Microphone"])
     assert labels_in(user, f"run:{run_id}") == [
         short_date(NOW, year=NOW.year),
         "Microphone",
         "0:05",
     ]
     user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
 
 async def test_searching_keeps_the_search_field_and_its_focus(env: Env) -> None:
     old_runs(env, 2)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     field = element_of(env.user, "search", ui.input)
 
     env.user.find(marker="search").type("zzz")
-    await until(lambda: NO_MATCH in label_texts(env.user))
+    await until(env, lambda: NO_MATCH in label_texts(env.user))
 
     assert element_of(env.user, "search", ui.input) is field
 
@@ -171,7 +170,7 @@ async def test_searching_keeps_the_search_field_and_its_focus(env: Env) -> None:
 async def test_an_untitled_recording_does_not_show_its_date_twice(env: Env) -> None:
     old_runs(env, 1)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
 
     date = short_date(NOW.replace(day=1), year=NOW.year)
     labels = label_texts(env.user)

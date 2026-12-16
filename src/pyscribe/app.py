@@ -12,6 +12,7 @@ from typing import Protocol, TypedDict, Unpack
 
 import platformdirs
 from nicegui import app, ui
+from nicegui.events import NativeEventArguments
 
 from pyscribe import __version__
 from pyscribe.audio.backend import AudioBackend, Clock, MonotonicClock
@@ -23,6 +24,8 @@ from pyscribe.audio.recorder import Recorder
 from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device, on_apple_silicon
+from pyscribe.engine.hub import HuggingFace
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.workers import WorkerRunner, worker_runner
 from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_instance_lock
@@ -31,10 +34,11 @@ from pyscribe.storage.settings import SettingsError, SettingsStore, default_sett
 from pyscribe.summary.summarizers import Summarizers
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.services import Services
+from pyscribe.ui.control.window import WindowKeeper
 from pyscribe.ui.dialogs import TypedPathDialogs
-from pyscribe.ui.native import BrowserClipboard, NativeDialogs
+from pyscribe.ui.native import BrowserClipboard, NativeDialogs, NativePlacing
 from pyscribe.ui.playback import PLAYBACK_PATH, playback_reply
-from pyscribe.ui.ports import Clipboard, Dialogs
+from pyscribe.ui.ports import Clipboard, Dialogs, WindowPlacing
 from pyscribe.ui.security import Endpoint, endpoint, protect
 from pyscribe.ui.view.page import Page
 
@@ -136,10 +140,15 @@ class RunUi(Protocol):
 
 
 _PROTECT_APP = partial(protect, app)
+WindowHandler = Callable[[NativeEventArguments], None]
 
 
 def _set_window_icon(path: str) -> None:
     app.native.start_args["icon"] = path
+
+
+def _open_maximized() -> None:
+    app.native.window_args["maximized"] = True
 
 
 @dataclass(frozen=True)
@@ -147,7 +156,7 @@ class Outside:
     backend: Callable[[], AudioBackend] = default_backend
     device: Callable[[], ComputeDevice] = default_device
     port_is_free: Callable[[int], bool] = port_is_free
-    page: Callable[[AppController, Dialogs, Clipboard], Rendering] = Page
+    page: Callable[[AppController, Dialogs, Clipboard, WindowPlacing | None], Rendering] = Page
     run: RunUi = ui.run
     on_shutdown: Callable[[Callable[[], None]], None] = app.on_shutdown
     protect: Callable[[], None] = _PROTECT_APP
@@ -157,6 +166,8 @@ class Outside:
     worker_runner: WorkerRunner = worker_runner
     microphones: Callable[[], MicrophonePermission | None] = default_microphone_permission
     route: Callable[[str, Endpoint], None] = app.add_api_route
+    on_window: Callable[[str, WindowHandler], None] = app.native.on
+    open_maximized: Callable[[], None] = _open_maximized
 
 
 def create_controller(settings_path: Path, outside: Outside) -> AppController:
@@ -186,6 +197,8 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
         summarizer=summarizer,
         stop_summaries=summarizer.shutdown,
         folder_lock=folder_lock,
+        engine=EngineHost(),
+        hub=HuggingFace(),
         clock=clock.now,
         apple_silicon=on_apple_silicon(),
         worker_runner=outside.worker_runner,
@@ -194,7 +207,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     controller = AppController(services, settings)
     for run_id in recover_interrupted(store):
         logger.warning("Recording %s was interrupted; its audio up to the crash was kept.", run_id)
-    controller.automatic.start()  # before any job can end
+    controller.automatic.start()
     services.jobs.load_existing(services.worker_runner(settings.transcription))
     controller.cleanup.start()  # after the job states: they tell which audio a job may need
     services.jobs.start()
@@ -248,6 +261,20 @@ def main(argv: list[str] | None = None, *, outside: Outside = Outside()) -> None
         _serve(controller, args.mode, port, outside)
 
 
+def _follow(window: WindowKeeper, outside: Outside) -> tuple[int, int]:
+    def resized(event: NativeEventArguments) -> None:
+        window.resized(int(event.args["width"]), int(event.args["height"]))
+
+    outside.on_window("resized", resized)
+    outside.on_window("maximized", lambda _event: window.maximized())
+    outside.on_window("minimized", lambda _event: window.minimized())
+    outside.on_window("restored", lambda _event: window.restored())
+    start = window.state
+    if start.maximized:
+        outside.open_maximized()
+    return start.width, start.height
+
+
 def _serve(controller: AppController, mode: str, port: int | None, outside: Outside) -> None:
     outside.on_shutdown(controller.shutdown)
     outside.protect()
@@ -255,12 +282,13 @@ def _serve(controller: AppController, mode: str, port: int | None, outside: Outs
     if port is not None:
         logger.info(SERVING.format(host=HOST, port=port))
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
+    placing = NativePlacing() if native else None
     if native and outside.platform != "win32":
         # NiceGUI gives a Windows window the favicon; pywebview needs it elsewhere.
         outside.window_icon(str(WINDOW_ICON))
 
     async def root() -> None:
-        await outside.page(controller, dialogs, BrowserClipboard()).render()
+        await outside.page(controller, dialogs, BrowserClipboard(), placing).render()
 
     outside.route(PLAYBACK_PATH, endpoint(playback_reply(controller.playback)))
 
@@ -270,7 +298,7 @@ def _serve(controller: AppController, mode: str, port: int | None, outside: Outs
         port=port,
         native=native,
         show=mode != "server",
-        window_size=(1280, 900) if native else None,
+        window_size=_follow(controller.window, outside) if native else None,
         dark=None,
         reload=False,
         show_welcome_message=False,

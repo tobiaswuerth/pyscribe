@@ -54,6 +54,19 @@ def test_two_quick_pushes_release_one_after_the_other_and_tag_the_published_comm
     assert '--target "$target"' in ci
 
 
+def test_a_version_is_published_only_after_the_property_tests_ran_with_fresh_examples() -> None:
+    ci = read_text(".github", "workflows", "ci.yml")
+    jobs = {
+        name: body
+        for job in re.split(r"^  (?=[a-z-]+:\n)", ci, flags=re.MULTILINE)[1:]
+        for name, _, body in [job.partition(":\n")]
+    }
+
+    assert "nox -s properties" in jobs["release-checks"]
+    assert "needs.release-plan.outputs.publish == 'true'" in jobs["release-checks"]
+    assert re.search(r"needs: \[release-plan, release-checks\]", jobs["publish"])
+
+
 def test_ci_installs_the_exact_uv_that_builds_the_package() -> None:
     [backend] = read_pyproject()["build-system"]["requires"]
     assert re.fullmatch(r"uv_build==\d+\.\d+\.\d+", backend), "pin uv_build to one version"

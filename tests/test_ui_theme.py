@@ -6,7 +6,7 @@ from typing import get_args
 import pytest
 
 from pyscribe.ui import view
-from pyscribe.ui.theme import CSS, DARK, LIGHT, SPEAKER_COLOURS, Palette
+from pyscribe.ui.theme import CSS, DARK, LIGHT, SPEAKER_COLOURS, Palette, variables
 from pyscribe.ui.view.elements import Look
 
 AA = 4.5
@@ -161,3 +161,20 @@ def test_the_style_sheet_is_built_from_these_colours() -> None:
             assert colour in CSS
     for number in range(SPEAKER_COLOURS):
         assert f".transcript .spk-{number} {{ color: var(--ps-spk-{number}); }}" in CSS
+
+
+def test_every_variable_the_style_sheet_uses_is_set_by_both_themes() -> None:
+    used = set(re.findall(r"var\((--ps-[\w-]+)\)", CSS))
+    set_by_the_sheet = set(re.findall(r"(--ps-[\w-]+):", CSS))
+    sets_the_theme = {"light": set(variables(LIGHT)), "dark": set(variables(DARK))}
+
+    for mode, names in sets_the_theme.items():
+        assert sorted(used - names - set_by_the_sheet) == [], mode
+    assert sets_the_theme["light"] == sets_the_theme["dark"]
+
+
+def test_the_style_sheet_holds_no_colour_of_its_own() -> None:
+    sheet = Path(__file__).parents[1].joinpath("src", "pyscribe", "ui", "theme.css")
+    body = re.sub(r"/\*.*?\*/", "", sheet.read_text(encoding="utf-8"), flags=re.DOTALL)
+
+    assert re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", body) == []

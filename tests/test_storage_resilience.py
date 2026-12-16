@@ -370,12 +370,30 @@ def test_a_summary_model_that_is_no_text_is_a_broken_settings_file(tmp_path: Pat
         SettingsStore(path).load()
 
 
-def test_audio_deleted_after_the_summary_before_2_9_is_deleted_after_the_transcription(
-    tmp_path: Path,
-) -> None:
-    path = _settings_path(tmp_path, delete_audio_after="summary", selected_devices=["mic-1"])
+@pytest.mark.parametrize("rule", ["summary", "export", "transcript"])
+def test_every_rule_for_the_audio_is_read_as_it_was_saved(tmp_path: Path, rule: str) -> None:
+    path = _settings_path(tmp_path, delete_audio_after=rule, selected_devices=["mic-1"])
 
     settings = SettingsStore(path).load()
 
-    assert settings.delete_audio_after == "transcript"
+    assert settings.delete_audio_after == rule
     assert settings.selected_devices == ("mic-1",)
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        {"width": 0, "height": 900},
+        {"width": 1360, "height": -1},
+        {"width": 10**30, "height": 900},
+        {"width": 1360, "height": 100_001},
+        {"width": "wide", "height": 900},
+    ],
+)
+def test_a_window_size_no_screen_has_is_a_broken_settings_file(
+    tmp_path: Path, window: dict[str, object]
+) -> None:
+    path = _settings_path(tmp_path, window=window)
+
+    with pytest.raises(SettingsError, match="Fix it or delete it"):
+        SettingsStore(path).load()

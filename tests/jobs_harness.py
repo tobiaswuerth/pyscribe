@@ -1,9 +1,16 @@
+from typing import Protocol
+
 from hang_guards import eventually, wait_until
 
 from pyscribe.domain.jobs import JobState
 from pyscribe.engine.api import EngineEvent
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.runners import RunningJob
+from pyscribe.jobs.runners import GpuSwitch, LocalRunner, RunningJob
+
+
+class EngineRunners(Protocol):
+    def __call__(self, target: str, *, gpu: GpuSwitch | None = None) -> LocalRunner: ...
+
 
 LOCKED = "The process cannot access the file because it is being used by another process"
 

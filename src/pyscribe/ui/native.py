@@ -34,6 +34,13 @@ class NativeDialogs(SystemOpener):
         return Path(chosen[0]) if chosen else None
 
 
+class NativePlacing:
+    def place(self, x: int, y: int, width: int, height: int) -> None:
+        window = _window()
+        window.resize(width, height)
+        window.move(x, y)
+
+
 class RunJavascript(Protocol):
     def __call__(self, code: str, *, timeout: float) -> Awaitable[object]: ...
 

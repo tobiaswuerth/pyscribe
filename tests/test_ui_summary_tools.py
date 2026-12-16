@@ -18,13 +18,13 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 async def _choose_tool(env: Env, tool: SummaryTool) -> None:
     element_of(env.user, "summary-tool", ui.select).set_value(tool)
-    await settle()
+    await settle(env)
 
 
 async def _enter(env: Env, marker: str, text: str) -> None:
     field = env.user.find(marker=marker)
     field.clear().type(text).trigger("keydown.enter")
-    await settle()
+    await settle(env)
 
 
 async def test_claude_code_is_chosen_with_its_model_and_says_so(env: Env) -> None:
@@ -80,6 +80,19 @@ async def test_a_model_name_with_other_characters_is_refused_and_not_kept(env: E
     assert env.user.notify.contains("model name")
     assert env.controller.summaries.choice == SummaryChoice(tool="codex", model=CODEX_DEFAULT_MODEL)
     assert element_of(env.user, "summary-tool-model", ui.input).value == "gpt & calc"
+
+
+async def test_leaving_a_field_unchanged_neither_saves_nor_redraws_the_settings(env: Env) -> None:
+    await open_settings(env)
+    await _choose_tool(env, "codex")
+    await _enter(env, "summary-tool-model", "gpt-5")
+    field = element_of(env.user, "summary-tool-model", ui.input)
+
+    env.user.find(marker="summary-tool-model").trigger("blur")
+    await settle(env)
+
+    assert element_of(env.user, "summary-tool-model", ui.input) is field
+    assert env.controller.summaries.choice == SummaryChoice(tool="codex", model="gpt-5")
 
 
 async def test_the_users_own_command_is_entered_with_its_warning(env: Env) -> None:

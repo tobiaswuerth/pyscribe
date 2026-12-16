@@ -2,7 +2,8 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from stage_views import NOW, stage_view
+from samples import NOW
+from stage_views import stage_view
 
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -46,16 +47,16 @@ def test_a_fresh_recording_waits_for_its_transcript() -> None:
     assert [t.name for t in texts] == [
         "Recorded",
         "Transcribe",
-        "Delete audio",
         "Summarize",
         "Export",
+        "Delete audio",
     ]
     assert [t.detail for t in texts] == [
         (Part("", "1:00"),),
         (Part("", "Not yet"),),
+        (Part("", "After the transcript"),),
+        (Part("", "After the transcript"),),
         (Part("", "2.5 kB of audio"),),
-        (Part("", "After the transcript"),),
-        (Part("", "After the transcript"),),
     ]
 
 
@@ -170,9 +171,9 @@ def test_a_live_recording_shows_its_clock_and_what_follows(
     assert [(t.name, t.detail) for t in texts] == [
         (name, (Part("", "12:31"),)),
         ("Transcribe", (Part("", "Automatic on stop"),)),
-        ("Delete audio", (Part("", "After 7 days"),)),
         ("Summarize", (Part("", "Automatic"),)),
         ("Export", (Part("", "After the summary"),)),
+        ("Delete audio", (Part("", "After 7 days"),)),
     ]
 
 
@@ -209,6 +210,25 @@ def test_audio_that_goes_after_the_transcription_is_due_once_transcribed() -> No
 
     assert texts[DELETE_AUDIO] == StepText("Delete audio", (Part("", "Deleted soon"),))
     assert live[DELETE_AUDIO] == StepText("Delete audio", (Part("", "After the transcription"),))
+
+
+@pytest.mark.parametrize(
+    ("rule", "label", "reached"),
+    [
+        ("summary", "After the summary", stage_view(transcribed=True, summary=True)),
+        ("export", "After the export", stage_view(transcribed=True, exported=True)),
+    ],
+)
+def test_audio_that_goes_after_the_summary_or_the_export_waits_for_it(
+    rule: str, label: str, reached: RunView
+) -> None:
+    settings = SETTINGS.model_copy(update={"delete_audio_after": rule})
+
+    waiting = _texts(stage_view(transcribed=True), DETAILS, settings)
+    done = _texts(reached, DETAILS, settings)
+
+    assert waiting[DELETE_AUDIO] == StepText("Delete audio", (Part("", label),))
+    assert done[DELETE_AUDIO] == StepText("Delete audio", (Part("", "Deleted soon"),))
 
 
 def test_a_recording_that_cannot_be_read_says_so_and_keeps_its_audio_unnamed() -> None:

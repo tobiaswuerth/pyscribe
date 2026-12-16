@@ -21,6 +21,7 @@ from worker_main import main_without_port_check
 from pyscribe import __version__
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR, Manifest
 from pyscribe.jobs.runners import LocalRunner
@@ -55,7 +56,7 @@ def test_path_traversal_in_manifest_is_rejected(worker: Worker, name: str) -> No
     response = _upload(worker, name)
 
     assert response.status_code == 422
-    assert "cannot be stored on every system" in response.json()["detail"]
+    assert "must be a plain file name" in response.json()["detail"]
     assert not (worker.store.folders.root.parent / "evil.flac").exists()
 
 
@@ -165,6 +166,7 @@ def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) ->
 
     assert response.status_code == 404
     assert response.json() == {"detail": f"No job {run_id}."}
+    assert worker.client().get(f"/v1/jobs/{run_id}", headers=HEADERS).status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -227,7 +229,8 @@ def test_the_worker_deletes_jobs_that_finished_long_ago_when_it_starts(tmp_path:
         store,
         manager,
         AUTH,
-        outside=Outside(now=lambda: NOW + timedelta(days=2), runner=lambda: LocalRunner("x")),
+        engine=EngineHost(),
+        outside=Outside(now=lambda: NOW + timedelta(days=2), runner=LocalRunner),
     )
 
     assert not store.folders.run_dir(old).exists()
@@ -242,7 +245,11 @@ def test_the_worker_keeps_recently_finished_jobs_when_it_starts(tmp_path: Path) 
     manager.load_existing()
 
     create_app(
-        store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=lambda: LocalRunner("x"))
+        store,
+        manager,
+        AUTH,
+        engine=EngineHost(),
+        outside=Outside(now=lambda: NOW, runner=LocalRunner),
     )
 
     assert store.folders.run_dir(recent).exists()
@@ -262,7 +269,11 @@ def test_a_finished_job_without_a_readable_transcript_says_it_is_gone(
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
     app = create_app(
-        store, manager, AUTH, outside=Outside(now=lambda: NOW, runner=lambda: LocalRunner("x"))
+        store,
+        manager,
+        AUTH,
+        engine=EngineHost(),
+        outside=Outside(now=lambda: NOW, runner=LocalRunner),
     )
 
     response = TestClient(app).get(f"/v1/jobs/{run_id}/transcript", headers=HEADERS)
@@ -278,7 +289,11 @@ def _worker_app(root: Path, now: datetime) -> tuple[RunStore, JobManager]:
     manager = JobManager(store, now=lambda: now, clock=FakeClock().now)
     manager.load_existing()
     create_app(
-        store, manager, AUTH, outside=Outside(now=lambda: now, runner=lambda: LocalRunner("x"))
+        store,
+        manager,
+        AUTH,
+        engine=EngineHost(),
+        outside=Outside(now=lambda: now, runner=LocalRunner),
     )
     return store, manager
 

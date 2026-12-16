@@ -196,15 +196,14 @@ class Recorder:
                 return
         inbox = Inbox()
         stream = self._backend.open_stream(device, inbox.put)
-        with self._lock:
-            try:
+        admitted = False
+        try:
+            with self._lock:
                 admitted = self._streams.admit(session, device, stream, inbox)
-            except BaseException:
-                stream.close()
-                raise
-            if admitted:
-                self._files.save(session, RecordingState.RECORDING)
-            else:
+                if admitted:
+                    self._files.save(session, RecordingState.RECORDING)
+        finally:
+            if not admitted:
                 stream.close()
 
     def remove_device(self, device_id: str) -> None:

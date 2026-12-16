@@ -163,8 +163,30 @@ jobs:
             dist/
             notes.md
 
-  publish:
+  release-checks:
+    # The gate draws the same examples every time; before a version is published, the property
+    # tests look further with fresh ones.
     needs: release-plan
+    if: needs.release-plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.12"
+          enable-cache: true
+      - name: A PulseAudio server, which soundcard connects to when the tests import it
+        uses: ./.github/actions/pulseaudio
+      - name: nox -s properties
+        run: uv run --only-group=nox nox -s properties
+
+  publish:
+    needs: [release-plan, release-checks]
     if: needs.release-plan.outputs.publish == 'true'
     concurrency:
       group: release

@@ -18,9 +18,12 @@ _ = (
     mock.stop_on_first_error,
     # uvicorn's server stops when the smoke script sets this.
     mock.should_exit,
+    # torch reads them, and pyannote checks them before it runs.
+    mock.allow_tf32,
     # Keyword parameters of the libraries the engine is handed, named as the libraries name them.
     mock.batch_size,
     mock.compute_type,
+    mock.to_cpu,
     mock.load_as_float16,
     mock.providers,
     mock.quantization,

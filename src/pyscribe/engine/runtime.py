@@ -20,6 +20,7 @@ from pyscribe.engine.hardware import Processor
 from pyscribe.engine.parakeet import ParakeetRecognizer
 from pyscribe.engine.pipeline import (
     DiarizerFactory,
+    KeptModels,
     Recognizer,
     RecognizerFactory,
     processor_for,
@@ -68,6 +69,10 @@ def _no_cuda(gpu: Gpu) -> UserError:
     return UserError(f"No CUDA GPU on this computer; {_CHOOSE_CPU}")
 
 
+KEPT = KeptModels(load_recognizer, PyannoteDiarizer)
+"""The engine process runs one job after another; the models of one stay for the next."""
+
+
 def run(
     request: EngineRequest,
     report: Report,
@@ -84,4 +89,4 @@ def run(
     if apple_gpu and _uses_the_device(options) and not gpu.mps_available():
         msg = "This Mac's GPU cannot be used: PyTorch finds no Metal device on it."
         raise UserError(msg)
-    return transcribe(request, report, load_recognizer, PyannoteDiarizer, keep)
+    return transcribe(request, report, KEPT.recognizer, KEPT.diarizer, keep)

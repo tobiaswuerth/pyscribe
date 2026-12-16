@@ -1,4 +1,5 @@
 import logging
+import threading
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -7,9 +8,11 @@ import pytest
 from controller_harness import fakes_of, rebuilt, recorded_run, running_controller
 from fake_core import ScriptedJob, ScriptedRunner
 from fakes import FakeClock
+from hang_guards import WAIT_S, threads_end
 
 from pyscribe.domain.transcript import Transcript
 from pyscribe.engine.api import Done
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.runners import GpuSwitch, Runner
 from pyscribe.storage.settings import SettingsStore
 from pyscribe.ui.control.controller import AppController
@@ -20,8 +23,10 @@ DONE = Done(Transcript(utterances=(), model="german-turbo", language="de"))
 class _Runners:
     def __init__(self) -> None:
         self.switches: list[GpuSwitch | None] = []
+        self.engines: list[EngineHost] = []
 
-    def __call__(self, *, gpu: GpuSwitch | None = None) -> Runner:
+    def __call__(self, engine: EngineHost, *, gpu: GpuSwitch | None = None) -> Runner:
+        self.engines.append(engine)
         self.switches.append(gpu)
         return ScriptedRunner(ScriptedJob([DONE]))
 
@@ -50,6 +55,7 @@ def test_on_a_mac_a_transcription_tries_its_gpu_first_while_the_setting_is_on(
 
     switch = _transcribed_switch(controller, runners)
 
+    assert runners.engines == [controller._s.engine]
     assert switch is not None
     assert switch.on()
     assert controller.transcription.offers_apple_gpu
@@ -82,6 +88,30 @@ def test_a_gpu_that_failed_is_turned_off_and_the_reason_kept_until_it_is_turned_
     controller.transcription.set_apple_gpu(enabled=True)
     assert (controller.settings.transcription.apple_gpu, switch.on()) == (True, True)
     assert controller.settings.transcription.apple_gpu_off_because == ""
+
+
+def test_a_gpu_failure_is_kept_while_the_window_changes_settings_at_the_same_time(
+    base: AppController,
+) -> None:
+    runners = _Runners()
+    controller = _controller(base, runners, apple_silicon=True)
+    switch = _transcribed_switch(controller, runners)
+    assert switch is not None
+    models = ["german-turbo", "multilingual-large-v3"]
+
+    def choose_models() -> None:
+        for turn in range(400):
+            controller.transcription.set_model(models[turn % 2])
+
+    with threads_end():
+        chooser = threading.Thread(target=choose_models)
+        chooser.start()
+        for _ in range(40):
+            switch.failed("RuntimeError: Metal ran out of memory")
+        chooser.join(WAIT_S)
+        assert not chooser.is_alive()
+
+    assert not controller.settings.transcription.apple_gpu
 
 
 def test_a_gpu_failure_that_cannot_be_saved_is_logged_and_the_transcript_kept(

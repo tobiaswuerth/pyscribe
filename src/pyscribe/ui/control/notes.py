@@ -8,6 +8,7 @@ from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.notes import (
     Export,
     NoteFormat,
+    format_created,
     markdown_note,
     note_file_name,
     note_recording,
@@ -19,8 +20,7 @@ from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.outcome import Outcome, each
 from pyscribe.ui.control.runs import RunReader
 from pyscribe.ui.control.services import Services
-from pyscribe.ui.control.state import SettingsKeeper, WorkGuard
-from pyscribe.ui.formatting import format_created
+from pyscribe.ui.control.state import SettingsKeeper, WorkGuard, existing_folder
 
 NEEDS_NOTES_DIR = "Choose a folder for notes first."
 _WRITERS = {"markdown": markdown_note, "text": text_note}
@@ -54,9 +54,13 @@ def _owner(
         return lambda path: _recording_of(path) == run_id
     # A text note has no front matter: it is this recording's when the recording saved it there.
     return lambda path: any(
-        e.file == path.name and os.path.normcase(e.folder) == os.path.normcase(path.parent)
-        for e in exports
+        e.file == path.name and _same_folder(Path(e.folder), path.parent) for e in exports
     )
+
+
+def _same_folder(recorded: Path, folder: Path) -> bool:
+    # Recorded by an older version as it was typed, or by this one resolved.
+    return os.path.normcase(recorded.resolve()) == os.path.normcase(folder.resolve())
 
 
 def _list_first(settings: SettingsKeeper, folder: Path) -> None:
@@ -124,11 +128,7 @@ class NoteFiles:
         return next(iter(self.folders), None)
 
     def set_folder(self, path: Path) -> None:
-        folder = path.expanduser().resolve()
-        if not folder.is_dir():
-            msg = f"{folder} is not an existing folder. Create it first or choose another one."
-            raise ValueError(msg)
-        _list_first(self._settings, folder)
+        _list_first(self._settings, existing_folder(path))
 
     def forget_folder(self, folder: Path) -> None:
         gone = folder.expanduser().resolve()
@@ -151,22 +151,27 @@ class NoteFiles:
             raise InvalidTransitionError(msg)
         with self._guard.work(), self._writing:
             name, text = self._note(run_id, note_format)
-            owned = _owner(run_id, self._reader.notes(run_id).exports, note_format)
+            before = self._reader.notes(run_id).exports
+            owned = _owner(run_id, before, note_format)
             path = _note_path(folder, name, owned)
             if path.exists() and not replace:
                 raise NoteExistsError(path)
+            # Recorded first: a text note is this recording's only while its record says so.
+            export = Export(
+                folder=str(folder), format=note_format, file=path.name, at=self._s.now()
+            )
+            self._reader.change_notes(run_id, lambda notes: notes.with_export(export))
             try:
                 write_text_atomic(path, text)
             except OSError as error:
+                self._reader.change_notes(
+                    run_id, lambda notes: notes.model_copy(update={"exports": before})
+                )
                 msg = (
                     f"{path.name} could not be written in {folder} ({error.strerror or error}). "
                     "Choose a folder you can write to, or close whatever uses that file."
                 )
                 raise InvalidTransitionError(msg) from error
-            export = Export(
-                folder=str(folder), format=note_format, file=path.name, at=self._s.now()
-            )
-            self._reader.change_notes(run_id, lambda notes: notes.with_export(export))
         if note_format == "markdown":
             _list_first(self._settings, folder.expanduser().resolve())
         self._guard.changed()

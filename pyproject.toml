@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "3.0.0"
+version = "3.1.0"
 description = "Local meeting recorder and transcriber: microphones and system audio to speaker-labelled transcripts, AI summaries and Obsidian notes."
 readme = "README.md"
 license = "MIT"
@@ -79,6 +79,9 @@ dependencies = [
     "pyannote-audio>=4.1.1",
     "torch>=2.13",
     "torchaudio>=2.11",
+    # torch's CUDA build warns without Triton and only depends on it on Linux. Keep the minor
+    # version on the one torch pins there (a test checks this against uv.lock).
+    "triton-windows>=3.9,<3.10; sys_platform == 'win32'",
     "transformers>=4.57",
 ]
 
@@ -124,9 +127,6 @@ gpu = [
     "torch>=2.13",
     "torchaudio>=2.11",
     "torchcodec",
-    # torch's CUDA build warns without Triton and only depends on it on Linux. Keep the minor
-    # version on the one torch pins there (a test checks this against uv.lock).
-    "triton-windows>=3.9,<3.10; sys_platform == 'win32'",
 ]
 cpu = ["torch>=2.13", "torchaudio>=2.11", "torchcodec"]
 
@@ -365,6 +365,12 @@ name = "The window's behaviour needs no UI toolkit"
 type = "forbidden"
 source_modules = ["pyscribe.ui.control"]
 forbidden_modules = ["nicegui", "webview", "starlette", "fastapi"]
+
+[[tool.importlinter.contracts]]
+name = "The window's behaviour knows nothing of how it is shown"
+type = "forbidden"
+source_modules = ["pyscribe.ui.control"]
+forbidden_modules = ["pyscribe.ui.formatting", "pyscribe.ui.theme", "pyscribe.ui.dialogs"]
 
 [[tool.importlinter.contracts]]
 name = "No import cycles, at any level of the package"

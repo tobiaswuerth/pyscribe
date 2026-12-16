@@ -74,7 +74,7 @@ tiny models by `uv run nox -s models` (it downloads about 0.8 GB) and the weekly
 | Package | Responsibility |
 |---|---|
 | `app.py` | composition root, command line |
-| `ui/` | `control/` (all behaviour, no UI toolkit: recording, runs, search, summaries, notes, settings), `view/` (the NiceGUI page and its parts), `native.py` (window) |
+| `ui/` | `control/` (all behaviour, no UI toolkit: recording, runs, search, summaries, notes, settings), `view/` (the NiceGUI page and its parts), `theme.py` and `theme.css` (colours and style sheet), `native.py` (window) |
 | `worker/` | the remote worker's HTTP API |
 | `jobs/`, `audio/`, `summary/` | job queue and remote client; capture per OS, recorder, lanes, level meters, file import; summarizer commands (Claude Code, Codex, Pi, OpenClaw, your own) |
 | `engine/`, `storage/` | decoding, ASR and diarization adapters in a killable process, Hugging Face access; run folders, settings, instance lock, atomic writes |
@@ -91,7 +91,7 @@ one required check. A weekly run (`uv run nox -s highest`) tests the newest allo
 every dependency.
 
 Merging to `main` publishes to PyPI and creates the GitHub release once the top `CHANGELOG.md`
-section has a date (`## 2.1.0 - 2026-12-24`, not in the future); `unreleased` does nothing. Each
+section has a date (`## X.Y.Z - YYYY-MM-DD`, not in the future); `unreleased` does nothing. Each
 step runs only if it is still missing, so the next run on `main` finishes one that failed.
 
 ## How to change things
@@ -110,5 +110,7 @@ step runs only if it is still missing, so the next run on `main` finishes one th
   the real clock in it: pass that code a `FakeClock`. `tests/conftest.py` lists the reads that
   only bound a wait; the tests of real audio devices (`tests/devices`) are left out.
 - Add a line to the top `CHANGELOG.md` section for anything a user would notice.
+- The window icon (`src/pyscribe/ui/assets/pyscribe.ico` and `.png`) is drawn by
+  `python -m tools.icon`; change the drawing there and run it, never edit the files by hand.
 
 Open a pull request against `main` with the checklist from the template.

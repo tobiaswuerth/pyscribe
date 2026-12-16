@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from pyscribe.audio.importer import recover_interrupted
+from pyscribe.domain.file_names import TRANSCRIPT_TXT
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
@@ -208,3 +209,40 @@ def test_a_run_started_at_the_edge_of_time_is_listed_last(tmp_path: Path, create
     (path / "recording.json").write_text(json.dumps(info), encoding="utf-8")
 
     assert [entry.id for entry in store.listing.runs()] == [readable, edge]
+
+
+def test_a_transcript_that_could_not_be_saved_completely_leaves_the_previous_one_in_place(
+    tmp_path: Path,
+) -> None:
+    store = RunStore(tmp_path)
+    run_id, path = store.folders.create(datetime(2026, 11, 26, 9, 30, tzinfo=UTC))
+    before = Transcript(utterances=(), model="tiny", language="de")
+    store.save_transcript(run_id, before)
+    (path / TRANSCRIPT_TXT).unlink()
+    (path / TRANSCRIPT_TXT).mkdir()  # in the way of the text, which is written first
+
+    with pytest.raises((OSError, RunStoreError)):
+        store.save_transcript(run_id, before.model_copy(update={"model": "large"}))
+
+    assert store.load_transcript(run_id) == before
+
+
+def test_a_track_whose_file_is_a_folder_is_not_audio(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id, path = store.folders.create(datetime(2026, 11, 26, 9, 30, tzinfo=UTC))
+    tracks = tuple(
+        TrackInfo(file=name, label="Mic", kind=TrackKind.INPUT, device_name="x", sample_rate=1)
+        for name in ("01-mic.flac", "02-mic.flac")
+    )
+    info = RunInfo(
+        id=run_id,
+        created=datetime(2026, 11, 26, 9, 30, tzinfo=UTC),
+        duration_s=1.0,
+        state=RecordingState.COMPLETE,
+        tracks=tracks,
+    )
+    store.save_info(info)
+    (path / "01-mic.flac").write_bytes(b"audio")
+    (path / "02-mic.flac").mkdir()
+
+    assert store.audio.paths(run_id) == [path / "01-mic.flac"]

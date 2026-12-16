@@ -11,13 +11,13 @@ def _locked_version(packages: list[dict[str, object]], dependency: dict[str, str
     return str(version)
 
 
-def test_the_gpu_build_installs_the_windows_triton_matching_torch() -> None:
+def test_the_published_package_installs_the_windows_triton_matching_torch() -> None:
     """Without Triton, torch's CUDA build warns on import; on Windows it comes as triton-windows."""
     packages = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]
     [pyscribe] = [p for p in packages if p["name"] == "pyscribe-app"]
-    gpu = {d["name"]: d for d in pyscribe["dev-dependencies"]["gpu"]}
-    assert gpu.get("triton-windows", {}).get("marker") == "sys_platform == 'win32'", (
-        "add triton-windows to the gpu group for Windows only"
+    published = {d["name"]: d for d in pyscribe["dependencies"]}
+    assert published.get("triton-windows", {}).get("marker") == "sys_platform == 'win32'", (
+        "add triton-windows to the dependencies, for Windows only"
     )
 
     [cuda_torch] = [p for p in packages if p["name"] == "torch" and "+cu" in p["version"]]
@@ -92,8 +92,8 @@ def test_torch_floors_agree_between_the_dependencies_and_the_groups() -> None:
 
 def test_dependabot_leaves_the_pytorch_packages_to_the_pytorch_indexes() -> None:
     config = read_pyproject()
-    gpu = config["dependency-groups"]["gpu"]
-    triton = [re.split(r"[^\w-]", d, maxsplit=1)[0] for d in gpu if d.startswith("triton")]
+    published = config["project"]["dependencies"]
+    triton = [re.split(r"[^\w-]", d, maxsplit=1)[0] for d in published if d.startswith("triton")]
     held_back = {*config["tool"]["uv"]["sources"], *triton}
     ignored = set(
         re.findall(r'dependency-name: "?([\w-]+)"?', read_text(".github", "dependabot.yml"))
@@ -101,3 +101,9 @@ def test_dependabot_leaves_the_pytorch_packages_to_the_pytorch_indexes() -> None
 
     assert {"torch", "torchaudio", "torchcodec", "triton-windows"} <= held_back
     assert held_back <= ignored, f"add {sorted(held_back - ignored)} to dependabot's ignore list"
+
+
+def test_dependabot_keeps_the_hooks_of_the_gate_current() -> None:
+    ecosystems = re.findall(r"package-ecosystem: ([\w-]+)", read_text(".github", "dependabot.yml"))
+
+    assert {"github-actions", "pre-commit", "uv"} <= set(ecosystems)

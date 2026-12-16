@@ -6,7 +6,9 @@ from pyscribe.domain.transcription import LANGUAGES, preset
 from pyscribe.engine.hub import SIGNUP_URL, TERMS_URL, TOKENS_URL
 from pyscribe.jobs.protocol import DEFAULT_PORT
 from pyscribe.storage.settings import Backend
+from pyscribe.ui.control.notes import NOTES_FOLDERS_KEPT
 from pyscribe.ui.control.transcription import presets_for
+from pyscribe.ui.formatting import number_word
 from pyscribe.ui.view.describe import device_choices
 from pyscribe.ui.view.elements import help_tip, text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
@@ -228,19 +230,19 @@ class SettingsView:
             self.folder.render()
         with stage(2, "Transcribe"):
             self._transcription()
-        with stage(3, "Delete audio"):
-            self.audio.render()
-        with stage(4, "Summarize"):
+        with stage(3, "Summarize"):
             self.summaries.render()
         with stage(
-            5,
+            4,
             "Export",
             tip="Notes are saved in these folders as 'YYYYMMDD - title.md', for example into an "
-            "Obsidian vault; the folder last saved in comes first, and the last eight are kept. "
+            "Obsidian vault; the folder last saved in comes first, and the last "
+            f"{number_word(NOTES_FOLDERS_KEPT)} are kept. "
             "Taking a folder off the list leaves its notes where they are.",
-            last=True,
         ):
             self.notes.render()
+        with stage(5, "Delete audio", last=True):
+            self.audio.render()
 
     def _transcription(self) -> None:
         c = self._w.c
@@ -302,7 +304,7 @@ class SettingsView:
                 ),
             ).props("dense outlined").classes("ps-field w-32").mark("language")
             ui.select(
-                {p.id: p.label.split(" - ", 1)[-1] for p in presets_for(language)},
+                {p.id: p.name for p in presets_for(language)},
                 value=model,
                 on_change=lambda e: self.change(
                     lambda: c.transcription.set_model(e.value), rerender=True

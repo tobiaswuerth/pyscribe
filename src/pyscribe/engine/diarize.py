@@ -212,7 +212,9 @@ class PyannoteDiarizer:
         if pipeline is None:
             msg = f"{_ACCESS_HELP}\n(Cannot load {DIARIZATION_REPO}.)"
             raise DiarizationUnavailableError(msg)
-        self._pipeline = pipeline.to(tensors.device(device))
+        tensors.without_tf32()
+        self._device = tensors.device(device)
+        self._pipeline = pipeline  # on the processor until it separates speakers
         if type(pipeline) is SpeakerDiarization:
             # from_pretrained makes the class that the model's config names.
             pipeline.__class__ = PerWindowDiarization
@@ -222,7 +224,8 @@ class PyannoteDiarizer:
             "waveform": tensors.waveform(audio),
             "sample_rate": SAMPLE_RATE,
         }
-        output = self._pipeline(inputs, hook=_reporting(on_progress))
+        with tensors.moved_to(self._pipeline, self._device):
+            output = self._pipeline(inputs, hook=_reporting(on_progress))
         if not isinstance(output, DiarizeOutput):
             msg = f"{DIARIZATION_REPO} returned {type(output).__name__}, expected DiarizeOutput."
             raise TypeError(msg)

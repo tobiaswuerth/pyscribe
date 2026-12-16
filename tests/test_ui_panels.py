@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from samples import MIC
 from ui_harness import (
-    MIC,
     Env,
     echo_play,
     element_of,
@@ -35,11 +35,11 @@ def _splitter(env: Env, panel: str) -> ui.splitter:
 
 async def test_a_folded_panel_is_a_rail_in_the_next_window_too(env: Env) -> None:
     env.user.find(marker="collapse-recordings").click()
-    await settle()
+    await settle(env)
 
     assert env.controller.layout.panel("recordings") == PanelState(width=288, open=False)
     await env.user.open("/")
-    await settle()
+    await settle(env)
     assert has_marker(env.user, "expand-recordings")
     assert not has_marker(env.user, "collapse-recordings")
     assert (
@@ -51,7 +51,7 @@ async def test_a_folded_panel_is_a_rail_in_the_next_window_too(env: Env) -> None
     )
 
     env.user.find(marker="expand-recordings").click()
-    await settle()
+    await settle(env)
     assert has_marker(env.user, "collapse-recordings")
     assert _splitter(env, "recordings").value == 288
     assert env.controller.layout.panel("recordings").open
@@ -59,37 +59,37 @@ async def test_a_folded_panel_is_a_rail_in_the_next_window_too(env: Env) -> None
 
 async def test_a_panel_dragged_wider_keeps_its_width_within_the_limit(env: Env) -> None:
     env.user.find(marker="splitter-recorder").trigger("update:model-value", 1000)
-    await settle()
+    await settle(env)
 
     assert env.controller.layout.panel("recorder") == PanelState(width=PANEL_WIDEST, open=True)
     await env.user.open("/")
-    await settle()
+    await settle(env)
     assert _splitter(env, "recorder").value == PANEL_WIDEST
 
 
 async def test_the_folded_recorder_still_starts_and_stops_a_recording(env: Env) -> None:
     env.user.find(marker=device_marker(MIC.id)).click()
-    await settle()
+    await settle(env)
     env.user.find(marker="collapse-recorder").click()
-    await settle()
+    await settle(env)
 
     rail = element_of(env.user, "rail-record", ui.button)
     assert _rail_says(rail) == ("Record", "Record", "")
 
     env.user.find(marker="rail-record").click()
-    await settle()
+    await settle(env)
     assert env.controller.recording.status().state is RecorderState.RECORDING
     assert _rail_says(rail) == ("Stop", "Stop", "stop")
     env.clock.advance(65.0)
-    await until(lambda: marked(env.user, "clock", ui.label).text == "1:05")
+    await until(env, lambda: marked(env.user, "clock", ui.label).text == "1:05")
     env.user.find(marker="expand-recorder").click()
-    await settle()
+    await settle(env)
     assert is_enabled(env.user, "pause")
     env.user.find(marker="collapse-recorder").click()
-    await settle()
+    await settle(env)
 
     env.user.find(marker="rail-record").click()
-    await settle()
+    await settle(env)
     assert env.controller.recording.status().state is RecorderState.IDLE
     assert _rail_says(rail) == ("Record", "Record", "")
 
@@ -106,10 +106,10 @@ def _rail_says(rail: ui.button) -> tuple[str, str, str]:
 
 async def test_the_rail_opens_and_closes_the_settings(env: Env) -> None:
     env.user.find(marker="collapse-recorder").click()
-    await settle()
+    await settle(env)
 
     env.user.find(marker="rail-settings").click()
     await sees(env.user, marker="settings-view")
     env.user.find(marker="rail-settings").click()
-    await settle()
+    await settle(env)
     assert not has_marker(env.user, "settings-view")

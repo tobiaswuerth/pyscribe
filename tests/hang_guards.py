@@ -20,7 +20,7 @@ from typing import NoReturn, Protocol
 WAIT_S = 20.0
 """The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a
 hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the
-whole xdist worker, and CI shows only "worker crashed" (test_repo_hygiene.py checks this)."""
+whole xdist worker, and CI shows only "worker crashed" (test_repo_waits.py checks this)."""
 SESSION_WAIT_S = 60.0
 """The longest a test waits for a whole inner pytest session, which starts several Python
 processes: a busy machine slowed one from 5 s past WAIT_S (test_repo_waits.py keeps it there)."""
