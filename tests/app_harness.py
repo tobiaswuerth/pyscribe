@@ -8,12 +8,12 @@ from typing import Unpack
 
 import platformdirs
 import pytest
-from fakes import FakeBackend, FakeClock, make_device
+from fakes import FakeBackend, FakeClock
 from nicegui.events import NativeEventArguments
+from samples import MIC
 from starlette.applications import Starlette
 
 from pyscribe.app import Outside, Rendering, Root, UiOptions, WindowHandler, main
-from pyscribe.domain.devices import DeviceKind
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device
 from pyscribe.jobs.workers import WorkerRunner
@@ -21,8 +21,6 @@ from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.ports import Clipboard, Dialogs, WindowPlacing
 from pyscribe.ui.security import protect
-
-MIC = make_device("Mic A", DeviceKind.INPUT, 1000)
 
 
 @dataclass

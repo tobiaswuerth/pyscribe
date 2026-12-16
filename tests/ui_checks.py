@@ -1,14 +1,7 @@
 from nicegui import ui
 from nicegui.testing.user import User
-from ui_harness import (
-    NOW,
-    Env,
-    add_run,
-    element_of,
-    marked,
-    select_run,
-    settle,
-)
+from samples import NOW
+from ui_harness import Env, add_run, element_of, marked, select_run, settle
 
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo
@@ -34,14 +27,14 @@ def old_runs(env: Env, count: int) -> list[str]:
 
 async def open_settings(env: Env) -> None:
     env.user.find(marker="settings").click()
-    await settle()
+    await settle(env)
 
 
 async def choose_remote(env: Env) -> None:
     await open_settings(env)
     env.user.find(marker="backend").click()
     env.user.find("Remote worker").click()
-    await settle()
+    await settle(env)
 
 
 async def titled_and_shown(env: Env) -> tuple[ui.input, RunInfo]:

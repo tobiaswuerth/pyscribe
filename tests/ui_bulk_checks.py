@@ -1,14 +1,6 @@
 from nicegui import ui
-from ui_harness import (
-    NOW,
-    Env,
-    add_run,
-    done_status,
-    element_of,
-    long_transcript,
-    reload_folder,
-    settle,
-)
+from samples import NOW
+from ui_harness import Env, add_run, done_status, element_of, long_transcript, reload_folder, settle
 
 from pyscribe.domain.notes import RunNotes, Summary
 
@@ -20,12 +12,12 @@ SUMMARY = Summary(markdown="## Summary\n\nKurz.", model="haiku", created=NOW)
 
 async def select_all(env: Env, run_ids: list[str]) -> None:
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     first, *rest = run_ids
     env.user.find(marker=f"run:{first}").click()
     for run_id in rest:
         env.user.find(marker=f"run:{run_id}").trigger("click", CTRL)
-    await settle()
+    await settle(env)
 
 
 def button(env: Env, marker: str) -> ui.button:
@@ -34,7 +26,7 @@ def button(env: Env, marker: str) -> ui.button:
 
 async def press(env: Env, marker: str) -> None:
     env.user.find(marker=marker).click()
-    await settle()
+    await settle(env)
 
 
 async def confirm(env: Env) -> None:

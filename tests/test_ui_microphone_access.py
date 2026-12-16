@@ -51,7 +51,7 @@ async def test_denied_microphones_name_the_app_to_allow_and_open_its_settings(
         assert microphones.asked == 0
 
         user.find(marker="microphone-settings").click()
-        await settle()
+        await settle(env)
         assert env.dialogs.opened == [SETTINGS_PAGE]
 
         microphones.answer = Access.GRANTED
@@ -66,7 +66,7 @@ async def test_settings_that_cannot_be_opened_say_why(tmp_path: Path) -> None:
     async for env in page_env(tmp_path, echo_play, machine=Machine(microphones=microphones)):
         env.dialogs.open_problem = "open: no such page"
         env.user.find(marker="microphone-settings").click()
-        await settle()
+        await settle(env)
         await sees(env.user, "open: no such page")
 
 

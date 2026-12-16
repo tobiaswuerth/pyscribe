@@ -5,10 +5,11 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from controller_harness import NOW, fakes_of, rebuilt, running_controller, transcribed_run
+from controller_harness import fakes_of, rebuilt, running_controller, transcribed_run
 from fakes import FakeClock
 from hang_guards import process_ends, wait_until
 from jobs_harness import events_until_finished
+from samples import NOW
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState
@@ -32,6 +33,10 @@ def controller(tmp_path: Path) -> Iterator[AppController]:
 
 def _week_later(controller: AppController) -> AppController:
     return rebuilt(replace(controller._s, now=lambda: NOW + timedelta(days=8)))
+
+
+def _thread_names() -> set[str]:
+    return {thread.name for thread in threading.enumerate()}
 
 
 def _audio_deleted(controller: AppController, run_id: str) -> bool:
@@ -96,13 +101,14 @@ def test_a_save_folder_that_cannot_be_read_is_looked_at_again(
 
 
 def test_shutting_down_ends_the_background_threads(controller: AppController) -> None:
+    workers = {"automation", "audio-cleanup"}
     controller.automatic.start()
     controller.cleanup.start()
+    assert workers <= _thread_names()
 
     controller.shutdown()
 
-    running = {thread.name for thread in threading.enumerate()}
-    assert not {"automation", "audio-cleanup"} & running
+    wait_until(lambda: not workers & _thread_names())
 
 
 def test_shutting_down_ends_the_engine_and_its_models(controller: AppController) -> None:

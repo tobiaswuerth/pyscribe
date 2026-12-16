@@ -29,10 +29,10 @@ async def test_a_summary_pressed_shows_in_the_list_at_once(env: Env) -> None:
 
     env.user.find(marker=f"summarize:{run_id}").click()
 
-    await until(env.summarizer.started.is_set)
-    await until(lambda: list_dots(env, run_id)[SUMMARIZE] == "running")
+    await until(env, env.summarizer.started.is_set)
+    await until(env, lambda: list_dots(env, run_id)[SUMMARIZE] == "running")
     env.summarizer.hold.set()
-    await until(lambda: list_dots(env, run_id)[SUMMARIZE] == "done")
+    await until(env, lambda: list_dots(env, run_id)[SUMMARIZE] == "done")
 
 
 async def test_summarizing_several_shows_each_of_them_waiting_in_the_list(env: Env) -> None:
@@ -42,10 +42,14 @@ async def test_summarizing_several_shows_each_of_them_waiting_in_the_list(env: E
 
     await press(env, "bulk-summarize")
 
-    await until(env.summarizer.started.is_set)
-    await until(lambda: [list_dots(env, r)[SUMMARIZE] for r in (first, second)] == ["running"] * 2)
+    await until(env, env.summarizer.started.is_set)
+    await until(
+        env, lambda: [list_dots(env, r)[SUMMARIZE] for r in (first, second)] == ["running"] * 2
+    )
     env.summarizer.hold.set()
-    await until(lambda: [list_dots(env, r)[SUMMARIZE] for r in (first, second)] == ["done"] * 2)
+    await until(
+        env, lambda: [list_dots(env, r)[SUMMARIZE] for r in (first, second)] == ["done"] * 2
+    )
 
 
 async def test_a_transcription_pressed_shows_in_the_list_at_once(hanging: Env) -> None:
@@ -54,4 +58,4 @@ async def test_a_transcription_pressed_shows_in_the_list_at_once(hanging: Env) -
 
     hanging.user.find(marker=f"transcribe:{run_id}").click()
 
-    await until(lambda: list_dots(hanging, run_id)[TRANSCRIBE] == "running")
+    await until(hanging, lambda: list_dots(hanging, run_id)[TRANSCRIBE] == "running")

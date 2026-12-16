@@ -101,3 +101,9 @@ def test_dependabot_leaves_the_pytorch_packages_to_the_pytorch_indexes() -> None
 
     assert {"torch", "torchaudio", "torchcodec", "triton-windows"} <= held_back
     assert held_back <= ignored, f"add {sorted(held_back - ignored)} to dependabot's ignore list"
+
+
+def test_dependabot_keeps_the_hooks_of_the_gate_current() -> None:
+    ecosystems = re.findall(r"package-ecosystem: ([\w-]+)", read_text(".github", "dependabot.yml"))
+
+    assert {"github-actions", "pre-commit", "uv"} <= set(ecosystems)

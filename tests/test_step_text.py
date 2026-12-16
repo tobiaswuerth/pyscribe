@@ -2,7 +2,8 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from stage_views import NOW, stage_view
+from samples import NOW
+from stage_views import stage_view
 
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus

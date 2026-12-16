@@ -48,12 +48,12 @@ def _listed_order(env: Env) -> list[str]:
 async def _search(env: Env, query: str) -> None:
     env.user.find(marker="search").clear()
     env.user.find(marker="search").type(query)
-    await settle()
+    await settle(env)
 
 
 async def _reload(env: Env) -> None:
     reload_folder(env.user)
-    await settle()
+    await settle(env)
 
 
 async def test_a_word_of_a_transcript_finds_its_recording_and_shows_where(env: Env) -> None:
@@ -62,7 +62,7 @@ async def test_a_word_of_a_transcript_finds_its_recording_and_shows_where(env: E
     await _reload(env)
 
     await _search(env, "muller")
-    await until(lambda: not is_listed(env.user, other.id))
+    await until(env, lambda: not is_listed(env.user, other.id))
 
     assert is_listed(env.user, spoken.id)
     await sees(env.user, marker=f"snippet:{spoken.id}")
@@ -80,7 +80,7 @@ async def test_a_typo_still_finds_the_recording(env: Env) -> None:
     await _reload(env)
 
     await _search(env, "quartalsplanunk")
-    await until(lambda: not is_listed(env.user, other.id))
+    await until(env, lambda: not is_listed(env.user, other.id))
 
     assert is_listed(env.user, spoken.id)
 
@@ -91,7 +91,7 @@ async def test_a_summary_word_finds_the_recording(env: Env) -> None:
     await _reload(env)
 
     await _search(env, SUMMARY.markdown.split()[-1])
-    await until(lambda: not is_listed(env.user, other.id))
+    await until(env, lambda: not is_listed(env.user, other.id))
 
     assert is_listed(env.user, summarized.id)
 
@@ -103,7 +103,7 @@ async def test_a_title_hit_is_listed_before_a_transcript_hit(env: Env) -> None:
     await _reload(env)
 
     await _search(env, "budget")
-    await until(lambda: len(_listed_order(env)) == 2)
+    await until(env, lambda: len(_listed_order(env)) == 2)
 
     assert _listed_order(env) == [in_title.id, in_transcript.id]
     assert not has_marker(env.user, f"snippet:{in_title.id}")
@@ -116,9 +116,9 @@ async def test_clearing_the_search_lists_every_recording_newest_first(env: Env) 
     await sees(env.user, "No recording matches.")
 
     env.user.find(marker="search").clear()
-    await settle()
+    await settle(env)
 
-    await until(lambda: _listed_order(env) == [second.id, first.id])
+    await until(env, lambda: _listed_order(env) == [second.id, first.id])
 
 
 async def test_a_search_that_finds_only_archived_recordings_says_so(env: Env) -> None:
@@ -138,9 +138,9 @@ async def test_coming_back_to_the_window_keeps_the_list_and_the_search_as_they_a
     archived = add_run(env, 2, notes=RunNotes(title="Budget old", archived=True))
     await _reload(env)
     await _search(env, "Budget")
-    await until(lambda: env.page.w.state.hits is not None)
+    await until(env, lambda: env.page.w.state.hits is not None)
     env.user.find(marker="show-archived").click()
-    await settle()
+    await settle(env)
     item = env.page.run_list.items[kept.id]
 
     await _reload(env)
@@ -175,7 +175,7 @@ async def test_a_search_answered_late_leaves_the_newer_ones_hits(tmp_path: Path)
         listing, state = env.page.listing, env.page.w.state
 
         older = asyncio.create_task(listing.search("older"))
-        await until(lambda: [search.asked for search in searches] == [["older"]])
+        await until(env, lambda: [search.asked for search in searches] == [["older"]])
         await listing.search("newer")
         searches[0].release.set()
         await older

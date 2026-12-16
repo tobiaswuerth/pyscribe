@@ -6,23 +6,19 @@ import pytest
 from fake_core import PlainJob, PlainRunner, one_track_info, stored_run
 from fakes import FakeClock, frequent_thread_switches
 from hang_guards import wait_until
-from jobs_harness import wait_idle
+from jobs_harness import EngineRunners, wait_idle
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Failed
-from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.runners import CancelSignal, LocalRunner, RunningJob
+from pyscribe.jobs.runners import CancelSignal, RunningJob
 from pyscribe.storage.runs import RunStore
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 OPTIONS = TranscriptionOptions()
-ECHO = LocalRunner(EngineHost("engine_targets:echo"))
-BOOM = LocalRunner(EngineHost("engine_targets:boom"))
-HANG = LocalRunner(EngineHost("engine_targets:hang"))
 
 
 def _manager(store: RunStore) -> JobManager:
@@ -31,11 +27,12 @@ def _manager(store: RunStore) -> JobManager:
     return manager
 
 
-def test_job_runs_and_saves_transcript(tmp_path: Path) -> None:
+def test_job_runs_and_saves_transcript(tmp_path: Path, engine_runners: EngineRunners) -> None:
+    echo = engine_runners("echo")
     store, run_id = stored_run(tmp_path, NOW)
     manager = _manager(store)
     try:
-        manager.enqueue(run_id, OPTIONS, ECHO)
+        manager.enqueue(run_id, OPTIONS, echo)
         assert wait_idle(manager)
     finally:
         manager.shutdown()
@@ -50,11 +47,14 @@ def test_job_runs_and_saves_transcript(tmp_path: Path) -> None:
     assert transcript.utterances[0].speaker == "Speaker 1"
 
 
-def test_failure_is_recorded_with_its_message(tmp_path: Path) -> None:
+def test_failure_is_recorded_with_its_message(
+    tmp_path: Path, engine_runners: EngineRunners
+) -> None:
+    boom = engine_runners("boom")
     store, run_id = stored_run(tmp_path, NOW)
     manager = _manager(store)
     try:
-        manager.enqueue(run_id, OPTIONS, BOOM)
+        manager.enqueue(run_id, OPTIONS, boom)
         assert wait_idle(manager)
     finally:
         manager.shutdown()
@@ -66,11 +66,12 @@ def test_failure_is_recorded_with_its_message(tmp_path: Path) -> None:
     assert store.load_transcript(run_id) is None
 
 
-def test_running_job_can_be_aborted(tmp_path: Path) -> None:
+def test_running_job_can_be_aborted(tmp_path: Path, engine_runners: EngineRunners) -> None:
+    hang = engine_runners("hang")
     store, run_id = stored_run(tmp_path, NOW)
     manager = _manager(store)
     try:
-        manager.enqueue(run_id, OPTIONS, HANG)
+        manager.enqueue(run_id, OPTIONS, hang)
         wait_until(lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging")
         manager.cancel(run_id)
         assert wait_idle(manager)
@@ -82,13 +83,16 @@ def test_running_job_can_be_aborted(tmp_path: Path) -> None:
     assert status.state is JobState.CANCELLED
 
 
-def test_queued_job_is_cancelled_without_running(tmp_path: Path) -> None:
+def test_queued_job_is_cancelled_without_running(
+    tmp_path: Path, engine_runners: EngineRunners
+) -> None:
+    hang = engine_runners("hang")
     store, first = stored_run(tmp_path, NOW)
     _, second = stored_run(tmp_path, NOW)
     manager = _manager(store)
     try:
-        manager.enqueue(first, OPTIONS, HANG)
-        manager.enqueue(second, OPTIONS, HANG)
+        manager.enqueue(first, OPTIONS, hang)
+        manager.enqueue(second, OPTIONS, hang)
         manager.cancel(second)
         second_status = manager.watch.status(second)
         assert second_status is not None
@@ -99,26 +103,28 @@ def test_queued_job_is_cancelled_without_running(tmp_path: Path) -> None:
         manager.shutdown()
 
 
-def test_cannot_enqueue_twice(tmp_path: Path) -> None:
+def test_cannot_enqueue_twice(tmp_path: Path, engine_runners: EngineRunners) -> None:
+    hang = engine_runners("hang")
     store, run_id = stored_run(tmp_path, NOW)
     manager = _manager(store)
     try:
-        manager.enqueue(run_id, OPTIONS, HANG)
+        manager.enqueue(run_id, OPTIONS, hang)
         with pytest.raises(InvalidTransitionError):
-            manager.enqueue(run_id, OPTIONS, HANG)
+            manager.enqueue(run_id, OPTIONS, hang)
         manager.cancel(run_id)
         assert wait_idle(manager)
     finally:
         manager.shutdown()
 
 
-def test_finished_job_can_be_restarted(tmp_path: Path) -> None:
+def test_finished_job_can_be_restarted(tmp_path: Path, engine_runners: EngineRunners) -> None:
+    echo = engine_runners("echo")
     store, run_id = stored_run(tmp_path, NOW)
     manager = _manager(store)
     try:
-        manager.enqueue(run_id, OPTIONS, ECHO)
+        manager.enqueue(run_id, OPTIONS, echo)
         assert wait_idle(manager)
-        manager.enqueue(run_id, TranscriptionOptions(model="parakeet-cpu"), ECHO)
+        manager.enqueue(run_id, TranscriptionOptions(model="parakeet-cpu"), echo)
         assert wait_idle(manager)
     finally:
         manager.shutdown()
@@ -180,14 +186,17 @@ class _RunnerOfBrokenJobs(PlainRunner):
         return _JobThatBreaksWhilePolled()
 
 
-def test_error_while_following_a_job_fails_it_and_the_queue_keeps_working(tmp_path: Path) -> None:
+def test_error_while_following_a_job_fails_it_and_the_queue_keeps_working(
+    tmp_path: Path, engine_runners: EngineRunners
+) -> None:
+    echo = engine_runners("echo")
     store, first = stored_run(tmp_path, NOW)
     _, second = stored_run(tmp_path, NOW)
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.start()
     try:
         manager.enqueue(first, OPTIONS, _RunnerOfBrokenJobs())
-        manager.enqueue(second, OPTIONS, ECHO)
+        manager.enqueue(second, OPTIONS, echo)
         assert wait_idle(manager)
     finally:
         manager.shutdown()
@@ -294,5 +303,6 @@ def test_job_that_breaks_and_cannot_be_stopped_still_fails(tmp_path: Path) -> No
     assert status.error == "OSError: connection reset while fetching the transcript"
 
 
-def test_a_local_runner_owns_no_references() -> None:
-    assert ECHO.release("http://worker.example/v1/jobs/run-1") is False
+def test_a_local_runner_owns_no_references(engine_runners: EngineRunners) -> None:
+    echo = engine_runners("echo")
+    assert echo.release("http://worker.example/v1/jobs/run-1") is False

@@ -18,7 +18,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 async def _window(env: Env, width: int) -> None:
     env.user.find(marker="window").trigger(RESIZE_EVENT, width)
-    await settle()
+    await settle(env)
 
 
 def _folded(env: Env) -> set[str]:
@@ -31,7 +31,7 @@ def _folded(env: Env) -> set[str]:
 
 async def _press(env: Env, marker: str) -> None:
     env.user.find(marker=marker).click()
-    await settle()
+    await settle(env)
 
 
 async def test_a_narrowing_window_folds_the_recordings_first_and_widening_opens_the_recorder_first(
@@ -88,6 +88,6 @@ async def test_a_panel_dragged_wider_folds_the_other_when_the_window_has_no_room
     await _window(env, 1300)
 
     env.user.find(marker="splitter-recorder").trigger("update:model-value", 440)
-    await settle()
+    await settle(env)
 
     assert _folded(env) == {"recordings"}

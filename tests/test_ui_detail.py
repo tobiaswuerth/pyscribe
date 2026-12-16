@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from samples import MIC
 from ui_harness import (
-    MIC,
     Env,
     add_run,
     done_status,
@@ -45,7 +45,7 @@ async def test_missing_transcript_is_explained_instead_of_copied(env: Env) -> No
     (env.store.folders.run_dir(run_id) / "transcript.json").unlink()  # e.g. deleted in Explorer
 
     user.find(marker=f"run:{run_id}").click()
-    await settle()
+    await settle(env)
 
     await sees(user, "transcript file is missing")
     await hides(user, marker=f"copy:{run_id}")
@@ -56,19 +56,19 @@ async def test_a_transcript_that_vanished_is_not_copied(env: Env) -> None:
     (env.store.folders.run_dir(run_id) / "transcript.json").unlink()
 
     env.user.find(marker=f"copy:{run_id}").click()
-    await settle()
+    await settle(env)
 
-    await until(lambda: env.user.notify.contains("missing or unreadable"))
+    await until(env, lambda: env.user.notify.contains("missing or unreadable"))
     assert env.clipboard.texts == []
 
 
 async def test_cancelled_dialogs_change_nothing(env: Env, tmp_path: Path) -> None:
     env.user.find(marker="settings").click()
-    await settle()
+    await settle(env)
     env.user.find(marker="browse").click()
-    await settle()
+    await settle(env)
     env.user.find(marker="add-file").click()
-    await settle()
+    await settle(env)
 
     assert env.controller.folder.path == tmp_path / "runs"
     assert env.store.listing.runs() == []
@@ -108,7 +108,7 @@ async def test_a_reload_leaves_the_transcript_being_read_as_it_is(env: Env) -> N
     shown = element_of(env.user, f"text:{stored.id}", ui.html)
 
     reload_folder(env.user)
-    await settle()
+    await settle(env)
 
     assert element_of(env.user, f"text:{stored.id}", ui.html) is shown
 
@@ -170,7 +170,7 @@ async def test_the_transcribe_button_says_again_only_after_a_transcription(env: 
 
     await select_run(env, done.id)
     user.find(marker=f"transcript-menu:{done.id}").click()
-    await settle()
+    await settle(env)
     assert (
         item_text(element_of(user, f"transcribe-again:{done.id}", ui.menu_item))
         == "Transcribe again"
@@ -181,13 +181,13 @@ async def test_the_models_to_transcribe_again_with_open_on_hover(env: Env) -> No
     done = add_run(env, 2, audio=10, transcript=long_transcript(), status=done_status())
     await select_run(env, done.id)
     env.user.find(marker=f"transcript-menu:{done.id}").click()
-    await settle()
+    await settle(env)
 
     env.user.find(marker=f"transcribe-again:{done.id}").trigger("mouseenter")
-    await settle()
+    await settle(env)
     assert marked(env.user, f"transcribe-models:{done.id}", ui.menu).value
     env.user.find(marker=f"copy:{done.id}").trigger("mouseenter")
-    await settle()
+    await settle(env)
     assert not marked(env.user, f"transcribe-models:{done.id}", ui.menu).value
 
 
@@ -215,9 +215,9 @@ async def test_the_audio_size_is_not_shown_while_it_is_still_growing(env: Env) -
     assert not [label for label in label_texts(user) if SIZE_LABEL.fullmatch(label)]
 
     user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
-    await until(lambda: any(SIZE_LABEL.fullmatch(label) for label in label_texts(user)))
+    await until(env, lambda: any(SIZE_LABEL.fullmatch(label) for label in label_texts(user)))
 
 
 async def test_a_refused_copy_is_not_reported_as_done(env: Env) -> None:
@@ -226,7 +226,7 @@ async def test_a_refused_copy_is_not_reported_as_done(env: Env) -> None:
 
     env.user.find(marker=f"copy:{run_id}").click()
 
-    await until(lambda: env.user.notify.contains("could not be copied"))
+    await until(env, lambda: env.user.notify.contains("could not be copied"))
     assert not env.user.notify.contains("copied to the clipboard")
 
 

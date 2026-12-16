@@ -9,10 +9,9 @@ from fake_services import Hold
 from hang_guards import poll
 from nicegui import ui
 from nicegui.testing.user import User
+from samples import MIC, NOW
 from ui_checks import old_runs
 from ui_harness import (
-    MIC,
-    NOW,
     Env,
     add_run,
     done_status,
@@ -44,7 +43,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 async def test_every_recording_that_is_not_archived_is_listed(env: Env) -> None:
     ids = old_runs(env, 25)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
 
     assert _shown_runs(env.user, ids) == ids
     assert not has_marker(env.user, "show-archived")
@@ -55,10 +54,10 @@ async def test_an_unreadable_entry_is_listed_with_its_problem(env: Env) -> None:
     run_id, path = env.store.folders.create(NOW)
     (path / INFO_FILE).write_text("{broken", encoding="utf-8")
     reload_folder(user)
-    await settle()
+    await settle(env)
 
     user.find(marker=f"run:{run_id}").click()
-    await settle()
+    await settle(env)
 
     await sees(user, f"{INFO_FILE} in")
     await sees(user, "cannot be read")
@@ -71,9 +70,9 @@ async def test_a_folder_that_cannot_be_listed_is_explained(env: Env) -> None:
     env.store.switches.runs_error = OSError("folder unreadable")
 
     reload_folder(env.user)
-    await settle()
+    await settle(env)
 
-    await until(lambda: env.user.notify.contains("folder unreadable"))
+    await until(env, lambda: env.user.notify.contains("folder unreadable"))
     await hides(env.user, "Nothing recorded yet")
 
 
@@ -81,10 +80,10 @@ async def test_selecting_a_recording_reads_that_recording_only(env: Env) -> None
     """The cost driver: recordings read from disk; the detail pane needs only the selected one."""
     ids = old_runs(env, 20)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     env.store.switches.info_loads.clear()
     env.user.find(marker=f"run:{ids[-2]}").click()
-    await settle()
+    await settle(env)
 
     assert set(env.store.switches.info_loads) == {ids[-2]}
     assert len(env.store.switches.info_loads) <= 2
@@ -105,7 +104,7 @@ async def test_the_live_figures_move_without_going_through_the_list(env: Env) ->
     """The cost driver: passes over every recording, five times a second while a job runs."""
     old_runs(env, 20)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     state = env.page.w.state
     state.views = counted = _Counted(state.views)
 
@@ -116,7 +115,7 @@ async def test_the_live_figures_move_without_going_through_the_list(env: Env) ->
 
 async def _open_settings(env: Env) -> None:
     env.user.find(marker="settings").click()
-    await settle()
+    await settle(env)
 
 
 def _shown_runs(user: User, ids: list[str]) -> list[str]:
@@ -131,7 +130,7 @@ async def test_selecting_a_recording_does_not_rebuild_or_reread_the_list(env: En
     env.store.switches.listing_threads.clear()
 
     user.find(marker=f"run:{ids[0]}").click()
-    await settle()
+    await settle(env)
 
     assert all(element_of(user, f"run:{run_id}", ui.element) is rows[run_id] for run_id in ids)
     assert env.store.switches.listing_threads == []
@@ -151,11 +150,11 @@ async def test_the_folder_is_read_once_at_start_and_off_the_event_loop(env: Env)
     await env.user.open("/")
     for _ in range(3):
         await env.page.tick()
-    await settle()
+    await settle(env)
     assert len(readers) == 1
 
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     assert len(readers) == 2
     assert loop_thread not in readers
 
@@ -170,7 +169,7 @@ async def test_an_older_folder_read_does_not_replace_a_newer_one(env: Env) -> No
     await env.page.listing.refresh()
     hold.release.set()
     await older
-    await settle()
+    await settle(env)
 
     assert is_listed(env.user, run_id)
 
@@ -205,7 +204,7 @@ async def test_a_job_that_already_ran_does_not_rebuild_the_list_on_the_first_loo
 
     with env.user.client:
         await env.page.tick()
-    await settle()
+    await settle(env)
 
     assert element_of(env.user, f"run:{info.id}", ui.element) is row
 
@@ -214,7 +213,7 @@ async def test_a_folder_that_cannot_be_listed_says_so_in_the_list(env: Env) -> N
     env.store.switches.runs_error = OSError("folder unreadable")
 
     reload_folder(env.user)
-    await settle()
+    await settle(env)
 
     await sees(env.user, "The recordings could not be listed. Check the folder")
 
@@ -230,7 +229,7 @@ async def test_the_folder_is_shown_with_its_slashes_in_place(env: Env) -> None:
 async def test_clicking_the_folder_opens_it_in_the_file_manager(env: Env) -> None:
     await _open_settings(env)
     env.user.find(marker="save-dir").click()
-    await settle()
+    await settle(env)
 
     assert env.dialogs.opened == [str(env.controller.folder.path.resolve())]
 
@@ -239,6 +238,6 @@ async def test_a_folder_that_cannot_be_opened_says_why(env: Env) -> None:
     env.dialogs.open_problem = "No file manager is installed."
     await _open_settings(env)
     env.user.find(marker="save-dir").click()
-    await settle()
+    await settle(env)
 
     await sees(env.user, "No file manager is installed.")

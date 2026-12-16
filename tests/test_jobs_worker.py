@@ -112,9 +112,16 @@ def test_the_lock_of_a_worker_is_released_when_it_stops(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
+    served: list[Path] = []
 
-    main_without_port_check(["--data-dir", str(tmp_path)], _serve_nothing)
-    main_without_port_check(["--data-dir", str(tmp_path)], _serve_nothing)
+    def serve(app: FastAPI, *, host: str, port: int) -> None:
+        del app, host, port
+        served.append(tmp_path)
+
+    main_without_port_check(["--data-dir", str(tmp_path)], serve)
+    main_without_port_check(["--data-dir", str(tmp_path)], serve)
+
+    assert served == [tmp_path, tmp_path]
 
 
 def test_old_folders_without_a_status_are_purged_when_the_worker_starts(tmp_path: Path) -> None:

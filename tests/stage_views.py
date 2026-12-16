@@ -1,6 +1,7 @@
-from datetime import datetime
 from pathlib import Path
 from typing import TypedDict, Unpack
+
+from samples import NOW
 
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -8,7 +9,6 @@ from pyscribe.domain.notes import Export, RunNotes, Summary
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.ui.control.views import RunView
 
-NOW = datetime(2026, 11, 26, 9, 30).astimezone()
 SUMMARY = Summary(markdown="## Summary", model="haiku", created=NOW)
 EXPORT = Export(folder=str(Path("notes")), file="20261126 - Plan.md", at=NOW)
 

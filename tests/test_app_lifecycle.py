@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from app_harness import MIC, Launch, launched, log_into
+from app_harness import Launch, launched, log_into
+from samples import MIC
 
 from pyscribe import app as app_module
 from pyscribe.domain.runs import RecordingState, RunInfo

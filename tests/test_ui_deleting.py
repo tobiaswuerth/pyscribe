@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from samples import NOW
 from ui_checks import old_runs
 from ui_harness import (
-    NOW,
     Env,
     add_run,
     done_status,
@@ -39,10 +39,10 @@ async def test_audio_and_then_the_whole_entry_can_be_deleted(env: Env) -> None:
     run_id = await transcribed_recording(env)
 
     user.find(marker=f"delete-audio:{run_id}").click()
-    await settle()
+    await settle(env)
     await sees(user, "cannot be transcribed again")
     user.find(marker="confirm").click()
-    await settle()
+    await settle(env)
 
     assert env.store.load_info(run_id).audio_deleted
     await sees(user, "Audio deleted")
@@ -51,10 +51,10 @@ async def test_audio_and_then_the_whole_entry_can_be_deleted(env: Env) -> None:
     assert not has_marker(user, f"transcribe-again:{run_id}")
 
     user.find(marker=f"delete:{run_id}").click()
-    await settle()
+    await settle(env)
     await sees(user, "with its audio and transcript")
     user.find(marker="confirm").click()
-    await settle()
+    await settle(env)
 
     assert not env.store.folders.run_dir(run_id).exists()
     await hides(user, marker=f"run:{run_id}")
@@ -75,7 +75,7 @@ async def test_confirming_with_nothing_pending_deletes_nothing(env: Env) -> None
     [run_id] = old_runs(env, 1)
 
     await env.page.w.confirm.confirm()
-    await settle()
+    await settle(env)
 
     assert env.store.folders.run_dir(run_id).exists()
 
@@ -106,11 +106,11 @@ async def test_an_unreadable_recording_can_be_deleted(env: Env) -> None:
     await select_run(env, run_id)
 
     user.find(marker=f"delete:{run_id}").click()
-    await settle()
+    await settle(env)
     await sees(user, "with its audio and transcript")
     assert not has_marker(user, f"transcribe:{run_id}")
     user.find(marker="confirm").click()
-    await settle()
+    await settle(env)
 
     assert not path.exists()
     await hides(user, marker=f"run:{run_id}")
@@ -125,28 +125,28 @@ async def test_a_recording_that_cannot_be_stopped_is_reported_and_keeps_running(
 
     env.recorder.stop_error = OSError("The disk is gone")
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
-    await until(lambda: env.user.notify.contains("The disk is gone"))
+    await until(env, lambda: env.user.notify.contains("The disk is gone"))
     assert env.controller.recording.status().run_id == run_id
     assert has_marker(env.user, f"title:{other.id}")
     env.recorder.stop_error = None
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
 
 async def test_deleting_the_shown_recording_shows_the_next_older_one(env: Env) -> None:
     oldest, middle, _newest = old_runs(env, 3)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     env.user.find(marker=f"run:{middle}").click()
-    await settle()
+    await settle(env)
 
     env.user.find(marker=f"delete:{middle}").click()
-    await settle()
+    await settle(env)
     await sees(env.user, "This cannot be undone")
     env.user.find(marker="confirm").click()
-    await settle()
+    await settle(env)
 
     await sees(env.user, marker=f"title:{oldest}")
     assert env.page.w.state.selected == oldest
@@ -155,14 +155,14 @@ async def test_deleting_the_shown_recording_shows_the_next_older_one(env: Env) -
 async def test_deleting_the_oldest_shown_recording_shows_the_newer_one(env: Env) -> None:
     oldest, newest = old_runs(env, 2)
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     env.user.find(marker=f"run:{oldest}").click()
-    await settle()
+    await settle(env)
 
     env.user.find(marker=f"delete:{oldest}").click()
-    await settle()
+    await settle(env)
     await sees(env.user, "This cannot be undone")
     env.user.find(marker="confirm").click()
-    await settle()
+    await settle(env)
 
     await sees(env.user, marker=f"title:{newest}")

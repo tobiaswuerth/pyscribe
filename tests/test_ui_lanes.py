@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from samples import MIC
 from ui_harness import (
-    MIC,
     Env,
     echo_play,
     element_of,
@@ -50,25 +50,25 @@ async def test_a_recording_shows_a_lane_per_device_that_moves_with_its_audio(env
 
     _record(env, 1)
 
-    await until(lambda: _wave(env) != before)
+    await until(env, lambda: _wave(env) != before)
     assert _wave(env).count("M") == 4
 
 
 async def test_a_paused_recording_keeps_its_lanes_still(env: Env) -> None:
     await start_recording(env)
     _record(env, 1)
-    await until(lambda: _wave(env).count("M") == 4)
+    await until(env, lambda: _wave(env).count("M") == 4)
     env.user.find(marker="pause").click()
-    await settle()
+    await settle(env)
 
     _record(env, 1)
-    await settle()
+    await settle(env)
 
     assert _wave(env).count("M") == 4
     lane = element_of(env.user, f"lane:{device_marker(MIC.id)}", ui.element)
     assert lane.classes == ["ps-lane", "still"]
     env.user.find(marker="pause").click()
-    await until(lambda: lane.classes == ["ps-lane"])
+    await until(env, lambda: lane.classes == ["ps-lane"])
 
 
 async def test_the_lanes_go_when_the_recording_stops(env: Env) -> None:
@@ -76,9 +76,9 @@ async def test_the_lanes_go_when_the_recording_stops(env: Env) -> None:
     await sees(env.user, marker="lanes")
 
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
-    await until(lambda: not has_marker(env.user, "lanes"))
+    await until(env, lambda: not has_marker(env.user, "lanes"))
 
 
 def test_loudness_is_drawn_on_a_decibel_scale() -> None:
@@ -129,4 +129,4 @@ async def test_a_lane_keeps_moving_as_the_recording_goes_on(env: Env) -> None:
 
     for seconds in (1, 2, 3):
         _record(env, 1)
-        await until(partial(_columns_drawn, env, 4 * seconds))
+        await until(env, partial(_columns_drawn, env, 4 * seconds))

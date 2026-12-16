@@ -3,10 +3,11 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from controller_harness import MIC, WORKER, running_controller
+from controller_harness import WORKER, running_controller
 from fakes import (
     FakeClock,
 )
+from samples import MIC
 
 from pyscribe.domain.transcription import ComputeDevice, preset
 from pyscribe.jobs.runners import LocalRunner

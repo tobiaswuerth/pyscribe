@@ -6,14 +6,13 @@ from typing import override
 import pytest
 from fake_core import ScriptedJob, started_manager, stored_run
 from hang_guards import wait_until
-from jobs_harness import state_of, wait_idle
+from jobs_harness import EngineRunners, state_of, wait_idle
 
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Failed, Progress
-from pyscribe.engine.process import EngineHost
-from pyscribe.jobs.runners import ON_THE_PROCESSOR, GpuFirstJob, LocalRunner, RunningJob
+from pyscribe.jobs.runners import ON_THE_PROCESSOR, GpuFirstJob, RunningJob
 from pyscribe.storage.runs import RunStore
 
 NOW = datetime(2026, 12, 10, 9, tzinfo=UTC)
@@ -82,11 +81,13 @@ def test_a_job_the_apple_gpu_finishes_runs_once() -> None:
     assert switch.failures == []
 
 
-def _transcribed(tmp_path: Path, switch: _Switch) -> tuple[JobState | None, Transcript | None]:
+def _transcribed(
+    tmp_path: Path, switch: _Switch, engine_runners: EngineRunners
+) -> tuple[JobState | None, Transcript | None]:
     _, run_id = stored_run(tmp_path, NOW)
     store = RunStore(tmp_path)
     manager = started_manager(store, NOW)
-    runner = LocalRunner(EngineHost("engine_targets:fails_on_the_apple_gpu"), gpu=switch)
+    runner = engine_runners("fails_on_the_apple_gpu", gpu=switch)
     try:
         manager.enqueue(run_id, TranscriptionOptions(diarize=False), runner)
         assert wait_idle(manager)
@@ -95,10 +96,12 @@ def _transcribed(tmp_path: Path, switch: _Switch) -> tuple[JobState | None, Tran
     return state_of(manager, run_id), store.load_transcript(run_id)
 
 
-def test_a_transcription_the_apple_gpu_fails_is_saved_from_the_processor(tmp_path: Path) -> None:
+def test_a_transcription_the_apple_gpu_fails_is_saved_from_the_processor(
+    tmp_path: Path, engine_runners: EngineRunners
+) -> None:
     switch = _Switch()
 
-    state, transcript = _transcribed(tmp_path, switch)
+    state, transcript = _transcribed(tmp_path, switch, engine_runners)
 
     assert state is JobState.DONE
     assert transcript is not None
@@ -107,11 +110,11 @@ def test_a_transcription_the_apple_gpu_fails_is_saved_from_the_processor(tmp_pat
 
 
 def test_with_the_apple_gpu_off_a_transcription_runs_on_the_processor_alone(
-    tmp_path: Path,
+    tmp_path: Path, engine_runners: EngineRunners
 ) -> None:
     switch = _Switch(on=False)
 
-    state, _ = _transcribed(tmp_path, switch)
+    state, _ = _transcribed(tmp_path, switch, engine_runners)
 
     assert state is JobState.DONE
     assert switch.failures == []
@@ -132,11 +135,13 @@ def test_a_job_aborted_on_the_apple_gpu_never_tries_the_processor() -> None:
     assert started == [True]
 
 
-def test_aborting_a_transcription_on_the_apple_gpu_cancels_it(tmp_path: Path) -> None:
+def test_aborting_a_transcription_on_the_apple_gpu_cancels_it(
+    tmp_path: Path, engine_runners: EngineRunners
+) -> None:
     _, run_id = stored_run(tmp_path, NOW)
     manager = started_manager(RunStore(tmp_path), NOW)
     switch = _Switch()
-    runner = LocalRunner(EngineHost("engine_targets:hang"), gpu=switch)
+    runner = engine_runners("hang", gpu=switch)
     try:
         manager.enqueue(run_id, TranscriptionOptions(diarize=False), runner)
         wait_until(lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging")

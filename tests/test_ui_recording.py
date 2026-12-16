@@ -5,10 +5,9 @@ from pathlib import Path
 import pytest
 from hang_guards import poll
 from nicegui import ui
+from samples import MIC, SPEAKERS
 from ui_checks import button_of
 from ui_harness import (
-    MIC,
-    SPEAKERS,
     Env,
     echo_play,
     element_of,
@@ -38,13 +37,13 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 async def test_record_stop_transcribe_and_copy(env: Env) -> None:
     user = env.user
     user.find(marker=device_marker(MIC.id)).click()
-    await settle()
+    await settle(env)
     user.find(marker=device_marker(SPEAKERS.id)).click()
-    await settle()
+    await settle(env)
     assert env.controller.devices.selected == {MIC.id, SPEAKERS.id}
 
     user.find(marker="start").click()
-    await settle()
+    await settle(env)
     await sees(user, "Recording")
     run_id = env.controller.recording.status().run_id
     assert run_id is not None
@@ -52,9 +51,9 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
     env.backend.emit(MIC.id, 3.0, at=env.clock.now())
 
     user.find(marker="stop").click()
-    await settle()
+    await settle(env)
     await until(
-        lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
+        env, lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
     )
     await sees(user, marker=f"transcript-menu:{run_id}")
     info = env.store.load_info(run_id)
@@ -62,7 +61,7 @@ async def test_record_stop_transcribe_and_copy(env: Env) -> None:
 
     await sees(user, marker=f"copy:{run_id}")
     user.find(marker=f"copy:{run_id}").click()
-    await settle()
+    await settle(env)
     assert len(env.clipboard.texts) == 1
     assert "] Speaker 1: Hallo aus" in env.clipboard.texts[0]
     assert "] Speaker 2: Hallo aus" in env.clipboard.texts[0]
@@ -75,14 +74,14 @@ async def test_pause_and_resume(env: Env) -> None:
     await sees(user, "Recording")
 
     user.find(marker="pause").click()
-    await settle()
+    await settle(env)
     await sees(user, "Paused")
     await sees(user, "Resume")
     user.find(marker="pause").click()
-    await settle()
+    await settle(env)
     await sees(user, "Pause")
     user.find(marker="stop").click()
-    await settle()
+    await settle(env)
     await hides(user, "Paused")
 
 
@@ -95,13 +94,13 @@ async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
     env.backend.emit(MIC.id, 1.0, at=env.clock.now())
     env.recorder.pump()
 
-    await until(lambda: user.notify.contains("cannot write the audio files"))
+    await until(env, lambda: user.notify.contains("cannot write the audio files"))
     await sees(user, "Stopped")
     assert "still" in element_of(user, "rec-dot", ui.element).classes
     assert "ps-error" in element_of(user, "rec-word", ui.label).classes
     assert not is_enabled(user, "pause")
     user.find(marker="stop").click()
-    await settle()
+    await settle(env)
     await hides(user, "Stopped")
     assert env.store.load_info(run_id).state is RecordingState.INTERRUPTED
 
@@ -111,16 +110,16 @@ async def test_the_list_shows_the_clock_of_the_recording(env: Env) -> None:
 
     env.clock.advance(65.0)
 
-    await until(lambda: element_of(env.user, f"status:{run_id}", ui.label).text == "1:05")
+    await until(env, lambda: element_of(env.user, f"status:{run_id}", ui.label).text == "1:05")
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
 
 async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
     user = env.user
     run_id = await start_recording(env)
     env.clock.advance(5.0)
-    await settle()
+    await settle(env)
 
     await sees(user, "Recording")
     assert not has_marker(user, f"counts:{run_id}")
@@ -128,7 +127,7 @@ async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
     texts = [e.text for e in entry.descendants() if isinstance(e, ui.label) and e.text]
     assert "·" not in texts
     user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
 
 async def test_record_needs_an_idle_recorder_and_a_selected_device(env: Env) -> None:
@@ -138,17 +137,17 @@ async def test_record_needs_an_idle_recorder_and_a_selected_device(env: Env) -> 
     assert not is_enabled(user, "stop")
 
     user.find(marker=device_marker(MIC.id)).click()
-    await settle()
+    await settle(env)
     assert is_enabled(user, "start")
 
     user.find(marker="start").click()
-    await settle()
+    await settle(env)
     assert not is_enabled(user, "start")
     assert is_enabled(user, "pause")
     assert is_enabled(user, "stop")
 
     user.find(marker="stop").click()
-    await settle()
+    await settle(env)
     assert is_enabled(user, "start")
 
 
@@ -182,7 +181,7 @@ async def test_a_recorder_error_is_notified_once_until_it_changes(env: Env) -> N
 
 async def test_pressing_record_does_not_freeze_the_window_while_devices_open(env: Env) -> None:
     env.user.find(marker=device_marker(MIC.id)).click()
-    await settle()
+    await settle(env)
     release = threading.Event()
     env.backend.slow_open = release
     env.user.find(marker="start").click()
@@ -192,11 +191,11 @@ async def test_pressing_record_does_not_freeze_the_window_while_devices_open(env
     assert not button_of(env, "start").enabled
     assert not button_of(env, "stop").enabled
     release.set()
-    await settle()
+    await settle(env)
     assert env.controller.recording.status().state is RecorderState.RECORDING
     assert button_of(env, "stop").enabled
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
 
 async def test_pressing_stop_twice_saves_once_without_an_error(env: Env) -> None:
@@ -205,7 +204,7 @@ async def test_pressing_stop_twice_saves_once_without_an_error(env: Env) -> None
     stop = env.user.find(marker="stop")
     stop.click()
     stop.click()
-    await settle()
+    await settle(env)
 
     assert env.controller.recording.status().state is RecorderState.IDLE
     assert not env.user.notify.contains("No recording")
@@ -218,12 +217,12 @@ async def test_the_level_meters_are_not_red_while_recording(env: Env) -> None:
 
     assert meter.props["color"] == "primary"
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
 
 async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env) -> None:
     env.user.find(marker=device_marker(MIC.id)).click()
-    await settle()
+    await settle(env)
     release = threading.Event()
     env.backend.slow_open = release
     env.user.find(marker="start").click()
@@ -234,11 +233,11 @@ async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env
     await env.page.controls.stop()
 
     release.set()
-    await settle()
+    await settle(env)
     assert env.controller.recording.status().state is RecorderState.RECORDING
     assert not env.user.notify.contains("already")
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
 
 async def test_a_speaker_that_plays_nothing_is_reported_once_per_silence(env: Env) -> None:
@@ -301,10 +300,10 @@ async def test_pause_and_stop_show_only_while_a_recording_runs(env: Env) -> None
     assert "still" not in element_of(user, "rec-dot", ui.element).classes
 
     user.find(marker="pause").click()
-    await settle()
+    await settle(env)
     assert "still" in element_of(user, "rec-dot", ui.element).classes
     user.find(marker="stop").click()
-    await settle()
+    await settle(env)
     await sees(user, marker="start")
     await hides(user, marker="pause")
     await hides(user, marker="stop")

@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from samples import NOW
 from ui_bulk_checks import confirm, press, transcribed
 from ui_harness import (
-    NOW,
     Env,
     add_run,
     done_status,
@@ -160,7 +160,7 @@ async def test_a_summary_written_for_the_recording_shown_opens_its_tab(env: Env)
 
     await press(env, f"summarize:{other}")
 
-    await until(lambda: has_marker(env.user, f"summary:{other}"))
+    await until(env, lambda: has_marker(env.user, f"summary:{other}"))
 
 
 async def test_an_empty_transcript_says_so(env: Env) -> None:

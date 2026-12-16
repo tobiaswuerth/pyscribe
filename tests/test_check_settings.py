@@ -7,6 +7,7 @@ from sample_repo import write_repo
 from tools.settings import (
     ALLOWED_ENTRIES,
     ALLOWED_PER_FILE_IGNORES,
+    REQUIRED_CONTRACTS,
     REQUIRED_ENTRIES,
     REQUIRED_SETTINGS,
     loosened_settings,
@@ -35,6 +36,7 @@ def _gate() -> Config:
         _set(tool, path, copy.deepcopy(wanted))
     for path, required in REQUIRED_ENTRIES.items():
         _set(tool, path, sorted(required))
+    _set(tool, ("importlinter", "contracts"), [{"name": n} for n in sorted(REQUIRED_CONTRACTS)])
     return {"tool": tool}
 
 
@@ -89,6 +91,9 @@ def test_the_pins_describe_the_real_configuration() -> None:
         (("pytest", "ini_options", "faulthandler_timeout"), 30),
         (("pytest", "ini_options", "addopts"), "-q --deselect tests/test_a.py"),
         (("pytest", "ini_options", "strict"), False),
+        (("mypy", "files"), ["src"]),
+        (("vulture", "paths"), ["src"]),
+        (("vulture", "min_confidence"), 100),
     ],
 )
 def test_a_pinned_value_that_changes_is_rejected(path: tuple[str, ...], value: object) -> None:
@@ -104,7 +109,9 @@ def test_a_pinned_value_that_is_missing_is_rejected() -> None:
     del _table(config, ("tool", "coverage", "report"))["fail_under"]
 
     assert len(loosened_settings(config)) == 1
-    assert len(loosened_settings({})) == len(REQUIRED_SETTINGS) + len(REQUIRED_ENTRIES)
+    assert len(loosened_settings({})) == len(REQUIRED_SETTINGS) + len(REQUIRED_ENTRIES) + len(
+        REQUIRED_CONTRACTS
+    )
 
 
 @pytest.mark.parametrize(
@@ -114,6 +121,7 @@ def test_a_pinned_value_that_is_missing_is_rejected() -> None:
         (("pytest", "ini_options", "filterwarnings"), "ignore"),
         (("mypy", "enable_error_code"), "no-any-return"),
         (("vulture", "ignore_names"), "*Backend"),
+        (("vulture", "ignore_decorators"), "@app.get"),
     ],
 )
 def test_an_entry_beyond_the_allowed_ones_is_rejected(path: tuple[str, ...], entry: str) -> None:
@@ -235,7 +243,23 @@ def test_ruff_ignores_beyond_the_pinned_set_are_rejected(key: str) -> None:
 def test_settings_of_a_repository_are_read_from_its_pyproject(tmp_path: Path) -> None:
     real = Path(__file__).resolve().parents[1] / "pyproject.toml"
     root = write_repo(tmp_path, {"pyproject.toml": ""})
-    assert len(settings(root)) == len(REQUIRED_SETTINGS) + len(REQUIRED_ENTRIES)
+    assert len(settings(root)) == (
+        len(REQUIRED_SETTINGS) + len(REQUIRED_ENTRIES) + len(REQUIRED_CONTRACTS)
+    )
 
     (root / "pyproject.toml").write_text(real.read_text(encoding="utf-8"), encoding="utf-8")
     assert settings(root) == []
+
+
+def test_an_import_contract_that_is_dropped_or_ignores_imports_is_rejected() -> None:
+    config = _gate()
+    contracts = _table(config, ("tool", "importlinter"))["contracts"]
+    assert isinstance(contracts, list)
+    dropped = contracts.pop()
+    contracts[0]["ignore_imports"] = ["pyscribe.domain.* -> pyscribe.storage.*"]
+
+    gone = f"the import contract {dropped['name']!r} is gone; fix the imports instead."
+    ignoring = (
+        f"the import contract {contracts[0]['name']!r} ignores imports; fix the imports instead."
+    )
+    assert loosened_settings(config) == [f"pyproject.toml: {gone}", f"pyproject.toml: {ignoring}"]

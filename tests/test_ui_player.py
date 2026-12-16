@@ -57,7 +57,7 @@ def _path(env: Env, run_id: str, part: str) -> ui.element:
 async def test_a_recording_shows_the_wave_of_its_audio(env: Env) -> None:
     run_id = await _with_audio(env)
 
-    await until(lambda: bool(_path(env, run_id, "rest").props.get("d")))
+    await until(env, lambda: bool(_path(env, run_id, "rest").props.get("d")))
 
     drawn = str(_path(env, run_id, "rest").props["d"])
     assert drawn.startswith("M0.5 0V26")
@@ -67,7 +67,7 @@ async def test_a_recording_shows_the_wave_of_its_audio(env: Env) -> None:
 
 async def test_audio_that_cannot_be_read_still_gets_its_player(env: Env) -> None:
     run_id = await _with_audio(env, readable=False)
-    await settle()
+    await settle(env)
 
     assert has_marker(env.user, f"play:{run_id}")
     assert not _path(env, run_id, "rest").props.get("d")

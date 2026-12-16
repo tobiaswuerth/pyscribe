@@ -9,8 +9,8 @@ from fake_services import Hold
 from fakes import FakeHub
 from hang_guards import poll
 from nicegui import ui
+from samples import MIC
 from ui_harness import (
-    MIC,
     Env,
     add_run,
     echo_play,
@@ -41,9 +41,11 @@ async def test_add_audio_file_imports_and_transcribes(env: Env, tmp_path: Path) 
     env.dialogs.audio = source
 
     env.user.find(marker="add-file").click()
-    await settle()
+    await settle(env)
 
-    await until(lambda: any(s.state is JobState.DONE for s in env.jobs.watch.statuses().values()))
+    await until(
+        env, lambda: any(s.state is JobState.DONE for s in env.jobs.watch.statuses().values())
+    )
     run = env.store.listing.runs()[0]
     await sees(env.user, marker=f"transcript-menu:{run.id}")
     assert run.info is not None
@@ -64,7 +66,7 @@ async def test_a_file_that_cannot_be_read_is_explained(env: Env, tmp_path: Path)
 
     env.user.find(marker="add-file").click()
 
-    await until(lambda: env.user.notify.contains("kaputt.flac"))
+    await until(env, lambda: env.user.notify.contains("kaputt.flac"))
     assert env.store.listing.runs() == []
 
 
@@ -77,14 +79,14 @@ async def test_an_imported_file_is_listed_and_selected_at_once(env: Env, tmp_pat
     env.dialogs.audio = source
 
     await env.page.run_list.add_file()
-    await settle()
+    await settle(env)
 
     imported = next(run.id for run in env.store.listing.runs() if run.id != old.id)
     assert is_listed(user, imported)
     assert has_marker(user, f"title:{imported}")
     assert not has_marker(user, f"title:{old.id}")
     await until(
-        lambda: (s := env.jobs.watch.status(imported)) is not None and s.state.name == "DONE"
+        env, lambda: (s := env.jobs.watch.status(imported)) is not None and s.state.name == "DONE"
     )
 
 
@@ -100,9 +102,12 @@ async def test_a_recording_is_shown_as_saved_when_it_cannot_be_transcribed(
     env.page.selection.select(other.id)
 
     user.find(marker="stop").click()
-    await settle()
+    await settle(env_without_token)
 
-    await until(lambda: user.notify.contains("The audio is saved but was not transcribed."))
+    await until(
+        env_without_token,
+        lambda: user.notify.contains("The audio is saved but was not transcribed."),
+    )
     assert user.notify.contains("Hugging Face token")
     assert user.notify.contains("Then press Transcribe.")
     assert has_marker(user, f"title:{run_id}")
@@ -125,7 +130,7 @@ async def test_an_imported_file_is_shown_as_saved_when_it_cannot_be_transcribed(
     env.dialogs.audio = source
 
     await env.page.run_list.add_file()
-    await settle()
+    await settle(env_without_token)
 
     imported = next(run.id for run in env.store.listing.runs() if run.id != old.id)
     assert env.user.notify.contains("Added Besprechung.flac. The audio is saved but")
@@ -142,9 +147,9 @@ async def test_a_blank_worker_url_is_explained_when_a_recording_is_saved(env: En
     run_id = await start_recording(env)
 
     env.user.find(marker="stop").click()
-    await settle()
+    await settle(env)
 
-    await until(lambda: env.user.notify.contains("Enter the worker's URL under Settings"))
+    await until(env, lambda: env.user.notify.contains("Enter the worker's URL under Settings"))
     assert has_marker(env.user, f"title:{run_id}")
 
 

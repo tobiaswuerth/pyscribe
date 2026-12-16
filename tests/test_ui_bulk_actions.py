@@ -44,7 +44,9 @@ async def test_transcribe_queues_the_selected_recordings_that_have_no_transcript
     assert button(env, "bulk-transcribe").text == "Transcribe (1)"
     await press(env, "bulk-transcribe")
 
-    await until(lambda: (s := env.jobs.watch.status(new)) is not None and s.state is JobState.DONE)
+    await until(
+        env, lambda: (s := env.jobs.watch.status(new)) is not None and s.state is JobState.DONE
+    )
     assert env.user.notify.contains("Queued 1 recording for transcription.")
     assert not env.user.notify.contains("skipped")
     assert env.jobs.watch.status(no_audio) is None
@@ -71,7 +73,7 @@ async def test_summarize_writes_the_summaries_one_after_another(env: Env) -> Non
     assert button(env, "bulk-summarize").text == "Summarize (2)"
     await press(env, "bulk-summarize")
 
-    await until(lambda: env.user.notify.contains("Summarized 2 recordings."))
+    await until(env, lambda: env.user.notify.contains("Summarized 2 recordings."))
     assert len(env.summarizer.calls) == 2
     assert env.store.load_notes(first).summary is not None
     assert env.store.load_notes(second).summary is not None
@@ -84,7 +86,7 @@ async def test_the_first_summary_that_fails_stops_the_rest(env: Env) -> None:
 
     await press(env, "bulk-summarize")
 
-    await until(lambda: env.user.notify.contains("Summarized 0 of 2: Not logged in"))
+    await until(env, lambda: env.user.notify.contains("Summarized 0 of 2: Not logged in"))
     assert len(env.summarizer.calls) == 1
 
 
@@ -108,7 +110,7 @@ async def test_archive_and_unarchive_several(env: Env) -> None:
 async def test_the_readme_names_every_action_on_several(env: Env) -> None:
     active, archived = add_run(env, 1).id, add_run(env, 2, notes=RunNotes(archived=True)).id
     reload_folder(env.user)
-    await settle()
+    await settle(env)
     await press(env, "show-archived")
     await select_all(env, [active, archived])
 
@@ -159,7 +161,7 @@ async def test_an_action_refused_for_all_of_them_says_why(env: Env) -> None:
     with env.controller.guard.moving():
         await press(env, "bulk-archive")
 
-    await until(lambda: env.user.notify.contains(MOVING))
+    await until(env, lambda: env.user.notify.contains(MOVING))
     assert not env.store.load_notes(first).archived
 
 
@@ -190,7 +192,8 @@ async def test_a_recording_being_transcribed_is_left_out_of_actions_on_several(
     other = add_run(env, 2, audio=100).id
     env.controller.actions.transcribe(running)
     await until(
-        lambda: (s := env.jobs.watch.status(running)) is not None and s.state is JobState.RUNNING
+        hanging_env,
+        lambda: (s := env.jobs.watch.status(running)) is not None and s.state is JobState.RUNNING,
     )
     await select_all(env, [running, other])
 
@@ -200,7 +203,8 @@ async def test_a_recording_being_transcribed_is_left_out_of_actions_on_several(
     ]
     env.controller.actions.abort(running)
     await until(
-        lambda: (s := env.jobs.watch.status(running)) is not None and s.state is JobState.CANCELLED
+        hanging_env,
+        lambda: (s := env.jobs.watch.status(running)) is not None and s.state is JobState.CANCELLED,
     )
 
 
@@ -211,14 +215,15 @@ async def test_summarizing_several_leaves_out_one_being_transcribed_again(
     first, again, last = (transcribed(env, day) for day in (1, 2, 3))
     env.controller.actions.transcribe(again)
     await until(
-        lambda: (s := env.jobs.watch.status(again)) is not None and s.state is JobState.RUNNING
+        hanging_env,
+        lambda: (s := env.jobs.watch.status(again)) is not None and s.state is JobState.RUNNING,
     )
     await select_all(env, [first, again, last])
     assert button(env, "bulk-summarize").text == "Summarize (2)"
 
     await press(env, "bulk-summarize")
 
-    await until(lambda: env.store.load_notes(first).summary is not None)
-    await until(lambda: env.store.load_notes(last).summary is not None)
+    await until(hanging_env, lambda: env.store.load_notes(first).summary is not None)
+    await until(hanging_env, lambda: env.store.load_notes(last).summary is not None)
     assert env.store.load_notes(again).summary is None
     env.controller.actions.abort(again)

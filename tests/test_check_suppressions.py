@@ -36,6 +36,22 @@ def test_every_kind_of_suppression_is_found_with_its_code(tmp_path: Path) -> Non
     )
 
 
+def test_warnings_silenced_in_code_are_suppressions_too(tmp_path: Path) -> None:
+    module = "warnings"  # spelled apart, so this file silences nothing itself
+    code = (
+        f"import {module}\n"
+        f'{module}.filterwarnings("ignore", message="m", category=UserWarning)\n'
+        f"{module}.simplefilter('ignore')\n"
+        f"{module}.filterwarnings(action='ignore')\n"
+        f'{module}.simplefilter("always")\n'
+    )
+    root = write_repo(tmp_path, {"src/m.py": code})
+
+    assert found_suppressions(root, python_files(root)) == Counter(
+        {("src/m.py", "warnings: ignore"): 3}
+    )
+
+
 @pytest.mark.parametrize(
     ("comment", "code"),
     [

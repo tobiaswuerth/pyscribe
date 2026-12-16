@@ -16,7 +16,7 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
 
 async def _screen(env: Env, report: object) -> tuple[int, int, int, int] | None:
     env.user.find(marker="window").trigger(SCREEN_EVENT, report)
-    await settle()
+    await settle(env)
     assert env.placing is not None
     return env.placing.where
 
@@ -71,7 +71,7 @@ async def test_a_browser_tab_leaves_the_browser_window_alone(
     small = {"x": 0, "y": 0, "width": 800, "height": 600}
     async for tab in page_env(tmp_path, echo_play, machine=Machine(native_window=False)):
         tab.user.find(marker="window").trigger(SCREEN_EVENT, small)
-        await settle()
+        await settle(tab)
 
         assert tab.page.w.placing is None
         assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []

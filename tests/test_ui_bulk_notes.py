@@ -155,6 +155,21 @@ async def test_the_notes_of_several_are_saved_and_one_there_already_is_kept(
     assert env.user.notify.contains("1 recording skipped: 20261102 - Review.md is in")
 
 
+async def test_the_notes_of_several_go_to_a_folder_named_with_braces(
+    env: Env, tmp_path: Path
+) -> None:
+    folder = tmp_path / "Notes {2024}"
+    folder.mkdir()
+    env.controller.notes.set_folder(folder)
+    first, second = transcribed(env, 1), transcribed(env, 2)
+    await select_all(env, [first, second])
+
+    await press(env, "bulk-save-md")
+
+    assert len(_notes_in(folder)) == 2
+    assert env.user.notify.contains(f"Saved the notes of 2 recordings in {folder}.")
+
+
 async def test_saving_the_notes_of_several_asks_for_the_folder_first(
     env: Env, tmp_path: Path
 ) -> None:
