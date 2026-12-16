@@ -1,7 +1,5 @@
 import logging
-import threading
-from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -23,7 +21,6 @@ from pyscribe.ui.control.views import RunView, Saved
 
 logger = logging.getLogger(__name__)
 STOP_FIRST = "Stop the recording first."
-CLAIMED = "Another change to this recording is under way; try again in a moment."
 
 
 class RunActions:
@@ -40,12 +37,10 @@ class RunActions:
         self._guard = guard
         self._settings = settings
         self._speakers = speakers
-        self._claims = threading.Lock()
-        self._claimed: set[str] = set()
 
     def transcribe(self, run_id: str, model: str | None = None) -> None:
         # The queue counts the job only once its first status is written.
-        with self._guard.work(), self._claim(run_id):
+        with self._guard.work(), self._guard.hold(run_id, "audio"):
             if self._s.recorder.status().run_id == run_id:
                 raise InvalidTransitionError(STOP_FIRST)
             if self._s.store.load_info(run_id).audio_deleted:
@@ -67,7 +62,7 @@ class RunActions:
             runner = runner_for(
                 transcription, lambda: self._s.local_runner(self._s.engine, gpu=gpu)
             )
-            with self._guard.transcribing(run_id):
+            with self._guard.hold(run_id, "transcription"):
                 self._s.jobs.enqueue(run_id, options, runner)
 
     def queued(self, info: RunInfo) -> Saved:
@@ -95,7 +90,7 @@ class RunActions:
         self._guard.changed()
 
     def delete_audio(self, run_id: str) -> None:
-        with self._guard.work(), self._claim(run_id):
+        with self._guard.work(), self._guard.hold(run_id, "audio"):
             self._ensure_idle(run_id)
             if self._reader.transcript(run_id) is None:  # read: a damaged one must keep its audio
                 msg = "Delete the audio only after the recording was transcribed."
@@ -107,25 +102,12 @@ class RunActions:
         self._guard.changed()
 
     def delete_run(self, run_id: str) -> None:
-        with self._guard.work():
+        with self._guard.work(), self._guard.hold(run_id, "removal"):
             self._ensure_idle(run_id)
             with self._s.store.audio.released(run_id):
                 self._s.store.folders.delete(run_id)
             self._s.jobs.forget(run_id)
         self._guard.changed()
-
-    @contextmanager
-    def _claim(self, run_id: str) -> Iterator[None]:
-        # Its audio is checked and then used or deleted: nothing else may act on it in between.
-        with self._claims:
-            if run_id in self._claimed:
-                raise InvalidTransitionError(CLAIMED)
-            self._claimed.add(run_id)
-        try:
-            yield
-        finally:
-            with self._claims:
-                self._claimed.discard(run_id)
 
     def _ensure_idle(self, run_id: str) -> None:
         if self._s.recorder.status().run_id == run_id:

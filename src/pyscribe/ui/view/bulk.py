@@ -7,7 +7,7 @@ from pathlib import Path
 from nicegui import run, ui
 
 from pyscribe.ui.control.outcome import Outcome
-from pyscribe.ui.control.summaries import AlreadySummarizingError
+from pyscribe.ui.control.state import AlreadySummarizingError
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.formatting import count_label
 from pyscribe.ui.view.commands import NoteSaving
@@ -31,19 +31,22 @@ class BulkCommands:
 
     async def transcribe(self, run_ids: list[str]) -> None:
         await self.apply(
-            lambda: self._w.c.several.transcribe(run_ids), "Queued {} for transcription."
+            lambda: self._w.c.several.transcribe(run_ids),
+            lambda counted: f"Queued {counted} for transcription.",
         )
 
     async def archive(self, run_ids: list[str], *, archived: bool) -> None:
         await self.apply(
             lambda: self._w.c.several.set_archived(run_ids, archived=archived),
-            "Archived {}." if archived else "Took {} out of the archive.",
+            (lambda counted: f"Archived {counted}.")
+            if archived
+            else (lambda counted: f"Took {counted} out of the archive."),
         )
 
     async def save_notes(self, run_ids: list[str], folder: Path) -> None:
         await self.apply(
             lambda: self._w.c.notes.save_all(run_ids, folder),
-            f"Saved the notes of {{}} in {folder}.",
+            lambda counted: f"Saved the notes of {counted} in {folder}.",
         )
 
     async def save_notes_elsewhere(self, run_ids: list[str]) -> None:
@@ -56,7 +59,9 @@ class BulkCommands:
             f"Delete the audio files of {count_label(len(run_ids), 'recording')}? Their "
             "transcripts stay, but they cannot be transcribed again. This cannot be undone.",
             lambda: self._w.c.several.delete_audio(run_ids),
-            then=lambda outcome: self.report(outcome, "Deleted the audio of {}."),
+            then=lambda outcome: self.report(
+                outcome, lambda counted: f"Deleted the audio of {counted}."
+            ),
         )
 
     def delete(self, run_ids: list[str]) -> None:
@@ -64,7 +69,7 @@ class BulkCommands:
             f"Delete {count_label(len(run_ids), 'recording')} with their audio and transcripts? "
             "This cannot be undone.",
             lambda: self._w.c.several.delete(run_ids),
-            then=lambda outcome: self.report(outcome, "Deleted {}."),
+            then=lambda outcome: self.report(outcome, lambda counted: f"Deleted {counted}."),
         )
 
     async def summarize(self, run_ids: list[str]) -> None:
@@ -78,7 +83,7 @@ class BulkCommands:
             for run_id in waiting:
                 with suppress(AlreadySummarizingError):  # its automatic summary is on the way
                     await run.io_bound(self._w.c.summaries.summarize, run_id)
-                done += 1
+                    done += 1
                 summarizing.discard(run_id)
                 await self._reload()
         except USER_ERRORS as error:
@@ -94,14 +99,14 @@ class BulkCommands:
             self._redraw()
         await self._reload()
 
-    async def apply(self, action: Callable[[], Outcome], done: str) -> None:
+    async def apply(self, action: Callable[[], Outcome], done: Callable[[str], str]) -> None:
         outcome = await self._w.background.offload(action)
         if outcome is not None:
             self.report(outcome, done)
         await self._reload()
 
-    def report(self, outcome: Outcome, done: str) -> None:
-        parts = [done.format(count_label(len(outcome.done), "recording"))] if outcome.done else []
+    def report(self, outcome: Outcome, done: Callable[[str], str]) -> None:
+        parts = [done(count_label(len(outcome.done), "recording"))] if outcome.done else []
         reasons = Counter(reason for _, reason in outcome.skipped)
         parts += [f"{count_label(n, 'recording')} skipped: {why}" for why, n in reasons.items()]
         text = " ".join(parts) or "Nothing to do: the selected recordings changed meanwhile."

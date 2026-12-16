@@ -1,12 +1,15 @@
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from typing import override
 
 import pytest
 from controller_harness import (
     fakes_of,
     notes_folder,
+    rebuilt,
     running_controller,
     summarized_run,
     transcribed_run,
@@ -15,7 +18,8 @@ from fakes import FakeClock
 from hang_guards import WAIT_S
 
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.notes import note_recording
+from pyscribe.domain.notes import RunNotes, note_recording
+from pyscribe.storage.runs import RunStore
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.notes import NoteExistsError
 
@@ -24,6 +28,37 @@ from pyscribe.ui.control.notes import NoteExistsError
 def controller(tmp_path: Path) -> Iterator[AppController]:
     with running_controller(tmp_path, FakeClock()) as running:
         yield running
+
+
+class _NotesDiskFull(RunStore):
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.full = False
+
+    @override
+    def save_notes(self, run_id: str, notes: RunNotes) -> None:
+        if self.full:
+            msg = "No space left on the device"
+            raise OSError(msg)
+        super().save_notes(run_id, notes)
+
+
+def test_a_note_whose_saving_cannot_be_recorded_is_not_written(
+    controller: AppController, tmp_path: Path
+) -> None:
+    folder = notes_folder(tmp_path, "Texts")
+    run_id = summarized_run(controller)
+    store = _NotesDiskFull(controller._s.store.folders.root)
+    full = rebuilt(replace(controller._s, store=store))
+    store.full = True
+
+    with pytest.raises(OSError, match="No space left"):
+        full.notes.save(run_id, folder=folder, note_format="text")
+
+    assert list(folder.iterdir()) == []
+    store.full = False
+    saved = full.notes.save(run_id, folder=folder, note_format="text")
+    assert saved.name == "20261126 - Plan.txt"
 
 
 def test_a_text_note_keeps_a_file_of_its_name_that_is_not_its_own(

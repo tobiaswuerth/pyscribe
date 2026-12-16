@@ -9,7 +9,9 @@ from pyscribe.domain.transcript import Transcript, Utterance, format_duration
 from pyscribe.ui.formatting import (
     count_label,
     format_bytes,
+    number_word,
     percent,
+    remaining_figure,
     remaining_text,
     stage_text,
     transcript_html,
@@ -66,6 +68,21 @@ def test_a_stage_shows_how_far_it_is_and_its_time_left_when_known() -> None:
 )
 def test_remaining_text(seconds: float, text: str) -> None:
     assert remaining_text(seconds) == text
+
+
+@pytest.mark.parametrize(
+    ("seconds", "figure"),
+    [(30.0, "less than a minute"), (150.0, "3 min"), (3600.0, "1 h"), (4500.0, "1 h 15 min")],
+)
+def test_remaining_figure_has_no_wording_around_it(seconds: float, figure: str) -> None:
+    assert remaining_figure(seconds) == figure
+
+
+@pytest.mark.parametrize(
+    ("number", "word"), [(0, "zero"), (8, "eight"), (9, "nine"), (10, "10"), (-1, "-1")]
+)
+def test_small_numbers_are_spelled_out_and_larger_ones_are_not(number: int, word: str) -> None:
+    assert number_word(number) == word
 
 
 @pytest.mark.parametrize(

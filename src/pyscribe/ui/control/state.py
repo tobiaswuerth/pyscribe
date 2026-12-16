@@ -2,6 +2,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
 
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
@@ -11,6 +12,50 @@ from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.control.services import Services
 
 MOVING = "The save folder is being changed; try again in a moment."
+CLAIMED = "Another change to this recording is under way; try again in a moment."
+_SUMMARY_UNDER_WAY = "Wait for the summary to be written, then {} the recording."
+_TRANSCRIPTION_UNDER_WAY = "Wait for the transcription to finish: the summary is written from it."
+_BEING_DELETED = "This recording is being deleted."
+Activity = Literal["audio", "transcription", "summary", "removal"]
+"""Each checks a recording and then acts on it, so `_REFUSED` keeps apart those that would act
+on what another has just changed."""
+
+
+class AlreadySummarizingError(InvalidTransitionError):
+    pass
+
+
+_REFUSED: dict[tuple[Activity, Activity], tuple[type[InvalidTransitionError], str]] = {
+    ("audio", "audio"): (InvalidTransitionError, CLAIMED),
+    ("transcription", "transcription"): (InvalidTransitionError, CLAIMED),
+    ("transcription", "summary"): (
+        InvalidTransitionError,
+        _SUMMARY_UNDER_WAY.format("transcribe"),
+    ),
+    ("summary", "transcription"): (InvalidTransitionError, _TRANSCRIPTION_UNDER_WAY),
+    ("summary", "summary"): (
+        AlreadySummarizingError,
+        "This recording is already being summarized; wait for it to finish.",
+    ),
+    ("removal", "audio"): (InvalidTransitionError, CLAIMED),
+    ("removal", "transcription"): (
+        InvalidTransitionError,
+        "Abort the transcription of this recording first.",
+    ),
+    ("removal", "summary"): (InvalidTransitionError, _SUMMARY_UNDER_WAY.format("delete")),
+    ("audio", "removal"): (InvalidTransitionError, _BEING_DELETED),
+    ("transcription", "removal"): (InvalidTransitionError, _BEING_DELETED),
+    ("summary", "removal"): (InvalidTransitionError, _BEING_DELETED),
+    ("removal", "removal"): (InvalidTransitionError, _BEING_DELETED),
+}
+
+
+def existing_folder(path: Path) -> Path:
+    folder = path.expanduser().resolve()
+    if not folder.is_dir():
+        msg = f"{folder} is not an existing folder. Create it first or choose another one."
+        raise ValueError(msg)
+    return folder
 
 
 class SettingsKeeper:
@@ -40,8 +85,7 @@ class WorkGuard:
         self._lock = threading.Lock()
         self._working = 0
         self._moving = False
-        self._summaries_written: set[str] = set()
-        self._transcriptions_queued: set[str] = set()
+        self._under_way: dict[str, set[Activity]] = {}
         self.revision = 0
         self._listeners: list[Callable[[], None]] = []
 
@@ -58,34 +102,33 @@ class WorkGuard:
                 self._working -= 1
 
     @contextmanager
-    def summarizing(self, run_id: str) -> Iterator[None]:
-        # A summary is written from the transcript, so it waits for the transcription, and the
-        # transcription for it.
+    def hold(self, run_id: str, activity: Activity) -> Iterator[None]:
         with self._lock:
-            status = self._s.jobs.watch.statuses().get(run_id)
-            queued = status is not None and status.state not in FINISHED
-            if queued or run_id in self._transcriptions_queued:
-                msg = "Wait for the transcription to finish: the summary is written from it."
-                raise InvalidTransitionError(msg)
-            self._summaries_written.add(run_id)
+            under_way = self._under_way.setdefault(run_id, set())
+            refused = next(
+                (_REFUSED[pair] for held in under_way if (pair := (activity, held)) in _REFUSED),
+                None,
+            )
+            if refused is None and activity == "summary" and self._transcribing(run_id):
+                refused = (InvalidTransitionError, _TRANSCRIPTION_UNDER_WAY)
+            if refused is not None:
+                if not under_way:
+                    del self._under_way[run_id]
+                error, msg = refused
+                raise error(msg)
+            under_way.add(activity)
         try:
             yield
         finally:
             with self._lock:
-                self._summaries_written.discard(run_id)
+                under_way = self._under_way[run_id]
+                under_way.discard(activity)
+                if not under_way:
+                    del self._under_way[run_id]
 
-    @contextmanager
-    def transcribing(self, run_id: str) -> Iterator[None]:
-        with self._lock:
-            if run_id in self._summaries_written:
-                msg = "Wait for the summary to be written, then transcribe the recording again."
-                raise InvalidTransitionError(msg)
-            self._transcriptions_queued.add(run_id)  # seen by a summary until queued
-        try:
-            yield
-        finally:
-            with self._lock:
-                self._transcriptions_queued.discard(run_id)
+    def _transcribing(self, run_id: str) -> bool:
+        status = self._s.jobs.watch.statuses().get(run_id)
+        return status is not None and status.state not in FINISHED
 
     @contextmanager
     def moving(self) -> Iterator[None]:
@@ -138,10 +181,7 @@ class SaveFolder:
 
     def change(self, path: Path) -> None:
         with self._guard.moving():
-            folder = path.expanduser().resolve()
-            if not folder.is_dir():
-                msg = f"{folder} is not an existing folder. Create it first or choose another one."
-                raise ValueError(msg)
+            folder = existing_folder(path)
             # Saved first, so a failed write leaves recordings going where the UI says they go.
             try:
                 with self._s.folder_lock.moving(folder):

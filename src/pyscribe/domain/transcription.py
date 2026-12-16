@@ -30,6 +30,7 @@ class ModelPreset(BaseModel):
 
     id: str
     label: str
+    name: str
     engine: AsrEngine
     source: str
     """Hugging Face repo (Whisper, converted to CTranslate2 on first use) or onnx-asr model name."""
@@ -50,6 +51,7 @@ PRESETS: tuple[ModelPreset, ...] = (
     ModelPreset(
         id="german-turbo",
         label="German - Whisper large-v3 turbo, German fine-tune",
+        name="Whisper large-v3 turbo, German fine-tune",
         engine=AsrEngine.WHISPER,
         source="primeline/whisper-large-v3-turbo-german",
         languages=("de",),
@@ -62,6 +64,7 @@ PRESETS: tuple[ModelPreset, ...] = (
     ModelPreset(
         id="swiss-german",
         label="Swiss German - Whisper large-v3, STT4SG fine-tune",
+        name="Whisper large-v3, STT4SG fine-tune",
         engine=AsrEngine.WHISPER,
         source="matildecs/whisper-large-stt4sg",
         languages=("de",),
@@ -73,6 +76,7 @@ PRESETS: tuple[ModelPreset, ...] = (
     ModelPreset(
         id="parakeet-cpu",
         label="German - Parakeet v3 (fastest on CPU)",
+        name="Parakeet v3 (fastest on CPU)",
         engine=AsrEngine.PARAKEET,
         source="nemo-parakeet-tdt-0.6b-v3",
         languages=("de",),
@@ -86,6 +90,7 @@ PRESETS: tuple[ModelPreset, ...] = (
     ModelPreset(
         id="english-distil",
         label="English - Distil-Whisper large-v3.5",
+        name="Distil-Whisper large-v3.5",
         engine=AsrEngine.WHISPER,
         source="distil-whisper/distil-large-v3.5-ct2",
         languages=("en",),
@@ -96,6 +101,7 @@ PRESETS: tuple[ModelPreset, ...] = (
     ModelPreset(
         id="english-parakeet",
         label="English - Parakeet v2 (fastest on CPU)",
+        name="Parakeet v2 (fastest on CPU)",
         engine=AsrEngine.PARAKEET,
         source="nemo-parakeet-tdt-0.6b-v2",
         languages=("en",),
@@ -109,6 +115,7 @@ PRESETS: tuple[ModelPreset, ...] = (
     ModelPreset(
         id="multilingual-large-v3",
         label="Multilingual - Whisper large-v3",
+        name="Whisper large-v3",
         engine=AsrEngine.WHISPER,
         source="Systran/faster-whisper-large-v3",
         languages=("de", "en"),

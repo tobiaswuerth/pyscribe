@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from types import MappingProxyType
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.transcription import (
@@ -12,14 +13,16 @@ from pyscribe.domain.transcription import (
     preset,
 )
 from pyscribe.engine.hub import TERMS_URL, TOKENS_URL, Access, HuggingFace
-from pyscribe.jobs.remote import RemoteRunner, check_worker_url
+from pyscribe.jobs.remote import check_worker_url
 from pyscribe.jobs.runners import Runner
-from pyscribe.storage.settings import Backend, TranscriptionSettings
+from pyscribe.jobs.workers import remote_runner
+from pyscribe.storage.settings import Backend, Settings, TranscriptionSettings
 from pyscribe.ui.control.state import SettingsKeeper
 from pyscribe.ui.control.views import Setup
 
 logger = logging.getLogger(__name__)
 
+_NOTHING: Mapping[str, object] = MappingProxyType({})
 NEEDS_WORKER_URL = "Enter the worker's URL under Settings, or transcribe on this PC."
 
 
@@ -28,11 +31,12 @@ def presets_for(language: str) -> list[ModelPreset]:
 
 
 def runner_for(settings: TranscriptionSettings, local: Callable[[], Runner]) -> Runner:
-    if settings.backend == "remote":
-        if not settings.remote_url:
-            raise InvalidTransitionError(NEEDS_WORKER_URL)
-        return RemoteRunner(settings.remote_url, settings.remote_token)
-    return local()
+    if settings.backend != "remote":
+        return local()
+    remote = remote_runner(settings)
+    if remote is None:
+        raise InvalidTransitionError(NEEDS_WORKER_URL)
+    return remote
 
 
 class AppleGpu:
@@ -59,6 +63,25 @@ class AppleGpu:
             logger.warning("Could not turn the Apple GPU off after: %s", reason, exc_info=True)
 
 
+def _transcription_edit(
+    options: Callable[[TranscriptionOptions], Mapping[str, object]],
+    settings: Mapping[str, object] = _NOTHING,
+) -> Callable[[Settings], dict[str, object]]:
+    """Read and written in one step: the Apple GPU switch writes from the job thread."""
+
+    def changed(current: Settings) -> dict[str, object]:
+        now = current.transcription
+        new_options = TranscriptionOptions.model_validate(
+            now.options.model_dump() | dict(options(now.options))
+        )
+        transcription = TranscriptionSettings.model_validate(
+            now.model_dump() | dict(settings) | {"options": new_options}
+        )
+        return {"transcription": transcription}
+
+    return changed
+
+
 class TranscriptionChoices:
     def __init__(self, settings: SettingsKeeper, *, apple_silicon: bool) -> None:
         self._settings = settings
@@ -80,13 +103,12 @@ class TranscriptionChoices:
         self._update(options={"model": model})
 
     def set_language(self, language: str) -> None:
-        options: dict[str, object] = {"language": language}
-        if (
-            language in LANGUAGES
-            and language not in preset(self._settings.current.transcription.options.model).languages
-        ):
-            options["model"] = default_preset(language)
-        self._update(options=options)
+        def chosen(current: TranscriptionOptions) -> dict[str, object]:
+            if language in LANGUAGES and language not in preset(current.model).languages:
+                return {"language": language, "model": default_preset(language)}
+            return {"language": language}
+
+        self._settings.edit(_transcription_edit(chosen))
 
     def set_diarize(self, *, enabled: bool) -> None:
         self._update(options={"diarize": enabled})
@@ -104,16 +126,9 @@ class TranscriptionChoices:
         )
 
     def _update(
-        self, *, settings: dict[str, object] | None = None, options: dict[str, object] | None = None
+        self, *, settings: Mapping[str, object] = _NOTHING, options: Mapping[str, object] = _NOTHING
     ) -> None:
-        current = self._settings.current.transcription
-        new_options = TranscriptionOptions.model_validate(
-            current.options.model_dump() | (options or {})
-        )
-        transcription = TranscriptionSettings.model_validate(
-            current.model_dump() | (settings or {}) | {"options": new_options}
-        )
-        self._settings.update(transcription=transcription)
+        self._settings.edit(_transcription_edit(lambda _current: options, settings))
 
 
 class SpeakerSetup:

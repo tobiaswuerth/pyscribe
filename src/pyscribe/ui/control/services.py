@@ -1,6 +1,6 @@
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
@@ -41,12 +41,12 @@ class Services:
     summarizer: Summarizer
     stop_summaries: Callable[[], None]
     folder_lock: FolderLock
+    engine: EngineHost
+    hub: HuggingFace
     local_runner: LocalRunners = LocalRunner
-    engine: EngineHost = field(default_factory=EngineHost)
     worker_runner: WorkerRunner = worker_runner
     apple_silicon: bool = False
     """False unless the app finds a Mac whose GPU runs the models, so tests run alike anywhere."""
-    hub: HuggingFace = field(default_factory=HuggingFace)
     clock: Callable[[], float] = time.monotonic
     search: Callable[[RunStore], RunSearch] = RunSearch
     microphones: MicrophonePermission | None = None

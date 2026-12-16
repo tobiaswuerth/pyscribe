@@ -135,15 +135,15 @@ class Page:
         ui.add_css(CSS)
         ui.colors(primary=PRIMARY)
         ui.add_body_html(_WINDOW_SCRIPT)
-        content = ui.context.client.content.classes("ps-root").mark("window")
-        content.on(FOCUS_EVENT, self.listing.refresh)  # another program may have changed the folder
-        content.on(
+        window = ui.context.client.content.classes("ps-root").mark("window")
+        window.on(FOCUS_EVENT, self.listing.refresh)  # another program may have changed the folder
+        window.on(
             RESIZE_EVENT,
             lambda e: self.panels.fit(float(e.args)),
             js_handler=_DETAIL,
             throttle=0.1,
         )
-        content.on(SCREEN_EVENT, lambda e: fit_to_screen(self.w, e.args), js_handler=_DETAIL)
+        window.on(SCREEN_EVENT, lambda e: fit_to_screen(self.w, e.args), js_handler=_DETAIL)
         w = self.w
         w.c.microphones.ask_if_never_asked()
         self.listing.show(await self.listing.read())
@@ -154,21 +154,21 @@ class Page:
         w.state.shown = self.detail.read_selected()
         outer = self.panels.splitter("recordings", reverse=False)
         with outer.before:
-            with ui.element("div").classes("ps-panel w-full") as content:
+            with ui.element("div").classes("ps-panel w-full") as runs:
                 self.run_list.render(self.panels.toggle("recordings"))
-            with ui.element("div").classes("ps-panel w-full") as rail:
+            with ui.element("div").classes("ps-panel w-full") as runs_rail:
                 self.run_list.rail(self.panels.toggle("recordings"))
-        self.panels.add("recordings", outer, content, rail)
+        self.panels.add("recordings", outer, runs, runs_rail)
         with outer.after:
             inner = self.panels.splitter("recorder", reverse=True)
             with inner.before:
                 self.main.render()
             with inner.after:
-                with ui.element("div").classes("ps-panel w-full") as content:
+                with ui.element("div").classes("ps-panel w-full") as recording:
                     self.recorder.render()
-                with ui.element("div").classes("ps-panel w-full") as rail:
+                with ui.element("div").classes("ps-panel w-full") as recording_rail:
                     self.recorder.rail()
-            self.panels.add("recorder", inner, content, rail)
+            self.panels.add("recorder", inner, recording, recording_rail)
         w.confirm.render()
         if w.c.devices.error:
             w.feedback.notify(

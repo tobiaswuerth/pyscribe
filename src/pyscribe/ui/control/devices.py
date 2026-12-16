@@ -13,6 +13,10 @@ LOOK_LONGEST_S = 30.0
 after each look that does not find them, up to this: a look reopens every meter."""
 
 
+class DevicesBusyError(InvalidTransitionError):
+    pass
+
+
 class DeviceLooks:
     def __init__(self, clock: Callable[[], float]) -> None:
         self._clock = clock
@@ -55,6 +59,9 @@ class Devices:
 
     def refresh(self) -> None:
         with self.listing:
+            if self._s.recorder.status().state is not RecorderState.IDLE:
+                msg = "Newly plugged devices show up once the recording is stopped."
+                raise DevicesBusyError(msg)
             self._list()
 
     def look_for(self) -> None:

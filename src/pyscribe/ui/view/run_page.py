@@ -18,7 +18,7 @@ from pyscribe.ui.view.step_text import Moment, step_texts, transcribing
 from pyscribe.ui.view.tabs import NoteTabs
 from pyscribe.ui.view.window import Window
 
-_MODEL_NAMES = {p.id: p.label.split(" - ", 1)[-1] for p in PRESETS}
+_MODEL_NAMES = {p.id: p.name for p in PRESETS}
 
 
 @dataclass(frozen=True, slots=True)

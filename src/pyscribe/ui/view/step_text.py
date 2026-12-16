@@ -4,13 +4,14 @@ from pathlib import Path
 from typing import NamedTuple
 
 from pyscribe.domain.jobs import JobState, JobStatus
-from pyscribe.domain.retention import AUDIO_RULES, audio_due
+from pyscribe.domain.retention import AUDIO_RULES
 from pyscribe.domain.runs import RecordingState
 from pyscribe.domain.transcript import format_duration
 from pyscribe.storage.settings import Settings
+from pyscribe.ui.control.cleanup import audio_plan
 from pyscribe.ui.control.stages import EXPORT, RECORD, SUMMARIZE, TRANSCRIBE, StageState
 from pyscribe.ui.control.views import RunDetails, RunView
-from pyscribe.ui.formatting import count_label, format_bytes, percent, remaining_text
+from pyscribe.ui.formatting import count_label, format_bytes, percent, remaining_figure
 from pyscribe.ui.view.describe import deletion_text, short_date
 
 
@@ -50,7 +51,7 @@ def _record(view: RunView, state: StageState, moment: Moment) -> StepText:
 def _running_detail(status: JobStatus) -> str:
     figures = [percent(status.progress)]
     if status.remaining_s is not None:
-        figures.append(remaining_text(status.remaining_s).removeprefix("about "))
+        figures.append(f"{remaining_figure(status.remaining_s)} left")
     return " \u00b7 ".join(figures)
 
 
@@ -124,19 +125,13 @@ def _export(view: RunView, state: StageState) -> StepText:
 def _clean(
     view: RunView, details: RunDetails | None, settings: Settings, now: datetime
 ) -> StepText:
-    info = view.info
-    if info is not None and info.audio_deleted:
+    plan = audio_plan(settings.delete_audio_after, view)
+    if plan.fate == "deleted":
         return StepText("Audio deleted", _plain("Notes kept"))
-    rule = settings.delete_audio_after
-    if view.recording is not None:
-        return StepText("Delete audio", _plain(AUDIO_RULES[rule]))
-    settled = view.status is None or view.status.state is JobState.DONE
-    milestones = view.milestones
-    due = audio_due(rule, milestones) if milestones is not None else None
-    if due is not None and view.transcribed and settled:
-        return StepText("Delete audio", _plain(deletion_text(due, now=now)))
-    if due is None and rule != "never":
-        return StepText("Delete audio", _plain(AUDIO_RULES[rule]))
+    if plan.due is not None:
+        return StepText("Delete audio", _plain(deletion_text(plan.due, now=now)))
+    if plan.fate in {"recording", "waiting"}:
+        return StepText("Delete audio", _plain(AUDIO_RULES[plan.rule]))
     size = format_bytes(details.audio_bytes) if details is not None else ""
     return StepText("Delete audio", _plain(f"{size} of audio" if size else "Kept"))
 

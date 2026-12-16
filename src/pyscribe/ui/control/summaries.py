@@ -1,7 +1,3 @@
-import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.notes import TITLE_MAX, RunNotes, Summary, clean_title
 from pyscribe.domain.summaries import (
@@ -22,10 +18,6 @@ from pyscribe.ui.control.state import SettingsKeeper, WorkGuard
 _SPACE = 0x20
 WORD_SLACK = 40
 """The longest end of a title that is dropped to avoid cutting a word in two."""
-
-
-class AlreadySummarizingError(InvalidTransitionError):
-    pass
 
 
 def _fit(title: str) -> str:
@@ -55,8 +47,6 @@ class Summaries:
         self._reader = reader
         self._guard = guard
         self._settings = settings
-        self._lock = threading.Lock()
-        self._summarizing: set[str] = set()
 
     @property
     def choice(self) -> SummaryChoice:
@@ -93,7 +83,7 @@ class Summaries:
 
     def summarize(self, run_id: str) -> RunNotes:
         # Blocks for seconds to minutes; the UI calls it off its event loop.
-        with self._guard.work(), self._slot(run_id), self._guard.summarizing(run_id):
+        with self._guard.work(), self._guard.hold(run_id, "summary"):
             # Read once no transcription can change it.
             transcript = self._reader.transcript(run_id)
             if transcript is None:
@@ -122,16 +112,3 @@ class Summaries:
             )
         self._guard.changed()
         return updated
-
-    @contextmanager
-    def _slot(self, run_id: str) -> Iterator[None]:
-        with self._lock:
-            if run_id in self._summarizing:
-                msg = "This recording is already being summarized; wait for it to finish."
-                raise AlreadySummarizingError(msg)
-            self._summarizing.add(run_id)
-        try:
-            yield
-        finally:
-            with self._lock:
-                self._summarizing.discard(run_id)

@@ -57,7 +57,7 @@ class StepActions:
                 options = self._w.c.settings.transcription.options
                 for model in presets_for(options.language):
                     menu_entry(
-                        model.label.split(" - ", 1)[-1],
+                        model.name,
                         partial(self._transcribe_with, outer, run_id, model.id),
                         f"transcribe-with:{run_id}:{model.id}",
                         "default" if model.id == options.model else "",

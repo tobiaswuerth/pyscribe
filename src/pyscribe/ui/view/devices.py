@@ -4,7 +4,9 @@ from functools import partial
 from nicegui import run, ui
 
 from pyscribe.audio.recorder import RecorderStatus
-from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
+from pyscribe.domain.devices import AudioDevice, DeviceKind
+from pyscribe.ui.control.device_notices import DeviceChanges
+from pyscribe.ui.control.devices import DevicesBusyError
 from pyscribe.ui.view.describe import device_marker
 from pyscribe.ui.view.elements import icon_button, operable, text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
@@ -174,14 +176,12 @@ class DevicesPane:
 
     async def refresh(self) -> None:
         c, feedback = self._w.c, self._w.feedback
-        if c.recording.status().state is not RecorderState.IDLE:
-            feedback.notify(
-                "Newly plugged devices show up once the recording is stopped.", kind="info"
-            )
-            return  # the list must keep the devices the recording still holds
         try:
             # Reopening every device's meter takes a moment; keep the page responsive meanwhile.
             await run.io_bound(c.devices.refresh)
+        except DevicesBusyError as busy:
+            feedback.notify(str(busy), kind="info")
+            return
         except USER_ERRORS as error:
             feedback.fail(error)
         _ = self.render.refresh()
@@ -191,40 +191,13 @@ class DevicesPane:
 class DeviceNotices:
     def __init__(self, w: Window) -> None:
         self._w = w
-        self._lost: frozenset[str] = frozenset()
-        self._reasons: dict[str, str] = {}
-        self._error: str | None = None
-        self._silent: frozenset[str] = frozenset()
+        self._changes = DeviceChanges()
 
     def report(self, status: RecorderStatus) -> None:
-        notify = self._w.feedback.notify
-        devices = self._w.c.devices.listed
-        for device in devices:
-            if device.id in status.lost - self._lost:
-                notify(
-                    f"{device.name} disconnected during the recording. PyScribe keeps trying "
-                    "to open it again; until then its track records silence.",
-                    kind="warning",
-                    timeout=10000,
-                )
-            elif device.id in (self._lost - status.lost) & status.devices:
-                notify(f"{device.name} is back and recorded again.", kind="positive")
-        self._lost = status.lost
-        for device_id, reason in status.lost_reasons.items():
-            if self._reasons.get(device_id) != reason:
-                notify(reason, kind="warning", timeout=0, close_button="OK")
-        self._reasons = dict(status.lost_reasons)
-        for device in devices:
-            if device.id in status.silent - self._silent:
-                notify(
-                    f"Nothing has played on {device.name} for a minute. On a call, the call may "
-                    "use another output of the same headset (Bluetooth hands-free): select that "
-                    "one too.",
-                    kind="warning",
-                    timeout=15000,
-                    close_button="OK",
-                )
-        self._silent = status.silent
-        if status.error is not None and status.error != self._error:
-            notify(status.error, kind="negative", timeout=0, close_button="OK")
-        self._error = status.error
+        for notice in self._changes.changes(status, self._w.c.devices.listed):
+            self._w.feedback.notify(
+                notice.text,
+                kind=notice.kind,
+                timeout=notice.timeout_ms,
+                close_button="OK" if notice.closable else False,
+            )

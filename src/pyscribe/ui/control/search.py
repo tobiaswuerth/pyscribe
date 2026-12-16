@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from rapidfuzz import process
 from rapidfuzz.distance import OSA
 
+from pyscribe.domain.notes import format_created
 from pyscribe.domain.search import Hit, Text, Where, search
 from pyscribe.storage.runs import TRANSCRIPT_TXT, RunStore
 from pyscribe.ui.control.views import RunView
-from pyscribe.ui.formatting import format_created
 
 _UNREADABLE = (OSError, UnicodeDecodeError)
 

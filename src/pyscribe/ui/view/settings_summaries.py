@@ -82,8 +82,14 @@ class SummarySettings:
         # What is refused stays in the field for correcting.
         field.props("dense outlined").classes("ps-field w-48")
 
+        last = str(field.value or "")
+
         def kept(_event: GenericEventArguments) -> None:
-            self._change(lambda: keep(str(field.value or "")), rerender=True, typed=True)
+            nonlocal last
+            text = str(field.value or "")
+            if text != last:
+                last = text
+                self._change(lambda: keep(text), rerender=True, typed=True)
 
         field.on("keydown.enter", kept)
         field.on("blur", kept)

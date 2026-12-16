@@ -24,6 +24,8 @@ from pyscribe.audio.recorder import Recorder
 from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device, on_apple_silicon
+from pyscribe.engine.hub import HuggingFace
+from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.workers import WorkerRunner, worker_runner
 from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_instance_lock
@@ -195,6 +197,8 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
         summarizer=summarizer,
         stop_summaries=summarizer.shutdown,
         folder_lock=folder_lock,
+        engine=EngineHost(),
+        hub=HuggingFace(),
         clock=clock.now,
         apple_silicon=on_apple_silicon(),
         worker_runner=outside.worker_runner,
@@ -203,7 +207,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     controller = AppController(services, settings)
     for run_id in recover_interrupted(store):
         logger.warning("Recording %s was interrupted; its audio up to the crash was kept.", run_id)
-    controller.automatic.start()  # before any job can end
+    controller.automatic.start()
     services.jobs.load_existing(services.worker_runner(settings.transcription))
     controller.cleanup.start()  # after the job states: they tell which audio a job may need
     services.jobs.start()

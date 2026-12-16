@@ -2,12 +2,11 @@ from dataclasses import dataclass, field
 
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import FINISHED, JobStatus
-from pyscribe.domain.notes import RunNotes
+from pyscribe.domain.notes import RunNotes, format_created
 from pyscribe.domain.retention import Milestones
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import ModelPreset
-from pyscribe.ui.formatting import format_created
 
 
 @dataclass(frozen=True, slots=True)

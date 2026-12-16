@@ -4,13 +4,14 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from controller_harness import MIC, SPEAKERS, backend_of, running_controller
+from controller_harness import backend_of, running_controller
 from fakes import FakeBackend, FakeClock
 from hang_guards import wait_until
+from samples import MIC, SPEAKERS
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.ui.control.controller import AppController
-from pyscribe.ui.control.devices import LOOK_FIRST_S, LOOK_LONGEST_S
+from pyscribe.ui.control.devices import LOOK_FIRST_S, LOOK_LONGEST_S, DevicesBusyError
 
 
 @pytest.fixture
@@ -160,3 +161,19 @@ def test_no_listing_problem_is_reported_before_the_devices_were_listed(
 ) -> None:
     fresh = AppController(controller._s, controller._s.settings_store.load())
     assert fresh.devices.error is None
+
+
+def test_the_device_list_is_not_replaced_while_recording(controller: AppController) -> None:
+    controller.recording.start()
+    listed = list(controller.devices.listed)
+    backend_of(controller).devices = [MIC, SPEAKERS]
+
+    with pytest.raises(DevicesBusyError, match="once the recording is stopped"):
+        controller.devices.refresh()
+
+    assert controller.devices.listed == listed
+    assert MIC.id in controller.devices.levels()
+    assert SPEAKERS.id not in controller.devices.levels()
+    controller.recording.stop()
+    controller.devices.refresh()
+    assert controller.devices.listed == [MIC, SPEAKERS]
