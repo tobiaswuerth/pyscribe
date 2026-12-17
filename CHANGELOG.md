@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.1.3 - 2026-12-17
+
+- While it records, the record step counts the time; it stayed at 0:00 (#112).
+- Opening a side panel by hand leaves the other one open, also in a window too narrow for both
+  beside the five steps: the step row then scrolls sideways in its card, until the window's width
+  changes. Step columns of 120 px let a 1280-px window hold both panels at their usual widths
+  (#111).
+- The search box keeps its text and its placeholder off the edges of its box (#110).
+- Warnings from libraries reach `pyscribe.log` with their time, and every line names its process.
+  The transcription engine passes its warnings and errors to the app, which writes them with the
+  time they happened and the process `pyscribe-engine`: its own warnings (an unreadable track,
+  damaged audio) only reached the console before.
+
 ## 3.1.2 - 2026-12-17
 
 - PyScribe needs NiceGUI 4.2, which reads every message from the window with meteorjson, a
