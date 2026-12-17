@@ -10,6 +10,7 @@ from typing import override
 
 import pytest
 
+from pyscribe.domain.errors import describe
 from pyscribe.engine import cuda_libs
 
 
@@ -71,8 +72,26 @@ def test_macos_has_no_cuda_and_neither_needs_nor_loads_cublas() -> None:
 
 
 def test_a_missing_cublas_package_says_how_to_fix_it() -> None:
-    with pytest.raises(RuntimeError, match=r"Reinstall PyScribe.*Processor \(CPU\)"):
+    with pytest.raises(RuntimeError, match=r"Reinstall PyScribe.*Processor \(CPU\)") as raised:
         cuda_libs.load_cublas("win32", find=_missing)
+
+    assert describe(raised.value) == cuda_libs.MISSING
+
+
+def test_a_cublas_that_cannot_be_loaded_says_which_and_how_to_fix_it(tmp_path: Path) -> None:
+    def broken(path: str, mode: int) -> CDLL:
+        del path, mode
+        msg = "[WinError 126] The specified module could not be found"
+        raise OSError(msg)
+
+    with pytest.raises(RuntimeError) as raised:
+        cuda_libs.load_cublas("win32", find=_fake_finder(tmp_path), load=broken)
+
+    said = describe(raised.value)
+    assert said.startswith("NVIDIA's cuBLAS 12 is installed but cannot be loaded")
+    assert str(tmp_path / "nvidia-cublas-cu12" / "nvidia/cublas/bin/cublasLt64_12.dll") in said
+    assert "WinError 126" in said
+    assert said.endswith("or choose Processor (CPU) as the device in the transcription settings.")
 
 
 def test_the_cublas_of_this_computer_loads() -> None:
