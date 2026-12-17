@@ -89,8 +89,9 @@ class RunActions:
             )
         self._guard.changed()
 
-    def set_user_notes(self, run_id: str, text: str) -> None:
-        text = text.strip()
+    def set_user_notes(self, run_id: str, text: str) -> str:
+        # A character no file can hold (a lone surrogate) cannot be saved; the rest is kept.
+        text = text.encode("utf-8", "replace").decode("utf-8").strip()
         if len(text) > USER_NOTES_MAX:
             msg = (
                 f"Keep your notes to at most {USER_NOTES_MAX:,} characters: leave out what the "
@@ -102,6 +103,7 @@ class RunActions:
                 run_id, lambda notes: notes.model_copy(update={"user_notes": text})
             )
         self._guard.changed()
+        return text
 
     def delete_audio(self, run_id: str) -> None:
         with self._guard.work(), self._guard.hold(run_id, "audio"):

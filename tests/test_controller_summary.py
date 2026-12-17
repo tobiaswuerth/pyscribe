@@ -216,6 +216,9 @@ def test_notes_too_long_are_refused_and_blank_ones_clear_them(
 
     with pytest.raises(ValueError, match=r"at most 200,000 characters"):
         controller.actions.set_user_notes(run_id, "x" * (USER_NOTES_MAX + 1))
+    controller.actions.set_user_notes(run_id, "x" * USER_NOTES_MAX)
+    assert len(controller.runs.views()[0].notes.user_notes) == USER_NOTES_MAX
+    controller.actions.set_user_notes(run_id, "Agenda")
     assert controller.runs.views()[0].notes.user_notes == "Agenda"
     controller.actions.set_user_notes(run_id, " \n ")
     assert controller.runs.views()[0].notes.user_notes == ""
@@ -227,3 +230,11 @@ def test_the_markdown_note_leaves_the_users_own_notes_out(controller: AppControl
     controller.summaries.summarize(run_id)
 
     assert "parking" not in controller.notes.markdown(run_id)
+
+
+def test_notes_with_a_character_no_file_can_hold_keep_the_rest(controller: AppController) -> None:
+    run_id = transcribed_run(controller)
+
+    controller.actions.set_user_notes(run_id, "Anna \ud800 budget")
+
+    assert controller.runs.views()[0].notes.user_notes == "Anna ? budget"

@@ -48,7 +48,9 @@ class NoteTabs:
                 tab.props(f"aria-selected={str(key == shown).lower()}").mark(f"tab-{key}")
         if shown == "notes":
             self._user_notes.render(view)
-        elif shown == "summary" and summary is not None:
+            return
+        self._user_notes.not_shown()
+        if shown == "summary" and summary is not None:
             ui.markdown(summary.markdown).classes("summary w-full pt-2").mark(f"summary:{view.id}")
         elif details is None or details.transcript is None:
             ui.label(MISSING_TRANSCRIPT).classes("text-xs ps-error pt-3")

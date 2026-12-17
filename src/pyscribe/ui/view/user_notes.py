@@ -37,13 +37,20 @@ class UserNotesField:
         if self.edit is not None:
             self.save(self.edit)
 
+    def not_shown(self) -> None:
+        self.edit = None
+
     def save(self, edit: FieldEdit) -> None:
         edit.focused = False
         typed = str(edit.field.value or "")
-        if typed.strip() == edit.saved:
-            return
-        if self._w.feedback.ok(lambda: self._w.c.actions.set_user_notes(edit.run_id, typed)):
-            edit.saved = typed.strip()
+        if typed.strip() != edit.saved:
+            saved = self._w.feedback.guard(
+                lambda: self._w.c.actions.set_user_notes(edit.run_id, typed)
+            )
+            if saved is None:  # refused: the text stays, to be shortened
+                return
+            edit.saved = saved
+        edit.field.set_value(edit.saved)
 
 
 @dataclass(frozen=True, slots=True)

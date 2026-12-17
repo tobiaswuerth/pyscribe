@@ -319,6 +319,49 @@ def test_a_message_cut_short_by_the_end_of_the_engine_ends_the_wait() -> None:
     assert ending.calls == [("join", WAIT_S)]
 
 
+class _TakenByAnother:
+    """A message is there at 1 s, but another thread reads it first; the next comes at `next_s`."""
+
+    def __init__(self, next_s: float) -> None:
+        self.now = 0.0
+        self._due = [1.0, next_s]
+        self._taken = False
+
+    def clock(self) -> float:
+        return self.now
+
+    def poll(self, timeout: float, /) -> bool:
+        if timeout == 0.0 and not self._taken:
+            self._taken = True
+            self._due.pop(0)
+            return False
+        if self._due and self._due[0] <= self.now + timeout:
+            self.now = max(self.now, self._due[0])
+            return True
+        self.now += timeout
+        return False
+
+    def recv(self) -> EngineEvent:
+        self._due.pop(0)
+        return Progress("Working", 0.5)
+
+    def close(self) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("next_s", "got", "waited"), [(3.0, Progress("Working", 0.5), 3.0), (7.0, None, 5.0)]
+)
+def test_a_message_another_thread_reads_first_leaves_the_rest_of_the_wait(
+    next_s: float, got: EngineEvent | None, waited: float
+) -> None:
+    pipe = _TakenByAnother(next_s)
+    engine = process._Engine(StubbornProcess(), Ends(), pipe, clock=pipe.clock)
+
+    assert engine.next_event(5.0) == got
+    assert pipe.now == waited
+
+
 def test_without_a_parent_process_the_engine_watch_does_nothing() -> None:
     process._exit_with_parent()
 

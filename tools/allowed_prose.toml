@@ -829,6 +829,7 @@ outside = [
 
 ["src/pyscribe/summary/prompt.py"]
 why = [
+    "Also as a model might read it with spaces in it.",
     "`system` puts the system prompt first, for one that takes no system prompt of its own.",
 ]
 outside = [
@@ -857,6 +858,7 @@ outside = [
 
 ["src/pyscribe/ui/control/actions.py"]
 why = [
+    "A character no file can hold (a lone surrogate) cannot be saved; the rest is kept.",
     "read: a damaged one must keep its audio",
     "The queue counts the job only once its first status is written.",
     "the save folder stays the one the list was read from",
@@ -1541,6 +1543,7 @@ outside = [
     "like Task Manager or a crash: the app gets no chance to clean up",
 ]
 why = [
+    "A message is there at 1 s, but another thread reads it first; the next comes at `next_s`.",
     "One long message: reading it lasts until the test lets it end.",
     "as multiprocessing does on Windows for a message cut short",
     "Python's garbage collector releases a semaphore, at a moment that can break the tracker.",
@@ -2408,6 +2411,7 @@ outside = [
 
 ["src/pyscribe/ui/view/user_notes.py"]
 why = [
+    "refused: the text stays, to be shortened",
     "Keep what is typed into a recording when another one is shown.",
 ]
 

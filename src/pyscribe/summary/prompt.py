@@ -42,7 +42,8 @@ SCHEMA = {
     "additionalProperties": False,
 }
 _DETAIL_CHARS = 500
-_CLOSING_TAG = re.compile("</(transcript|context)>", re.IGNORECASE)
+_CLOSING_TAG = re.compile(r"<\s*/\s*(transcript|context)\b[^>]*>", re.IGNORECASE)
+"""Also as a model might read it with spaces in it."""
 
 
 class SummaryError(RuntimeError):
@@ -63,7 +64,7 @@ def instruction(language: str) -> str:
 
 
 def _data(text: str) -> str:
-    return _CLOSING_TAG.sub(r"</ \1>", text)
+    return _CLOSING_TAG.sub(r"&lt;/\1>", text)
 
 
 def task(transcript: str, *, language: str, context: str = "") -> str:
