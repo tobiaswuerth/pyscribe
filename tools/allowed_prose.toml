@@ -414,11 +414,11 @@ why = [
 why = [
     "A track file as it was when its words were recognized: a changed file has other words.",
     "Words a model recognized in a recording, kept until its transcript is saved.",
-    "Every turn reaching the word starts no earlier than word.start - longest.",
     "Sorted by start, so each word only compares the few turns that can win.",
     "Tells a restart whose transcript this is.",
     "Ties go to the earlier turn, then the smaller speaker name, so results are deterministic. Times are compared exactly, as fractions: float subtraction could round two different distances to one value.",
     "latest[i]: among turns[0..i], the one ending last (ties: earlier start, smaller name).",
+    "Of the turns starting before the word, the one ending last overlaps it most; if several cover it to its end, the first of them to start wins.",
 ]
 
 ["src/pyscribe/domain/transcription.py"]
@@ -1799,6 +1799,11 @@ why = [
 ["tests/test_transcript.py"]
 outside = [
     "Float subtraction rounds both distances to 3.0, though turn B ends nearer to the word.",
+]
+why = [
+    "All three cover the word: the first to start wins, and of those starting together the smaller name, though another ends later.",
+    "music taken for a voice",
+    "equal overlaps: the earlier start, then the name",
 ]
 
 ["tests/test_transcription_options.py"]

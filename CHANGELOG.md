@@ -22,6 +22,9 @@
   move to the GPU no longer stays half on it; the Apple GPU's cache is given back after speaker
   separation (#94). A file whose header claims far more audio than the file can hold no longer
   makes PyScribe reserve memory for it.
+- Assigning the words to the speakers no longer slows down a hundredfold when one speaker turn is
+  long (a half-hour talk, or music the speaker separation takes for a voice): a two-hour meeting
+  with a 30-minute turn took 43 s for this step, now 0.3 s (#102).
 - A damaged track that the decoder gives up on is skipped like any unreadable track, so the other
   tracks of the recording are still transcribed; an import of such a file says it cannot be read
   (#101).

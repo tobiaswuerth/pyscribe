@@ -84,6 +84,14 @@ turns_st = st.lists(
     [w(3.0, 3.0, "x")],
     [turn(0.0, 0.0, "A"), turn(0.0, 2.220446049250313e-16, "B"), turn(10.0, 20.0, "C")],
 )
+# All three cover the word: the first to start wins, and of those starting together the smaller
+# name, though another ends later.
+@example(
+    [w(5.0, 8.0, "x")],
+    [turn(0.0, 9.0, "C"), turn(0.0, 10.0, "A"), turn(0.0, 12.0, "B"), turn(1.0, 2.0, "D")],
+)
+@example([w(5.0, 8.0, "x")], [turn(0.0, 8.0, "B"), turn(1.0, 10.0, "A")])
+@example([w(0.0, 1.0, "x")], [turn(5.0, 6.0, "B"), turn(5.0, 7.0, "A")])
 def test_assignment_matches_brute_force_oracle(words: list[Word], turns: list[SpeakerTurn]) -> None:
     assert assign_speakers(words, turns) == _brute_force(words, turns)
 
@@ -173,9 +181,7 @@ def test_without_overlap_the_nearest_turn_wins_even_if_it_starts_later() -> None
     assert assign_speakers([w(5.0, 5.0, "x")], turns) == ["B"]
 
 
-def test_each_word_compares_only_the_turns_near_it() -> None:
-    reads: list[str] = []
-
+def _counted_turns(reads: list[str]) -> type[SpeakerTurn]:
     class CountedTurn(SpeakerTurn):
         @override
         def __getattribute__(self, name: str) -> object:
@@ -183,10 +189,29 @@ def test_each_word_compares_only_the_turns_near_it() -> None:
                 reads.append(name)
             return super().__getattribute__(name)
 
-    turns = [CountedTurn(start=i, end=i + 0.5, speaker="AB"[i % 2]) for i in range(2_000)]
+    return CountedTurn
+
+
+def test_each_word_compares_only_the_turns_near_it() -> None:
+    reads: list[str] = []
+    counted = _counted_turns(reads)
+    turns = [counted(start=i, end=i + 0.5, speaker="AB"[i % 2]) for i in range(2_000)]
     words = [w(i + 0.1, i + 0.2, "x") for i in range(2_000)]
 
     speakers = assign_speakers(words, turns)
 
     assert speakers == ["AB"[i % 2] for i in range(2_000)]
+    assert len(reads) <= 40 * len(words) + 10 * len(turns)
+
+
+def test_one_long_turn_does_not_make_each_word_compare_every_turn_before_it() -> None:
+    reads: list[str] = []
+    counted = _counted_turns(reads)
+    turns = [counted(start=i, end=i + 0.5, speaker="AB"[i % 2]) for i in range(2_000)]
+    turns.append(counted(start=0.0, end=2_000.0, speaker="C"))  # music taken for a voice
+    words = [w(i + 0.1, i + 0.2, "x") for i in range(2_000)]
+
+    speakers = assign_speakers(words, turns)
+
+    assert speakers == ["A"] + ["C"] * 1_999  # equal overlaps: the earlier start, then the name
     assert len(reads) <= 40 * len(words) + 10 * len(turns)
