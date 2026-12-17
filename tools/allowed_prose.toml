@@ -1160,6 +1160,7 @@ why = [
 
 ["tests/conftest.py"]
 why = [
+    "Collected now, what a test left unclosed fails that test, not whichever runs when it is.",
     "A link in an allowed folder can lead into a denied one: either spelling denies.",
     "Real audio devices deliver their blocks by the real clock.",
     "The one temporary folder of a test run, which every process of the run puts its folders in: the process that starts the run makes it, its xdist workers inherit it, and it goes at the end of the run with all they left, also a worker that ended abruptly.",
@@ -1296,6 +1297,7 @@ why = [
     "The one module of the tests that reads the real clock (test_repo_time.py checks this). Tests wait for events, never for time. A hang guard gives up on a wait that should have ended long before, so that a hang fails as an assertion that names what was awaited.",
     "A process the system refers to, not its id: a later process may get the id once it ended. Make one while the process runs, or before its id is free: right after it was started, or while it is known to wait.",
     "Wait for it to end; end it if it does not, so a failing test leaves nothing.",
+    "On Windows a hang past pytest-timeout ends the worker, and with it what pytest captured: this goes to the worker's own stderr, which CI keeps.",
     "Wait inside a fake for the test to set the event. The code under test may catch an error raised here, so an event the test never set fails the test when it ends (conftest.py).",
     "Work a test leaves running goes on into later tests, and what it covers depends on timing.",
 ]

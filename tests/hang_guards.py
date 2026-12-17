@@ -8,6 +8,7 @@ import asyncio
 import faulthandler
 import os
 import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -29,6 +30,7 @@ SESSION_TIMEOUT_S = 90.0
 HANG_S = 3 * WAIT_S
 """How long a fake program that never answers runs: past the hang guard of every wait for one
 thing, and then it ends, so a test that failed to stop it leaves nothing for long."""
+LIST_PROCESSES_AFTER_S = 5.0
 POLL_S = 0.01
 PAGE_POLL_S = 0.05
 
@@ -167,6 +169,38 @@ def guarded[T](
     return results[0]
 
 
+def running_processes() -> str:
+    try:
+        if sys.platform == "win32":
+            listed = subprocess.run(
+                [
+                    r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+                    "-NoProfile",
+                    "-Command",
+                    (
+                        "Get-CimInstance Win32_Process | Select-Object ProcessId,"
+                        "ParentProcessId,Name,CreationDate,CommandLine | Format-Table -AutoSize"
+                        " | Out-String -Width 400"
+                    ),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=WAIT_S,
+                check=False,
+            )
+        else:
+            listed = subprocess.run(
+                ["/bin/ps", "-eo", "pid,ppid,etime,args"],
+                capture_output=True,
+                text=True,
+                timeout=WAIT_S,
+                check=False,
+            )
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"no list of processes: {error}"
+    return listed.stdout
+
+
 @contextmanager
 def threads_end() -> Iterator[None]:
     """Work a test leaves running goes on into later tests, and what it covers depends on timing."""
@@ -175,7 +209,18 @@ def threads_end() -> Iterator[None]:
         yield
     finally:
         deadline = time.monotonic() + WAIT_S
-        for thread in set(threading.enumerate()) - before:
+        left = set(threading.enumerate()) - before
+        for thread in left:
+            thread.join(max(0.0, min(LIST_PROCESSES_AFTER_S, deadline - time.monotonic())))
+        if lingering := [thread.name for thread in left if thread.is_alive()]:
+            # On Windows a hang past pytest-timeout ends the worker, and with it what pytest
+            # captured: this goes to the worker's own stderr, which CI keeps.
+            report = (
+                f"\nThreads left running by the test: {lingering}; processes now (worker "
+                f"{os.getpid()}):\n{running_processes()}\n"
+            )
+            os.write(2, report.encode("utf-8", "replace"))
+        for thread in left:
             joined(
                 thread,
                 within=max(0.0, deadline - time.monotonic()),
