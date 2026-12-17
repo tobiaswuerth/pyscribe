@@ -32,8 +32,8 @@
   taken as empty before.
 - A recording has a Notes tab beside Summary and Transcript, from the moment it starts: a field
   that fills the page, to type your own notes or paste a chat from the meeting. The summary takes
-  them into account, as data after the transcript; they stay with the recording, in `notes.json`,
-  and are not part of the exported note (#116).
+  them into account: they go to the summarizer as data after the transcript, as Settings says.
+  They stay with the recording, in `notes.json`, and are not part of the exported note (#116).
 - Aborting a transcription or closing PyScribe while the engine sends a long message no longer
   breaks the job that was following it: the engine is ended between two messages, and a message
   an engine leaves unfinished counts as its end.

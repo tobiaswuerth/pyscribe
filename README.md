@@ -150,14 +150,15 @@ resize and fold to a rail; a narrow window folds them itself.
   titles an untitled recording.
 
 A transcript is untrusted text that may tell a tool to act, so every summarizer runs without tools,
-in an empty temporary folder, with the transcript on standard input, never on its command line:
+in an empty temporary folder, with the transcript and your notes on standard input, never on its
+command line:
 
 | Summarizer | How PyScribe runs it |
 |---|---|
 | Codex | `codex exec` in its read-only sandbox, no session saved, your `config.toml` and rules not loaded; web search, shell, plugins, apps, browser and computer use, sub-agents and every other tool Codex 0.162 lists are off (a later Codex may add tools PyScribe does not know). |
 | Pi | `pi --print` with every tool, extension, MCP server, skill, prompt template and context file (`AGENTS.md`, `CLAUDE.md`) off and no session saved. |
 | OpenClaw | `openclaw agent exec` with every tool denied, no skills and no workspace files. |
-| Your own command | Reads instructions and transcript as UTF-8 on standard input; answers in UTF-8 with Markdown (title first, as a `# ` heading) or JSON (`title`, `summary_markdown`). Split as your system splits a command line (Windows: quotes group words, `\"` is a quote), run without a shell unless it is a `.cmd` or `.bat`, in an empty folder: give files as full paths. Make sure it cannot use tools on the transcript. |
+| Your own command | Reads instructions, transcript and your notes as UTF-8 on standard input; answers in UTF-8 with Markdown (title first, as a `# ` heading) or JSON (`title`, `summary_markdown`). Split as your system splits a command line (Windows: quotes group words, `\"` is a quote), run without a shell unless it is a `.cmd` or `.bat`, in an empty folder: give files as full paths. Make sure it cannot use tools on the transcript. |
 
 Models go by the tool's own names (empty: its default), in letters, digits and `. _ : / @ + -`
 only, since a Windows shell could act on anything else. Every summarizer ends with all it started
@@ -233,8 +234,9 @@ Recording, transcription and speaker separation run on your computer. What leave
 - Hugging Face is asked for model updates when a transcription starts (downloads happen on first
   use), with your token if there is one; PyScribe also checks that token against the speaker
   model's terms.
-- The transcript goes to the summarizer you chose (Anthropic through Claude Code by default), only
-  when you press **Summarize** or turn on *Summarize automatically*.
+- The transcript and your notes from the **Notes** tab go to the summarizer you chose (Anthropic
+  through Claude Code by default), only when you press **Summarize** or turn on
+  *Summarize automatically*.
 - The audio goes to your own worker, only if **Transcribe on** is *Remote worker*.
 - PyPI is asked once a day for the newest version number of PyScribe; nothing about you or your
   recordings is sent. **Check for updates** turns it off.

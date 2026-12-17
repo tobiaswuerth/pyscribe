@@ -14,23 +14,24 @@ from pyscribe.ui.view.window import Window
 TOOL_NOTES: dict[SummaryTool, str] = {
     "claude": (
         "Runs your Claude Code login (the 'claude' command) with every tool off; the transcript "
-        "is sent to Claude."
+        "and your notes are sent to Claude."
     ),
     "codex": (
         "Runs 'codex exec' in its read-only sandbox, with its shell, web search, plugins and "
-        "every other tool off that Codex 0.162 lists; the transcript is sent to the model Codex "
-        "uses. A later Codex may add tools PyScribe does not know to switch off."
+        "every other tool off that Codex 0.162 lists; the transcript and your notes are sent to "
+        "the model Codex uses. A later Codex may add tools PyScribe does not know to switch off."
     ),
     "pi": (
         "Runs 'pi --print' with every tool, extension, skill and context file off; the transcript "
-        "is sent to the model Pi uses."
+        "and your notes are sent to the model Pi uses."
     ),
     "openclaw": (
         "Runs 'openclaw agent exec' with every tool denied and no skills or workspace files; the "
-        "transcript is sent to the model OpenClaw uses."
+        "transcript and your notes are sent to the model OpenClaw uses."
     ),
     "custom": (
-        "Your command gets the instructions and the transcript as UTF-8 on standard input and "
+        "Your command gets the instructions, the transcript and your notes as UTF-8 on standard "
+        "input and "
         "answers in UTF-8 with the notes in Markdown, the title first as a '# ' heading (or as "
         "JSON with title and summary_markdown). It runs as you wrote it: make sure it cannot use "
         "tools on the transcript, which may tell it to."
