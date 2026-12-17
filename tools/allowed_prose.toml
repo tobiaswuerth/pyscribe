@@ -567,7 +567,9 @@ why = [
 ["src/pyscribe/engine/process.py"]
 why = [
     "Any thread of the engine may log, while its job reports from another.",
-    "A record ended the wait: read what else is there, the rest at the next poll.",
+    "The thread that follows a job and the one that closes the app may both read what the engine sends; two reads at once would tear its messages apart.",
+    "Return the next event within the timeout, logging the records the engine sends first. A record ends the wait: what else is there is read too, as long as the wait lasts.",
+    "Read on while it ends: records that fill the pipe would hold up its last send.",
     "its job ends with it",
     "The thread that follows a job and the one that aborts it or closes the app may end the engine at once; a pipe closed twice at once fails on Windows.",
     "the engine ends once it reads the end of its requests",
@@ -1194,8 +1196,14 @@ why = [
     "Cut a track short, as when its header was only partly written at a crash.",
 ]
 
+["tests/engine_fakes.py"]
+why = [
+    "What the engine sends arrives at the times given; waiting for it moves the pipe's clock.",
+]
+
 ["tests/engine_targets.py"]
 why = [
+    "Leave a thread that logs on after the job, more than the pipe to the app holds.",
     "Past what one write to a pipe carries whole on Linux, so writes from two threads can mix.",
     "as libraries that report their progress do",
     "When the library record of `log_then_echo` says it was made.",
@@ -1491,11 +1499,6 @@ outside = [
 ["tests/test_engine_hardware.py"]
 outside = [
     "a Mac has no CUDA, whatever else is installed",
-]
-
-["tests/test_engine_logs.py"]
-why = [
-    "Records arrive at the times given; waiting for one moves the pipe's clock.",
 ]
 
 ["tests/test_engine_models_conversion.py"]

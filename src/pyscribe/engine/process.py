@@ -10,8 +10,9 @@ import importlib
 import multiprocessing as mp
 import os
 import threading
+import time
 import traceback
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from multiprocessing.context import SpawnContext
 from multiprocessing.process import BaseProcess
@@ -126,9 +127,33 @@ class _Engine:
     process: BaseProcess
     requests: _Sending[str]
     events: _Receiving[EngineEvent | Logged]
+    clock: Callable[[], float] = time.monotonic
     _lock: threading.Lock = field(default_factory=threading.Lock)
     """The thread that follows a job and the one that aborts it or closes the app may end the
     engine at once; a pipe closed twice at once fails on Windows."""
+    _reading: threading.Lock = field(default_factory=threading.Lock)
+    """The thread that follows a job and the one that closes the app may both read what the
+    engine sends; two reads at once would tear its messages apart."""
+
+    def next_event(self, timeout: float) -> EngineEvent | None:
+        """Return the next event within the timeout, logging the records the engine sends first.
+
+        A record ends the wait: what else is there is read too, as long as the wait lasts.
+        """
+        with self._reading:
+            deadline = self.clock() + timeout
+            try:
+                while self.events.poll(timeout):
+                    item = self.events.recv()
+                    if not isinstance(item, Logged):
+                        return item
+                    log_again(item)
+                    if self.clock() >= deadline:
+                        break
+                    timeout = 0.0
+            except (EOFError, OSError):  # the engine has closed its end: it is ending
+                self.process.join(timeout)
+        return None
 
     def stop(self, timeout_s: float) -> None:
         with self._lock:
@@ -143,7 +168,10 @@ class _Engine:
 
     def end(self, timeout_s: float) -> None:
         self.requests.close()  # the engine ends once it reads the end of its requests
-        self.process.join(timeout_s)
+        deadline = self.clock() + timeout_s
+        # Read on while it ends: records that fill the pipe would hold up its last send.
+        while self.process.is_alive() and (left := deadline - self.clock()) > 0:
+            self.next_event(left)
         self.stop(timeout_s)
 
 
@@ -226,9 +254,9 @@ class EngineJob:
         # Ends with exactly one Done/Failed.
         if self._finished:
             return None
-        event = self._next(timeout)
+        event = self._engine.next_event(timeout)
         if event is None and not self._engine.process.is_alive():
-            event = self._next(_DRAIN_AFTER_EXIT_S) or Failed(
+            event = self._engine.next_event(_DRAIN_AFTER_EXIT_S) or Failed(
                 "The engine process exited unexpectedly "
                 f"(exit code {self._engine.process.exitcode})."
             )
@@ -241,19 +269,6 @@ class EngineJob:
     def cancel(self) -> None:
         if not self._finished:
             self._end()
-
-    def _next(self, timeout: float) -> EngineEvent | None:
-        try:
-            while self._engine.events.poll(timeout):
-                item = self._engine.events.recv()
-                if not isinstance(item, Logged):
-                    return item
-                log_again(item)
-                # A record ended the wait: read what else is there, the rest at the next poll.
-                timeout = 0.0
-        except (EOFError, OSError):  # the engine has closed its end: it is ending
-            self._engine.process.join(timeout)
-        return None
 
     def _end(self) -> None:
         self._finished = True

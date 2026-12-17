@@ -1,19 +1,30 @@
 import logging
 import re
+import threading
 import time
 from collections.abc import Callable, Iterator
+from multiprocessing.context import SpawnProcess
 from pathlib import Path
 
 import pytest
 from app_harness import log_into
-from engine_fakes import Ends, StubbornProcess
-from engine_targets import LONG, RECORDS, STAMPED, THREADS
+from engine_fakes import Ends, StubbornProcess, TimedPipe
+from engine_targets import (
+    LONG,
+    RECORDS,
+    STAMPED,
+    STRAGGLER,
+    THREADS,
+    flood_after_the_job,
+    flood_during_the_job,
+)
+from hang_guards import POLL_S, WAIT_S, joined, threads_end, wait_until
 from jobs_harness import events_until_finished
 
 from pyscribe import app as app_module
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
-from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress
+from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Failed, Progress
 from pyscribe.engine.logs import Logged, ToParent
 from pyscribe.engine.process import KILL_TIMEOUT_S, EngineHost, EngineJob
 
@@ -108,38 +119,86 @@ def test_a_record_that_cannot_be_passed_on_does_not_fail_the_code_that_logs_it(
     assert said in error
 
 
-class _TimedPipe:
-    """Records arrive at the times given; waiting for one moves the pipe's clock."""
+def _engine(engine: SpawnProcess, pipe: TimedPipe) -> process._Engine:
+    return process._Engine(engine, Ends(), pipe, clock=pipe.clock)
 
-    def __init__(self, arrivals: list[tuple[float, Logged]]) -> None:
-        self.now = 0.0
-        self._arrivals = arrivals
 
-    def send(self, item: str, /) -> None:
-        del item
-
-    def poll(self, timeout: float, /) -> bool:
-        if self._arrivals and self._arrivals[0][0] <= self.now + timeout:
-            self.now = max(self.now, self._arrivals[0][0])
-            return True
-        self.now += timeout
-        return False
-
-    def recv(self) -> EngineEvent | Logged:
-        return self._arrivals.pop(0)[1]
-
-    def close(self) -> None:
-        return None
+def _record(message: str, level: int = logging.WARNING) -> Logged:
+    return Logged("example.library", level, message, 0.0, 0.0, ENGINE)
 
 
 def test_a_record_that_ends_a_wait_ends_the_jobs_wait_too(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    record = Logged("example.library", logging.ERROR, "Fell back", 0.0, 0.0, ENGINE)
-    pipe = _TimedPipe([(4.0, record)])
-    job = EngineJob(process._Engine(StubbornProcess(), Ends(), pipe), KILL_TIMEOUT_S)
+    pipe = TimedPipe([(4.0, _record("Fell back", logging.ERROR))])
+    job = EngineJob(_engine(StubbornProcess(), pipe), KILL_TIMEOUT_S)
 
-    assert job.poll(5.0) is None
+    assert job.poll(WAIT_S) is None
 
     assert pipe.now == 4.0
     assert [(r.levelno, r.getMessage()) for r in caplog.records] == [(logging.ERROR, "Fell back")]
+
+
+def test_records_that_keep_coming_keep_no_job_waiting_past_its_wait(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pipe = TimedPipe([(0.0, _record("Still busy"))] * 1000, reading_s=0.25)
+    job = EngineJob(_engine(StubbornProcess(), pipe), KILL_TIMEOUT_S)
+
+    assert job.poll(WAIT_S) is None
+
+    assert pipe.now == WAIT_S
+    assert [r.getMessage() for r in caplog.records] == ["Still busy"] * round(WAIT_S / 0.25)
+
+
+def test_records_sent_while_the_engine_ends_are_logged_and_its_end_waits_no_longer(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pipe = TimedPipe([(1.0, _record("Saving the cache"))])
+
+    _engine(StubbornProcess(), pipe).end(5.0)
+
+    assert pipe.now == 5.0
+    assert [r.getMessage() for r in caplog.records] == ["Saving the cache"]
+
+
+def _straggled(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == STRAGGLER]
+
+
+def test_a_thread_that_logs_on_after_its_job_holds_up_no_close_of_the_engine(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    host = EngineHost(f"engine_targets:{flood_after_the_job.__name__}")
+    job = host.start(REQUEST)
+    try:
+        events = events_until_finished(job)
+        during_the_job = len(_straggled(caplog))
+    finally:
+        host.close()
+
+    assert isinstance(events[-1], Done)
+    assert job._engine.process.exitcode == 0
+    assert len(_straggled(caplog)) > during_the_job
+
+
+def test_closing_while_another_thread_follows_the_job_passes_every_record_whole(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    host = EngineHost(f"engine_targets:{flood_during_the_job.__name__}")
+    job = host.start(REQUEST)
+    followed: list[EngineEvent | None] = []
+
+    def follow() -> None:
+        while not job.finished:
+            followed.append(job.poll(POLL_S))
+
+    with threads_end():
+        follower = threading.Thread(target=follow, name="follower")
+        follower.start()
+        wait_until(lambda: bool(_straggled(caplog)), what="a record from the engine")
+        host.close()
+        joined(follower)
+
+    assert set(_straggled(caplog)) == {f"still busy {LONG}"}
+    assert isinstance(followed[-1], Failed)

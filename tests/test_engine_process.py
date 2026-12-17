@@ -7,11 +7,12 @@ from multiprocessing.synchronize import SemLock
 from typing import override
 
 import pytest
-from engine_fakes import Ends, StubbornProcess
+from engine_fakes import EndingProcess, Ends, StubbornProcess, TimedPipe
 from engine_targets import app_running_a_hanging_job, explain, fail_and_linger, served
 from fakes import at_line
 from hang_guards import (
     WAIT_S,
+    guarded,
     joined,
     process_ends,
     received,
@@ -233,17 +234,26 @@ def test_an_engine_is_waited_for_as_long_as_it_was_told() -> None:
 
 
 def test_ending_an_engine_that_does_not_end_on_its_own_kills_it() -> None:
-    engine, stubborn = _stubborn_engine()
+    stubborn, pipe = StubbornProcess(), TimedPipe()
 
-    engine.end(KILL_TIMEOUT_S)
+    process._Engine(stubborn, Ends(), pipe, clock=pipe.clock).end(KILL_TIMEOUT_S)
 
+    assert pipe.now == KILL_TIMEOUT_S
     assert stubborn.calls == [
-        ("join", KILL_TIMEOUT_S),
         ("terminate", None),
         ("join", KILL_TIMEOUT_S),
         ("kill", None),
         ("join", KILL_TIMEOUT_S),
     ]
+
+
+def test_an_engine_that_ends_when_told_is_waited_for_no_longer() -> None:
+    ending, pipe = EndingProcess(), TimedPipe(ends_at=1.0)
+
+    guarded(lambda: process._Engine(ending, Ends(), pipe, clock=pipe.clock).end(KILL_TIMEOUT_S))
+
+    assert pipe.now == 1.0
+    assert ending.calls == [("join", KILL_TIMEOUT_S)]
 
 
 def test_without_a_parent_process_the_engine_watch_does_nothing() -> None:

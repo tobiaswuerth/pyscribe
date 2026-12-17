@@ -128,6 +128,24 @@ STAMPED = 1_000_000_000.5
 THREADS, RECORDS = 4, 50
 LONG = "x" * 20_000
 """Past what one write to a pipe carries whole on Linux, so writes from two threads can mix."""
+STRAGGLER = "example.straggler"
+
+
+def _log_on() -> None:
+    straggler = logging.getLogger(STRAGGLER)
+    while True:
+        straggler.warning("still busy %s", LONG)
+
+
+def flood_after_the_job(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    """Leave a thread that logs on after the job, more than the pipe to the app holds."""
+    threading.Thread(target=_log_on, daemon=True).start()
+    return echo(request, report, keep)
+
+
+def flood_during_the_job(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    threading.Thread(target=_log_on, daemon=True).start()
+    return hang(request, report, keep)
 
 
 def log_then_echo(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
