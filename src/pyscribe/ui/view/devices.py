@@ -20,13 +20,19 @@ LOST_HELP = (
 )
 NO_DEVICES = "No devices found. Check that the device is connected."
 NO_DEVICES_HERE = {
-    "darwin": " Allow PyScribe under Privacy & Security, Microphone and System Audio Recording.",
-    "win32": " Allow microphone access under Settings, Privacy & security, Microphone.",
+    ("darwin", DeviceKind.INPUT): " Allow microphone access under Privacy & Security, Microphone.",
+    ("darwin", DeviceKind.OUTPUT): (
+        " Allow it under Privacy & Security, Screen & System Audio Recording."
+    ),
+    ("win32", DeviceKind.INPUT): (
+        " Allow microphone access under Settings, Privacy & security, Microphone."
+    ),
 }
+"""Where the system lets PyScribe in; Windows lets any program hear its speakers."""
 
 
-def no_devices(platform: str = sys.platform) -> str:
-    return NO_DEVICES + NO_DEVICES_HERE.get(platform, "")
+def no_devices(kind: DeviceKind, platform: str = sys.platform) -> str:
+    return NO_DEVICES + NO_DEVICES_HERE.get((platform, kind), "")
 
 
 def _lost(device_id: str, status: RecorderStatus) -> bool:
@@ -101,7 +107,7 @@ class DevicesPane:
             listed = devices.of_kind(kind)
             with ui.column().classes("w-full gap-0"):
                 if not listed:
-                    ui.label(no_devices()).classes("text-sm ps-muted")
+                    ui.label(no_devices(kind)).classes("text-sm ps-muted")
                 for device in listed:
                     self.row(device, status, icon)
 

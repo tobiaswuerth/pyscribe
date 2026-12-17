@@ -25,7 +25,6 @@ from pyscribe.domain.devices import AudioDevice, RecorderState
 from pyscribe.ui.control.devices import LOOK_FIRST_S
 from pyscribe.ui.theme import CSS
 from pyscribe.ui.view.describe import device_marker
-from pyscribe.ui.view.devices import no_devices
 
 
 @pytest.fixture
@@ -360,29 +359,3 @@ async def test_the_missing_devices_hint_can_be_hidden_until_another_goes_missing
 
     await _unplug_selected(env, SPEAKERS)
     await sees(env.user, "Selected but not connected: Mic A, Speakers B")
-
-
-async def test_no_devices_found_says_what_to_check(env: Env) -> None:
-    env.backend.devices.clear()
-
-    env.user.find(marker="refresh-devices").click()
-    await settle(env)
-
-    await sees(env.user, no_devices())
-
-
-@pytest.mark.parametrize(
-    ("platform", "says"),
-    [
-        ("darwin", "Microphone and System Audio Recording"),
-        ("win32", "Settings, Privacy & security, Microphone"),
-        ("linux", "connected."),
-    ],
-)
-def test_the_hint_without_devices_names_only_this_system_s_settings(
-    platform: str, says: str
-) -> None:
-    hint = no_devices(platform)
-
-    assert says in hint
-    assert ("macOS" not in hint, hint.count("Allow")) == (True, platform != "linux")

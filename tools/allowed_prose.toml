@@ -1050,6 +1050,7 @@ why = [
 
 ["src/pyscribe/ui/view/devices.py"]
 why = [
+    "Where the system lets PyScribe in; Windows lets any program hear its speakers.",
     "Record depends on which selected devices are plugged in",
     "Reopening every device's meter takes a moment; keep the page responsive meanwhile.",
     "the rows were rebuilt; keep the keyboard where it was",

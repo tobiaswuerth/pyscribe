@@ -21,6 +21,8 @@
 - A newer PyScribe on PyPI is shown above **Settings**, with how to update and a link to what is
   new; the x hides it until the next version. PyPI is asked once a day for the version number
   alone; **Check for updates** in Settings turns this off (#118).
+- An empty list of speakers no longer points to the microphone setting: on Windows nothing needs
+  allowing, and on a Mac it names *Screen & System Audio Recording*.
 - A summarizer whose answer is still being read when it ends is reported as such; its answer was
   taken as empty before.
 - A recording has a Notes tab beside Summary and Transcript, from the moment it starts: a field
