@@ -568,7 +568,9 @@ why = [
 ["src/pyscribe/engine/process.py"]
 why = [
     "Any thread of the engine may log, while its job reports from another.",
-    "The thread that follows a job and the one that closes the app may both read what the engine sends; two reads at once would tear its messages apart.",
+    "Held while a message is read: two reads at once would tear it apart, and so would the end of the engine in the middle of one.",
+    "another thread read it first",
+    "The engine has closed its end, or ended in the middle of a message, which trips an assert of multiprocessing on Windows.",
     "Return the next event within the timeout, logging the records the engine sends first. A record ends the wait: what else is there is read too, as long as the wait lasts.",
     "Read on while it ends: records that fill the pipe would hold up its last send.",
     "from here on, Python itself shows on stderr what is logged",
@@ -579,7 +581,6 @@ why = [
     "it ended, or was ended, since its last job",
     "also one that would hang after its last event",
     "the engine then holds the only writing end: the pipe ends when it does",
-    "the engine has closed its end: it is ending",
     "Pipes, not queues: Python's garbage collector releases a queue's semaphores at a moment of its own, which can break multiprocessing's resource tracker and leak them.",
     "An app that was killed cannot terminate it.",
     "Ends with exactly one Done/Failed.",
@@ -1540,6 +1541,8 @@ outside = [
     "like Task Manager or a crash: the app gets no chance to clean up",
 ]
 why = [
+    "One long message: reading it lasts until the test lets it end.",
+    "as multiprocessing does on Windows for a message cut short",
     "Python's garbage collector releases a semaphore, at a moment that can break the tracker.",
     "otherwise it would hold the GPU until it finished",
     "it would keep its GPU memory",

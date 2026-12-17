@@ -133,39 +133,52 @@ class _Engine:
     """The thread that follows a job and the one that aborts it or closes the app may end the
     engine at once; a pipe closed twice at once fails on Windows."""
     _reading: threading.Lock = field(default_factory=threading.Lock)
-    """The thread that follows a job and the one that closes the app may both read what the
-    engine sends; two reads at once would tear its messages apart."""
+    """Held while a message is read: two reads at once would tear it apart, and so would the end
+    of the engine in the middle of one."""
 
     def next_event(self, timeout: float) -> EngineEvent | None:
         """Return the next event within the timeout, logging the records the engine sends first.
 
         A record ends the wait: what else is there is read too, as long as the wait lasts.
         """
-        with self._reading:
-            deadline = self.clock() + timeout
-            try:
-                while self.events.poll(timeout):
-                    item = self.events.recv()
-                    if not isinstance(item, Logged):
-                        return item
-                    log_again(item)
-                    if self.clock() >= deadline:
-                        break
-                    timeout = 0.0
-            except (EOFError, OSError):  # the engine has closed its end: it is ending
-                self.process.join(timeout)
+        deadline = self.clock() + timeout
+        try:
+            while self.events.poll(timeout):
+                item = self._received()
+                if item is None:  # another thread read it first
+                    timeout = max(0.0, deadline - self.clock())
+                    continue
+                if not isinstance(item, Logged):
+                    return item
+                log_again(item)
+                if self.clock() >= deadline:
+                    break
+                timeout = 0.0
+        # The engine has closed its end, or ended in the middle of a message, which trips an
+        # assert of multiprocessing on Windows.
+        except (EOFError, OSError, AssertionError):
+            self.process.join(timeout)
         return None
+
+    def _received(self) -> EngineEvent | Logged | None:
+        with self._reading:
+            return self.events.recv() if self.events.poll(0.0) else None
 
     def stop(self, timeout_s: float) -> None:
         with self._lock:
-            if self.process.is_alive():
-                self.process.terminate()
-                self.process.join(timeout_s)
-            if self.process.is_alive():
-                self.process.kill()
-                self.process.join(timeout_s)
-            self.requests.close()
-            self.events.close()
+            reading = self._reading.acquire(timeout=timeout_s)
+            try:
+                if self.process.is_alive():
+                    self.process.terminate()
+                    self.process.join(timeout_s)
+                if self.process.is_alive():
+                    self.process.kill()
+                    self.process.join(timeout_s)
+                self.requests.close()
+                self.events.close()
+            finally:
+                if reading:
+                    self._reading.release()
 
     def end(self, timeout_s: float) -> None:
         self.requests.close()  # the engine ends once it reads the end of its requests

@@ -4,7 +4,7 @@ import os
 import threading
 from collections.abc import Callable, Iterator
 from multiprocessing.synchronize import SemLock
-from typing import override
+from typing import Never, override
 
 import pytest
 from engine_fakes import EndingProcess, Ends, StubbornProcess, TimedPipe
@@ -254,6 +254,69 @@ def test_an_engine_that_ends_when_told_is_waited_for_no_longer() -> None:
 
     assert pipe.now == 1.0
     assert ending.calls == [("join", KILL_TIMEOUT_S)]
+
+
+class _SlowMessage:
+    """One long message: reading it lasts until the test lets it end."""
+
+    def __init__(self) -> None:
+        self.reading = threading.Event()
+        self.release = threading.Event()
+
+    def poll(self, timeout: float, /) -> bool:
+        del timeout
+        return not self.release.is_set()
+
+    def recv(self) -> EngineEvent:
+        self.reading.set()
+        wait_released(self.release, "the test never let the message end")
+        return Progress("Working", 0.5)
+
+    def close(self) -> None:
+        return None
+
+
+def test_an_engine_is_not_ended_while_a_message_from_it_is_half_read() -> None:
+    stubborn, pipe = StubbornProcess(), _SlowMessage()
+    engine = process._Engine(stubborn, Ends(), pipe)
+    got: list[EngineEvent | None] = []
+
+    with threads_end():
+        reader = threading.Thread(target=lambda: got.append(engine.next_event(WAIT_S)))
+        reader.start()
+        assert pipe.reading.wait(WAIT_S)
+        stopper = threading.Thread(target=engine.stop, args=(KILL_TIMEOUT_S,))
+        stopper.start()
+        wait_until(
+            lambda: at_line(stopper, "_Engine.stop", "self._reading.acquire"),
+            what="the end of the engine to wait for the message",
+        )
+        assert stubborn.calls == []
+        pipe.release.set()
+        joined(reader)
+        joined(stopper)
+
+    assert got == [Progress("Working", 0.5)]
+    assert stubborn.calls[0] == ("terminate", None)
+
+
+class _CutShort:
+    def poll(self, timeout: float, /) -> bool:
+        del timeout
+        return True
+
+    def recv(self) -> Never:
+        raise AssertionError  # as multiprocessing does on Windows for a message cut short
+
+    def close(self) -> None:
+        return None
+
+
+def test_a_message_cut_short_by_the_end_of_the_engine_ends_the_wait() -> None:
+    ending = EndingProcess()
+
+    assert process._Engine(ending, Ends(), _CutShort()).next_event(WAIT_S) is None
+    assert ending.calls == [("join", WAIT_S)]
 
 
 def test_without_a_parent_process_the_engine_watch_does_nothing() -> None:

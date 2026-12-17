@@ -6,6 +6,9 @@
   own notes or paste a chat from the meeting. The summary takes them into account, as data after
   the transcript; they stay with the recording, in `notes.json`, and are not part of the exported
   note (#116).
+- Aborting a transcription or closing PyScribe while the engine sends a long message no longer
+  breaks the job that was following it: the engine is ended between two messages, and a message
+  an engine leaves unfinished counts as its end.
 
 ## 3.1.3 - 2026-12-17
 
