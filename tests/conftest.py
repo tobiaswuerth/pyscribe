@@ -7,14 +7,14 @@ import shutil
 import sys
 import sysconfig
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import platformdirs
 import pytest
 from clock_guard import clock_reads
-from hang_guards import take_overdue, threads_end
+from hang_guards import running_processes, take_overdue, threads_end
 from hypothesis import settings
 
 from pyscribe.engine.process import TELEMETRY_OFF, EngineHost
@@ -334,6 +334,18 @@ def pytest_sessionfinish(session: pytest.Session) -> Iterator[None]:
         worker_output[_REFUSED] = refused
     elif refused:
         _fail_run(session, "A test opened files outside its tmp_path and the repository: ", refused)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item,
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    del item
+    report = yield
+    if report.failed:
+        # A process that outlived its test, or that holds what the test waits for, is named here.
+        report.sections.append(("processes when it failed", running_processes()))
+    return report
 
 
 class _Worker(Protocol):

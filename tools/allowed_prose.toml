@@ -1161,6 +1161,7 @@ why = [
 
 ["tests/conftest.py"]
 why = [
+    "A process that outlived its test, or that holds what the test waits for, is named here.",
     "Collected now, what a test left unclosed fails that test, not whichever runs when it is.",
     "A link in an allowed folder can lead into a denied one: either spelling denies.",
     "Real audio devices deliver their blocks by the real clock.",

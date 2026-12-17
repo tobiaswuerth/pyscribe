@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from hang_guards import SESSION_TIMEOUT_S, SESSION_WAIT_S
 from inner_sessions import copy_the_conftest_into
@@ -30,3 +32,28 @@ def test_a_test_that_leaves_a_process_running_fails(
     result.assert_outcomes(passed=1, **outcomes)
     if not stops:
         result.stdout.fnmatch_lines(["*left processes running*SpawnProcess*"])
+
+
+FAILS_OR_PASSES = """
+def test_fails():
+    assert False
+
+
+def test_passes():
+    pass
+"""
+
+
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
+def test_a_failed_test_lists_the_processes_running_when_it_failed(
+    pytester: pytest.Pytester,
+) -> None:
+    copy_the_conftest_into(pytester.path)
+    pytester.makepyfile(test_outcome=FAILS_OR_PASSES)
+
+    result = pytester.runpytest_subprocess("-rA", timeout=SESSION_WAIT_S)
+
+    result.assert_outcomes(passed=1, failed=1)
+    listed = [line for line in result.outlines if "processes when it failed" in line]
+    assert len(listed) == 1
+    result.stdout.fnmatch_lines([f"*{os.getpid()}*"])
