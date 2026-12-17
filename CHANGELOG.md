@@ -11,7 +11,8 @@
   them, their lines leave the transcript, the search, the summary and the export, and a
   transcription (also on a worker) hears them as silence. Times stay those of the recording (#113).
 - **Export > Save audio…** saves a recording's audio as one MP3 in a folder you pick, named like
-  its note: its tracks mixed, at the quality of the best one, without the excluded parts.
+  its note: its tracks mixed, at the quality of the best one, without the excluded parts. A notice
+  with a spinner shows while it saves.
 - Colours have one meaning each, across the app: blue for what can be done next, a selection and
   what is on; green for steps done and for sound kept or recorded (waves, the level of a chosen
   device); red for what removes something, for recording and for excluded parts; orange for

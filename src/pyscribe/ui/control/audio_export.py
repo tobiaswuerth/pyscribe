@@ -11,6 +11,7 @@ from pyscribe.storage.atomic import write_atomic
 from pyscribe.ui.control.notes import free_path
 from pyscribe.ui.control.runs import RunReader, readable_info
 from pyscribe.ui.control.services import Services
+from pyscribe.ui.control.state import existing_folder
 
 STILL_RECORDING = "Stop the recording before saving its audio."
 logger = logging.getLogger(__name__)
@@ -22,9 +23,7 @@ class AudioExport:
         self._reader = reader
 
     def save(self, run_id: str, folder: Path) -> Path:
-        if not folder.is_dir():
-            msg = f"The folder {folder} is gone. Choose it again, or another one."
-            raise InvalidTransitionError(msg)
+        folder = existing_folder(folder)
         info = readable_info(self._s.store, run_id)
         if info.state is RecordingState.RECORDING:
             raise InvalidTransitionError(STILL_RECORDING)

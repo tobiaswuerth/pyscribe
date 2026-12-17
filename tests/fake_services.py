@@ -56,6 +56,7 @@ class StoreSwitches:
     save_status_error: OSError | None = None
     after_listing: Hook = _nothing
     before_create: Hook = _nothing
+    before_reading_audio: Hook = _nothing
     before_save_status: Hook = _nothing
     after_save_notes: Hook = _nothing
     listing_threads: list[int] = field(default_factory=list[int])
@@ -105,6 +106,11 @@ class SwitchAudio(AudioFiles):
         if self._switches.size_error is not None:
             raise self._switches.size_error
         return super().size(run_id)
+
+    @override
+    def paths(self, run_id: str) -> list[Path]:
+        self._switches.before_reading_audio()
+        return super().paths(run_id)
 
 
 class SwitchStore(RunStore):

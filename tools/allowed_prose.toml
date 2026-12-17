@@ -2527,3 +2527,8 @@ why = [
     "Module-level names that nothing reads. Vulture counts a name as used when any module reads that name, so a constant left behind in one module while another module has one of the same name goes unnoticed there.",
     "A module goes by the last part of its name, so a name it shares with another is kept.",
 ]
+
+["tests/ui_checks.py"]
+why = [
+    "A browser removes a notification once it is dismissed; the simulated one does not.",
+]

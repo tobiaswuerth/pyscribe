@@ -4,9 +4,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
+from fake_services import Hold
+from hang_guards import poll
 from nicegui import ui
 from samples import NOW
 from ui_bulk_checks import confirm, press, transcribed
+from ui_checks import record_dismissal
 from ui_harness import (
     Env,
     add_run,
@@ -251,3 +254,56 @@ async def test_a_recording_without_audio_offers_no_audio_to_save(env: Env) -> No
 
     assert has_marker(env.user, f"save-text:{run_id}")
     assert not has_marker(env.user, f"save-audio:{run_id}")
+
+
+async def test_saving_the_audio_shows_that_it_is_at_work_until_it_is_saved(
+    env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = await _shown(env)
+    _with_sound(env, run_id)
+    env.dialogs.folder = tmp_path / "Audio"
+    env.dialogs.folder.mkdir()
+    await press(env, f"export:{run_id}")
+    slow = Hold()
+    env.store.switches.before_reading_audio = slow.block
+    dismissed: list[ui.element] = []
+    monkeypatch.setattr(ui.notification, "dismiss", record_dismissal(dismissed))
+
+    env.user.find(marker=f"save-audio:{run_id}").click()
+    await poll(slow.started.is_set)
+
+    [progress] = env.user.find(marker="saving-audio").elements
+    assert isinstance(progress, ui.notification)
+    assert (progress.message, progress.spinner) == ("Saving the audio\u2026", True)
+    assert dismissed == []
+    slow.release.set()
+    await until(env, lambda: dismissed == [progress])
+    assert env.user.notify.contains("Saved 20261102 - Plan.mp3")
+
+
+async def test_a_save_of_the_audio_that_breaks_takes_its_progress_notice_away(
+    env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = await _shown(env)
+    _with_sound(env, run_id)
+    env.dialogs.folder = tmp_path / "Audio"
+    env.dialogs.folder.mkdir()
+    await press(env, f"export:{run_id}")
+    broken: list[bool] = []
+
+    def breaks() -> None:
+        broken.append(True)
+        msg = "a fault no message was written for"
+        raise RuntimeError(msg)
+
+    env.store.switches.before_reading_audio = breaks
+    dismissed: list[ui.element] = []
+    monkeypatch.setattr(ui.notification, "dismiss", record_dismissal(dismissed))
+
+    env.user.find(marker=f"save-audio:{run_id}").click()
+    await until(env, lambda: bool(dismissed))
+
+    assert broken == [True]
+    [progress] = dismissed
+    assert isinstance(progress, ui.notification)
+    assert progress.message == "Saving the audio\u2026"

@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +10,7 @@ from fakes import FakeHub
 from hang_guards import poll
 from nicegui import ui
 from samples import MIC
+from ui_checks import record_dismissal
 from ui_harness import (
     Env,
     add_run,
@@ -153,13 +154,6 @@ async def test_a_blank_worker_url_is_explained_when_a_recording_is_saved(env: En
     assert has_marker(env.user, f"title:{run_id}")
 
 
-def _record_dismissal(dismissed: list[ui.element]) -> Callable[[ui.element], None]:
-    def dismiss(notification: ui.element) -> None:
-        dismissed.append(notification)
-
-    return dismiss
-
-
 def _flac(folder: Path, name: str) -> Path:
     source = folder / name
     sf.write(source, np.zeros(16_000, dtype=np.float32), 16_000, format="FLAC")
@@ -172,7 +166,7 @@ async def test_adding_a_large_file_shows_progress_and_then_says_it_was_added(
     slow = Hold()
     env.store.switches.before_create = slow.block
     dismissed: list[ui.element] = []
-    monkeypatch.setattr(ui.notification, "dismiss", _record_dismissal(dismissed))
+    monkeypatch.setattr(ui.notification, "dismiss", record_dismissal(dismissed))
     env.dialogs.audio = _flac(tmp_path, "Besprechung.flac")
 
     adding = asyncio.create_task(env.page.run_list.add_file())
@@ -196,7 +190,7 @@ async def test_a_file_that_cannot_be_added_ends_its_progress_notice(
     env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dismissed: list[ui.element] = []
-    monkeypatch.setattr(ui.notification, "dismiss", _record_dismissal(dismissed))
+    monkeypatch.setattr(ui.notification, "dismiss", record_dismissal(dismissed))
     broken = tmp_path / "kaputt.flac"
     broken.write_bytes(b"not audio")
     env.dialogs.audio = broken

@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from nicegui import run
+from nicegui import run, ui
 
 from pyscribe.domain.notes import NoteFormat
 from pyscribe.ui.control.notes import NoteExistsError
@@ -115,7 +115,13 @@ class NoteSaving:
         if folder is None:
             return
         export = self._w.c.audio_export
-        path = await self._w.background.offload(lambda: export.save(run_id, folder))
+        with self._w.feedback.client:
+            saving = ui.notification("Saving the audio\u2026", spinner=True, timeout=None)
+        saving.mark("saving-audio")
+        try:
+            path = await self._w.background.offload(lambda: export.save(run_id, folder))
+        finally:
+            saving.dismiss()
         if path is not None:
             self._w.feedback.notify(f"Saved {path.name} in {path.parent}.", kind="positive")
 

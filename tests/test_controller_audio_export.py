@@ -73,13 +73,21 @@ def test_a_second_save_gets_a_number_and_leaves_the_first(
     assert first.exists()
 
 
-def test_audio_is_not_saved_into_a_folder_that_is_gone(
-    controller: AppController, tmp_path: Path
+@pytest.mark.parametrize("make", [None, "file"], ids=["missing", "a file"])
+def test_audio_is_saved_only_into_an_existing_folder(
+    controller: AppController, tmp_path: Path, make: str | None
 ) -> None:
     run_id = recorded_run(controller)
+    target = tmp_path / "Audio"
+    if make == "file":
+        target.write_text("not a folder", encoding="utf-8")
 
-    with pytest.raises(InvalidTransitionError, match="is gone"):
-        controller.audio_export.save(run_id, tmp_path / "missing")
+    with pytest.raises(ValueError, match=r"Audio is not an existing folder\. Create it first"):
+        controller.audio_export.save(run_id, target)
+
+    assert (target.read_text(encoding="utf-8") if make else target.exists()) == (
+        "not a folder" if make else False
+    )
 
 
 def test_audio_deleted_cannot_be_saved(controller: AppController, tmp_path: Path) -> None:
