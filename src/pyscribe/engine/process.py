@@ -65,6 +65,10 @@ def _exit_with_parent() -> None:
         os._exit(1)
 
 
+def watch_parent() -> None:
+    threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
+
+
 def _run(target: str, request_json: str, events: _Sending[EngineEvent]) -> None:
     def report(stage: str, fraction: float, stage_fraction: float | None = None, /) -> None:
         events.send(Progress(stage, fraction, stage_fraction))
@@ -85,7 +89,7 @@ def _run(target: str, request_json: str, events: _Sending[EngineEvent]) -> None:
 def _serve(target: str, requests: _Receiving[str], events: _Sending[EngineEvent]) -> None:
     for name, value in TELEMETRY_OFF.items():
         os.environ.setdefault(name, value)
-    threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
+    watch_parent()
     try:
         while True:
             try:

@@ -90,6 +90,7 @@ shown = [
 ["src/pyscribe/app.py"]
 outside = [
     "NiceGUI gives a Windows window the favicon; pywebview needs it elsewhere.",
+    "pywebview runs `func` in a thread of the window's process, which a killed app cannot end.",
 ]
 why = [
     "ValueError: a name with a NUL, which no system takes",
@@ -1285,6 +1286,15 @@ why = [
     "The function as shipped; the tests write their log into their tmp_path instead.",
 ]
 
+["tests/test_app_window.py"]
+outside = [
+    "like Task Manager or a crash: the app gets no chance to clean up",
+]
+why = [
+    "one that waited for this process would hold pytest's exit for good",
+    "otherwise it would hold the log file open for good",
+]
+
 ["tests/test_audio_alignment.py"]
 why = [
     "Tracks stay on the shared clock, whatever the devices and their callbacks do.",
@@ -1913,6 +1923,13 @@ outside = [
 ["tests/wasapi_harness.py"]
 outside = [
     "The two endpoints Windows sets up again when a call app switches a headset to calls.",
+]
+
+["tests/window_targets.py"]
+outside = [
+    "As NiceGUI opens its window: a daemon process of the spawn context.",
+    "As pywebview's webview.start(func=...): func in a thread of its own, then the window's loop, here one whose window was closed at once.",
+    "only now: a process killed while it starts takes its child with it",
 ]
 
 ["tools/__main__.py"]

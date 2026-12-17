@@ -40,6 +40,7 @@ class Launch:
     worker_runner: WorkerRunner = field(default=lambda _settings: None)
     window_events: dict[str, list[WindowHandler]] = field(default_factory=dict)
     maximized_starts: int = 0
+    windows_ending_with_the_app: int = 0
     placings: list[WindowPlacing | None] = field(default_factory=list)
 
     def main(self, *args: str) -> None:
@@ -92,6 +93,9 @@ class Launch:
         def open_maximized() -> None:
             self.maximized_starts += 1
 
+        def end_window_with_app() -> None:
+            self.windows_ending_with_the_app += 1
+
         return Outside(
             backend=lambda: self.backend,
             device=lambda: self.device or default_device(),
@@ -106,6 +110,7 @@ class Launch:
             worker_runner=self.worker_runner,
             on_window=on_window,
             open_maximized=open_maximized,
+            end_window_with_app=end_window_with_app,
         )
 
 
