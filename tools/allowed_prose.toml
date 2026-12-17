@@ -1537,15 +1537,21 @@ outside = [
     "where ONNX Runtime would write",
 ]
 
-["tests/test_engine_process.py"]
+["tests/test_engine_ends.py"]
 outside = [
     "A second close of the handle while the first one runs fails, as Windows does.",
-    "like Task Manager or a crash: the app gets no chance to clean up",
 ]
 why = [
     "A message is there at 1 s, but another thread reads it first; the next comes at `next_s`.",
     "One long message: reading it lasts until the test lets it end.",
     "as multiprocessing does on Windows for a message cut short",
+]
+
+["tests/test_engine_process.py"]
+outside = [
+    "like Task Manager or a crash: the app gets no chance to clean up",
+]
+why = [
     "Python's garbage collector releases a semaphore, at a moment that can break the tracker.",
     "otherwise it would hold the GPU until it finished",
     "it would keep its GPU memory",
@@ -1768,8 +1774,12 @@ why = [
 ]
 outside = [
     "List a run made after the clock was turned back (daylight saving) above the earlier one. The later run has the earlier name; the same happens when the computer travels west.",
-    "Notepad, ANSI",
     "a folder cannot be opened there; the journal commits the rename",
+]
+
+["tests/test_storage_settings.py"]
+outside = [
+    "Notepad, ANSI",
 ]
 
 ["tests/test_storage_integrity.py"]
