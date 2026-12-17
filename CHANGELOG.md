@@ -1,5 +1,47 @@
 # Changelog
 
+## 3.1.1 - unreleased
+
+- The window no longer outlives PyScribe: when PyScribe was killed or crashed, the window's own
+  process ran on for hours, holding the log file open; it now ends with PyScribe (#89).
+- A transcription that fails is written to `pyscribe.log`, with where in the engine it failed, so
+  a bug report carries it (#87).
+- A missing or damaged cuBLAS says what to do without "RuntimeError:" before it, and names the
+  library that could not be loaded (#88).
+- Turning *Summarize automatically* off stops the automatic summaries still waiting; a recording
+  transcribed again while its summary waits is summarized once (#90).
+- Cancelling a transcription that a restart was following again on the remote worker ends it on
+  the worker too, instead of letting it run until the next start (#91).
+- Closing PyScribe stops its automatic summaries and audio cleanup before it lets go of the
+  recordings folder (#92).
+- A summary is no longer lost when Windows holds a file of its temporary folder (a virus scanner);
+  a custom command given as a relative path (`./summarize.sh`) is found from PyScribe's working
+  folder on macOS and Linux, and the settings say it talks UTF-8 (#93).
+- Transcribing a long recording needs less memory: a track is decoded into one array instead of
+  pieces joined at the end, and mixing keeps the mix and one track only. A model that fails to
+  move to the GPU no longer stays half on it; the Apple GPU's cache is given back after speaker
+  separation (#94).
+- Copying when the window does not answer says it could not be copied; a title that could not be
+  saved stays typed for another try; the recordings list rebuilds faster with a search that
+  matches many recordings (#95).
+- The worker's message about a missing Hugging Face token gives
+  `uvx --from huggingface_hub hf auth login`, since uv installs no `hf` command; the README
+  corrects the search's typo rule, the characters of a model name and lists every file PyScribe
+  creates (#100).
+
+### Project
+
+- Tests: a join or a wait that runs out dumps every thread's stack and names what it waited for;
+  a fake that waits in vain fails its test even where the code under test catches errors; engine
+  test targets hang for 60 s, not 600; test workers close their engines; weak tests made strict
+  (#96, #97).
+- Gate checks find unbounded `concurrent.futures` and `asyncio` waits, refuse a checked folder
+  that does not exist and more ways to loosen mypy, and require the icons in the wheel (#98).
+- Dependabot leaves nvidia-cublas-cu12 and the capped opentelemetry-api alone, so its weekly uv
+  updates run again (#99).
+- CONTRIBUTING names the upgrade fixtures a release needs and that `nox -s mutants` does not work
+  on this code yet.
+
 ## 3.1.0 - 2026-12-16
 
 - Speaker separation no longer prints pyannote's TF32 warning: PyScribe now turns TF32 off itself
