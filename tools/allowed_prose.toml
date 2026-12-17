@@ -1965,6 +1965,15 @@ why = [
     "Skip the code's own modules, which the code beside the package imports by name too.",
 ]
 
+["tools/settings.py"]
+outside = [
+    "Read before pyproject.toml, or instead of it for the folder they sit in.",
+    "With the disallow_, warn_ and check_ flags, what tightens type checking when it is true; every other setting may loosen it (strict_optional, implicit_reexport, always_true, platform, ...).",
+]
+why = [
+    "Set for the whole project only, and pinned above.",
+]
+
 ["tools/stubs.py"]
 why = [
     "Kept apart from checks.py because it needs mypy. The nox environment that imports checks.py does not have mypy.",

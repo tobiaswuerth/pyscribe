@@ -2,7 +2,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from tools.files import Toml, toml_list, toml_table, toml_tables, toml_value
+from tools.files import Toml, files_under, toml_list, toml_table, toml_tables, toml_value
 
 ALLOWED_PER_FILE_IGNORES: Mapping[str, frozenset[str]] = {
     "tests/**": frozenset({"S101", "PLR2004", "SLF001", "INP001"}),
@@ -38,6 +38,7 @@ REQUIRED_SETTINGS: Mapping[tuple[str, ...], object] = {
     ("pytest", "ini_options", "strict"): True,
     ("pytest", "ini_options", "addopts"): ADDOPTS,
     ("mypy", "files"): ["src", "tests", "scripts", "hardware", "tools", "noxfile.py"],
+    ("mypy", "mypy_path"): ["typings", "scripts", "hardware"],
     ("vulture", "paths"): ["src", "tests", "tools", "scripts", "hardware", "noxfile.py"],
     ("vulture", "min_confidence"): 60,
 }
@@ -98,6 +99,30 @@ REQUIRED_ENTRIES: Mapping[tuple[str, ...], frozenset[str]] = {
     ("mypy", "enable_error_code"): _ERROR_CODES,
     ("pytest", "ini_options", "filterwarnings"): frozenset({"error"}),
 }
+TIGHTENING_MYPY_FLAGS = frozenset(
+    {"strict", "strict_equality", "strict_bytes", "extra_checks", "local_partial_types"}
+)
+"""With the disallow_, warn_ and check_ flags, what tightens type checking when it is true; every
+other setting may loosen it (strict_optional, implicit_reexport, always_true, platform, ...)."""
+PROJECT_MYPY_KEYS = frozenset({"files", "mypy_path", "plugins", "enable_error_code", "overrides"})
+"""Set for the whole project only, and pinned above."""
+_TIGHTEN = "fix the code instead, or ask to add a setting that tightens it to tools/settings.py."
+OVERRIDING_CONFIGS = frozenset(
+    {
+        "mypy.ini",
+        ".mypy.ini",
+        "setup.cfg",
+        "tox.ini",
+        "pytest.ini",
+        ".pytest.ini",
+        "ruff.toml",
+        ".ruff.toml",
+        ".coveragerc",
+        ".importlinter",
+    }
+)
+"""Read before pyproject.toml, or instead of it for the folder they sit in."""
+CONFIG_SUFFIXES = frozenset({"", ".ini", ".cfg", ".toml"})
 EXCLUDING_KEYS: Mapping[tuple[str, ...], tuple[str, ...]] = {
     ("ruff",): ("exclude", "extend-exclude"),
     ("ruff", "lint"): ("exclude", "extend-ignore"),
@@ -112,16 +137,30 @@ def _where(path: Sequence[str]) -> str:
     return f"[tool.{'.'.join(path[:-1])}] {path[-1]}"
 
 
-def _loosening_mypy_keys(section: Toml) -> list[str]:
-    return sorted(
-        key
-        for key, value in section.items()
-        if (key in {"ignore_errors", "disable_error_code", "ignore_missing_imports"} and value)
-        or key == "exclude"
-        or (key == "follow_imports" and value != "normal")
-        or (key.startswith("allow_") and value)
-        or (key.startswith(("disallow_", "warn_", "check_")) and value is False)
+def _tightens(key: str, value: object) -> bool:
+    return value is True and (
+        key in TIGHTENING_MYPY_FLAGS or key.startswith(("disallow_", "warn_", "check_"))
     )
+
+
+def _loosening_mypy_keys(section: Toml, pinned: frozenset[str]) -> list[str]:
+    return sorted(
+        key for key, value in section.items() if key not in pinned and not _tightens(key, value)
+    )
+
+
+def _overriding_configs(root: Path) -> list[str]:
+    found = [
+        path.relative_to(root).as_posix()
+        for path in files_under(root, CONFIG_SUFFIXES)
+        if path.name in OVERRIDING_CONFIGS
+        or (path.name == "pyproject.toml" and path.parent != root)
+    ]
+    return [
+        f"{name}: the checks of the gate read it before or instead of pyproject.toml; keep their "
+        "settings in pyproject.toml, where tools/settings.py checks them."
+        for name in found
+    ]
 
 
 def _pinned_settings(tool: Toml) -> list[str]:
@@ -171,14 +210,14 @@ def loosened_settings(config: Toml) -> list[str]:
     ]
     mypy = toml_table(tool, ("mypy",))
     problems += [
-        f"pyproject.toml: [tool.mypy] {key} loosens type checking; fix the code instead."
-        for key in _loosening_mypy_keys(mypy)
+        f"pyproject.toml: [tool.mypy] {key} may loosen type checking; {_TIGHTEN}"
+        for key in _loosening_mypy_keys(mypy, PROJECT_MYPY_KEYS)
     ]
     problems += [
         f"pyproject.toml: [[tool.mypy.overrides]] for {override.get('module')} sets {key}, "
-        "which loosens type checking; fix the code instead."
+        f"which may loosen type checking; {_TIGHTEN}"
         for override in toml_tables(mypy, ("overrides",))
-        for key in _loosening_mypy_keys(override)
+        for key in _loosening_mypy_keys(override, frozenset({"module"}))
     ]
     problems += [
         f"pyproject.toml: [tool.{'.'.join(path)}] {key} takes code or rules out of the "
@@ -201,4 +240,5 @@ def loosened_settings(config: Toml) -> list[str]:
 
 
 def settings(root: Path) -> list[str]:
-    return loosened_settings(tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8")))
+    config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    return loosened_settings(config) + _overriding_configs(root)

@@ -92,6 +92,7 @@ def test_the_pins_describe_the_real_configuration() -> None:
         (("pytest", "ini_options", "addopts"), "-q --deselect tests/test_a.py"),
         (("pytest", "ini_options", "strict"), False),
         (("mypy", "files"), ["src"]),
+        (("mypy", "mypy_path"), ["typings", "loose_stubs"]),
         (("vulture", "paths"), ["src"]),
         (("vulture", "min_confidence"), 100),
     ],
@@ -188,6 +189,18 @@ def test_coverage_settings_that_hide_code_are_rejected(section: str, key: str) -
         ("follow_imports", "error"),
         ("exclude", ["tools"]),
         ("exclude", "tools"),
+        ("follow_imports", "normal"),
+        ("strict_optional", False),
+        ("strict_equality", False),
+        ("extra_checks", False),
+        ("implicit_reexport", True),
+        ("no_implicit_reexport", False),
+        ("implicit_optional", True),
+        ("always_true", ["TYPE_CHECKING_ONLY"]),
+        ("python_version", "3.13"),
+        ("platform", "linux"),
+        ("untyped_calls_exclude", ["a"]),
+        ("follow_untyped_imports", True),
     ],
 )
 def test_mypy_that_stops_reporting_errors_is_rejected(key: str, value: object) -> None:
@@ -195,16 +208,74 @@ def test_mypy_that_stops_reporting_errors_is_rejected(key: str, value: object) -
     mypy = _table(config, ("tool", "mypy"))
     mypy[key] = value
     mypy["overrides"] = [
-        {"module": "a", "follow_imports": "normal", "disallow_any_generics": True},
+        {
+            "module": "a",
+            "disallow_any_generics": True,
+            "warn_return_any": True,
+            "check_untyped_defs": True,
+            "strict_equality": True,
+            "strict_bytes": True,
+            "extra_checks": True,
+            "local_partial_types": True,
+        },
         {"module": ["b", "c"], key: value},
     ]
 
+    fix = "fix the code instead, or ask to add a setting that tightens it to tools/settings.py."
     assert loosened_settings(config) == [
-        f"pyproject.toml: [tool.mypy] {key} loosens type checking; fix the code instead.",
+        f"pyproject.toml: [tool.mypy] {key} may loosen type checking; {fix}",
         (
-            f"pyproject.toml: [[tool.mypy.overrides]] for ['b', 'c'] sets {key}, "
-            "which loosens type checking; fix the code instead."
+            f"pyproject.toml: [[tool.mypy.overrides]] for ['b', 'c'] sets {key}, which may "
+            f"loosen type checking; {fix}"
         ),
+    ]
+
+
+@pytest.mark.parametrize("key", ["files", "mypy_path", "plugins", "enable_error_code"])
+def test_an_override_cannot_set_what_only_the_whole_project_sets(key: str) -> None:
+    config = _gate()
+    _table(config, ("tool", "mypy"))["overrides"] = [{"module": "a", key: ["x"]}]
+
+    assert loosened_settings(config) == [
+        (
+            f"pyproject.toml: [[tool.mypy.overrides]] for a sets {key}, which may loosen type "
+            "checking; fix the code instead, or ask to add a setting that tightens it to "
+            "tools/settings.py."
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "mypy.ini",
+        ".mypy.ini",
+        "setup.cfg",
+        "tox.ini",
+        "pytest.ini",
+        ".pytest.ini",
+        "ruff.toml",
+        ".ruff.toml",
+        ".coveragerc",
+        ".importlinter",
+        "tests/ruff.toml",
+        "tests/pyproject.toml",
+        "src/pyscribe/pytest.ini",
+    ],
+)
+def test_a_configuration_file_the_tools_read_before_pyproject_is_rejected(
+    tmp_path: Path, name: str
+) -> None:
+    real = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    root = write_repo(
+        tmp_path, {"pyproject.toml": real.read_text(encoding="utf-8"), name: "[mypy]\n"}
+    )
+
+    assert settings(root) == [
+        (
+            f"{name}: the checks of the gate read it before or instead of pyproject.toml; keep "
+            "their settings in pyproject.toml, where tools/settings.py checks them."
+        )
     ]
 
 
