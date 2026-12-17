@@ -15,14 +15,18 @@
 - Colours have one meaning each, across the app: blue for what can be done next, a selection and
   what is on; green for steps done and for sound kept or recorded (waves, the level of a chosen
   device); red for what removes something, for recording and for excluded parts; orange for
-  warnings. Excluded parts are also striped, so they show without colour. **Delete now** is a
-  filled red button, and a button's arrow sits closer to its label.
+  warnings. Excluded parts are also striped, so they show without colour. Only the step up next
+  is blue; later steps that can be done wait in grey. While a recording runs, its devices, their
+  meters and ticks turn red, and **Stop** has a red ring. The audio step's button reads **Delete**,
+  in red without a background, and every question that deletes something has a title and says
+  what goes. A button's arrow sits closer to its label, and the speed button keeps its width.
+- **Summarize again** shows the step running, as the first summary does; it showed as done.
+- An empty list of speakers no longer points to the microphone setting: on Windows nothing needs
+  allowing, and on a Mac it names *Screen & System Audio Recording*.
 - The side panels' toggles show a window with its panel marked, on the panel's side (#120).
 - A newer PyScribe on PyPI is shown above **Settings**, with how to update and a link to what is
   new; the x hides it until the next version. PyPI is asked once a day for the version number
   alone; **Check for updates** in Settings turns this off (#118).
-- An empty list of speakers no longer points to the microphone setting: on Windows nothing needs
-  allowing, and on a Mac it names *Screen & System Audio Recording*.
 - A summarizer whose answer is still being read when it ends is reported as such; its answer was
   taken as empty before.
 - A recording has a Notes tab beside Summary and Transcript, from the moment it starts: a field
