@@ -165,13 +165,13 @@ def test_recordings_started_while_the_folder_keeps_changing_each_end_whole_in_on
     def switch() -> None:
         try:
             for turn in range(50):
-                rounds.wait(WAIT_S)
+                rounds.wait(timeout=WAIT_S)
                 with suppress(InvalidTransitionError):
                     controller.folder.change(folders[turn % 2])  # as the recording stops
-                rounds.wait(WAIT_S)
+                rounds.wait(timeout=WAIT_S)
                 with suppress(InvalidTransitionError):
                     controller.folder.change(folders[(turn + 1) % 2])  # as the next one starts
-                rounds.wait(WAIT_S)
+                rounds.wait(timeout=WAIT_S)
         except BaseException:
             rounds.abort()  # the recorder would wait for this thread
             raise
@@ -180,13 +180,13 @@ def test_recordings_started_while_the_folder_keeps_changing_each_end_whole_in_on
         try:
             for _ in range(50):
                 recorded.append(controller.recording.start())
-                rounds.wait(WAIT_S)
+                rounds.wait(timeout=WAIT_S)
                 controller.recording.stop()
-                rounds.wait(WAIT_S)
+                rounds.wait(timeout=WAIT_S)
                 with suppress(InvalidTransitionError):
                     recorded.append(controller.recording.start())
                     controller.recording.stop()
-                rounds.wait(WAIT_S)
+                rounds.wait(timeout=WAIT_S)
         except BaseException:
             rounds.abort()
             raise

@@ -8,7 +8,7 @@ from typing import override
 import pytest
 from fake_core import ScriptedJob, ScriptedRunner, started_manager, stored_run
 from fakes import FakeClock
-from hang_guards import WAIT_S, joined
+from hang_guards import WAIT_S, joined, wait_released
 from jobs_harness import wait_idle
 
 from pyscribe.domain.errors import UserError
@@ -41,7 +41,7 @@ class _Store(RunStore):
             raise self.error
         if self.gate is not None and status.state is self.gated_state:
             self.saving.set()
-            self.gate.wait(WAIT_S)
+            wait_released(self.gate, "the test never opened the gate")
         super().save_status(run_id, status)
 
 

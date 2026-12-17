@@ -29,7 +29,7 @@ def _stuck_in_the_background() -> Iterator[None]:
 
     def stuck_in_the_background() -> None:
         started.set()
-        release.wait(WAIT_S)
+        wait_released(release, "the test never let the thread go")
 
     with threads_end():
         threading.Thread(target=stuck_in_the_background, name="stuck", daemon=True).start()

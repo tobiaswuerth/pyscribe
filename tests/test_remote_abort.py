@@ -209,7 +209,7 @@ def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer()
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.method == "GET":
             asking.set()
-            slow.wait(WAIT_S)
+            wait_released(slow, "the test never let the worker answer")
         return httpx2.Response(202)
 
     wire = Wire(handler)
@@ -251,7 +251,7 @@ def test_a_status_request_left_without_an_answer_counts_as_an_outage() -> None:
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         del request
-        release.wait(WAIT_S)
+        wait_released(release, "the test never let the worker answer")
         return httpx2.Response(202)
 
     wire = Wire(handler)
