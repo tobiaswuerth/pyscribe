@@ -6,7 +6,7 @@ from typing import override
 
 import httpx2
 import pytest
-from hang_guards import WAIT_S, joined, threads_end
+from hang_guards import joined, threads_end, wait_released
 from remote_harness import (
     CREATED,
     FAST,
@@ -324,7 +324,7 @@ def test_an_upload_that_outlasts_the_wake_interval_is_still_waited_for() -> None
     done = _CountedWaits()
 
     def send() -> Created:
-        assert done.woken_again.wait(WAIT_S)
+        wait_released(done.woken_again, "the upload was never waited for again")
         return created
 
     with threads_end():

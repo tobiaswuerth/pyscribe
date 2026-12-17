@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from hang_guards import WAIT_S, joined, threads_end, wait_until
+from hang_guards import WAIT_S, joined, threads_end, wait_released, wait_until
 from remote_harness import (
     CREATED,
     FAST,
@@ -56,7 +56,7 @@ def test_abort_does_not_wait_for_an_upload_and_the_job_it_creates_is_deleted(
         seen.append(f"{request.method} {request.url.path}")
         if request.method == "POST":
             uploading.set()
-            assert answered.wait(WAIT_S)
+            wait_released(answered, "the test never let the worker answer")
             return CREATED
         return httpx2.Response(204)
 
@@ -96,7 +96,7 @@ def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_
     def handler(request: httpx2.Request) -> httpx2.Response:
         if request.method == "POST":
             uploading.set()
-            assert answered.wait(WAIT_S)
+            wait_released(answered, "the test never let the worker answer")
             return CREATED
         return httpx2.Response(500, text="boom")
 

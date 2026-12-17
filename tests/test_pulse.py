@@ -15,7 +15,7 @@ from fake_audio_libs import (
     soundcard_module,
 )
 from fakes import FakeClock, make_device
-from hang_guards import WAIT_S, guarded, wait_until
+from hang_guards import WAIT_S, guarded, wait_released, wait_until
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, AudioBackend, InputStream
 from pyscribe.audio.recorder import Recorder
@@ -104,7 +104,7 @@ def test_a_stream_can_be_closed_from_its_own_block_callback(
     active_after_close: list[bool] = []
 
     def on_block(_block: object, _t: float) -> None:
-        assert registered.wait(WAIT_S), "the stream was never registered"
+        wait_released(registered, "the stream was never registered")
         streams[0].close()
         active_after_close.append(is_active(streams[0]))
         closed.set()

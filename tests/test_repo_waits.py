@@ -52,21 +52,23 @@ def test_every_join_with_a_timeout_in_the_tests_goes_through_the_hang_guards() -
 
 
 def _asserted_waits_in_fakes(source: str) -> list[int]:
-    methods = (
-        node
-        for cls in ast.walk(ast.parse(source))
-        if isinstance(cls, ast.ClassDef)
-        for node in ast.walk(cls)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    fakes = (
+        inner
+        for outer in ast.walk(ast.parse(source))
+        if isinstance(outer, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+        for inner in ast.walk(outer)
+        if inner is not outer and isinstance(inner, ast.FunctionDef | ast.AsyncFunctionDef)
     )
     return sorted(
-        node.lineno
-        for method in methods
-        for node in ast.walk(method)
-        if isinstance(node, ast.Assert)
-        and isinstance(node.test, ast.Call)
-        and isinstance(node.test.func, ast.Attribute)
-        and node.test.func.attr == "wait"
+        {
+            node.lineno
+            for fake in fakes
+            for node in ast.walk(fake)
+            if isinstance(node, ast.Assert)
+            and isinstance(node.test, ast.Call)
+            and isinstance(node.test.func, ast.Attribute)
+            and node.test.func.attr == "wait"
+        }
     )
 
 
@@ -77,6 +79,9 @@ def _asserted_waits_in_fakes(source: str) -> list[int]:
         ("class F:\n    async def get(self):\n        assert done.wait(5), 'x'\n", [3]),
         ("class F:\n    def close(self):\n        wait_released(self.done, 'x')\n", []),
         ("def test_a():\n    assert done.wait(5)\n", []),
+        ("def test_a():\n    def handler(r):\n        assert done.wait(5)\n", [3]),
+        ("def helper():\n    assert started.wait(5)\n", []),
+        ("class F:\n    def a(self):\n        def b():\n            assert d.wait(5)\n", [4]),
         ("class F:\n    def close(self):\n        assert self.closed\n", []),
     ],
 )

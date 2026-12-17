@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from fake_core import Script
-from hang_guards import WAIT_S, joined, threads_end
+from hang_guards import joined, threads_end, wait_released
 from nicegui import ui
 from samples import MIC
 from ui_bulk_checks import press, select_all, transcribed
@@ -169,7 +169,7 @@ async def test_the_recording_stops_showing_its_summary_being_written_once_it_is_
     def window_looks_before_the_automation_moves_on() -> None:
         if not saved.is_set() and _summarized(env, run_id):
             saved.set()
-            assert looked.wait(WAIT_S)
+            wait_released(looked, "the window never looked")
 
     env.controller.guard.when_changed(window_looks_before_the_automation_moves_on)
     env.summarizer.hold.set()
