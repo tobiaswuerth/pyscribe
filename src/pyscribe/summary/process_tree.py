@@ -14,12 +14,19 @@ from dataclasses import dataclass
 from functools import partial
 from typing import IO, TYPE_CHECKING, ClassVar, Protocol
 
+from pyscribe.summary.output import (
+    CancellingStopper,
+    OutputReader,
+    PollingStopper,
+    Stopper,
+    drained,
+)
+
 if TYPE_CHECKING:
     from _ctypes import _CDataType
 
 _SIGKILL = 9
 _REAP_S = 10.0
-_CHUNK = 1 << 16
 CREATE_SUSPENDED = 0x4
 _KILL_ON_JOB_CLOSE = 0x2000
 """Also ends the job's processes if PyScribe itself ends without ending them."""
@@ -83,6 +90,10 @@ class Jobs(Protocol):
 
     def end(self, job: int) -> None: ...
 
+    def stopper(self) -> Stopper:
+        """How a read of the program's output is stopped on this system."""
+        ...
+
 
 class ProcessGroups:
     """POSIX: the program leads a session of its own, and its process group is the job."""
@@ -96,6 +107,9 @@ class ProcessGroups:
 
     def end(self, job: int) -> None:
         kill_group(job)
+
+    def stopper(self) -> Stopper:
+        return PollingStopper()
 
 
 class Win32Jobs:
@@ -152,6 +166,9 @@ class Win32Jobs:
             kernel32.WaitForSingleObject(process, round(max(0.0, deadline - self._clock()) * 1000))
             kernel32.CloseHandle(process)
 
+    def stopper(self) -> Stopper:
+        return CancellingStopper(self._kernel32)
+
     def _member(self, job: int, pid: int) -> int | None:
         kernel32 = self._kernel32
         rights = _SYNCHRONIZE | _QUERY_LIMITED_INFORMATION
@@ -200,6 +217,10 @@ def load_win32_jobs() -> Win32Jobs:
     kernel32.WaitForSingleObject.argtypes = (handle, ctypes.c_uint32)
     kernel32.WaitForSingleObject.restype = ctypes.c_uint32
     kernel32.CloseHandle.argtypes = (handle,)
+    kernel32.OpenThread.restype = handle
+    kernel32.OpenThread.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+    kernel32.GetCurrentThreadId.restype = ctypes.c_uint32
+    kernel32.CancelSynchronousIo.argtypes = (handle,)
     ntdll = ctypes.CDLL("ntdll")
     ntdll.NtResumeProcess.argtypes = (handle,)
     return Win32Jobs(kernel32, ntdll)
@@ -218,32 +239,6 @@ class OutputTooLongError(RuntimeError):
 
 class OutputUnfinishedError(RuntimeError):
     """The program ended, but its output did not: what was read so far may not be all of it."""
-
-
-class _Reader:
-    def __init__(self, stream: IO[bytes], limit: int, over: Callable[[], None]) -> None:
-        self._stream = stream
-        self._limit = limit
-        self._over = over
-        self.data = bytearray()
-        self.too_long = False
-        self._thread = threading.Thread(target=self._read, daemon=True)
-        self._thread.start()
-
-    def _read(self) -> None:
-        with self._stream:
-            while chunk := self._stream.read(_CHUNK):
-                if len(self.data) + len(chunk) > self._limit:
-                    self.too_long = True
-                    self._over()
-                    return
-                self.data += chunk
-
-    def drain(self, wait_s: float) -> bool:
-        # The output ends once every process holding it ended. One that escaped the run (a POSIX
-        # one that left its session) may hold it open longer; so may a reader starved of time.
-        self._thread.join(timeout=wait_s)
-        return not self._thread.is_alive()
 
 
 type ExitWait = Callable[[subprocess.Popen[bytes], float], int]
@@ -270,6 +265,7 @@ class Tree:
         self._lock = threading.Lock()
         self._ended = False
         self._output_wait_s = jobs.output_wait_s
+        self._stopper = jobs.stopper
         try:
             self._end_all = partial(jobs.end, jobs.start(self._process.pid))
         except BaseException:
@@ -285,22 +281,28 @@ class Tree:
             s or io.BytesIO() for s in (process.stdin, process.stdout, process.stderr)
         )
         untaken: list[IO[bytes]] = [stdin, stdout, stderr]  # each thread closes the pipe it takes
+        readers: list[OutputReader] = []
         try:
-            out = _Reader(stdout, limit, self.end)
+            readers.append(OutputReader(stdout, limit, self.end, self._stopper()))
             untaken.remove(stdout)
-            err = _Reader(stderr, limit, self.end)
+            readers.append(OutputReader(stderr, limit, self.end, self._stopper()))
             untaken.remove(stderr)
             threading.Thread(target=_feed, args=(stdin, data), daemon=True).start()
         except BaseException:
-            self.end()
-            for pipe in untaken:
-                pipe.close()
+            try:
+                self.end()
+            finally:
+                for reader in readers:
+                    reader.stop()
+                for pipe in untaken:
+                    pipe.close()
             raise
+        out, err = readers
         try:
             returncode = wait(process, timeout_s)
         finally:
             self.end()  # what it left behind would hold the output open
-            ended = out.drain(self._output_wait_s) and err.drain(self._output_wait_s)
+            ended = drained(readers, self._output_wait_s)
         if out.too_long or err.too_long:
             raise OutputTooLongError
         if not ended:
@@ -312,9 +314,11 @@ class Tree:
             if self._ended:
                 return
             self._ended = True
-            self._end_all()
-            with suppress(subprocess.TimeoutExpired):
-                self._process.wait(timeout=_REAP_S)
+            try:
+                self._end_all()
+            finally:
+                with suppress(subprocess.TimeoutExpired):
+                    self._process.wait(timeout=_REAP_S)
 
 
 def _feed(stdin: IO[bytes], data: bytes) -> None:

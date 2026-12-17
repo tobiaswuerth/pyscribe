@@ -18,6 +18,8 @@ _ = (
     mock.log_from_threads,
     # Read by pytest from tests/conftest.py by name.
     mock.collect_ignore,
+    # Methods of a fake stream that io.BufferedReader calls.
+    mock.readinto,
     # Attributes of other libraries' objects that the tests assign.
     mock.exitstatus,
     mock.event_hooks,

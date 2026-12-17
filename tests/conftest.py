@@ -221,6 +221,13 @@ def _no_thread_left_running() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _nothing_left_unclosed() -> Iterator[None]:
+    yield
+    # Collected now, what a test left unclosed fails that test, not whichever runs when it is.
+    gc.collect()
+
+
+@pytest.fixture(autouse=True)
 def _no_process_left_running() -> Iterator[None]:
     before = set(multiprocessing.active_children())
     yield
