@@ -18,6 +18,7 @@ from hang_guards import WAIT_S, joined, wait_until
 from samples import NOW
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.notes import USER_NOTES_MAX
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.storage.runs import RunStoreError
 from pyscribe.summary.prompt import Notes, SummaryError
@@ -42,10 +43,11 @@ def test_a_summary_is_saved_and_names_the_entry(controller: AppController) -> No
 
     notes = controller.summaries.summarize(run_id)
 
-    [(text, choice, language)] = summarizer(controller).calls
+    [(text, choice, language, context)] = summarizer(controller).calls
     assert text == "[00:00:00] Speaker 1: Hallo zusammen\n[00:00:02] Speaker 2: Grüezi\n"
     assert choice == SummaryChoice("claude", "haiku")
     assert language == "German"
+    assert context == ""
     [view] = controller.runs.views()
     assert view.notes == notes
     assert view.notes.title == "Plan für Q1"
@@ -62,8 +64,10 @@ class _Reentrant:
         self.calls = 0
         self.refusal = ""
 
-    def summarize(self, transcript: str, choice: SummaryChoice, *, language: str) -> Notes:
-        del transcript, choice, language
+    def summarize(
+        self, transcript: str, choice: SummaryChoice, *, language: str, context: str
+    ) -> Notes:
+        del transcript, choice, language, context
         self.calls += 1
         if self.calls == 1:
             try:
@@ -189,5 +193,37 @@ def test_the_summary_is_asked_in_the_transcripts_language_if_that_is_a_language(
 
     controller.summaries.summarize(run_id)
 
-    [(_, _, said)] = summarizer(controller).calls
+    [(_, _, said, _)] = summarizer(controller).calls
     assert said == asked
+
+
+def test_the_notes_of_a_recording_go_into_its_summary_as_context(controller: AppController) -> None:
+    run_id = transcribed_run(controller)
+    controller.actions.set_user_notes(run_id, "  Anna: the budget is 40k\n")
+
+    controller.summaries.summarize(run_id)
+
+    [(_, _, _, context)] = summarizer(controller).calls
+    assert context == "Anna: the budget is 40k"
+    assert controller.runs.views()[0].notes.user_notes == "Anna: the budget is 40k"
+
+
+def test_notes_too_long_are_refused_and_blank_ones_clear_them(
+    controller: AppController,
+) -> None:
+    run_id = transcribed_run(controller)
+    controller.actions.set_user_notes(run_id, "Agenda")
+
+    with pytest.raises(ValueError, match=r"at most 200,000 characters"):
+        controller.actions.set_user_notes(run_id, "x" * (USER_NOTES_MAX + 1))
+    assert controller.runs.views()[0].notes.user_notes == "Agenda"
+    controller.actions.set_user_notes(run_id, " \n ")
+    assert controller.runs.views()[0].notes.user_notes == ""
+
+
+def test_the_markdown_note_leaves_the_users_own_notes_out(controller: AppController) -> None:
+    run_id = transcribed_run(controller)
+    controller.actions.set_user_notes(run_id, "Chat: Anna asked about the parking")
+    controller.summaries.summarize(run_id)
+
+    assert "parking" not in controller.notes.markdown(run_id)

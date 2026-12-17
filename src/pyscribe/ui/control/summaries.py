@@ -98,11 +98,13 @@ class Summaries:
             if choice.tool == "custom" and not choice.command:
                 msg = "Enter the command that summarizes in the settings first."
                 raise InvalidTransitionError(msg)
-            self._reader.notes(run_id)  # a notes file that cannot be read would lose the summary
+            # A notes file that cannot be read would lose the summary.
+            notes = self._reader.notes(run_id)
             written = self._s.summarizer.summarize(
                 format_transcript(transcript),
                 choice,
                 language=_language_name(transcript.language),
+                context=notes.user_notes,
             )
             summary = Summary(
                 markdown=written.markdown, model=choice.credit(), created=self._s.now()

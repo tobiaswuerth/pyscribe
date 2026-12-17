@@ -16,6 +16,7 @@ from pyscribe.ui.view.process import StepLabels, steps
 from pyscribe.ui.view.step_actions import StepActions
 from pyscribe.ui.view.step_text import Moment, StepText, step_texts, transcribing
 from pyscribe.ui.view.tabs import NoteTabs
+from pyscribe.ui.view.user_notes import UserNotesField
 from pyscribe.ui.view.window import Window
 
 _MODEL_NAMES = {p.id: p.name for p in PRESETS}
@@ -119,13 +120,14 @@ class RunPage:
     _shown: Shown
     _card: ui.column
 
-    def __init__(self, w: Window, actions: StepActions) -> None:
+    def __init__(self, w: Window, actions: StepActions, user_notes: UserNotesField) -> None:
         self._w = w
         self._actions = actions
         self._played: tuple[str, float] | None = None
         self._progress: _Progress | None = None
         self._recording: tuple[tuple[StageState, ...], StepLabels] | None = None
-        self.tabs = NoteTabs(self.below.refresh)
+        self._user_notes = user_notes
+        self.tabs = NoteTabs(self.below.refresh, user_notes)
         self.lanes = RecordingLanes(w)
 
     def render(self, shown: Shown) -> None:
@@ -141,7 +143,8 @@ class RunPage:
         self._shown = shown
         _ = self.above.refresh()
         _ = self.process.refresh()
-        _ = self.below.refresh()
+        if not self._user_notes.busy(shown.view.id):  # it keeps the text and focus of the field
+            _ = self.below.refresh()
         if _playable(shown) != self._played:
             self._played = _playable(shown)
             _ = self.player.refresh()
@@ -184,11 +187,7 @@ class RunPage:
         view, details = self._shown.view, self._shown.details
         auto_transcribe = self._w.c.settings.transcription.auto_transcribe
         hints(view, self._shown.automatic, auto_transcribe=auto_transcribe)
-        job = view.status.state if view.status is not None else None
-        transcript = details is not None and details.transcript is not None
-        # A finished job whose transcript is gone still shows its tab, which says so.
-        if transcript or job is JobState.DONE or view.notes.summary is not None:
-            self.tabs.render(view, details)
+        self.tabs.render(view, details)
 
     def bar(self, run_id: str, status: JobStatus, labels: StepLabels) -> None:
         with ui.element("div").classes("ps-progress"):

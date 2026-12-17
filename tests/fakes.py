@@ -156,14 +156,16 @@ class FakeSummarizer:
     notes: Notes = field(default_factory=lambda: Notes("Plan für Q1", "## Summary\n\nÜbersicht."))
     error: str | None = None
     crashes: list[Exception] = field(default_factory=list[Exception])
-    calls: list[tuple[str, SummaryChoice, str]] = field(
-        default_factory=list[tuple[str, SummaryChoice, str]]
+    calls: list[tuple[str, SummaryChoice, str, str]] = field(
+        default_factory=list[tuple[str, SummaryChoice, str, str]]
     )
     hold: threading.Event | None = None
     started: threading.Event = field(default_factory=threading.Event)
 
-    def summarize(self, transcript: str, choice: SummaryChoice, *, language: str) -> Notes:
-        self.calls.append((transcript, choice, language))
+    def summarize(
+        self, transcript: str, choice: SummaryChoice, *, language: str, context: str
+    ) -> Notes:
+        self.calls.append((transcript, choice, language, context))
         self.started.set()
         if self.hold is not None:
             wait_released(self.hold, "the test never released the summary")

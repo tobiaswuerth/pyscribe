@@ -348,6 +348,7 @@ why = [
 
 ["src/pyscribe/domain/notes.py"]
 why = [
+    "A long chat of a meeting fits; a summarizer reads it beside the transcript.",
     "A fence closes with one at least as long as itself, or with the text.",
     "The notes saved, the latest last; one per file.",
     "What is kept waits behind a mark the text does not hold, so that the marks around it pair.",
@@ -952,7 +953,7 @@ why = [
     "Read once no transcription can change it.",
     "The title given meanwhile is kept.",
     "The longest end of a title that is dropped to avoid cutting a word in two.",
-    "a notes file that cannot be read would lose the summary",
+    "A notes file that cannot be read would lose the summary.",
 ]
 outside = [
     "Blocks for seconds to minutes; the UI calls it off its event loop.",
@@ -1080,7 +1081,7 @@ why = [
 
 ["src/pyscribe/ui/view/run_page.py"]
 why = [
-    "A finished job whose transcript is gone still shows its tab, which says so.",
+    "it keeps the text and focus of the field",
     "One recording; drawn again in parts as it changes, so that its player plays on.",
 ]
 
@@ -2372,7 +2373,8 @@ outside = [
 
 ["src/pyscribe/ui/view/tabs.py"]
 why = [
-    "The summary and the transcript one at a time; the tab chosen stays for the next recording.",
+    "A finished job whose transcript is gone still shows its tab, which says so.",
+    "Summary, transcript and notes one at a time; the tab chosen stays for the next recording.",
 ]
 
 ["src/pyscribe/ui/view/step_actions.py"]
@@ -2399,4 +2401,14 @@ why = [
 ]
 outside = [
     "a window going to the taskbar may report no size at all",
+]
+
+["src/pyscribe/ui/view/user_notes.py"]
+why = [
+    "Keep what is typed into a recording when another one is shown.",
+]
+
+["tests/test_ui_user_notes.py"]
+why = [
+    "redraws the recording",
 ]

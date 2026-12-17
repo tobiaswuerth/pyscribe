@@ -12,15 +12,17 @@ class Summarizers:
     def shutdown(self) -> None:
         self._runner.shutdown()
 
-    def summarize(self, transcript: str, choice: SummaryChoice, *, language: str) -> Notes:
+    def summarize(
+        self, transcript: str, choice: SummaryChoice, *, language: str, context: str = ""
+    ) -> Notes:
         if choice.tool == "claude":
             claude = ClaudeCli(runner=self._runner)
             return claude.summarize(
-                transcript, choice.model or CLAUDE_DEFAULT_MODEL, language=language
+                transcript, choice.model or CLAUDE_DEFAULT_MODEL, language=language, context=context
             )
         if choice.tool == "custom":
             return CustomCommand(self._runner, choice.command).summarize(
-                transcript, language=language
+                transcript, language=language, context=context
             )
         tool = CommandTool(self._runner, PRESETS[choice.tool])
-        return tool.summarize(transcript, choice.model, language=language)
+        return tool.summarize(transcript, choice.model, language=language, context=context)

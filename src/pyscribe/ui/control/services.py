@@ -22,7 +22,9 @@ from pyscribe.ui.control.search import RunSearch
 
 
 class Summarizer(Protocol):
-    def summarize(self, transcript: str, choice: SummaryChoice, *, language: str) -> Notes: ...
+    def summarize(
+        self, transcript: str, choice: SummaryChoice, *, language: str, context: str
+    ) -> Notes: ...
 
 
 class LocalRunners(Protocol):

@@ -16,7 +16,6 @@ from ui_harness import (
     element_of,
     elements_marked,
     hides,
-    label_texts,
     labels_in,
     long_transcript,
     page_env,
@@ -158,7 +157,12 @@ async def test_a_summary_is_shown_without_a_card_heading_because_it_brings_its_o
 
     await select_run(env, info.id)
 
-    assert "Notes" not in label_texts(env.user)
+    headings = [
+        label
+        for label in env.user.find(kind=ui.label).elements
+        if label.text == "Notes" and "ps-tab" not in label.classes
+    ]
+    assert headings == []
     assert [e.content for e in env.user.find(kind=ui.markdown).elements] == [summary.markdown]
 
 

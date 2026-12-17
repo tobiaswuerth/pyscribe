@@ -53,8 +53,10 @@ class _SwitchingFolder:
         self.target = target
         self.refusal = ""
 
-    def summarize(self, transcript: str, choice: SummaryChoice, *, language: str) -> Notes:
-        del transcript, choice, language
+    def summarize(
+        self, transcript: str, choice: SummaryChoice, *, language: str, context: str
+    ) -> Notes:
+        del transcript, choice, language, context
         try:
             self.controller.folder.change(self.target)
         except InvalidTransitionError as error:

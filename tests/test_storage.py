@@ -315,6 +315,7 @@ def test_notes_are_stored_with_their_format_version(tmp_path: Path) -> None:
         "summary": None,
         "archived": False,
         "exports": [],
+        "user_notes": "",
     }
 
 

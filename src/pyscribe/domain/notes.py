@@ -79,6 +79,10 @@ class Export(BaseModel):
 EXPORTS_KEPT = 16
 
 
+USER_NOTES_MAX = 200_000
+"""A long chat of a meeting fits; a summarizer reads it beside the transcript."""
+
+
 class RunNotes(BaseModel):
     model_config = STORED
 
@@ -87,6 +91,7 @@ class RunNotes(BaseModel):
     summary: Summary | None = None
     archived: bool = False
     exports: tuple[Export, ...] = ()
+    user_notes: str = ""
     """The notes saved, the latest last; one per file."""
 
     @property

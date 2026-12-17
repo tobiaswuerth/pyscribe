@@ -80,7 +80,7 @@ def test_closing_the_app_ends_a_running_summary(launch: Launch) -> None:
 
     with pytest.raises(SummaryError, match="PyScribe is closing"):
         launch.controller._s.summarizer.summarize(
-            "[00:00:01] Speaker 1: Hallo", SummaryChoice(), language="German"
+            "[00:00:01] Speaker 1: Hallo", SummaryChoice(), language="German", context=""
         )
     launch.shutdown_handlers.clear()
 

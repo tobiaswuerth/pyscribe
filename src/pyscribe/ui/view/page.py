@@ -25,6 +25,7 @@ from pyscribe.ui.view.settings import SettingsView
 from pyscribe.ui.view.state import Browsing
 from pyscribe.ui.view.step_actions import StepActions
 from pyscribe.ui.view.title import TitleField
+from pyscribe.ui.view.user_notes import RunFields, UserNotesField
 from pyscribe.ui.view.window import Window
 
 TICK_S = 0.2
@@ -93,8 +94,8 @@ class Page:
             show_settings_row()  # a change can make speakers ready, or need setting up
 
         items: dict[str, ui.element] = {}
-        self.title = TitleField(w, redraw_list)
-        self.selection = Selection(w, items, self.title, self.picked)
+        fields = RunFields(TitleField(w, redraw_list), UserNotesField(w))
+        self.selection = Selection(w, items, fields, self.picked)
         self.notes = NoteSaving(w, self._notes_folder_chosen)
         self.copying = Copying(w)
         self.commands = RunCommands(w, redraw_both, reload)
@@ -102,7 +103,7 @@ class Page:
         run_menu = RunMenu(w, self.bulk)
         self.detail = Detail(
             w,
-            self.title,
+            fields,
             StepActions(w, self.commands, self.copying, self.notes),
             BulkView(w, self.bulk, self.selection.clear_marks),
             run_menu,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.0 - unreleased
+
+- A recording has a Notes tab beside Summary and Transcript, from the moment it starts: type your
+  own notes or paste a chat from the meeting. The summary takes them into account, as data after
+  the transcript; they stay with the recording, in `notes.json`, and are not part of the exported
+  note (#116).
+
 ## 3.1.3 - 2026-12-17
 
 - While it records, the record step counts the time; it stayed at 0:00 (#112).
