@@ -60,8 +60,8 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
              box-shadow: 0 12px 30px var(--ps-shadow); }
 .ps-help { color: var(--ps-dim); cursor: help; font-size: 15px; }
 .ps-help:hover { color: var(--ps-text); }
-.ps-search .q-field__control { height: 30px; min-height: 30px; border-radius: 8px;
-                               background: var(--ps-seg); }
+.ps-search .q-field__control { height: 30px; min-height: 30px; padding: 0 4px 0 10px;
+                               border-radius: 8px; background: var(--ps-seg); }
 .ps-search .q-field__control:before, .ps-search .q-field__control:after { border: none; }
 .ps-search .q-field__native, .ps-search .q-field__marginal { height: 30px; min-height: 30px; }
 .ps-field .q-field__control { border-radius: 8px; }
