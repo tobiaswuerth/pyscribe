@@ -69,7 +69,6 @@ class RemoteRunner:
         self._url = url.rstrip("/") + API
         self._token = token
         self._timing = timing
-        logging.getLogger("httpx2").setLevel(logging.WARNING)  # it logs every request at INFO
         self._client = client or (lambda: httpx2.Client(timeout=TIMEOUT))
 
     @property

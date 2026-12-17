@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import override
@@ -64,6 +65,28 @@ def test_failure_is_recorded_with_its_message(
     assert status.state is JobState.FAILED
     assert status.error == "RuntimeError: Grafikkarte überhitzt"
     assert store.load_transcript(run_id) is None
+
+
+def test_a_failed_transcription_is_logged_with_the_engines_traceback(
+    tmp_path: Path, engine_runners: EngineRunners, caplog: pytest.LogCaptureFixture
+) -> None:
+    boom = engine_runners("boom")
+    store, run_id = stored_run(tmp_path, NOW)
+    manager = _manager(store)
+    try:
+        with caplog.at_level(logging.ERROR, logger="pyscribe.jobs"):
+            manager.enqueue(run_id, OPTIONS, boom)
+            wait_idle(manager)
+    finally:
+        manager.shutdown()
+
+    [record] = caplog.records
+    assert record.getMessage().startswith(
+        f"Transcription of {run_id} failed: RuntimeError: Grafikkarte überhitzt\n"
+        "Traceback (most recent call last):"
+    )
+    assert ", in boom\n" in record.getMessage()
+    assert record.getMessage().endswith("\nRuntimeError: Grafikkarte überhitzt")
 
 
 def test_running_job_can_be_aborted(tmp_path: Path, engine_runners: EngineRunners) -> None:

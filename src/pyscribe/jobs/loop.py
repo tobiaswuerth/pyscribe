@@ -145,6 +145,8 @@ class JobLoop:
                 self._finish(run_id, JobState.DONE, job=job, saved=saved)
                 return
             elif isinstance(event, Failed):
+                trace = f"\n{event.trace.rstrip()}" if event.trace else ""
+                logger.error("Transcription of %s failed: %s%s", run_id, event.error, trace)
                 self._finish(run_id, JobState.FAILED, event.error, job)
                 return
 

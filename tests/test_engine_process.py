@@ -145,6 +145,15 @@ def test_exception_in_child_becomes_failed_event(hosts: Hosts) -> None:
     assert events == [Failed("RuntimeError: Grafikkarte überhitzt")]
 
 
+def test_a_failure_in_the_engine_brings_its_traceback_for_the_log(hosts: Hosts) -> None:
+    [failed] = events_until_finished(hosts("boom").start(REQUEST))
+
+    assert isinstance(failed, Failed)
+    assert failed.trace.startswith("Traceback (most recent call last):")
+    assert ", in boom\n" in failed.trace
+    assert failed.trace.endswith("RuntimeError: Grafikkarte überhitzt\n")
+
+
 def test_an_error_meant_for_the_user_is_reported_without_its_class_name(hosts: Hosts) -> None:
     events = events_until_finished(hosts(explain.__name__).start(REQUEST))
 

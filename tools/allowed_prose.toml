@@ -567,7 +567,7 @@ why = [
     "An app that was killed cannot terminate it.",
     "Ends with exactly one Done/Failed.",
     "Nothing to delete: an engine process keeps nothing once it has ended.",
-    "Tell the parent why, then let the error end the process (traceback goes to stderr).",
+    "Tell the parent why and where, for its log, then let the error end the process.",
 ]
 outside = [
     "Runs engine targets in a spawned child process that takes one job after another. The process keeps what a job loaded, such as its models, for the next job. Threads cannot interrupt CUDA or CTranslate2 work, and killing the process is the only way to free its GPU memory at once: Abort ends it outright, and so does a job that fails. The target is given as \"module:function\" and imported in the child only, which keeps torch out of the parent process.",
@@ -644,9 +644,6 @@ why = [
     "Clean up after an upload that ended after Abort: nobody will ever follow its job.",
     "Only this worker's own job addresses are followed: the token never goes anywhere else, whatever a stored file says.",
     "Without this an aborted upload would run on to its end, with the track files held open.",
-]
-outside = [
-    "it logs every request at INFO",
 ]
 
 ["src/pyscribe/jobs/runners.py"]
@@ -1285,6 +1282,9 @@ why = [
 ["tests/test_app_log.py"]
 why = [
     "The function as shipped; the tests write their log into their tmp_path instead.",
+]
+outside = [
+    "as in the app: pytest's handlers stop basicConfig",
 ]
 
 ["tests/test_app_window.py"]

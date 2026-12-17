@@ -203,14 +203,6 @@ def test_the_upload_thread_does_not_keep_the_app_alive(run: tuple[Path, RunInfo]
     assert daemon == [True]
 
 
-def test_the_runner_quiets_the_http_library_which_logs_every_poll() -> None:
-    logging.getLogger("httpx2").setLevel(logging.NOTSET)
-
-    RemoteRunner(URL, "fixture-token")
-
-    assert logging.getLogger("httpx2").level == logging.WARNING
-
-
 def _health(**fields: object) -> Handler:
     return lambda _request: httpx2.Response(200, json={"status": "ok", **fields})
 

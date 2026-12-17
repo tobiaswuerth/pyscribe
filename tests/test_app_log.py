@@ -62,7 +62,17 @@ def test_a_log_folder_that_cannot_be_created_does_not_stop_the_app(
     assert not [h for h in logging.getLogger().handlers if h.get_name() == app_module.LOG_HANDLER]
 
 
-def test_the_chatter_of_worker_polling_stays_out_of_the_log() -> None:
-    app_module.configure_logging(app_module.default_log_path())
+def test_the_chatter_of_worker_polling_stays_out_of_the_log(tmp_path: Path) -> None:
+    log_file = tmp_path / "pyscribe.log"
 
-    assert logging.getLogger("httpx2").level == logging.WARNING
+    logging.getLogger().setLevel(logging.INFO)  # as in the app: pytest's handlers stop basicConfig
+
+    app_module.configure_logging(log_file)
+    logging.getLogger("httpx2").info("GET http://worker.example/v1/jobs/run-1 200 OK")
+    logging.getLogger("httpx2").warning("the worker closed the connection")
+    logging.getLogger("pyscribe.test").info("Transcribing run-1")
+
+    logged = log_file.read_text("utf-8")
+    assert "GET http://worker.example" not in logged
+    assert "WARNING httpx2: the worker closed the connection" in logged
+    assert "INFO pyscribe.test: Transcribing run-1" in logged

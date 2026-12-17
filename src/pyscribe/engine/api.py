@@ -1,5 +1,5 @@
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +39,7 @@ class Done:
 @dataclass(frozen=True, slots=True)
 class Failed:
     error: str
+    trace: str = field(default="", compare=False)
 
 
 RUNTIME_TARGET = "pyscribe.engine.runtime:run"

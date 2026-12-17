@@ -10,6 +10,7 @@ import importlib
 import multiprocessing as mp
 import os
 import threading
+import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from multiprocessing.context import SpawnContext
@@ -81,8 +82,8 @@ def _run(target: str, request_json: str, events: _Sending[EngineEvent]) -> None:
         transcript = _resolve(target)(request, report, keep)
         events.send(Done(transcript))
     except BaseException as error:
-        # Tell the parent why, then let the error end the process (traceback goes to stderr).
-        events.send(Failed(describe(error)))
+        # Tell the parent why and where, for its log, then let the error end the process.
+        events.send(Failed(describe(error), "".join(traceback.format_exception(error))))
         raise
 
 
