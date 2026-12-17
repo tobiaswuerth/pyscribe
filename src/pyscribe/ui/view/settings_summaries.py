@@ -112,7 +112,7 @@ class NotesFolders:
                 icon_button(
                     "close", "Take this folder off the list", partial(self._forget, folder)
                 ).mark(f"forget-notes-dir:{number}")
-        with ui.element("div").classes("ps-setting w-full"):
+        with setting("Notes folders", sub="Offered in Export, the latest first"):
             text_button("Add folder\u2026", self._add).mark("notes-dir")
 
     def _forget(self, folder: Path) -> None:

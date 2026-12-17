@@ -244,3 +244,9 @@ def test_the_style_sheet_holds_no_colour_of_its_own() -> None:
 def test_a_button_s_icon_sits_as_close_to_its_label_as_the_label_s_parts() -> None:
     assert ".q-btn.ps-btn .q-btn__content { gap: 6px; flex-wrap: nowrap; }" in CSS
     assert ".q-btn.ps-btn .q-icon.on-left, .q-btn.ps-btn .q-icon.on-right { margin: 0; }" in CSS
+
+
+def test_recorded_sound_is_red_a_step_that_can_wait_grey_and_a_removal_red_text() -> None:
+    assert ".ps-lane path { stroke: var(--ps-error); stroke-width: 2px; fill: none; }" in CSS
+    assert ".ps-dot.ready { border-color: var(--ps-muted); }" in CSS
+    assert ".q-btn.ps-remove { background: transparent; color: var(--ps-error); }" in CSS

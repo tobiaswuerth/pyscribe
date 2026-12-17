@@ -26,9 +26,9 @@ from pyscribe.ui.view.wave_script import (
     ZOOM,
 )
 
-LANE_COLUMNS = 800
+LANE_COLUMNS = 1600
 LANE_HEIGHT = 100
-NAV_COLUMNS = 400
+NAV_COLUMNS = 1600
 NAV_HEIGHT = 30
 _LANE_EVENTS: dict[str, Apply] = {
     PRESS: edit_events.press,

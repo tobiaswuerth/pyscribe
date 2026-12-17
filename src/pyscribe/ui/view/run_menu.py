@@ -26,7 +26,8 @@ class RunMenu:
         ui.menu_item(
             "Delete recording…",
             lambda: confirm.ask(
-                f"Delete the recording '{title}' with its audio and transcript? "
+                "Delete the recording?",
+                f"\u201c{title}\u201d goes with its audio, transcript and summary. "
                 "This cannot be undone.",
                 lambda: c.actions.delete_run(run_id),
             ),

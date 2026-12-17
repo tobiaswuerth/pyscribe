@@ -12,7 +12,7 @@ Action = Callable[[GenericEventArguments], object] | Callable[[], object]
 RECORDINGS_ICON = "sym_o_dock_to_left"
 RECORDER_ICON = "sym_o_dock_to_right"
 """A window with its side panel marked, as browsers and editors show their panel toggles."""
-Look = Literal["quiet", "filled", "busy", "danger", "destroy", "include", "exclude"]
+Look = Literal["quiet", "filled", "busy", "danger", "destroy", "remove", "include", "exclude"]
 
 
 def operable(

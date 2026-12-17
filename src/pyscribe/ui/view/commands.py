@@ -35,7 +35,7 @@ class RunCommands:
         except USER_ERRORS as error:
             self._w.feedback.fail(error, persistent=True)
         else:
-            name = f" of '{notes.title}'" if notes.title else ""
+            name = f" of \u201c{notes.title}\u201d" if notes.title else ""
             self._w.feedback.notify(f"Summary{name} ready.", kind="positive")
         finally:
             if not shown:
@@ -98,7 +98,8 @@ class NoteSaving:
             path = notes.save(run_id, folder=folder, note_format=note_format)
         except NoteExistsError as error:
             self._w.confirm.ask(
-                f"{error} Replace it with this recording's note? What was added to it is lost.",
+                "Replace the note?",
+                f"{error} What was added to it is lost.",
                 lambda: notes.save(run_id, replace=True, folder=folder, note_format=note_format),
                 label="Replace",
                 then=self.saved,

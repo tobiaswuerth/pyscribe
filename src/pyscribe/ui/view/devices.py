@@ -1,3 +1,4 @@
+import sys
 from collections.abc import Awaitable, Callable
 from functools import partial
 
@@ -17,10 +18,15 @@ LOST_HELP = (
     "PyScribe opens it again every few seconds and continues its track once audio arrives; "
     "until then the track records silence, so everything stays aligned."
 )
-NO_DEVICES = (
-    "No devices found. Check that the device is connected; on macOS allow PyScribe under "
-    "Privacy & Security, Microphone and System Audio Recording."
-)
+NO_DEVICES = "No devices found. Check that the device is connected."
+NO_DEVICES_HERE = {
+    "darwin": " Allow PyScribe under Privacy & Security, Microphone and System Audio Recording.",
+    "win32": " Allow microphone access under Settings, Privacy & security, Microphone.",
+}
+
+
+def no_devices(platform: str = sys.platform) -> str:
+    return NO_DEVICES + NO_DEVICES_HERE.get(platform, "")
 
 
 def _lost(device_id: str, status: RecorderStatus) -> bool:
@@ -95,7 +101,7 @@ class DevicesPane:
             listed = devices.of_kind(kind)
             with ui.column().classes("w-full gap-0"):
                 if not listed:
-                    ui.label(NO_DEVICES).classes("text-sm ps-muted")
+                    ui.label(no_devices()).classes("text-sm ps-muted")
                 for device in listed:
                     self.row(device, status, icon)
 
@@ -169,7 +175,8 @@ class DevicesPane:
         if device_id in c.devices.selected and device_id in c.recording.status().devices:
             name = next((d.name for d in c.devices.listed if d.id == device_id), device_id)
             self._w.confirm.ask(
-                f"Stop recording '{name}'? Its track ends here; ticking it again starts a new one.",
+                f"Stop recording \u201c{name}\u201d?",
+                "Its track ends here; ticking it again starts a new one.",
                 lambda: c.devices.toggle(device_id),
                 label="Remove",
             )

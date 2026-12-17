@@ -26,8 +26,8 @@ from pyscribe.ui.view.step_text import Moment, Part, StepText, step_texts
     ("view", "states"),
     [
         (stage_view(), ("done", "next", "pending", "pending", "pending")),
-        (stage_view(transcribed=True), ("done", "done", "next", "next", "next")),
-        (stage_view(transcribed=True, summary=True), ("done", "done", "done", "next", "next")),
+        (stage_view(transcribed=True), ("done", "done", "next", "ready", "ready")),
+        (stage_view(transcribed=True, summary=True), ("done", "done", "done", "next", "ready")),
         (
             stage_view(transcribed=True, summary=True, exported=True),
             ("done", "done", "done", "done", "next"),
@@ -38,7 +38,7 @@ from pyscribe.ui.view.step_text import Moment, Part, StepText, step_texts
         ),
         (
             stage_view(transcribed=True, audio_deleted=True),
-            ("done", "done", "next", "next", "done"),
+            ("done", "done", "next", "ready", "done"),
         ),
         (stage_view(job=JobState.QUEUED), ("done", "running", "pending", "pending", "pending")),
         (stage_view(job=JobState.RUNNING), ("done", "running", "pending", "pending", "pending")),
@@ -50,7 +50,7 @@ from pyscribe.ui.view.step_text import Moment, Part, StepText, step_texts
         ),
         (
             stage_view(job=JobState.FAILED, transcribed=True),
-            ("done", "failed", "next", "next", "next"),
+            ("done", "failed", "next", "ready", "ready"),
         ),
         (
             stage_view(recording=RecorderState.RECORDING),
@@ -75,7 +75,14 @@ def test_each_step_shows_how_far_the_recording_got(
 def test_a_summary_being_written_is_running_and_the_rest_can_still_be_done() -> None:
     view = stage_view(transcribed=True)
 
-    assert stage_states(view, summarizing=True) == ("done", "done", "running", "next", "next")
+    assert stage_states(view, summarizing=True) == ("done", "done", "running", "next", "ready")
+
+
+def test_a_summary_written_again_shows_as_running_until_it_is_ready() -> None:
+    view = stage_view(transcribed=True, summary=True)
+
+    assert stage_states(view, summarizing=True)[2] == "running"
+    assert stage_states(view, summarizing=False)[2] == "done"
 
 
 def test_a_step_is_blue_exactly_when_it_can_be_done_now() -> None:
@@ -102,8 +109,10 @@ def test_a_step_is_blue_exactly_when_it_can_be_done_now() -> None:
             SUMMARIZE: idle and transcribed and not summary and not summarizing and not working,
             EXPORT: idle and (transcribed or summary) and states[EXPORT] != "done",
         }
+        doable = {step for step, state in enumerate(states) if state in {"next", "ready"}}
         blue = {step for step, state in enumerate(states) if state == "next"}
-        assert blue == {step for step, able in can.items() if able}, (view, states)
+        assert doable == {step for step, able in can.items() if able}, (view, states)
+        assert blue == ({min(doable)} if doable else set()), (view, states)
 
 
 def test_a_recording_whose_audio_went_before_its_transcript_has_no_next_step() -> None:

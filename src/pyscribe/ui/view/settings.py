@@ -220,7 +220,7 @@ class SettingsView:
                     ui.label(
                         "Set each stage up once, in the order a recording moves through them."
                     ).classes("ps-muted")
-                text_button("Done", self.close).mark("settings-close")
+                text_button("Done", self.close, look="filled").mark("settings-close")
             with ui.element("div").classes("ps-stages w-full pt-7"):
                 self.content()
 

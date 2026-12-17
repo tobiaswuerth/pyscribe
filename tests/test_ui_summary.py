@@ -42,7 +42,7 @@ async def test_a_summary_names_the_entry_and_can_be_copied(env: Env) -> None:
 
     user.find(marker=f"summarize:{run_id}").click()
 
-    await until(env, lambda: user.notify.contains("Summary of 'Plan für Q1' ready"))
+    await until(env, lambda: user.notify.contains("Summary of \u201cPlan für Q1\u201d ready"))
     await settle(env)
     await sees(user, "Plan für Q1")
     await sees(user, "Summarize again")

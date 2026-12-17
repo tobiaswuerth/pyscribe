@@ -237,7 +237,7 @@ async def test_the_wave_of_the_audio_is_drawn_in_the_editor(env: Env) -> None:
     paths = [e for e in lane.descendants() if e.tag == "path"]
     await until(env, lambda: all(path.props.get("d") for path in paths))
     assert len(paths) == 4
-    assert all(str(path.props["d"]).count("M") == 800 for path in paths)
+    assert all(str(path.props["d"]).count("M") == 1600 for path in paths)
 
 
 async def test_audio_that_cannot_be_read_leaves_the_editor_working_without_a_wave(

@@ -19,7 +19,7 @@ class Speed:
 
     def render(self, audio: ui.audio, marker: str) -> None:
         self._audio = audio
-        self._button = text_button("1\u00d7", self.faster).mark(marker)
+        self._button = text_button("1\u00d7", self.faster).classes("ps-speed").mark(marker)
         self._button.props('aria-label="Playback speed"')
 
     def faster(self) -> None:

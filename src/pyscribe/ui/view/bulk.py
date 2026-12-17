@@ -56,8 +56,8 @@ class BulkCommands:
 
     def delete_audio(self, run_ids: list[str]) -> None:
         self._w.confirm.ask(
-            f"Delete the audio files of {count_label(len(run_ids), 'recording')}? Their "
-            "transcripts stay, but they cannot be transcribed again. This cannot be undone.",
+            f"Delete the audio of {count_label(len(run_ids), 'recording')}?",
+            "Their transcripts stay, but they cannot be transcribed again. This cannot be undone.",
             lambda: self._w.c.several.delete_audio(run_ids),
             then=lambda outcome: self.report(
                 outcome, lambda counted: f"Deleted the audio of {counted}."
@@ -66,8 +66,8 @@ class BulkCommands:
 
     def delete(self, run_ids: list[str]) -> None:
         self._w.confirm.ask(
-            f"Delete {count_label(len(run_ids), 'recording')} with their audio and transcripts? "
-            "This cannot be undone.",
+            f"Delete {count_label(len(run_ids), 'recording')}?",
+            "Their audio, transcripts and summaries go with them. This cannot be undone.",
             lambda: self._w.c.several.delete(run_ids),
             then=lambda outcome: self.report(outcome, lambda counted: f"Deleted {counted}."),
         )
@@ -144,8 +144,11 @@ class BulkView:
                 if any(v.archived for v in views):
                     self.button("Unarchive", _archived, partial(commands.archive, archived=False))
                 ui.space()
-                self.button("Delete audio", _audio_deletable, commands.delete_audio, danger=True)
-                self.button("Delete", _deletable, commands.delete, danger=True)
+                with ui.row().classes("items-center no-wrap gap-2"):
+                    self.button(
+                        "Delete audio", _audio_deletable, commands.delete_audio, danger=True
+                    )
+                    self.button("Delete", _deletable, commands.delete, danger=True)
 
     def save_notes(self) -> None:
         notable = [v.id for v in self._w.state.marked_views() if _notable(v)]
@@ -175,7 +178,7 @@ class BulkView:
         text_button(
             f"{label} ({count})",
             lambda: action([v.id for v in marked() if suits(v)]),
-            look="danger" if danger else "quiet",
+            look="remove" if danger else "quiet",
         ).mark(f"bulk-{key}").set_enabled(count > 0)
 
 

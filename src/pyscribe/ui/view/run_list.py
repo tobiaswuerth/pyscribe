@@ -173,7 +173,7 @@ class RunList:
             ).mark("show-archived")
 
     def item(self, view: RunView, *, hits: dict[str, Hit], marked: frozenset[str]) -> None:
-        states = stage_states(view, summarizing=self._w.summarizing(view.id))
+        states = stage_states(view, summarizing=self._w.summarizing(view))
         item = ui.element("div").classes("ps-run" + (" live" if view.recording else ""))
         item.mark(f"run:{view.id}")
         operable(item, partial(self._selection.pick, view.id), role="option", keys=CLICK_KEYS)
@@ -225,7 +225,7 @@ class RunList:
             return
         feedback = self._w.feedback
         with feedback.client:
-            adding = ui.notification(f"Adding {source.name} ...", spinner=True, timeout=None)
+            adding = ui.notification(f"Adding {source.name}\u2026", spinner=True, timeout=None)
         try:
             saved = await run.io_bound(self._w.c.actions.import_file, source)
         except USER_ERRORS as error:

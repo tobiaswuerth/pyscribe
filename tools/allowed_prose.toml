@@ -2496,3 +2496,8 @@ why = [
 why = [
     "Taken at once, so that a save beside it, or a file the user makes meanwhile, is not replaced.",
 ]
+
+["src/pyscribe/ui/view/window.py"]
+why = [
+    "The automation writes only a first summary, and stays on a recording for a moment after.",
+]

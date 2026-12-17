@@ -22,6 +22,7 @@ from ui_harness import (
 
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.transcript import format_duration
+from pyscribe.ui.theme import CSS
 from pyscribe.ui.view.wave import WAVE_HEIGHT, wave_path
 
 
@@ -150,3 +151,7 @@ async def test_the_speed_goes_round_from_once_to_twice(env: Env) -> None:
         shown.append(speed.text)
 
     assert shown == ["1.5\u00d7", "2\u00d7", "1\u00d7"]
+    assert "ps-speed" in speed.classes
+    rule = next(line for line in CSS.splitlines() if line.startswith(".q-btn.ps-speed {"))
+    assert "width: 3.4em;" in rule
+    assert "background: transparent;" in rule

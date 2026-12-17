@@ -124,7 +124,7 @@ async def test_themed_buttons_carry_no_quasar_colour_that_would_override_the_the
     env.user.find(marker=f"more:{run_id}").click()
     for marker, kind, colour in (
         (f"delete:{run_id}", ui.menu_item, "ps-error"),
-        (f"delete-audio:{run_id}", ui.button, "ps-destroy"),
+        (f"delete-audio:{run_id}", ui.button, "ps-remove"),
     ):
         button = element_of(env.user, marker, kind)
         assert colour in button.classes

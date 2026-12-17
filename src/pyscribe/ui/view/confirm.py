@@ -13,9 +13,10 @@ class Confirmation:
         self._confirmed: Callable[[], Awaitable[None]] | None = None
 
     def render(self) -> None:
-        with ui.dialog() as self.dialog, ui.card().classes("gap-4 max-w-md"):
-            self.text = ui.label("")
-            with ui.row().classes("w-full justify-end"):
+        with ui.dialog() as self.dialog, ui.card().classes("gap-2 max-w-md"):
+            self.title = ui.label("").classes("text-[15px] font-semibold").mark("confirm-title")
+            self.text = ui.label("").classes("ps-muted")
+            with ui.row().classes("w-full justify-end pt-2"):
                 text_button("Cancel", self.dialog.close)
                 self.button = (
                     text_button("Delete", self.confirm, look="destroy")
@@ -26,6 +27,7 @@ class Confirmation:
     def ask[T](
         self,
         question: str,
+        detail: str,
         action: Callable[[], T],
         *,
         label: str = "Delete",
@@ -37,7 +39,8 @@ class Confirmation:
                 then(result)
 
         self._confirmed = confirmed
-        self.text.set_text(question)
+        self.title.set_text(question)
+        self.text.set_text(detail)
         self.button.set_text(label)
         _ = self.dialog.open()
 

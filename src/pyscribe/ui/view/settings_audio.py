@@ -31,8 +31,8 @@ class AudioDeletion:
         due = await self._w.background.offload(lambda: cleanup.due(rule))
         if due:
             self._w.confirm.ask(
-                f"This deletes the audio of {count_label(due, 'recording')} now. Their "
-                "transcripts and notes stay. This cannot be undone.",
+                f"Delete the audio of {count_label(due, 'recording')} now?",
+                "Their transcripts and notes stay. This cannot be undone.",
                 lambda: cleanup.choose(rule),
                 label="Delete audio",
                 then=self._deleted,

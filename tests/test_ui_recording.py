@@ -244,6 +244,7 @@ async def test_a_device_being_recorded_turns_red_with_its_level_until_the_record
     assert "recording" not in element_of(env.user, device_marker(MIC.id), ui.element).classes
     assert ".ps-device.selected.recording { background: var(--ps-recbg); }" in CSS
     assert ".ps-device.selected.recording .ps-level { color: var(--ps-error); }" in CSS
+    assert ".ps-device.selected.recording .ps-check { background: var(--ps-destroy); }" in CSS
 
 
 async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env) -> None:

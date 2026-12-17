@@ -4,7 +4,7 @@ from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState
 from pyscribe.ui.control.views import RunView
 
-StageState = Literal["done", "next", "running", "failed", "pending", "recording", "paused"]
+StageState = Literal["done", "next", "ready", "running", "failed", "pending", "recording", "paused"]
 RECORD, TRANSCRIBE, SUMMARIZE, EXPORT, DELETE_AUDIO = range(5)
 STEP_NAMES = ("record", "transcribe", "summarize", "export", "delete-audio")
 
@@ -38,27 +38,33 @@ def _exported(view: RunView) -> StageState:
     return "pending" if any(at is not None and at > exported.at for at in changed) else "done"
 
 
-def stage_states(view: RunView, *, summarizing: bool) -> tuple[StageState, ...]:
-    summarized: StageState = (
-        "done" if view.notes.summary is not None else "running" if summarizing else "pending"
-    )
-    states: list[StageState] = [
-        _recorded(view),
-        _transcribed(view),
-        summarized,
-        _exported(view),
-        "done" if view.info is not None and view.info.audio_deleted else "pending",
-    ]
-    if view.info is None or view.recording is not None:
-        return tuple(states)
+def _summarized(view: RunView, *, summarizing: bool) -> StageState:
+    if summarizing:
+        return "running"
+    return "done" if view.notes.summary is not None else "pending"
+
+
+def _doable(view: RunView) -> tuple[tuple[int, bool], ...]:
     transcribing = view.busy
-    can = (
+    return (
         (TRANSCRIBE, view.has_audio),
         (SUMMARIZE, view.transcribed and not transcribing),
         (EXPORT, view.transcribed or view.notes.summary is not None),
         (DELETE_AUDIO, view.transcribed and not transcribing),
     )
-    for step, able in can:
+
+
+def stage_states(view: RunView, *, summarizing: bool) -> tuple[StageState, ...]:
+    states: list[StageState] = [
+        _recorded(view),
+        _transcribed(view),
+        _summarized(view, summarizing=summarizing),
+        _exported(view),
+        "done" if view.info is not None and view.info.audio_deleted else "pending",
+    ]
+    if view.info is None or view.recording is not None:
+        return tuple(states)
+    for step, able in _doable(view):
         if able and states[step] == "pending":
-            states[step] = "next"
+            states[step] = "ready" if "next" in states else "next"
     return tuple(states)

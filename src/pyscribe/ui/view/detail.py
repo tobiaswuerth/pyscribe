@@ -69,7 +69,7 @@ class Detail:
         details = (
             self._w.feedback.guard(lambda: self._w.c.runs.details(view.id)) if view.info else None
         )
-        return Shown(view, details, automatic, self._w.summarizing(view.id))
+        return Shown(view, details, automatic, self._w.summarizing(view))
 
     def heading(self) -> None:
         with ui.row().classes("items-start no-wrap w-full gap-2"):

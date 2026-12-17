@@ -180,7 +180,7 @@ async def test_adding_a_large_file_shows_progress_and_then_says_it_was_added(
 
     [progress] = env.user.find(kind=ui.notification).elements
     assert isinstance(progress, ui.notification)
-    assert progress.message == "Adding Besprechung.flac ..."
+    assert progress.message == "Adding Besprechung.flac\u2026"
     assert progress.spinner
     assert progress.timeout == 0
     assert dismissed == []

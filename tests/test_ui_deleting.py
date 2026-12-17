@@ -52,7 +52,7 @@ async def test_audio_and_then_the_whole_entry_can_be_deleted(env: Env) -> None:
 
     user.find(marker=f"delete:{run_id}").click()
     await settle(env)
-    await sees(user, "with its audio and transcript")
+    await sees(user, "goes with its audio, transcript and summary")
     user.find(marker="confirm").click()
     await settle(env)
 
@@ -68,7 +68,10 @@ async def test_the_delete_question_names_an_untitled_recording_as_the_list_does(
 
     env.user.find(marker=f"delete:{run_id}").click()
 
-    await sees(env.user, f"Delete the recording '{shown}' with its audio and transcript?")
+    await sees(
+        env.user,
+        f"\u201c{shown}\u201d goes with its audio, transcript and summary. This cannot be undone.",
+    )
 
 
 async def test_confirming_with_nothing_pending_deletes_nothing(env: Env) -> None:
@@ -107,7 +110,7 @@ async def test_an_unreadable_recording_can_be_deleted(env: Env) -> None:
 
     user.find(marker=f"delete:{run_id}").click()
     await settle(env)
-    await sees(user, "with its audio and transcript")
+    await sees(user, "goes with its audio, transcript and summary")
     assert not has_marker(user, f"transcribe:{run_id}")
     user.find(marker="confirm").click()
     await settle(env)
@@ -166,3 +169,18 @@ async def test_deleting_the_oldest_shown_recording_shows_the_newer_one(env: Env)
     await settle(env)
 
     await sees(env.user, marker=f"title:{newest}")
+
+
+async def test_the_audio_is_deleted_from_a_plain_red_button_after_a_titled_question(
+    env: Env,
+) -> None:
+    info = add_run(env, 1, audio=10, transcript=long_transcript(), status=done_status())
+    await select_run(env, info.id)
+    button = element_of(env.user, f"delete-audio:{info.id}", ui.button)
+
+    env.user.find(marker=f"delete-audio:{info.id}").click()
+    await settle(env)
+
+    assert (button.text, "ps-remove" in button.classes) == ("Delete", True)
+    assert element_of(env.user, "confirm-title", ui.label).text == "Delete the audio?"
+    await sees(env.user, "The audio of \u201c1 Nov, 09:30\u201d goes")
