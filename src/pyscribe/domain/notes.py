@@ -198,8 +198,7 @@ def text_note(
     *, title: str, info: RunInfo, transcript: Transcript | None, summary: Summary | None
 ) -> str:
     title = clean_title(title)
-    when = info.created.astimezone().strftime("%d %b %Y, %H:%M")
-    parts = [f"{title}\n{when} \u00b7 {format_duration(info.duration_s)}"]
+    parts = [f"{title}\n{format_created(info.created)} \u00b7 {format_duration(info.duration_s)}"]
     if summary is not None:
         parts.append(_plain(_summary_section(summary.markdown)))
     if transcript is None:
