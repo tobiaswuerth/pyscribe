@@ -5,7 +5,6 @@ from pyscribe.domain.jobs import STARTING, JobStatus
 from pyscribe.domain.transcript import Transcript, format_duration
 from pyscribe.ui.theme import SPEAKER_COLOURS
 
-_HOUR_S = 3600
 _MINUTE_S = 60
 
 

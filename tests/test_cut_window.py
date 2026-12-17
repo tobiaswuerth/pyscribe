@@ -10,7 +10,6 @@ from pyscribe.domain.cut_edit import (
 )
 
 DURATION = 30.0
-SLOP = 0.1
 
 
 _TIME = st.floats(min_value=-10.0, max_value=DURATION + 10.0, allow_nan=False)

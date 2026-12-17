@@ -2520,3 +2520,10 @@ why = [
 why = [
     "Plain ASCII release numbers; a part of nine digits is more than any version needs.",
 ]
+
+["tools/unused.py"]
+why = [
+    "Stands for a module reached at run time, which may be any: no module has this name.",
+    "Module-level names that nothing reads. Vulture counts a name as used when any module reads that name, so a constant left behind in one module while another module has one of the same name goes unnoticed there.",
+    "A module goes by the last part of its name, so a name it shares with another is kept.",
+]

@@ -92,8 +92,8 @@ class RunNotes(BaseModel):
     summary: Summary | None = None
     archived: bool = False
     exports: tuple[Export, ...] = ()
-    user_notes: str = ""
     """The notes saved, the latest last; one per file."""
+    user_notes: str = ""
 
     @property
     def exported(self) -> Export | None:
