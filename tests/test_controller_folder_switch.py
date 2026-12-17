@@ -4,15 +4,21 @@ from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 import soundfile as sf
-from controller_harness import fakes_of, rebuilt, running_controller, transcribed_run
+from controller_harness import (
+    backend_of,
+    fakes_of,
+    rebuilt,
+    running_controller,
+    transcribed_run,
+)
 from fake_core import ResumingRunner, ScriptedJob, stored_run
 from fake_services import Hold
-from fakes import FakeBackend, FakeClock, frequent_thread_switches
+from fakes import FakeClock, frequent_thread_switches
 from hang_guards import WAIT_S, joined, threads_end
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -220,7 +226,7 @@ def test_the_folder_cannot_change_while_a_recording_opens_its_devices(
     controller: AppController, tmp_path: Path
 ) -> None:
     (tmp_path / "new").mkdir()
-    backend = cast("FakeBackend", controller._s.backend)
+    backend = backend_of(controller)
     backend.slow_open = release = threading.Event()
     starter = threading.Thread(target=controller.recording.start)
     starter.start()

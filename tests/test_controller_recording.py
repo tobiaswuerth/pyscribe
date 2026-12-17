@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from controller_harness import backend_of, fakes_of, running_controller, transcribed_run
-from fakes import FakeBackend, FakeClock, at_line, make_device
+from fakes import FakeClock, at_line, make_device
 from hang_guards import WAIT_S, guarded, threads_end, wait_until
 from samples import MIC, SPEAKERS
 
@@ -114,8 +114,7 @@ def test_only_present_devices_can_be_recorded(controller: AppController) -> None
 
 
 def test_a_device_can_be_unticked_while_recording(controller: AppController) -> None:
-    backend = controller._s.backend
-    assert isinstance(backend, FakeBackend)
+    backend = backend_of(controller)
     backend.devices.append(SPEAKERS)
     controller.devices.refresh()
     controller.recording.start()
