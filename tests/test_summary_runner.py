@@ -1,4 +1,6 @@
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -75,3 +77,41 @@ def test_an_answer_held_open_past_the_wait_says_so_instead_of_being_empty(
     finally:
         left.watched().end()
         assert left.watched().ends()
+
+
+def test_closing_the_app_says_so_also_while_something_holds_the_output_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    left = LeavesBehind(_leaving(monkeypatch, tmp_path, "holding"))
+
+    def closes_meanwhile(process: subprocess.Popen[bytes], timeout_s: float) -> int:
+        returncode = left(process, timeout_s)
+        runner.shutdown()
+        return returncode
+
+    runner = Runner(timeout_s=WAIT_S, jobs=FakeJobs(output_wait_s=0.0), wait=closes_meanwhile)
+
+    try:
+        with pytest.raises(SummaryError, match=r"^PyScribe is closing"):
+            CommandTool(runner, PI, FAKE).summarize(TRANSCRIPT, "", language="")
+    finally:
+        left.watched().end()
+        assert left.watched().ends()
+
+
+def test_no_thread_reads_on_once_the_output_was_held_open_past_the_wait(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    left = LeavesBehind(_leaving(monkeypatch, tmp_path, "holding"))
+    runner = Runner(timeout_s=WAIT_S, jobs=FakeJobs(output_wait_s=0.0), wait=left)
+    before = set(threading.enumerate())
+
+    try:
+        with pytest.raises(SummaryError, match=r"kept its answer open"):
+            CommandTool(runner, PI, FAKE).summarize(TRANSCRIPT, "", language="")
+        reading = [t.name for t in set(threading.enumerate()) - before if t.is_alive()]
+    finally:
+        left.watched().end()
+        assert left.watched().ends()
+
+    assert reading == []

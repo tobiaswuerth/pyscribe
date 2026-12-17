@@ -20,8 +20,10 @@ from pyscribe.audio.session import TrackFile
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import Access, HuggingFace
+from pyscribe.summary.output import Stopper
 from pyscribe.summary.process_tree import wait_for_exit
 from pyscribe.summary.prompt import Notes, SummaryError
+from pyscribe.summary.runner import SYSTEM_JOBS
 
 
 class FakeClock:
@@ -218,6 +220,9 @@ class FakeJobs:
 
     def end(self, job: int) -> None:
         self.ended.append(job)
+
+    def stopper(self) -> Stopper:
+        return SYSTEM_JOBS.stopper()
 
 
 class TimesOutOnceRunning:

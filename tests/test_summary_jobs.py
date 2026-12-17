@@ -5,6 +5,7 @@ from typing import Protocol
 import pytest
 from fakes import FakeClock
 
+from pyscribe.summary.output import CancellingStopper, PollingStopper
 from pyscribe.summary.process_tree import (
     CREATE_SUSPENDED,
     ProcessGroups,
@@ -22,6 +23,8 @@ _TAKING = (
     "IsProcessInJob",
     "WaitForSingleObject",
     "CloseHandle",
+    "OpenThread",
+    "CancelSynchronousIo",
 )
 
 
@@ -74,6 +77,9 @@ def _kernel32(**answers: list[object]) -> FakeLibrary:
         "WaitForSingleObject": [0],
         "CloseHandle": [1],
         "GetLastError": [5],
+        "OpenThread": [77],
+        "GetCurrentThreadId": [4242],
+        "CancelSynchronousIo": [1],
     }
     return FakeLibrary(defaults | answers)
 
@@ -229,6 +235,8 @@ def test_the_libraries_are_loaded_with_handles_as_wide_as_pointers(
     kernel32 = loaded["kernel32"]
     assert kernel32.CreateJobObjectW.restype is ctypes.c_void_p
     assert kernel32.OpenProcess.restype is ctypes.c_void_p
+    assert kernel32.OpenThread.restype is ctypes.c_void_p
+    assert kernel32.GetCurrentThreadId.restype is ctypes.c_uint32
     handle, number, word = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32
     assert {name: getattr(kernel32, name).argtypes for name in _TAKING} == {
         "SetInformationJobObject": (handle, number, handle, word),
@@ -238,6 +246,8 @@ def test_the_libraries_are_loaded_with_handles_as_wide_as_pointers(
         "IsProcessInJob": (handle, handle, ctypes.POINTER(number)),
         "WaitForSingleObject": (handle, word),
         "CloseHandle": (handle,),
+        "OpenThread": (word, number, word),
+        "CancelSynchronousIo": (handle,),
     }
     assert loaded["ntdll"].NtResumeProcess.argtypes == (handle,)
     assert jobs.start(4242) == JOB
@@ -294,3 +304,8 @@ def test_a_job_whose_setup_breaks_in_another_way_is_closed_too() -> None:
         Win32Jobs(kernel32, FakeLibrary({"NtResumeProcess": [0]})).start(4242)
 
     assert kernel32.named("CloseHandle") == [(PROCESS,), (JOB,)]
+
+
+def test_each_system_stops_a_read_of_the_output_its_own_way() -> None:
+    assert isinstance(ProcessGroups().stopper(), PollingStopper)
+    assert isinstance(Win32Jobs(_kernel32(), FakeLibrary({})).stopper(), CancellingStopper)
