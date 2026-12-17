@@ -3,6 +3,7 @@ from functools import partial
 
 from nicegui import ui
 
+from pyscribe.domain.cuts import Cut
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcription import PRESETS
 from pyscribe.ui.control.automation import Automation
@@ -107,6 +108,10 @@ def _playable(shown: Shown) -> tuple[str, float] | None:
     return None
 
 
+def _cuts(shown: Shown) -> tuple[Cut, ...]:
+    return () if shown.view.info is None else shown.view.info.cuts
+
+
 def _step_texts(
     w: Window, shown: Shown, states: tuple[StageState, ...], recorded_s: float
 ) -> tuple[StepText, ...]:
@@ -124,6 +129,7 @@ class RunPage:
         self._w = w
         self._actions = actions
         self._played: tuple[str, float] | None = None
+        self._player: Player | None = None
         self._progress: _Progress | None = None
         self._recording: tuple[tuple[StageState, ...], StepLabels] | None = None
         self._user_notes = user_notes
@@ -148,6 +154,8 @@ class RunPage:
         if _playable(shown) != self._played:
             self._played = _playable(shown)
             _ = self.player.refresh()
+        elif self._player is not None:  # a cut leaves the audio playing
+            self._player.cuts.show(_cuts(shown))
 
     @ui.refreshable_method
     def above(self) -> None:
@@ -177,10 +185,12 @@ class RunPage:
 
     @ui.refreshable_method
     def player(self) -> None:
+        self._player = None
         if self._played is not None:
             run_id, duration_s = self._played
             with ui.element("div").classes("w-full px-4 py-3 border-t border-[var(--ps-line)]"):
-                Player(self._w, run_id, duration_s).render()
+                self._player = Player(self._w, run_id, duration_s, _cuts(self._shown))
+                self._player.render()
 
     @ui.refreshable_method
     def below(self) -> None:

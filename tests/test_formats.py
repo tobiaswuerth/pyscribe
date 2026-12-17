@@ -33,6 +33,7 @@ FORMATS: list[tuple[type[BaseModel], dict[str, object]]] = [
                     "sample_rate": 48000,
                 }
             ],
+            "cuts": [{"start_s": 0.25, "end_s": 0.75}],
         },
     ),
     (JobStatus, {"state": "done", "counts": {"words": 3, "speakers": 1}}),

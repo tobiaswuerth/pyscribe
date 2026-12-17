@@ -202,3 +202,10 @@ def app_running_a_hanging_job(engine_pids: Sending[int]) -> None:
     )
     engine_pids.send(started_pid(job._engine.process))
     hang_guards.hang()
+
+
+def say_cuts(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    del report, keep
+    said = ", ".join(f"{cut.start_s:g}-{cut.end_s:g}" for cut in request.cuts) or "nothing cut"
+    utterance = Utterance(start=0, end=1, speaker="Speaker 1", text=said)
+    return Transcript(utterances=(utterance,), model=request.options.model, language="de")

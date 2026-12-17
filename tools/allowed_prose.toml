@@ -558,6 +558,7 @@ outside = [
 
 ["src/pyscribe/engine/pipeline.py"]
 why = [
+    "silence: the times of what is kept stay those of the recording",
     "out of memory before the next model comes in",
     "Diarization gets the rest of the progress bar.",
     "Loaded first: a missing model licence or login then fails in seconds, not after hours.",
@@ -650,6 +651,7 @@ why = [
 
 ["src/pyscribe/jobs/protocol.py"]
 why = [
+    "An older worker leaves them in; the app leaves their lines out of what it shows.",
     "Empty from a worker that predates this field.",
     "Fields only get added: an older worker sends fewer.",
     "Speaker separation needs the token; None if the worker does not say.",
@@ -748,6 +750,8 @@ outside = [
 
 ["src/pyscribe/storage/runs.py"]
 why = [
+    "The searchable text of a recording: what was cut is no part of it.",
+    "One change at a time, read to written; the text of the transcript follows.",
     "How long deleting audio waits for the player to finish reading it.",
     "Windows cannot delete a file that is open: deleting waits for the readings of the audio to end, and none starts meanwhile.",
     "A newer PyScribe may add job states. The run stays visible, with a message that says why it cannot be shown as it is, instead of being reported as damaged.",
@@ -933,6 +937,7 @@ why = [
 
 ["src/pyscribe/ui/control/runs.py"]
 why = [
+    "Without the lines of the parts cut away.",
     "One change at a time, read to written, so that two at once (a summary and a note saved, say) never drop each other's.",
 ]
 
@@ -1084,6 +1089,7 @@ why = [
 
 ["src/pyscribe/ui/view/run_page.py"]
 why = [
+    "a cut leaves the audio playing",
     "it keeps the text and focus of the field",
     "One recording; drawn again in parts as it changes, so that its player plays on.",
 ]
@@ -2428,4 +2434,22 @@ why = [
 ["tests/test_ui_user_notes.py"]
 why = [
     "redraws the recording",
+]
+
+["src/pyscribe/domain/cuts.py"]
+why = [
+    "Parts of a recording the user cut away. Its audio stays whole, and nothing made of it uses them again.",
+    "A line goes when its middle is cut: most of what was said in it then was.",
+]
+
+["src/pyscribe/ui/control/cuts.py"]
+why = [
+    "Parts of a recording left out of its transcription, playback, transcript and summary.",
+]
+
+["src/pyscribe/ui/view/part_cuts.py"]
+why = [
+    "not two numbers",
+    "Parts of a recording marked on its wave, and those cut away.",
+    "A drag across the wave ends in a click, which would play from its end.",
 ]

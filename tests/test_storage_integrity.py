@@ -215,7 +215,11 @@ def test_a_transcript_that_could_not_be_saved_completely_leaves_the_previous_one
     tmp_path: Path,
 ) -> None:
     store = RunStore(tmp_path)
-    run_id, path = store.folders.create(datetime(2026, 11, 26, 9, 30, tzinfo=UTC))
+    created = datetime(2026, 11, 26, 9, 30, tzinfo=UTC)
+    run_id, path = store.folders.create(created)
+    store.save_info(
+        RunInfo(id=run_id, created=created, duration_s=1, state=RecordingState.COMPLETE, tracks=())
+    )
     before = Transcript(utterances=(), model="tiny", language="de")
     store.save_transcript(run_id, before)
     (path / TRANSCRIPT_TXT).unlink()

@@ -7,6 +7,7 @@ from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.actions import RunActions, SeveralRuns
 from pyscribe.ui.control.automation import Automation
 from pyscribe.ui.control.cleanup import AudioCleanup
+from pyscribe.ui.control.cuts import Cuts
 from pyscribe.ui.control.devices import Devices
 from pyscribe.ui.control.layout import Layout
 from pyscribe.ui.control.notes import NoteFiles
@@ -49,6 +50,7 @@ class AppController:
         self.cleanup: Final = AudioCleanup(self.several, self._settings)
         self.microphones: Final = MicrophoneAccess(services.microphones)
         self.playback: Final = Playback(lambda: services.store)
+        self.cuts: Final = Cuts(services, self.guard)
         self.layout: Final = Layout(self._settings)
         self.window: Final = WindowKeeper(self._settings)
         self.guard.when_changed(self.cleanup.soon)

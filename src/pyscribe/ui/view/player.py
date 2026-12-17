@@ -1,10 +1,12 @@
 from nicegui import run, ui
 from nicegui.events import GenericEventArguments
 
+from pyscribe.domain.cuts import Cut
 from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.playback import PLAYBACK_PATH
 from pyscribe.ui.view.elements import icon_button, text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
+from pyscribe.ui.view.part_cuts import SEEK_UNLESS_DRAGGED, PartCuts
 from pyscribe.ui.view.window import Window
 
 WAVE_COLUMNS = 220
@@ -22,8 +24,9 @@ def wave_path(peaks: list[float]) -> str:
 
 
 class Player:
-    def __init__(self, w: Window, run_id: str, duration_s: float) -> None:
+    def __init__(self, w: Window, run_id: str, duration_s: float, cuts: tuple[Cut, ...]) -> None:
         self._w = w
+        self.cuts = PartCuts(w, run_id, duration_s, cuts)
         self._run_id = run_id
         self._duration_s = duration_s
         self._playing = False
@@ -46,18 +49,17 @@ class Player:
             self._time = ui.label("0:00").classes("clock text-xs ps-muted w-10 text-right")
             svg = ui.element("svg").classes("ps-wave").mark(f"wave:{run_id}")
             svg.props(f'viewBox="0 0 {WAVE_COLUMNS} {WAVE_HEIGHT}" preserveAspectRatio="none"')
-            svg.on(
-                "click",
-                self._seek,
-                js_handler="(e) => emit(e.offsetX / e.currentTarget.getBoundingClientRect().width)",
-            )
+            svg.on("click", self._seek, js_handler=SEEK_UNLESS_DRAGGED)
             with svg:
                 self._rest = ui.element("path").classes("rest")
                 self._played = ui.element("path").classes("played")
                 self._played.style("clip-path: inset(0 100% 0 0)")
+                self.cuts.shade()
+            self.cuts.follow(svg, self._audio)
             ui.label(format_duration(self._duration_s)).classes("clock text-xs ps-muted")
             self._rate = text_button("1\u00d7", self.faster).mark(f"speed:{run_id}")
             self._rate.props('aria-label="Playback speed"')
+        self.cuts.bar()
         ui.timer(0, self._draw, once=True)  # a long recording takes a while to read
 
     async def _draw(self) -> None:

@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from pyscribe.domain.cuts import cut_length
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.retention import AUDIO_RULES
 from pyscribe.domain.runs import RecordingState
@@ -43,6 +44,8 @@ def _record(view: RunView, state: StageState, moment: Moment) -> StepText:
     if view.info is None:
         return StepText("Record", _plain("Unreadable"))
     length = format_duration(view.info.duration_s)
+    if view.info.cuts:
+        length += f" \u00b7 {format_duration(cut_length(view.info.cuts))} cut"
     if view.info.state is RecordingState.INTERRUPTED:
         return StepText("Recorded", _plain(f"{length} \u00b7 Interrupted"))
     return StepText("Recorded", _plain(length))

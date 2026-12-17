@@ -124,11 +124,17 @@ graphics card holds only CUDA's own few hundred MB. **Abort** frees them all at 
   opens a menu (copy the transcript, transcribe again, copy the summary, summarize again, copy or
   save the note). **Delete now** deletes the audio and keeps the transcript. The **...** menu, or a
   right click on the recording in the list, opens its folder, archives it or deletes it (both
-  deletions ask first; neither can be undone). Summary and transcript are two tabs; a new summary
-  shows itself, and an empty transcript says so.
+  deletions ask first; neither can be undone). Summary, transcript and your own notes are three
+  tabs; a new summary shows itself, and an empty transcript says so. The **Notes** tab holds what
+  you type or paste (a chat from the meeting, say): the summary takes it into account, and the
+  exported note leaves it out.
 - **Listen:** a waveform player plays all tracks mixed into one stream, while the audio is kept;
   click the wave to play from there. It is mixed when it first plays and held in memory only, never
   written to disk.
+- **Cut:** drag across the wave to mark a part (small talk, a break, another topic), then **Cut**
+  it. The audio stays whole on disk, but playback jumps over the part, its lines leave the
+  transcript, the search, the summary and the export, and a transcription hears it as silence.
+  Times stay those of the recording; **Restore** brings a part back.
 - **The recordings** (left panel) show title, date, length and speakers, the five steps as small
   dots, and a running transcription's percentage. **Archive** takes a recording out of the list;
   **Archived** at its end shows them again, and **Unarchive** brings one back. The list is read
@@ -279,7 +285,7 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 
 | What | Where (Windows · macOS · Linux) | Owner and lifecycle |
 |---|---|---|
-| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; an added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json`, `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, your notes from the Notes tab, archived, where its last 16 notes were saved), `recognition.json` | Written by PyScribe; deleted from the app or by you; a recording's audio also by *Delete audio automatically*. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. `recognition.json` keeps the words of a transcription stopped while it looked for speakers, for the next one with the same model and language; it is deleted once a transcript is saved or the audio is deleted. |
+| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; an added file: `01-audio.<ext>`, the sound of a video: `01-audio.flac`), `recording.json` (tracks, length, the parts cut), `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, your notes from the Notes tab, archived, where its last 16 notes were saved), `recognition.json` | Written by PyScribe; deleted from the app or by you; a recording's audio also by *Delete audio automatically*. After a crash the audio up to the crash is kept and the recording shows as *Interrupted*. `recognition.json` keeps the words of a transcription stopped while it looked for speakers, for the next one with the same model and language; it is deleted once a transcript is saved or the audio is deleted. |
 | Saved notes | `YYYYMMDD - title.md` in a notes folder, or `.txt` where a text note was saved | Written when you save a note, under a new name or over one you agreed to replace; yours from then on: PyScribe never deletes them. |
 | Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change, and the window's size when PyScribe closes; delete to reset. |
 | Instance locks | `settings.lock` next to the settings file; `.pyscribe.lock` in the save folder; `worker.lock` in the worker's data folder | Never written; the OS releases them when PyScribe or the worker exits, even after a crash, so a leftover file is harmless. |

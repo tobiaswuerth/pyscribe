@@ -5,13 +5,15 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from engine_targets import say_cuts
 from fakes import FakeClock
 from fastapi.testclient import TestClient
 from hang_guards import wait_until
-from jobs_harness import state_of, wait_idle
+from jobs_harness import events_until_finished, state_of, wait_idle
 from remote_harness import FAST
 from worker_harness import AUTH, NOW, Worker, a_hugging_face_token, echo_worker
 
+from pyscribe.domain.cuts import Cut
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
@@ -20,7 +22,7 @@ from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.remote_job import RemoteError
-from pyscribe.jobs.runners import CancelSignal, Runner, RunningJob
+from pyscribe.jobs.runners import CancelSignal, LocalRunner, Runner, RunningJob
 from pyscribe.jobs.transport import UPLOAD_TIMEOUT
 from pyscribe.storage.runs import RunStore
 from pyscribe.worker.server import Outside, create_app
@@ -277,3 +279,39 @@ def test_a_token_that_cannot_be_sent_is_reported_as_such(
 
     with pytest.raises(RemoteError, match=r"token contains .*paste the token again"):
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
+
+
+def _cut(info: RunInfo) -> RunInfo:
+    return info.model_copy(update={"cuts": (Cut(start_s=0.25, end_s=0.5),)})
+
+
+def test_a_job_on_the_worker_is_told_the_parts_cut(
+    tmp_path: Path, local_run: tuple[Path, RunInfo]
+) -> None:
+    w = Worker(tmp_path / "w", f"engine_targets:{say_cuts.__name__}")
+    try:
+        run_dir, info = local_run
+        job = RemoteRunner("http://testserver", AUTH, client=w.client, timing=FAST).start(
+            run_dir, _cut(info), TranscriptionOptions(), CancelSignal()
+        )
+        seen: list[EngineEvent] = []
+        wait_until(lambda: _poll_into(job, seen), what="the job to finish on the worker")
+    finally:
+        w.close()
+
+    assert isinstance(seen[-1], Done)
+    assert [u.text for u in seen[-1].transcript.utterances] == ["0.25-0.5"]
+
+
+def test_a_job_on_this_computer_is_told_the_parts_cut(local_run: tuple[Path, RunInfo]) -> None:
+    host = EngineHost(f"engine_targets:{say_cuts.__name__}")
+    try:
+        run_dir, info = local_run
+        job = LocalRunner(host).start(run_dir, _cut(info), TranscriptionOptions(), CancelSignal())
+        events = events_until_finished(job)
+    finally:
+        host.close()
+
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert [u.text for u in done.transcript.utterances] == ["0.25-0.5"]

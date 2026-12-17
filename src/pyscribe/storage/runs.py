@@ -4,7 +4,7 @@ import re
 import shutil
 import threading
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from pyscribe.domain.cuts import Cut, kept_transcript
 from pyscribe.domain.file_names import (
     INFO_FILE,
     NOTES_FILE,
@@ -144,10 +145,7 @@ class RunFolders:
 
     def write(self, run_id: str, name: str, text: str) -> None:
         with self.lock:
-            run_dir = self.run_dir(run_id)
-            if not run_dir.is_dir():
-                msg = f"Run {run_id} no longer exists (it was deleted); nothing was saved."
-                raise RunStoreError(msg)
+            run_dir = _existing(self, run_id)
             self.sweep(run_dir)
             write_text_atomic(run_dir / name, text)
 
@@ -163,6 +161,7 @@ class RunStore:
         self.folders = RunFolders(root)
         self.listing = RunListing(self)
         self.audio = AudioFiles(self)
+        self.cuts = RunCuts(self)
 
     def save_info(self, info: RunInfo) -> None:
         self.folders.write(info.id, INFO_FILE, info.model_dump_json(indent=2))
@@ -181,7 +180,10 @@ class RunStore:
 
     def save_transcript(self, run_id: str, transcript: Transcript) -> None:
         with self.folders.lock:
-            self.folders.write(run_id, TRANSCRIPT_TXT, format_transcript(transcript))
+            _existing(self.folders, run_id)
+            # The searchable text of a recording: what was cut is no part of it.
+            kept = kept_transcript(transcript, self.load_info(run_id).cuts)
+            self.folders.write(run_id, TRANSCRIPT_TXT, format_transcript(kept))
             self.folders.write(run_id, TRANSCRIPT_JSON, transcript.model_dump_json(indent=2))
 
     def has_transcript(self, run_id: str) -> bool:
@@ -248,6 +250,23 @@ class RunListing:
 
 READ_WAIT_S = 60.0
 """How long deleting audio waits for the player to finish reading it."""
+
+
+class RunCuts:
+    def __init__(self, store: RunStore) -> None:
+        self._store = store
+
+    def change(self, run_id: str, change: Callable[[RunInfo], tuple[Cut, ...]]) -> RunInfo:
+        """One change at a time, read to written; the text of the transcript follows."""
+        store = self._store
+        with store.folders.lock:
+            info = store.load_info(run_id)
+            changed = info.model_copy(update={"cuts": change(info)})
+            store.save_info(changed)
+            transcript = store.load_transcript(run_id)
+            if transcript is not None:
+                store.save_transcript(run_id, transcript)
+            return changed
 
 
 class AudioFiles:
@@ -333,6 +352,14 @@ def _remove_tree(folder: Path) -> None:
             stuck[0],
             folder,
         )
+
+
+def _existing(folders: RunFolders, run_id: str) -> Path:
+    run_dir = folders.run_dir(run_id)
+    if not run_dir.is_dir():
+        msg = f"Run {run_id} no longer exists (it was deleted); nothing was saved."
+        raise RunStoreError(msg)
+    return run_dir
 
 
 def _parse_status(text: str) -> JobStatus:

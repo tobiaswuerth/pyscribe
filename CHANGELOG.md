@@ -2,10 +2,14 @@
 
 ## 3.2.0 - unreleased
 
+- Parts of a recording can be cut: drag across the wave to mark one, then **Cut** it. The audio
+  stays whole on disk; playback jumps over the part, its lines leave the transcript, the search,
+  the summary and the export, and a transcription (also on a worker) hears it as silence. Times
+  stay those of the recording, and **Restore** brings a part back (#113).
 - A recording has a Notes tab beside Summary and Transcript, from the moment it starts: a field
-  that fills the page, to type your own notes or paste a chat from the meeting. The summary takes them into account, as data after
-  the transcript; they stay with the recording, in `notes.json`, and are not part of the exported
-  note (#116).
+  that fills the page, to type your own notes or paste a chat from the meeting. The summary takes
+  them into account, as data after the transcript; they stay with the recording, in `notes.json`,
+  and are not part of the exported note (#116).
 - Aborting a transcription or closing PyScribe while the engine sends a long message no longer
   breaks the job that was following it: the engine is ended between two messages, and a message
   an engine leaves unfinished counts as its end.

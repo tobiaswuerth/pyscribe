@@ -4,7 +4,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from pyscribe.domain.file_names import NOTES_FILE, TRANSCRIPT_JSON
+from pyscribe.domain.cuts import kept_transcript
+from pyscribe.domain.file_names import INFO_FILE, NOTES_FILE, TRANSCRIPT_JSON
 from pyscribe.domain.jobs import JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.transcript import Transcript, format_transcript, speaker_count, word_count
@@ -66,10 +67,19 @@ class RunReader:
             return notes
 
     def transcript(self, run_id: str) -> Transcript | None:
+        """Without the lines of the parts cut away."""
+        store = self._s.store
         try:
-            return self._s.store.load_transcript(run_id)
+            transcript = store.load_transcript(run_id)
         except _UNREADABLE as error:
             raise _unreadable(TRANSCRIPT_JSON, self.run_dir(run_id)) from error
+        if transcript is None:
+            return None
+        try:
+            cuts = store.load_info(run_id).cuts
+        except _UNREADABLE as error:
+            raise _unreadable(INFO_FILE, self.run_dir(run_id)) from error
+        return kept_transcript(transcript, cuts)
 
     def run_dir(self, run_id: str) -> Path:
         return self._s.store.folders.run_dir(run_id)

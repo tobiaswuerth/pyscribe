@@ -16,6 +16,7 @@ from pyscribe.ui.view.feedback import Background, Feedback
 from pyscribe.ui.view.listing import Listing
 from pyscribe.ui.view.main_area import MainArea
 from pyscribe.ui.view.panels import Panels
+from pyscribe.ui.view.part_cuts import CUT_SCRIPT
 from pyscribe.ui.view.recorder_panel import RecorderPanel
 from pyscribe.ui.view.run_list import RunList
 from pyscribe.ui.view.run_menu import RunMenu
@@ -136,6 +137,7 @@ class Page:
         ui.add_css(CSS)
         ui.colors(primary=PRIMARY)
         ui.add_body_html(_WINDOW_SCRIPT)
+        ui.add_body_html(CUT_SCRIPT)
         window = ui.context.client.content.classes("ps-root").mark("window")
         window.on(FOCUS_EVENT, self.listing.refresh)  # another program may have changed the folder
         window.on(
