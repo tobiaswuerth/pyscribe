@@ -141,7 +141,9 @@ def test_a_menu_separator_keeps_its_margins_inside_the_menu() -> None:
 
 
 def test_the_search_text_keeps_off_the_edges_of_its_filled_box() -> None:
-    [rule] = [line for line in CSS.splitlines() if line.startswith(".ps-search .q-field__control {")]
+    [rule] = [
+        line for line in CSS.splitlines() if line.startswith(".ps-search .q-field__control {")
+    ]
 
     assert "padding: 0 4px 0 10px;" in rule
 
