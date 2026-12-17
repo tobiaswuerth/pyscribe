@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.2.0 - unreleased
+## 3.2.0 - 2026-12-17
 
 - Parts of a recording can be cut: drag across the wave to mark one, then **Cut** it. The audio
   stays whole on disk; playback jumps over the part, its lines leave the transcript, the search,
