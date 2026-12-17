@@ -35,8 +35,10 @@ class RecordingLanes:
         self._waves: dict[str, tuple[ui.element, str]] = {}
         self._lanes: list[ui.element] = []
 
-    def render(self) -> None:
+    def clear(self) -> None:
         self._waves, self._lanes = {}, []
+
+    def render(self) -> None:
         lanes = self._w.c.recording.lanes(width=LANE_COLUMNS, span_s=LANE_SPAN_S)
         frame = ui.column().classes("w-full gap-1 px-4 py-3 border-t border-[var(--ps-line)]")
         with frame.mark("lanes"):

@@ -52,9 +52,9 @@ class TitleField:
     def rename(self, edit: TitleEdit) -> None:
         edit.focused = False
         typed = clean_title(str(edit.field.value or ""))
-        if typed != edit.saved and self._w.feedback.ok(
-            lambda: self._w.c.actions.set_title(edit.run_id, typed)
-        ):
+        if typed != edit.saved:
+            if not self._w.feedback.ok(lambda: self._w.c.actions.set_title(edit.run_id, typed)):
+                return
             edit.saved = typed
             self.retitle(edit.run_id, typed)
         edit.field.set_value(edit.saved)

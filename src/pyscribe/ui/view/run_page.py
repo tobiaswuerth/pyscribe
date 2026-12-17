@@ -145,7 +145,7 @@ class RunPage:
     @ui.refreshable_method
     def process(self) -> None:
         self._progress = None
-        self.lanes = RecordingLanes(self._w)
+        self.lanes.clear()
         view, details = self._shown.view, self._shown.details
         states = stage_states(view, summarizing=self._shown.summarizing)
         c = self._w.c

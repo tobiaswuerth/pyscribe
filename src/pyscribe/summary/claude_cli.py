@@ -2,7 +2,6 @@
 
 import json
 import os
-import tempfile
 from collections.abc import Sequence
 
 from pyscribe.domain.summaries import model_problem
@@ -17,6 +16,7 @@ from pyscribe.summary.prompt import (
     task,
 )
 from pyscribe.summary.runner import Runner, find_program
+from pyscribe.summary.scratch import scratch_folder
 
 LABEL = "Claude"
 MAX_BUDGET_USD = 2.0
@@ -67,11 +67,11 @@ class ClaudeCli:
         # Claude Code prefers an API key from the environment over the user's login.
         env = {k: v for k, v in os.environ.items() if k != API_KEY_VARIABLE}
         command = self._command or [find_program("claude", INSTALL_HELP)]
-        with tempfile.TemporaryDirectory(prefix="pyscribe-summary-") as empty:
+        with scratch_folder() as empty:
             done = self._runner.run(
                 [*command, *arguments],
                 task(transcript, language=language).encode("utf-8", "replace"),
-                cwd=empty,
+                cwd=str(empty),
                 env=env,
                 label=LABEL,
             )
