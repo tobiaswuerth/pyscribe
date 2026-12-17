@@ -77,8 +77,9 @@ class EditorLane:
         with ui.row().classes("items-center no-wrap gap-2 w-full"):
             icon_button("zoom_out", "Zoom out", partial(self.zoom, 2.0)).mark(f"zoom-out:{run_id}")
             nav = self._nav.render(f"nav:{run_id}").classes("ps-edit-nav")
-            with nav:
-                self._window = ui.element("div").classes("ps-nav-window")
+            with nav, ui.element("div").classes("ps-nav-window") as self._window:
+                ui.element("div").classes("ps-nav-grip start")
+                ui.element("div").classes("ps-nav-grip end")
             self._listen(nav, NAV_PRESS, edit_events.nav_press)
             self._listen(nav, NAV_MOVE, edit_events.nav_move)
             icon_button("zoom_in", "Zoom in", partial(self.zoom, 0.5)).mark(f"zoom-in:{run_id}")

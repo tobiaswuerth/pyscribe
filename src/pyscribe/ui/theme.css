@@ -37,8 +37,10 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
 .q-btn.ps-busy { background: var(--ps-sel); color: var(--ps-accent); }
 .q-btn.ps-danger { background: var(--ps-seg); color: var(--ps-error); }
 .q-btn.ps-destroy { background: var(--ps-destroy); color: var(--ps-on-fill); }
-.q-btn.ps-include { background: var(--ps-donebg); color: var(--ps-done); }
-.q-btn.ps-exclude { background: var(--ps-recbg); color: var(--ps-error); }
+.q-btn.ps-include { background: var(--ps-donebg); color: var(--ps-text); }
+.q-btn.ps-include .q-icon { color: var(--ps-done); }
+.q-btn.ps-exclude { background: var(--ps-recbg); color: var(--ps-text); }
+.q-btn.ps-exclude .q-icon { color: var(--ps-error); }
 .q-btn.ps-big { height: 44px; min-height: 44px; border-radius: 10px; font-size: 14px; }
 .q-btn.ps-record { width: 100%; height: 52px; min-height: 52px; border-radius: 10px;
                    font-size: 15px; background: var(--ps-seg); color: var(--ps-text); }
@@ -170,8 +172,9 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
   background: repeating-linear-gradient(135deg, var(--ps-stripe) 0 1px, transparent 1px 3px);
   border-left: 1.5px solid var(--ps-exline); border-right: 1.5px solid var(--ps-exline); }
 .ps-wave { flex: 1; min-width: 0; height: 26px; cursor: pointer; }
-.ps-wave .included { stroke-opacity: .45; }
-.ps-editor.q-card { width: min(960px, 94vw); max-width: none; gap: 10px; padding: 18px 20px;
+.ps-wave .included { stroke-opacity: .7; }
+.ps-edit-lane .included, .ps-edit-nav .included { stroke-opacity: .8; }
+.ps-editor.q-card { width: calc(100vw - 48px); max-width: none; gap: 10px; padding: 18px 20px;
                     background: var(--ps-card); border-radius: 12px; }
 .ps-edit-lane { width: 100%; height: 112px; border-radius: 8px; overflow: hidden;
                 background: var(--ps-bg); cursor: text; user-select: none; touch-action: none; }
@@ -179,6 +182,11 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
                background: var(--ps-bg); cursor: pointer; user-select: none; touch-action: none; }
 .ps-nav-window { position: absolute; top: 0; bottom: 0; box-sizing: border-box; cursor: grab;
                  border: 1.5px solid var(--ps-text); border-radius: 5px; background: var(--ps-hover); }
+.ps-nav-grip { position: absolute; top: 0; bottom: 0; width: 12px; cursor: ew-resize; }
+.ps-nav-grip.start { left: -6px; }
+.ps-nav-grip.end { right: -6px; }
+.ps-nav-grip::after { content: ""; position: absolute; left: 4px; top: calc(50% - 7px); width: 4px;
+                      height: 14px; border-radius: 2px; background: var(--ps-text); }
 .ps-cursor, .ps-playhead, .ps-hover { position: absolute; top: 0; bottom: 0; width: 2px;
                                       margin-left: -1px; pointer-events: none; }
 .ps-cursor { background: var(--ps-accent); }
@@ -206,6 +214,8 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
 .ps-edit-time { min-width: 3.5rem; }
 .ps-level { color: var(--ps-dim); }
 .ps-device.selected .ps-level { color: var(--ps-sound); }
+.ps-device.selected.recording { background: var(--ps-recbg); }
+.ps-device.selected.recording .ps-level { color: var(--ps-error); }
 .ps-lane { display: block; width: 100%; height: 32px; }
 .ps-lane line { stroke: var(--ps-line2); stroke-width: 1px; }
 .ps-lane path { stroke: var(--ps-sound); stroke-width: 2px; fill: none; }

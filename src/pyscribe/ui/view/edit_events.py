@@ -11,7 +11,7 @@ from typing import Literal
 
 from pyscribe.domain.cut_edit import CutDraft, Selection, Window
 
-type NavHow = Literal["start", "end", "pan"]
+type NavHow = Literal["start", "end", "pan", "draw"]
 
 
 @dataclass
@@ -36,11 +36,6 @@ def _number(value: object) -> float | None:
     return float(value)
 
 
-def _fraction(value: object) -> float | None:
-    number = _number(value)
-    return None if number is None else min(1.0, max(0.0, number))
-
-
 def _edge(value: object) -> int | None:
     match value:
         case int() as edge if edge in (0, 1) and not isinstance(edge, bool):
@@ -51,8 +46,8 @@ def _edge(value: object) -> int | None:
 
 def press(editing: Editing, args: object) -> bool:
     match args:
-        case [at, bool() as shift, slop] if (f := _fraction(at)) is not None and (
-            s := _fraction(slop)
+        case [at, bool() as shift, slop] if (f := _number(at)) is not None and (
+            s := _number(slop)
         ) is not None:
             span = editing.window.end_s - editing.window.start_s
             editing.selection.press(editing.window.at(f), shift=shift, slop_s=s * span)
@@ -62,7 +57,7 @@ def press(editing: Editing, args: object) -> bool:
 
 
 def move(editing: Editing, args: object) -> bool:
-    f = _fraction(args)
+    f = _number(args)
     if f is None:
         return False
     editing.selection.move(editing.window.at(f))
@@ -101,7 +96,7 @@ def clear(editing: Editing, _: object) -> bool:
 def zoom(editing: Editing, args: object) -> bool:
     match args:
         case [factor, at] if (
-            (k := _number(factor)) is not None and k > 0 and (f := _fraction(at)) is not None
+            (k := _number(factor)) is not None and k > 0 and (f := _number(at)) is not None
         ):
             editing.window.zoom(k, around_s=editing.window.at(f))
             return True
@@ -127,7 +122,9 @@ def follow(editing: Editing, args: object) -> bool:
 
 def nav_press(editing: Editing, args: object) -> bool:
     match args:
-        case [("start" | "end" | "pan" | "jump") as how, at] if (f := _fraction(at)) is not None:
+        case [("start" | "end" | "pan" | "draw" | "jump") as how, at] if (
+            f := _number(at)
+        ) is not None:
             window, at_s = editing.window, f * editing.duration_s
             if how == "jump":
                 half = (window.end_s - window.start_s) / 2
@@ -139,7 +136,7 @@ def nav_press(editing: Editing, args: object) -> bool:
 
 
 def nav_move(editing: Editing, args: object) -> bool:
-    f = _fraction(args)
+    f = _number(args)
     if f is None or editing.nav is None:
         return False
     how, from_s, start_s, end_s = editing.nav
@@ -148,6 +145,8 @@ def nav_move(editing: Editing, args: object) -> bool:
         editing.window.stretch(0, at_s)
     elif how == "end":
         editing.window.stretch(1, at_s)
+    elif how == "draw":
+        editing.window.show(min(from_s, at_s), max(from_s, at_s))
     else:
         editing.window.show(start_s + at_s - from_s, end_s + at_s - from_s)
     return True

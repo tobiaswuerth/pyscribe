@@ -4,7 +4,7 @@ from functools import partial
 from nicegui import run, ui
 
 from pyscribe.audio.recorder import RecorderStatus
-from pyscribe.domain.devices import AudioDevice, DeviceKind
+from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.ui.control.device_notices import DeviceChanges
 from pyscribe.ui.control.devices import DevicesBusyError
 from pyscribe.ui.view.describe import device_marker
@@ -29,7 +29,13 @@ def _lost(device_id: str, status: RecorderStatus) -> bool:
 
 def _row_classes(device_id: str, status: RecorderStatus, *, chosen: bool) -> str:
     lost = _lost(device_id, status)
-    return "ps-device" + (" selected" if chosen else "") + (" lost" if lost else "")
+    recording = status.state is RecorderState.RECORDING and device_id in status.devices
+    return (
+        "ps-device"
+        + (" selected" if chosen else "")
+        + (" lost" if lost else "")
+        + (" recording" if recording else "")
+    )
 
 
 def device_problem(error: str | None) -> str:

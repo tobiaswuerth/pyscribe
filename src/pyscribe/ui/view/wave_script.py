@@ -65,9 +65,18 @@ _SCRIPT = """<script>
     const box = nav.querySelector('.ps-nav-window').getBoundingClientRect();
     const near = (x) => Math.abs(e.clientX - x) < 7;
     const inside = e.clientX > box.left && e.clientX < box.right;
-    const how = near(box.left) ? 'start' : near(box.right) ? 'end' : inside ? 'pan' : 'jump';
-    send(nav, 'NAV_PRESS', [how, at(nav, e.clientX)]);
-    drag(nav, (f) => send(nav, 'NAV_MOVE', f), (f) => send(nav, 'NAV_MOVE', f));
+    const how = near(box.left) ? 'start' : near(box.right) ? 'end' : inside ? 'pan' : 'draw';
+    const from = at(nav, e.clientX);
+    // Outside the window a drag draws a new one, and a click centres it there.
+    let drawn = how !== 'draw';
+    if (drawn) send(nav, 'NAV_PRESS', [how, from]);
+    const moved = (f) => {
+      if (!drawn && Math.abs(f - from) * nav.getBoundingClientRect().width < 4) return;
+      if (!drawn) send(nav, 'NAV_PRESS', ['draw', from]);
+      drawn = true;
+      send(nav, 'NAV_MOVE', f);
+    };
+    drag(nav, moved, (f) => (drawn ? moved(f) : send(nav, 'NAV_PRESS', ['jump', from])));
   });
   document.addEventListener('pointermove', (e) => {
     const lane = e.target.closest && e.target.closest('.ps-edit-lane');
