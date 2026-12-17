@@ -21,8 +21,8 @@ class UserNotesField:
         saved = view.notes.user_notes
         field = (
             ui.textarea(value=saved, placeholder=PLACEHOLDER)
-            .props(f'outlined autogrow maxlength={USER_NOTES_MAX} aria-label="Your notes"')
-            .classes("w-full pt-3")
+            .props(f'outlined maxlength={USER_NOTES_MAX} aria-label="Your notes"')
+            .classes("ps-user-notes w-full pt-3")
             .mark(f"user-notes:{view.id}")
         )
         edit = self.edit = FieldEdit(view.id, saved, field)

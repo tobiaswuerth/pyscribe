@@ -2,8 +2,8 @@
 
 ## 3.2.0 - unreleased
 
-- A recording has a Notes tab beside Summary and Transcript, from the moment it starts: type your
-  own notes or paste a chat from the meeting. The summary takes them into account, as data after
+- A recording has a Notes tab beside Summary and Transcript, from the moment it starts: a field
+  that fills the page, to type your own notes or paste a chat from the meeting. The summary takes them into account, as data after
   the transcript; they stay with the recording, in `notes.json`, and are not part of the exported
   note (#116).
 - Aborting a transcription or closing PyScribe while the engine sends a long message no longer

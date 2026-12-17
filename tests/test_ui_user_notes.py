@@ -93,3 +93,16 @@ async def test_notes_too_long_are_refused_with_what_to_do(env: Env) -> None:
 
     assert env.user.notify.contains("at most 200,000 characters")
     assert env.store.load_notes(run_id).user_notes == ""
+
+
+async def test_the_notes_field_fills_the_page_below_the_recording(env: Env) -> None:
+    run_id = add_run(env, 1).id
+
+    await select_run(env, run_id)
+    env.user.find(marker="tab-notes").click()
+    await settle(env)
+
+    field = element_of(env.user, f"user-notes:{run_id}", ui.textarea)
+    assert "ps-user-notes" in field.classes
+    assert "autogrow" not in field.props
+    assert "min-h-full" in element_of(env.user, "run-page", ui.column).classes

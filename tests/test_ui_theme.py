@@ -163,6 +163,16 @@ def test_the_steps_share_the_width_of_their_card_but_keep_their_narrowest() -> N
     assert "grid-auto-columns: minmax(var(--ps-step-narrowest), 1fr);" in rule
 
 
+def test_the_notes_field_takes_the_height_the_page_leaves_it() -> None:
+    start = CSS.index("\n.ps-user-notes {") + 1
+    rule = CSS[start : CSS.index("}", start)]
+
+    assert "flex: 1 1 auto;" in rule
+    assert "min-height: 240px;" in rule
+    assert ".ps-user-notes .q-field__control { flex: 1 1 auto; }" in CSS
+    assert ".ps-user-notes .q-field__native { align-self: stretch; resize: none; }" in CSS
+
+
 def test_the_style_sheet_is_built_from_these_colours() -> None:
     for palette in (LIGHT, DARK):
         for colour in (

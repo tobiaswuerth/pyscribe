@@ -112,6 +112,10 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
 .ps-title .q-field__native { font-size: 24px; font-weight: 700; letter-spacing: -.02em;
                              color: var(--ps-text); }
 .ps-title .q-field__native::placeholder { color: var(--ps-text); opacity: 1; }
+.ps-user-notes { flex: 1 1 auto; min-height: 240px; }
+.ps-user-notes .q-field__inner { display: flex; flex-direction: column; }
+.ps-user-notes .q-field__control { flex: 1 1 auto; }
+.ps-user-notes .q-field__native { align-self: stretch; resize: none; }
 .ps-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px;
            color: var(--ps-muted); }
 .ps-meta > span { display: inline-flex; align-items: center; gap: 5px; }
