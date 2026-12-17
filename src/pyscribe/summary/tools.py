@@ -4,7 +4,6 @@
 # the empty folder the program runs in, and a model name of plain characters.
 
 import json
-import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +20,7 @@ from pyscribe.summary.prompt import (
     whole_prompt,
 )
 from pyscribe.summary.runner import Runner, find_program
+from pyscribe.summary.scratch import scratch_folder
 
 SYSTEM_FILE = "system.md"
 SCHEMA_FILE = "schema.json"
@@ -173,6 +173,8 @@ class CustomCommand:
             raise SummaryError(msg)
         if Path(argv[0]).name == argv[0]:  # a bare name: look for it as a shell would
             argv[0] = find_program(argv[0], "Correct the custom command in the settings.")
+        else:
+            argv[0] = str(Path(argv[0]).absolute())
         prompt = whole_prompt(transcript, language=language, system=True)
         return _summarize(self._runner, _Job(CUSTOM_LABEL, argv, prompt, {}, None))
 
@@ -187,12 +189,15 @@ class _Job:
 
 
 def _summarize(runner: Runner, job: _Job) -> Notes:
-    with tempfile.TemporaryDirectory(prefix="pyscribe-summary-") as empty:
-        folder = Path(empty)
+    with scratch_folder() as folder:
         for name, text in job.files.items():
             (folder / name).write_text(text, encoding="utf-8")
         done = runner.run(
-            job.argv, job.prompt.encode("utf-8", "replace"), cwd=empty, env=None, label=job.label
+            job.argv,
+            job.prompt.encode("utf-8", "replace"),
+            cwd=str(folder),
+            env=None,
+            label=job.label,
         )
         if done.returncode != 0:
             stated = detail(
