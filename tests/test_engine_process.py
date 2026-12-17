@@ -3,11 +3,11 @@ import multiprocessing as mp
 import os
 import threading
 from collections.abc import Callable, Iterator
-from multiprocessing.context import SpawnProcess
 from multiprocessing.synchronize import SemLock
 from typing import override
 
 import pytest
+from engine_fakes import Ends, StubbornProcess
 from engine_targets import app_running_a_hanging_job, explain, fail_and_linger, served
 from fakes import at_line
 from hang_guards import (
@@ -206,51 +206,9 @@ def test_a_finished_job_can_be_cancelled_without_ending_the_engine(hosts: Hosts)
     assert job._engine.process.is_alive()
 
 
-class _StubbornProcess(SpawnProcess):
-    def __init__(self, *_args: object, **_kwargs: object) -> None:
-        self.calls: list[tuple[str, float | None]] = []
-        self._alive = True
-
-    @override
-    def start(self) -> None:
-        return None
-
-    @override
-    def is_alive(self) -> bool:
-        return self._alive
-
-    @override
-    def terminate(self) -> None:
-        self.calls.append(("terminate", None))
-
-    @override
-    def kill(self) -> None:
-        self.calls.append(("kill", None))
-        self._alive = False
-
-    @override
-    def join(self, timeout: float | None = None) -> None:
-        self.calls.append(("join", timeout))
-
-
-class _Ends:
-    def send(self, item: str, /) -> None:
-        del item
-
-    def poll(self, timeout: float, /) -> bool:
-        del timeout
-        return False
-
-    def recv(self) -> EngineEvent:
-        raise EOFError
-
-    def close(self) -> None:
-        return None
-
-
-def _stubborn_engine() -> tuple[process._Engine, _StubbornProcess]:
-    stubborn = _StubbornProcess()
-    return process._Engine(stubborn, _Ends(), _Ends()), stubborn
+def _stubborn_engine() -> tuple[process._Engine, StubbornProcess]:
+    stubborn = StubbornProcess()
+    return process._Engine(stubborn, Ends(), Ends()), stubborn
 
 
 def test_an_engine_that_survives_terminate_is_killed() -> None:
@@ -341,7 +299,7 @@ def test_closing_during_a_job_leaves_room_for_the_next_one(hosts: Hosts) -> None
     assert isinstance(events_until_finished(hanging)[-1], Failed)
 
 
-class _OneCloseAtATime(_Ends):
+class _OneCloseAtATime(Ends):
     """A second close of the handle while the first one runs fails, as Windows does."""
 
     def __init__(self) -> None:
@@ -360,7 +318,7 @@ class _OneCloseAtATime(_Ends):
 
 def test_an_engine_ended_by_two_threads_at_once_is_ended_once() -> None:
     events = _OneCloseAtATime()
-    engine = process._Engine(_StubbornProcess(), _Ends(), events)
+    engine = process._Engine(StubbornProcess(), Ends(), events)
     errors: list[OSError] = []
 
     def stop() -> None:

@@ -145,6 +145,7 @@ def log_then_echo(request: EngineRequest, report: Report, keep: Keep) -> Transcr
             }
         )
     )
+    library.error("The model file is damaged")
     library.info("Processing audio with duration 00:10")
     return echo(request, report, keep)
 

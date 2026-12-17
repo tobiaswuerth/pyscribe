@@ -1491,6 +1491,11 @@ outside = [
     "a Mac has no CUDA, whatever else is installed",
 ]
 
+["tests/test_engine_logs.py"]
+why = [
+    "Records arrive at the times given; waiting for one moves the pipe's clock.",
+]
+
 ["tests/test_engine_models_conversion.py"]
 why = [
     "a killed engine whose process id was reused",

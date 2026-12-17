@@ -57,7 +57,7 @@ class Panels:
         return toggled
 
     def fit(self, window: float) -> None:
-        self._held = self._held and window == self._window
+        self._held = False
         self._window = window
         self._fit()
 

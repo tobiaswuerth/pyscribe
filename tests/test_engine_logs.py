@@ -6,14 +6,16 @@ from pathlib import Path
 
 import pytest
 from app_harness import log_into
+from engine_fakes import Ends, StubbornProcess
 from engine_targets import RECORDS, STAMPED, THREADS
 from jobs_harness import events_until_finished
 
 from pyscribe import app as app_module
 from pyscribe.domain.transcription import TranscriptionOptions
+from pyscribe.engine import process
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Progress
 from pyscribe.engine.logs import Logged, ToParent
-from pyscribe.engine.process import EngineHost
+from pyscribe.engine.process import KILL_TIMEOUT_S, EngineHost, EngineJob
 
 REQUEST = EngineRequest(tracks=("a.flac",), options=TranscriptionOptions())
 ENGINE = "pyscribe-engine"
@@ -53,6 +55,7 @@ def test_what_the_libraries_in_the_engine_warn_reaches_the_apps_log_with_its_tim
         logged,
         re.MULTILINE,
     )
+    assert f" {ENGINE} ERROR example.library: The model file is damaged\n" in logged
     assert "Processing audio" not in logged
     assert isinstance(events[-1], Done)
 
@@ -103,3 +106,40 @@ def test_a_record_that_cannot_be_passed_on_does_not_fail_the_code_that_logs_it(
     error = capsys.readouterr().err
     assert "--- Logging error ---" in error
     assert said in error
+
+
+class _TimedPipe:
+    """Records arrive at the times given; waiting for one moves the pipe's clock."""
+
+    def __init__(self, arrivals: list[tuple[float, Logged]]) -> None:
+        self.now = 0.0
+        self._arrivals = arrivals
+
+    def send(self, item: str, /) -> None:
+        del item
+
+    def poll(self, timeout: float, /) -> bool:
+        if self._arrivals and self._arrivals[0][0] <= self.now + timeout:
+            self.now = max(self.now, self._arrivals[0][0])
+            return True
+        self.now += timeout
+        return False
+
+    def recv(self) -> EngineEvent | Logged:
+        return self._arrivals.pop(0)[1]
+
+    def close(self) -> None:
+        return None
+
+
+def test_a_record_that_ends_a_wait_ends_the_jobs_wait_too(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    record = Logged("example.library", logging.ERROR, "Fell back", 0.0, 0.0, ENGINE)
+    pipe = _TimedPipe([(4.0, record)])
+    job = EngineJob(process._Engine(StubbornProcess(), Ends(), pipe), KILL_TIMEOUT_S)
+
+    assert job.poll(5.0) is None
+
+    assert pipe.now == 4.0
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [(logging.ERROR, "Fell back")]
