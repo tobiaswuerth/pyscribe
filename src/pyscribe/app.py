@@ -52,7 +52,7 @@ LOG_FILE = "pyscribe.log"
 LOG_BYTES = 1_000_000
 LOG_BACKUPS = 3
 LOG_HANDLER = "pyscribe-log-file"
-LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+LOG_FORMAT = "%(asctime)s %(processName)s %(levelname)s %(name)s: %(message)s"
 SERVING = "PyScribe serves http://{host}:{port} (Ctrl+C stops it)"
 PORT_BUSY = "Port {port} is already in use. Choose another one with --port.\n"
 
@@ -63,6 +63,7 @@ def default_log_path() -> Path:
 
 def configure_logging(log_file: Path) -> None:
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+    logging.captureWarnings(capture=True)
     logging.getLogger("httpx2").setLevel(logging.WARNING)  # one line per poll of a worker
     root = logging.getLogger()
     for old in [h for h in root.handlers if h.get_name() == LOG_HANDLER]:

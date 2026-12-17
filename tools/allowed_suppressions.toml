@@ -7,6 +7,11 @@ code = "noqa: S603"
 reason = "Starts PyScribe itself with a fixed argument list, no shell."
 
 [[allowed]]
+path = "src/pyscribe/engine/logs.py"
+code = "noqa: BLE001"
+reason = "A log handler must not raise into the code that logs: a library's faulty log call or a closed pipe goes to handleError (a note on stderr), as in Python's own handlers."
+
+[[allowed]]
 path = "src/pyscribe/audio/portaudio.py"
 code = "noqa: SLF001"
 count = 2

@@ -29,6 +29,7 @@ from pyscribe.engine.api import (
     Progress,
     Recognized,
 )
+from pyscribe.engine.logs import Logged, forward_to_parent, log_again
 
 SPAWN = mp.get_context("spawn")
 KILL_TIMEOUT_S = 5.0
@@ -87,9 +88,27 @@ def _run(target: str, request_json: str, events: _Sending[EngineEvent]) -> None:
         raise
 
 
-def _serve(target: str, requests: _Receiving[str], events: _Sending[EngineEvent]) -> None:
+class _OneAtATime[T]:
+    """Any thread of the engine may log, while its job reports from another."""
+
+    def __init__(self, sending: _Sending[T]) -> None:
+        self._sending = sending
+        self._lock = threading.Lock()
+
+    def send(self, item: T, /) -> None:
+        with self._lock:
+            self._sending.send(item)
+
+    def close(self) -> None:
+        with self._lock:
+            self._sending.close()
+
+
+def _serve(target: str, requests: _Receiving[str], sending: _Sending[EngineEvent | Logged]) -> None:
     for name, value in TELEMETRY_OFF.items():
         os.environ.setdefault(name, value)
+    events = _OneAtATime(sending)
+    forward_to_parent(events.send)
     watch_parent()
     try:
         while True:
@@ -106,7 +125,7 @@ def _serve(target: str, requests: _Receiving[str], events: _Sending[EngineEvent]
 class _Engine:
     process: BaseProcess
     requests: _Sending[str]
-    events: _Receiving[EngineEvent]
+    events: _Receiving[EngineEvent | Logged]
     _lock: threading.Lock = field(default_factory=threading.Lock)
     """The thread that follows a job and the one that aborts it or closes the app may end the
     engine at once; a pipe closed twice at once fails on Windows."""
@@ -225,12 +244,17 @@ class EngineJob:
 
     def _next(self, timeout: float) -> EngineEvent | None:
         try:
-            if not self._engine.events.poll(timeout):
-                return None
-            return self._engine.events.recv()
+            while self._engine.events.poll(timeout):
+                item = self._engine.events.recv()
+                if not isinstance(item, Logged):
+                    return item
+                log_again(item)
+                timeout = (
+                    0.0  # a record ended the wait: read what else is there, the rest next poll
+                )
         except (EOFError, OSError):  # the engine has closed its end: it is ending
             self._engine.process.join(timeout)
-            return None
+        return None
 
     def _end(self) -> None:
         self._finished = True

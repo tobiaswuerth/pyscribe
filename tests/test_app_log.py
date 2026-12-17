@@ -1,4 +1,6 @@
 import logging
+import re
+import warnings
 from collections.abc import Iterator
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -26,6 +28,22 @@ def test_the_messages_are_also_written_to_a_log_file_in_the_log_folder(tmp_path:
     logging.getLogger("pyscribe.test").warning("Something went wrong for Anna")
 
     assert "WARNING pyscribe.test: Something went wrong for Anna" in log_file.read_text("utf-8")
+
+
+def test_a_library_warning_is_written_with_its_time_process_and_place(tmp_path: Path) -> None:
+    log_file = tmp_path / "pyscribe.log"
+
+    app_module.configure_logging(log_file)
+    with warnings.catch_warnings():
+        warnings.simplefilter("always")
+        warnings.warn("Mean of empty slice", RuntimeWarning, stacklevel=1)
+
+    assert re.search(
+        r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} MainProcess WARNING py\.warnings: "
+        r"\S*test_app_log\.py:\d+: RuntimeWarning: Mean of empty slice$",
+        log_file.read_text("utf-8"),
+        re.MULTILINE,
+    )
 
 
 def test_the_log_file_has_a_size_limit_and_a_place_in_the_platform_log_folder() -> None:

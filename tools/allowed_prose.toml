@@ -524,6 +524,12 @@ outside = [
     "The token Hugging Face's own tools use (`uvx --from huggingface_hub hf auth login`, HF_TOKEN).",
 ]
 
+["src/pyscribe/engine/logs.py"]
+why = [
+    "The engine process's warnings and errors, passed to the process that started it. The engine has no log file of its own: one file written by two processes breaks when it rotates.",
+    "libraries log their progress as INFO, a line a stage",
+]
+
 ["src/pyscribe/engine/models.py"]
 why = [
     "Engines rename only complete models into place: a folder without one is a broken leftover, which would block every rename onto it.",
@@ -560,6 +566,8 @@ why = [
 
 ["src/pyscribe/engine/process.py"]
 why = [
+    "Any thread of the engine may log, while its job reports from another.",
+    "a record ended the wait: read what else is there, the rest next poll",
     "its job ends with it",
     "The thread that follows a job and the one that aborts it or closes the app may end the engine at once; a pipe closed twice at once fails on Windows.",
     "the engine ends once it reads the end of its requests",
@@ -1121,6 +1129,11 @@ outside = [
     "The engine process holds the track files open until it has been stopped.",
 ]
 
+["tests/app_harness.py"]
+why = [
+    "else a later configure_logging captures none",
+]
+
 ["tests/conftest.py"]
 why = [
     "A link in an allowed folder can lead into a denied one: either spelling denies.",
@@ -1183,6 +1196,8 @@ why = [
 
 ["tests/engine_targets.py"]
 why = [
+    "When the library record of `log_then_echo` says it was made.",
+    "Warn as the libraries in the engine do: through warnings, a logger, and chatter.",
     "Says how many jobs this engine process has run; fails or hangs where its track says so.",
     "Fail, but leave a thread that is not a daemon, which keeps the process alive.",
     "Keep a word whose time is no number, then finish the job.",
