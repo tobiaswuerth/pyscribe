@@ -28,6 +28,7 @@ from pyscribe.engine.hub import HuggingFace
 from pyscribe.engine.process import EngineHost, watch_parent
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.workers import WorkerRunner, worker_runner
+from pyscribe.releases import newest_version
 from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_instance_lock
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import SettingsError, SettingsStore, default_settings_path
@@ -210,6 +211,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
         apple_silicon=on_apple_silicon(),
         worker_runner=outside.worker_runner,
         microphones=outside.microphones(),
+        newest_version=newest_version,
     )
     controller = AppController(services, settings)
     for run_id in recover_interrupted(store):

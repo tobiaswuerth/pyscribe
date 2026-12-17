@@ -223,6 +223,18 @@ class SettingsView:
                 text_button("Done", self.close, look="filled").mark("settings-close")
             with ui.element("div").classes("ps-stages w-full pt-7"):
                 self.content()
+            self._app()
+
+    def _app(self) -> None:
+        updates = self._w.c.updates
+        with (
+            ui.column().classes("ps-group w-full gap-0"),
+            setting("Check for updates", sub="Asks PyPI once a day for the newest version"),
+        ):
+            ui.switch(
+                value=self._w.c.settings.check_updates,
+                on_change=lambda e: self.change(lambda: updates.set_enabled(enabled=bool(e.value))),
+            ).props('dense aria-label="Check for updates"').mark("check-updates")
 
     @ui.refreshable_method
     def content(self) -> None:

@@ -20,6 +20,7 @@ from pyscribe.ui.control.services import Services
 from pyscribe.ui.control.state import SaveFolder, SettingsKeeper, WorkGuard
 from pyscribe.ui.control.summaries import Summaries
 from pyscribe.ui.control.transcription import SpeakerSetup, TranscriptionChoices
+from pyscribe.ui.control.updates import Updates
 from pyscribe.ui.control.window import WindowKeeper
 
 
@@ -53,6 +54,7 @@ class AppController:
         self.playback: Final = Playback(lambda: services.store)
         self.cuts: Final = Cuts(services, self.runs, self.guard)
         self.audio_export: Final = AudioExport(services, self.runs)
+        self.updates: Final = Updates(services, self._settings)
         self.layout: Final = Layout(self._settings)
         self.window: Final = WindowKeeper(self._settings)
         self.guard.when_changed(self.cleanup.soon)

@@ -6,6 +6,7 @@ from pyscribe.ui.view.controls import RecorderControls
 from pyscribe.ui.view.devices import DevicesPane
 from pyscribe.ui.view.elements import RECORDER_ICON, icon_button
 from pyscribe.ui.view.main_area import MainArea
+from pyscribe.ui.view.update_notice import UpdateNotice
 from pyscribe.ui.view.window import Window
 
 
@@ -23,6 +24,7 @@ class RecorderPanel:
         self._devices = devices
         self._main = main
         self._collapse = collapse
+        self.updates = UpdateNotice(w)
 
     def render(self) -> None:
         with ui.element("div").classes("ps-panel-head"):
@@ -36,6 +38,7 @@ class RecorderPanel:
                 self._controls.render()
             self._devices.render()
         with ui.element("div").classes("ps-panel-foot"):
+            self.updates.render()
             self.settings_row()
 
     def rail(self) -> None:

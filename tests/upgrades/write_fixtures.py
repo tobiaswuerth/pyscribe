@@ -37,6 +37,8 @@ ADDED_SETTINGS: dict[str, object] = {
     "delete_audio_after": "30d",
     "layout": {"recordings": {"width": 320, "open": False}, "recorder": {"width": 240}},
     "window": {"width": 1500, "height": 1000, "maximized": True},
+    "check_updates": False,
+    "skipped_version": "3.9.0",
 }
 ADDED_TRANSCRIPTION_SETTINGS: dict[str, object] = {
     "apple_gpu": False,

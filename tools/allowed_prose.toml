@@ -774,6 +774,7 @@ outside = [
 
 ["src/pyscribe/storage/settings.py"]
 why = [
+    "A release the user hid; the next one shows again.",
     "More logical pixels than any screen has; a larger size is damage, not a window.",
     "On a Mac with Apple Silicon, transcribe on its GPU first; elsewhere it has no effect.",
     "One this version does not know was dropped: then this computer's default takes its place.",
@@ -2500,4 +2501,14 @@ why = [
 ["src/pyscribe/ui/view/window.py"]
 why = [
     "The automation writes only a first summary, and stays on a recording for a moment after.",
+]
+
+["src/pyscribe/releases.py"]
+why = [
+    "The newest release of PyScribe on PyPI: its version number alone is asked for.",
+]
+
+["src/pyscribe/ui/view/update_notice.py"]
+why = [
+    "also once it is hidden or the check turned off",
 ]

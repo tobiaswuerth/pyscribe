@@ -70,6 +70,7 @@ class Machine:
     apple_silicon: bool = False
     microphones: MicrophonePermission | None = None
     native_window: bool = True
+    newest_version: Callable[[], str | None] = lambda: None
 
 
 ANY_PC = Machine()
@@ -161,6 +162,7 @@ async def page_env(
         microphones=machine.microphones,
         hub=hub or FakeHub(),
         search=search,
+        newest_version=machine.newest_version,
     )
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
     placing = FakePlacing() if machine.native_window else None

@@ -187,6 +187,7 @@ class Page:
 
     async def tick(self) -> None:
         c = self.w.c
+        await self.recorder.updates.check()
         if c.devices.claim_look():
             await run.io_bound(c.devices.look_for)  # finds selected devices that came back
         status = c.recording.status()

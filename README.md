@@ -223,6 +223,7 @@ parts excluded; a file of that name is kept, and the new one is numbered.
 | Model, Command | the tool's model id: `haiku` for Claude Code unless changed (`sonnet` is more thorough), `gpt-6.2-sol` for Codex, empty for the others' own defaults; or your own command line |
 | Notes folders | the last eight folders Markdown notes were saved in, offered in **Export**, the latest first; **Add folder** adds one, the x takes one off the list (its notes stay) |
 | Delete audio automatically | *Never* (default), *After the transcription*, *After the summary*, *After the export* (once its note is saved), *After 1 day*, *7 days* or *30 days* (counted from the recording): deletes the audio of recordings with a readable transcript, keeping transcript and notes; never of one only recorded, being transcribed or whose last transcription failed or was stopped. Applies to the recordings already there, asking first how many lose their audio at once; checked at the start, every hour, after each change and after each transcription |
+| Check for updates | *On* (default): once a day PyScribe asks PyPI for the newest version and, if it is newer, shows it above **Settings** with how to update; the x hides it until the next version |
 
 ## Models
 
@@ -283,6 +284,8 @@ Recording, transcription and speaker separation run on your computer. What leave
 - The transcript, to the summarizer you chose (Anthropic through Claude Code by default), only when
   you press **Summarize** or turn on *Summarize automatically*.
 - The audio, to your own worker, only if **Transcribe on** is *Remote worker*.
+- PyPI is asked once a day which version of PyScribe is the newest, to show when an update is out;
+  nothing about you or your recordings is sent. **Check for updates** in Settings turns it off.
 
 Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 

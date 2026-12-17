@@ -350,7 +350,7 @@ type = "layers"
 layers = [
     "pyscribe.app",
     "pyscribe.ui | pyscribe.worker",
-    "pyscribe.jobs | pyscribe.audio | pyscribe.summary",
+    "pyscribe.jobs | pyscribe.audio | pyscribe.summary | pyscribe.releases",
     "pyscribe.engine | pyscribe.storage",
     "pyscribe.domain",
 ]

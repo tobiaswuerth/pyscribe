@@ -95,6 +95,9 @@ class Settings(BaseModel):
     delete_audio_after: AudioRule = "never"
     layout: PanelLayout = PanelLayout()
     window: WindowState | None = None
+    check_updates: bool = True
+    skipped_version: str | None = None
+    """A release the user hid; the next one shows again."""
 
 
 class SettingsStore:

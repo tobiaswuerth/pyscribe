@@ -52,3 +52,4 @@ class Services:
     clock: Callable[[], float] = time.monotonic
     search: Callable[[RunStore], RunSearch] = RunSearch
     microphones: MicrophonePermission | None = None
+    newest_version: Callable[[], str | None] = lambda: None
