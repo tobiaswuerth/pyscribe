@@ -103,6 +103,17 @@ def test_dependabot_leaves_the_pytorch_packages_to_the_pytorch_indexes() -> None
     assert held_back <= ignored, f"add {sorted(held_back - ignored)} to dependabot's ignore list"
 
 
+def test_dependabot_leaves_cublas_and_the_capped_opentelemetry_alone() -> None:
+    config = read_pyproject()
+    requirements = config["project"]["dependencies"]
+    cap = next(r for r in requirements if r.startswith("opentelemetry-api"))
+    dependabot = read_text(".github", "dependabot.yml")
+
+    assert cap.endswith(",<1.46")
+    assert "- dependency-name: nvidia-cublas-cu12\n" in dependabot
+    assert '- dependency-name: opentelemetry-api\n        versions: [">= 1.46"]' in dependabot
+
+
 def test_dependabot_keeps_the_hooks_of_the_gate_current() -> None:
     ecosystems = re.findall(r"package-ecosystem: ([\w-]+)", read_text(".github", "dependabot.yml"))
 
