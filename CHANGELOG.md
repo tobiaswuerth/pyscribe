@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.1.1 - unreleased
+## 3.1.1 - 2026-12-17
 
 - The window no longer outlives PyScribe: when PyScribe was killed or crashed, the window's own
   process ran on for hours, holding the log file open; it now ends with PyScribe (#89).
