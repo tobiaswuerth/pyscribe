@@ -165,7 +165,7 @@ async def page_env(
     dialogs, clipboard = FakeDialogs(), FakeClipboard()
     placing = FakePlacing() if machine.native_window else None
     pages = Pages()
-    with ExitStack() as cleanup, wired_services(tmp_path, clock, wiring) as wired:
+    with wired_services(tmp_path, clock, wiring) as wired, ExitStack() as cleanup:
         controller = AppController(wired.services, wired.settings_store.load())
         controller.devices.refresh()
         controller.automatic.start()

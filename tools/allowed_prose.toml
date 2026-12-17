@@ -861,6 +861,9 @@ why = [
     "Whatever fails on the way, the rest still happens.",
     "the status tells the next start",
 ]
+outside = [
+    "its callbacks run last first",
+]
 
 ["src/pyscribe/ui/control/device_notices.py"]
 outside = [
@@ -1139,6 +1142,11 @@ outside = [
     "macOS keeps fonts in /Network/Library/Fonts.",
     "none from a crashed one",
     "set in xdist's workers",
+]
+
+["tests/controller_harness.py"]
+why = [
+    "as the app closes them, each even if one before fails",
 ]
 
 ["tests/devices/players_darwin.py"]

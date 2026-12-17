@@ -3,9 +3,11 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
+from typing import override
 
 import pytest
 from controller_harness import fakes_of, rebuilt, running_controller, transcribed_run
+from fake_services import SwitchFolderLock
 from fakes import FakeClock
 from hang_guards import process_ends, started_pid, wait_until
 from jobs_harness import events_until_finished
@@ -115,6 +117,31 @@ def test_shutting_down_ends_the_background_threads(controller: AppController) ->
     controller.shutdown()
 
     wait_until(lambda: not workers & _thread_names(), what="the audio workers to end")
+
+
+class _Witness(SwitchFolderLock):
+    def __init__(self, folder: Path) -> None:
+        super().__init__(folder)
+        self.running_at_close: set[str] | None = None
+
+    @override
+    def close(self) -> None:
+        self.running_at_close = _thread_names()
+        super().close()
+
+
+def test_shutting_down_ends_the_background_threads_before_it_lets_go_of_the_folder(
+    controller: AppController, tmp_path: Path
+) -> None:
+    lock = _Witness(tmp_path / "witnessed")
+    controller = rebuilt(replace(controller._s, folder_lock=lock))
+    controller.automatic.start()
+    controller.cleanup.start()
+
+    controller.shutdown()
+
+    assert lock.running_at_close is not None
+    assert not {"automation", "audio-cleanup"} & lock.running_at_close
 
 
 def test_shutting_down_ends_the_engine_and_its_models(controller: AppController) -> None:
