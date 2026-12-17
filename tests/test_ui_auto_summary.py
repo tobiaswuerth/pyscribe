@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from fake_core import Script
-from hang_guards import WAIT_S, threads_end
+from hang_guards import WAIT_S, joined, threads_end
 from nicegui import ui
 from samples import MIC
 from ui_bulk_checks import press, select_all, transcribed
@@ -293,8 +293,7 @@ async def test_summaries_still_waiting_are_not_started_once_the_app_stops(env: E
         stopping = threading.Thread(target=env.controller.automatic.stop)
         stopping.start()
         env.summarizer.hold.set()
-        stopping.join(WAIT_S)
-        assert not stopping.is_alive()
+        joined(stopping)
 
     assert [run for run in (first, waiting) if _summarized(env, run)] == [first]
     assert len(env.summarizer.calls) == 1

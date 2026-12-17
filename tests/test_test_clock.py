@@ -7,6 +7,7 @@ from types import ModuleType
 import conftest
 import pytest
 from hang_guards import SESSION_TIMEOUT_S, SESSION_WAIT_S
+from inner_sessions import copy_the_conftest_into
 
 from pyscribe.engine.models import ensure_converted
 from pyscribe.jobs.manager import JobManager
@@ -14,7 +15,6 @@ from pyscribe.jobs.remote_job import RemoteTiming
 from pyscribe.summary.process_tree import Win32Jobs
 from pyscribe.ui.control.services import Services
 
-CONFTEST = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
 READ = """
 import time
 
@@ -81,7 +81,7 @@ def test_the_clocks_pyscribe_takes_by_default_are_the_guarded_ones() -> None:
 def test_a_test_in_which_pyscribe_s_code_reads_the_real_clock_fails(
     pytester: pytest.Pytester,
 ) -> None:
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     pytester.makepyfile(
         test_timed="""
         import importlib.util
@@ -105,7 +105,7 @@ def test_a_test_in_which_pyscribe_s_code_reads_the_real_clock_fails(
 
 @pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_test_of_real_audio_devices_may_read_the_real_clock(pytester: pytest.Pytester) -> None:
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     devices = pytester.mkdir("devices")
     (devices / "test_device.py").write_text(
         "import importlib.util\n\n\n"

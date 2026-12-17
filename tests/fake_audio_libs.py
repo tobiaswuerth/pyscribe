@@ -13,7 +13,7 @@ import numpy.typing as npt
 import pytest
 from fake_portaudio import DeviceInfo, FakePaStream, FakePyAudio, SdCallback, SetUpAgain
 from fakes import make_device
-from hang_guards import WAIT_S
+from hang_guards import wait_released
 
 from pyscribe.audio.backend import AudioBackend, InputStream
 
@@ -107,7 +107,7 @@ class FakePyAudioWorld(SetUpAgain[FakePaStream]):
 
     def _new(self) -> FakePyAudio:
         self.starting.set()
-        assert self.may_start.wait(WAIT_S), "the test never let PortAudio start"
+        wait_released(self.may_start, "the test never let PortAudio start")
         if self.start_error is not None:
             raise self.start_error
         audio = FakePyAudio(self)
@@ -244,7 +244,7 @@ class FakeTapSession:
         self._world = world
 
     def start(self) -> None:
-        assert self._world.start_gate.wait(WAIT_S), "the test never let start() finish"
+        wait_released(self._world.start_gate, "the test never let start() finish")
         if self._world.fail_start:
             msg = "permission denied"
             raise RuntimeError(msg)
@@ -293,7 +293,7 @@ class FakeRecorder:
 
     def __enter__(self) -> Self:
         self._source.entered.set()
-        assert self._source.gate.wait(WAIT_S), "the test never let the sound server answer"
+        wait_released(self._source.gate, "the test never let the sound server answer")
         if self._source.fail_open:
             msg = "pulse connection refused"
             raise RuntimeError(msg)
@@ -303,7 +303,7 @@ class FakeRecorder:
         self._source.left.set()
 
     def record(self, numframes: int) -> npt.NDArray[np.float32]:
-        assert self._source.gate.wait(WAIT_S), "the test never let the sound server answer"
+        wait_released(self._source.gate, "the test never let the sound server answer")
         if self._source.fail_read:
             msg = "pulse connection lost"
             raise RuntimeError(msg)

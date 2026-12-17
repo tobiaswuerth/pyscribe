@@ -55,6 +55,43 @@ class Sending[T](Protocol):
     def send(self, sent: T, /) -> None: ...
 
 
+_overdue: list[str] = []
+
+
+def wait_released(event: threading.Event, what: str, *, within: float = WAIT_S) -> None:
+    """Wait inside a fake for the test to set the event.
+
+    The code under test may catch an error raised here, so an event the test never set fails the
+    test when it ends (conftest.py).
+    """
+    if not event.wait(within):
+        _overdue.append(f"{what}; every thread then:\n{thread_stacks()}")
+
+
+def take_overdue() -> list[str]:
+    taken = _overdue.copy()
+    _overdue.clear()
+    return taken
+
+
+class Started(Protocol):
+    @property
+    def pid(self) -> int | None: ...
+
+
+def started_pid(process: Started) -> int:
+    pid = process.pid
+    assert pid is not None, "the process has no pid: it never started"
+    return pid
+
+
+class Joinable(Protocol):
+    @property
+    def name(self) -> str: ...
+    def join(self, timeout: float | None = None, /) -> None: ...
+    def is_alive(self) -> bool: ...
+
+
 class Receiving[T](Protocol):
     def poll(self, timeout: float, /) -> bool: ...
     def recv(self) -> T: ...
@@ -66,7 +103,7 @@ def received[T](pipe: Receiving[T]) -> T:
     return pipe.recv()
 
 
-def eventually(predicate: Callable[[], bool], *, clock: Clock = time.monotonic) -> bool:
+def _eventually(predicate: Callable[[], bool], *, clock: Clock = time.monotonic) -> bool:
     deadline = clock() + WAIT_S
     while not predicate():
         if clock() >= deadline:
@@ -75,9 +112,15 @@ def eventually(predicate: Callable[[], bool], *, clock: Clock = time.monotonic) 
     return True
 
 
-def wait_until(predicate: Callable[[], bool], *, clock: Clock = time.monotonic) -> None:
-    if not eventually(predicate, clock=clock):
-        _give_up("condition not met")
+def wait_until(predicate: Callable[[], bool], *, what: str, clock: Clock = time.monotonic) -> None:
+    if not _eventually(predicate, clock=clock):
+        _give_up(what)
+
+
+def joined(thread: Joinable, *, within: float = WAIT_S, what: str | None = None) -> None:
+    thread.join(within)
+    if thread.is_alive():
+        _give_up(f"{what or thread.name} still runs")
 
 
 async def poll(
@@ -115,9 +158,7 @@ def guarded[T](
 
     thread = threading.Thread(target=call, name=f"guarded:{function!r}", daemon=True)
     thread.start()
-    thread.join(WAIT_S)
-    if thread.is_alive():
-        _give_up(f"{function!r} did not return")
+    joined(thread, what=f"the call of {function!r}")
     if errors:
         raise errors[0]
     if not results:
@@ -135,8 +176,11 @@ def threads_end() -> Iterator[None]:
     finally:
         deadline = time.monotonic() + WAIT_S
         for thread in set(threading.enumerate()) - before:
-            thread.join(max(0.0, deadline - time.monotonic()))
-            assert not thread.is_alive(), f"{thread.name} still runs after the test"
+            joined(
+                thread,
+                within=max(0.0, deadline - time.monotonic()),
+                what=f"{thread.name}, which the test left running",
+            )
 
 
 if sys.platform == "win32":
@@ -175,7 +219,7 @@ else:
 
     def process_ends(pid: int) -> bool:
         """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
-        if eventually(lambda: _gone(pid)):
+        if _eventually(lambda: _gone(pid)):
             return True
         os.kill(pid, signal.SIGKILL)
         return False

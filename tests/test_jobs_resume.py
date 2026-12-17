@@ -60,7 +60,7 @@ def _restarted(store: RunStore, runner: Resuming | None) -> JobStatus:
     manager.load_existing(runner)
     manager.start()
     try:
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
     saved = store.load_status(store.listing.runs()[0].id)
@@ -78,7 +78,7 @@ def test_a_transcript_the_worker_finished_while_the_app_was_down_is_fetched(
     )
     assert uploaded.reference is not None
     _left_on_the_worker(store, run_id, uploaded.reference)
-    assert wait_idle(worker.manager)
+    wait_idle(worker.manager)
 
     status = _restarted(store, runner)
 

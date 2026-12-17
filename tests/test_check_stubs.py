@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from hang_guards import WAIT_S, Sending, received
+from hang_guards import WAIT_S, Sending, joined, received
 from sample_repo import write_repo
 
 from tools.stubs import stubbed_modules, stubs, stubtest_output
@@ -119,8 +119,7 @@ def test_comparing_stubs_leaves_mypys_model_of_the_libraries_out_of_the_asking_p
     process = context.Process(target=_objects_left_by_comparing, args=(typings, result))
     process.start()
     left: int = received(answers)
-    process.join(timeout=WAIT_S)
-    assert not process.is_alive()
+    joined(process)
 
     assert left < 5_000
 

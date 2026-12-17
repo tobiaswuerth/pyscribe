@@ -19,6 +19,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 import soundfile as sf
+from hang_guards import joined
 
 from pyscribe.audio.backend import AudioBackend, Block
 from pyscribe.audio.platform import default_backend
@@ -29,7 +30,6 @@ from pyscribe.storage.runs import RunStore
 
 TONE_HZ = 440.0
 TONE_S = 2.0
-PLAYER_TIMEOUT_S = 20.0
 RECORDED_AT = datetime(2026, 12, 9, 8, tzinfo=UTC)
 DEVICES = [d for d in os.environ.get("PYSCRIBE_TEST_DEVICES", "").split(",") if d]
 
@@ -48,10 +48,10 @@ def _play_tone() -> None:
     arguments = (os.environ["PYSCRIBE_TEST_OUTPUT"], TONE_HZ, TONE_S)
     process = mp.get_context("spawn").Process(target=player.play, args=arguments)
     process.start()
-    process.join(PLAYER_TIMEOUT_S)
-    if process.is_alive():
+    try:
+        joined(process, what="the tone player")
+    finally:
         process.kill()
-        pytest.fail(f"the tone player still ran after {PLAYER_TIMEOUT_S} s and was ended")
     assert process.exitcode == 0, f"the tone player ended with {process.exitcode}"
 
 

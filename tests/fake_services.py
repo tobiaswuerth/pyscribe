@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import override
 
-from hang_guards import WAIT_S
+from hang_guards import wait_released
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.audio.recorder import PumpTiming, Recorder, RecorderStatus
@@ -43,7 +43,7 @@ class Hold:
                 return
             self._taken = True
         self.started.set()
-        assert self.release.wait(WAIT_S), "the test never released the hold"
+        wait_released(self.release, "the test never released the hold")
 
 
 @dataclass

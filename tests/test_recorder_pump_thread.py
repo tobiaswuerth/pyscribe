@@ -39,7 +39,7 @@ def test_the_background_loop_reconnects_a_lost_device_until_stop(
     recorder.start([backend.devices[0]])
 
     clock.advance(RECONNECT_EVERY_S + LOST_AFTER_S + 1)
-    wait_until(lambda: len(backend.opened) == 2)
+    wait_until(lambda: len(backend.opened) == 2, what="the second stream to be opened")
     info = recorder.stop()
 
     assert info.state is RecordingState.COMPLETE
@@ -55,7 +55,9 @@ def test_a_pump_that_crashes_stops_the_recording_visibly(
 
     with caplog.at_level(logging.ERROR, logger="pyscribe.audio.recorder"):
         _lose_the_microphone(backend, clock)
-        wait_until(lambda: recorder.status().error is not None)
+        wait_until(
+            lambda: recorder.status().error is not None, what="the recorder to report an error"
+        )
 
     assert recorder.status().error == (
         "Recording stopped unexpectedly: audio driver crashed. Press Stop to keep what was "
@@ -114,7 +116,7 @@ def test_a_pump_that_crashes_while_the_recording_is_stopped_leaves_it_stopped(
     backend.before_crash = lambda: stopped.append(recorder.stop())
 
     _lose_the_microphone(backend, clock)
-    wait_until(lambda: bool(stopped))
+    wait_until(lambda: bool(stopped), what="the recording to be stopped")
 
     assert recorder.status().state is RecorderState.IDLE
     assert stopped[0].state is RecordingState.COMPLETE
@@ -146,6 +148,6 @@ def test_a_pump_still_reopening_a_device_does_not_outlive_its_recording(
     def pumps() -> list[threading.Thread]:
         return [t for t in threading.enumerate() if t.name == "recorder"]
 
-    wait_until(lambda: len(pumps()) == 1)
+    wait_until(lambda: len(pumps()) == 1, what="one pump thread to run")
     recorder.stop()
-    wait_until(lambda: not pumps())
+    wait_until(lambda: not pumps(), what="the pump thread to end")

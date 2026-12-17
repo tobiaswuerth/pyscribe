@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import platformdirs
 import pytest
+from hang_guards import take_overdue
 from hypothesis import settings
 
 from pyscribe.engine.process import TELEMETRY_OFF, EngineHost
@@ -232,6 +233,14 @@ def _no_real_clock_decides(request: pytest.FixtureRequest) -> Iterator[None]:
         "PyScribe's code read the real clock in this test: pass it a fake clock (a FakeClock, a "
         f"fixed time), or list a read that only bounds a wait in conftest.py: {sorted(clock_reads)}"
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_wait_left_overdue() -> Iterator[None]:
+    take_overdue()
+    yield
+    overdue = take_overdue()
+    assert not overdue, f"a fake waited for the test in vain: {overdue}"
 
 
 def pytest_configure(config: pytest.Config) -> None:

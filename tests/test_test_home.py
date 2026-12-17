@@ -10,6 +10,7 @@ import pytest
 from conftest import HYPOTHESIS_PROFILE_VARIABLE, MODELS_CACHE_VARIABLE, RUN_FOLDER_VARIABLE
 from hang_guards import SESSION_TIMEOUT_S, SESSION_WAIT_S, WAIT_S
 from hypothesis import settings
+from inner_sessions import copy_the_conftest_into
 
 from pyscribe.engine.models import models_dir
 from pyscribe.engine.process import TELEMETRY_OFF
@@ -17,8 +18,6 @@ from pyscribe.storage.settings import Settings, default_settings_path
 from pyscribe.summary.claude_cli import ClaudeCli
 from pyscribe.summary.prompt import SummaryError
 from pyscribe.summary.runner import Runner
-
-CONFTEST = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
 
 
 def _unused_home() -> Path:
@@ -64,7 +63,7 @@ def test_the_claude_command_tests_could_reach_only_fails() -> None:
 
 @pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pytester) -> None:
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     pytester.makepyfile(
         test_careless="""
         import platformdirs
@@ -87,7 +86,7 @@ def test_a_test_writing_into_the_default_home_fails_the_run(pytester: pytest.Pyt
 def test_the_models_tests_keep_their_downloads_in_the_folder_they_are_given(
     pytester: pytest.Pytester, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     pytester.makepyfile(
         test_cache="""
         import os
@@ -111,7 +110,7 @@ def test_tests_that_need_downloads_or_audio_devices_run_only_when_named(
     pytester: pytest.Pytester, named: tuple[str, ...], passed: int
 ) -> None:
     """`nox -s models` and `nox -s audio` name their folders; other runs need not import them."""
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     pytester.makepyfile(test_unit="def test_unit():\n    pass\n")
     for folder in ("models", "devices"):
         (pytester.path / folder).mkdir()
@@ -160,7 +159,7 @@ def test_a_test_that_opens_a_file_outside_its_folders_fails_the_run(
     pytester: pytest.Pytester,
 ) -> None:
     """Like a real recording or settings file elsewhere: refused even where nothing is found."""
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     probe = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "settings.json"
     pytester.makepyfile(
         test_nosy=f"""
@@ -185,7 +184,7 @@ def test_the_guard_ends_with_the_run_in_a_process_that_goes_on(
     pytester: pytest.Pytester,
 ) -> None:
     """A tool that runs the tests in its own process, as mutmut does, then reads its own files."""
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     pytester.makepyfile(test_quiet="def test_nothing():\n    pass\n")
     probe = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "after-the-run.txt"
     pytester.path.joinpath("run.py").write_text(
@@ -213,7 +212,7 @@ def test_a_store_opened_by_code_that_hides_the_error_fails_the_run(
     pytester: pytest.Pytester, workers: list[str]
 ) -> None:
     """A library that catches every error (as one reading fonts does) cannot hide the attempt."""
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     probe = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "settings.json"
     pytester.makepyfile(
         test_hidden=f"""
@@ -240,7 +239,7 @@ def test_a_font_is_read_wherever_it_was_installed(pytester: pytest.Pytester) -> 
 
     macOS keeps fonts in folders such as /Network/Library/Fonts, which they list.
     """
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     fonts = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "Fonts"
     pytester.makepyfile(
         test_fonts=f"""
@@ -271,7 +270,7 @@ def test_the_folders_above_the_repository_may_be_listed_but_no_other(
     pytester: pytest.Pytester,
 ) -> None:
     """Coverage.py lists them to learn how a path is spelled; one beside them may be a store."""
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     root = Path(Path(__file__).anchor)
     beside = root / "pyscribe-store-guard-probe"
     pytester.makepyfile(
@@ -299,7 +298,7 @@ def test_the_folders_above_the_repository_may_be_listed_but_no_other(
 @pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_a_test_given_a_text_too_long_for_its_id_is_refused(pytester: pytest.Pytester) -> None:
     """Older pytest spells a parameter out in the id it keeps in an environment variable."""
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     pytester.makepyfile(
         test_long="""
         import pytest
@@ -331,7 +330,7 @@ def test_a_store_reached_through_a_link_in_tmp_path_fails_the_run(
     pytester: pytest.Pytester,
 ) -> None:
     tests = pytester.mkdir("tests")  # the conftest takes the folder above it for the repository
-    (tests / "conftest.py").write_text(CONFTEST, encoding="utf-8")
+    copy_the_conftest_into(tests)
     store = pytester.mkdir("recordings")
     (tests / "test_link.py").write_text(
         textwrap.dedent(

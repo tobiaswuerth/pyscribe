@@ -7,7 +7,7 @@ from controller_harness import recorded_run, running_controller
 from fakes import (
     FakeClock,
 )
-from hang_guards import WAIT_S, threads_end, wait_until
+from hang_guards import joined, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.transcript import Transcript, Utterance
@@ -84,9 +84,8 @@ def test_a_recording_is_deleted_once_nothing_reads_its_audio(controller: AppCont
         with store.audio.reading(run_id):
             deleter = threading.Thread(target=controller.actions.delete_run, args=(run_id,))
             deleter.start()
-            wait_until(being_deleted)
+            wait_until(being_deleted, what="the run to be deleted")
             assert store.folders.run_dir(run_id).exists()
-        deleter.join(WAIT_S)
-        assert not deleter.is_alive()
+        joined(deleter)
 
     assert not store.folders.run_dir(run_id).exists()

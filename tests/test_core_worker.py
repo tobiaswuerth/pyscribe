@@ -11,7 +11,7 @@ from fake_core import ScriptedJob, ScriptedRunner
 from fakes import FakeClock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from hang_guards import process_ends, wait_until
+from hang_guards import process_ends, started_pid, wait_until
 from jobs_harness import events_until_finished, wait_idle
 from worker_main import main_without_port_check
 
@@ -153,11 +153,11 @@ def test_deleting_a_job_that_is_slow_to_stop_asks_the_client_to_retry(tmp_path: 
     )
     try:
         run_id = _upload(client)
-        wait_until(lambda: _running(manager, run_id))
+        wait_until(lambda: _running(manager, run_id), what="the job to run")
 
         early = client.delete(f"/v1/jobs/{run_id}", headers=HEADERS)
         stopped.set()
-        assert wait_idle(manager)
+        wait_idle(manager)
         late = client.delete(f"/v1/jobs/{run_id}", headers=HEADERS)
     finally:
         stopped.set()
@@ -175,7 +175,7 @@ def test_recent_and_unfinished_jobs_survive_the_purge_of_the_next_upload(tmp_pat
     client, manager, store = _app(tmp_path, ScriptedJob(hold_cancel=stopped), started=True)
     try:
         running = _upload(client)
-        wait_until(lambda: _running(manager, running))
+        wait_until(lambda: _running(manager, running), what="the second job to run")
         queued = _upload(client)
         manager.cancel(queued)
         third = _upload(client)
@@ -245,7 +245,7 @@ def test_a_stopped_worker_ends_its_engine_and_its_models(
         ["--data-dir", str(tmp_path)], serve, Outside(now=lambda: NOW, engine=lambda: engine)
     )
 
-    assert process_ends(job._engine.process.pid or 0)
+    assert process_ends(started_pid(job._engine.process))
 
 
 def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one(

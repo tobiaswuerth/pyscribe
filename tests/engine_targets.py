@@ -4,7 +4,8 @@ import importlib
 import os
 import threading
 
-from hang_guards import WAIT_S, Sending
+import hang_guards
+from hang_guards import POLL_S, Sending, started_pid, wait_until
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript, Utterance, Word
@@ -75,7 +76,7 @@ def hang(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
     del keep
     del request
     report("Hanging", 0.1)
-    threading.Event().wait(600)
+    hang_guards.hang()
     raise AssertionError
 
 
@@ -123,7 +124,7 @@ def served(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
 def fail_and_linger(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
     """Fail, but leave a thread that is not a daemon, which keeps the process alive."""
     del request, report, keep
-    threading.Thread(target=threading.Event().wait, args=(600,)).start()
+    threading.Thread(target=hang_guards.hang).start()
     msg = "The model ran out of memory."
     raise RuntimeError(msg)
 
@@ -131,7 +132,8 @@ def fail_and_linger(request: EngineRequest, report: Report, keep: Keep) -> Trans
 def app_running_a_hanging_job(engine_pids: Sending[int]) -> None:
     request = EngineRequest(tracks=("never-read.flac",), options=TranscriptionOptions())
     job = EngineHost("engine_targets:hang").start(request)
-    while not isinstance(job.poll(WAIT_S), Progress):
-        pass
-    engine_pids.send(job._engine.process.pid or 0)
-    threading.Event().wait(600)
+    wait_until(
+        lambda: isinstance(job.poll(POLL_S), Progress), what="the hanging job to report progress"
+    )
+    engine_pids.send(started_pid(job._engine.process))
+    hang_guards.hang()

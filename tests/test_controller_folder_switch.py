@@ -13,7 +13,7 @@ from controller_harness import fakes_of, rebuilt, running_controller, transcribe
 from fake_core import ResumingRunner, ScriptedJob, stored_run
 from fake_services import Hold
 from fakes import FakeBackend, FakeClock, frequent_thread_switches
-from hang_guards import WAIT_S, threads_end
+from hang_guards import WAIT_S, joined, threads_end
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -147,8 +147,7 @@ def test_no_work_on_the_recordings_starts_while_the_folder_changes(
             starts[work]()
     finally:
         release.set()
-        changer.join(WAIT_S)
-        assert not changer.is_alive()
+        joined(changer)
 
     assert controller.folder.path == (tmp_path / "new").resolve()
 
@@ -231,8 +230,7 @@ def test_the_folder_cannot_change_while_a_recording_opens_its_devices(
             controller.folder.change(tmp_path / "new")
     finally:
         release.set()
-        starter.join(WAIT_S)
-        assert not starter.is_alive()
+        joined(starter)
 
     assert controller.folder.path == tmp_path / "runs"
     controller.recording.stop()
@@ -256,8 +254,7 @@ def test_the_folder_cannot_change_between_stopping_a_recording_and_queueing_it(
             controller.folder.change(tmp_path / "new")
     finally:
         release.set()
-        stopper.join(WAIT_S)
-        assert not stopper.is_alive()
+        joined(stopper)
 
     assert [s.problem for s in saved] == [None]
     assert controller.folder.path == tmp_path / "runs"
@@ -280,8 +277,7 @@ def test_the_folder_cannot_change_while_a_transcription_is_being_queued(
             controller.folder.change(tmp_path / "new")
     finally:
         release.set()
-        queuer.join(WAIT_S)
-        assert not queuer.is_alive()
+        joined(queuer)
 
     assert controller.folder.path == tmp_path / "runs"
 

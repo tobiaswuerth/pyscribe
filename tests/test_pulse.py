@@ -60,7 +60,10 @@ def test_two_sources_with_the_same_name_are_two_devices_that_open_separately(
 
     first, second = backend.list_devices()
     stream = backend.open_stream(second, lambda *_: None)
-    wait_until(lambda: bool(sources[1].recorder_args))
+    wait_until(
+        lambda: bool(sources[1].recorder_args),
+        what="the second source to receive its recorder arguments",
+    )
     stream.close()
 
     assert (first.id, second.id) == ("input:USB Mic", "input:USB Mic (2)")
@@ -112,7 +115,7 @@ def test_a_stream_can_be_closed_from_its_own_block_callback(
     assert closed.wait(WAIT_S)
     assert active_after_close == [False]
     assert sources[0].left.wait(WAIT_S)
-    wait_until(lambda: not streams[0].active)
+    wait_until(lambda: not streams[0].active, what="the first stream to stop")
 
 
 def test_an_unplugged_device_is_reported_with_a_hint(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -217,7 +220,9 @@ def test_a_sound_server_restart_loses_one_track_not_the_recording(
 
     sources[0].fail_read = True
     server.error = RuntimeError("pulse connection refused")
-    wait_until(lambda: recorder.status().lost == {mic.id})
+    wait_until(
+        lambda: recorder.status().lost == {mic.id}, what="the microphone to be reported lost"
+    )
     clock.advance(RECONNECT_EVERY_S)
     recorder.pump()
 
@@ -230,5 +235,8 @@ def test_a_sound_server_restart_loses_one_track_not_the_recording(
     server.error = None
     clock.advance(RECONNECT_EVERY_S)
     recorder.pump()
-    wait_until(lambda: recorder.status().lost == frozenset())
+    wait_until(
+        lambda: recorder.status().lost == frozenset(),
+        what="the microphone to be reported found again",
+    )
     assert recorder.stop().state is RecordingState.COMPLETE

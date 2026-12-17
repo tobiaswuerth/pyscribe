@@ -1,7 +1,7 @@
 import ast
 import math
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from typing import cast
 
 import hang_guards
@@ -10,30 +10,16 @@ from hang_guards import WAIT_S
 from repo_files import ROOT, read_pyproject
 
 
-def _statement_blocks(tree: ast.AST) -> Iterator[list[ast.stmt]]:
-    for node in ast.walk(tree):
-        for name in ("body", "orelse", "finalbody"):
-            block = getattr(node, name, None)
-            if isinstance(block, list) and block:
-                yield block
-
-
-def _unchecked_in(block: list[ast.stmt]) -> list[int]:
-    lines = []
-    for statement, after in zip(block, [*block[1:], None], strict=True):
-        match statement:
-            case ast.Expr(value=ast.Call(func=ast.Attribute(attr="join") as join) as call) if (
-                call.args or call.keywords
-            ):
-                checked = f"{ast.unparse(join.value)}.is_alive()"
-                if after is None or checked not in ast.unparse(after):
-                    lines.append(statement.lineno)
-    return lines
-
-
-def _unchecked_joins(source: str) -> list[int]:
-    blocks = _statement_blocks(ast.parse(source))
-    return sorted(line for block in blocks for line in _unchecked_in(block))
+def _bare_joins(source: str) -> list[int]:
+    return sorted(
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Attribute)
+        and node.value.func.attr == "join"
+        and (node.value.args or node.value.keywords)
+    )
 
 
 @pytest.mark.parametrize(
@@ -42,29 +28,27 @@ def _unchecked_joins(source: str) -> list[int]:
         ("t.join(5)\n", [1]),
         ("t.join(timeout=5)\nx = 1\n", [1]),
         ("for t in ts:\n    t.join(5)\n", [2]),
-        ("t.join(5)\nassert not t.is_alive()\n", []),
-        ("t.join(5)\nended = not t.is_alive()\n", []),
-        ("t.join(5)\nassert not other.is_alive()\n", [1]),
+        ("t.join(5)\nassert not t.is_alive()\n", [1]),
+        ("joined(t)\n", []),
+        ("joined(t, within=5)\n", []),
         ("t.join()\n", []),
         ("text = ', '.join(parts)\n", []),
     ],
 )
-def test_unchecked_joins_are_found(source: str, flagged: list[int]) -> None:
-    assert _unchecked_joins(source) == flagged
+def test_bare_joins_are_found(source: str, flagged: list[int]) -> None:
+    assert _bare_joins(source) == flagged
 
 
-def test_every_join_with_a_timeout_in_the_tests_looks_whether_it_ended() -> None:
+def test_every_join_with_a_timeout_in_the_tests_goes_through_the_hang_guards() -> None:
     """A join that times out returns silently; the test then goes on as if the work had ended."""
     found = [
         f"{path.relative_to(ROOT).as_posix()}:{line}"
         for path in sorted((ROOT / "tests").rglob("*.py"))
-        for line in _unchecked_joins(path.read_text(encoding="utf-8"))
+        if path.name != "hang_guards.py"
+        for line in _bare_joins(path.read_text(encoding="utf-8"))
     ]
 
-    assert found == [], (
-        "assert not <it>.is_alive() right after these joins, or wrap the threads in "
-        f"hang_guards.threads_end(): {found}"
-    )
+    assert found == [], f"use hang_guards.joined, which dumps every thread's stack: {found}"
 
 
 TEST_TIMEOUT_S = float(read_pyproject()["tool"]["pytest"]["ini_options"]["timeout"])
@@ -87,9 +71,6 @@ _TIMED_ONLY_BY_KEYWORD = {"runpytest_subprocess"}
 _WAITS_FOREVER_UNLESS_TIMED = {"wait", "join", "result"}
 """Event.wait, Thread.join and Future.result without a time wait for good (a getter called get
 does not, so get is not among them)."""
-ENGINE_PROCESS_ONLY = {"engine_targets.py"}
-"""Runs only in spawned engine processes, where a long wait stands for work that never ends: the
-test process never waits for it."""
 
 
 GUARDS = {
@@ -223,7 +204,6 @@ def test_every_wait_in_the_tests_ends_before_the_test_timeout() -> None:
     found = [
         f"{path.relative_to(ROOT).as_posix()}:{line}"
         for path in sorted((ROOT / "tests").rglob("*.py"))
-        if path.name not in ENGINE_PROCESS_ONLY
         for line in _long_waits(path.read_text(encoding="utf-8"), TEST_TIMEOUT_S)
     ]
 

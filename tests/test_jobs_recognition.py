@@ -33,7 +33,7 @@ def _transcribe(store: RunStore, run_id: str, target: str, options: Transcriptio
     manager.start()
     try:
         manager.enqueue(run_id, options, LocalRunner(EngineHost(f"engine_targets:{target}")))
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 

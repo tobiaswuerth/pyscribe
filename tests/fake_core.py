@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import override
 
 from fakes import FakeBackend, FakeClock, FakeStream
-from hang_guards import WAIT_S
+from hang_guards import wait_released
 
 from pyscribe.audio.backend import BlockCallback
 from pyscribe.domain.devices import AudioDevice
@@ -81,7 +81,7 @@ class ScriptedJob(PlainJob):
 
     def cancel(self) -> None:
         if self._hold_cancel is not None:
-            self._hold_cancel.wait(WAIT_S)
+            wait_released(self._hold_cancel, "the test never released the cancel")
         self.finished = True
         self.release.set()
 

@@ -304,7 +304,7 @@ async def test_the_dialog_and_the_typed_path_survive_a_refresh_of_the_area_it_wa
 
 
 def test_the_file_dialog_offers_every_common_audio_and_video_type() -> None:
-    offered = AUDIO_FILE_TYPES[0]
+    offered = AUDIO_FILE_TYPES[0].split("(")[1].removesuffix(")").split(";")
 
     for suffix in ("wav", "mp3", "m4a", "aiff", "aif", "avi", "m4v", "wmv", "mpg", "mkv"):
         assert f"*.{suffix}" in offered

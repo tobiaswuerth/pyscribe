@@ -84,7 +84,7 @@ def test_abort_that_arrives_before_the_job_is_handed_over_stops_it_afterwards(
 
     try:
         manager.enqueue(run_id, OPTIONS, _AbortedWhileStarting(job))
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -99,7 +99,7 @@ def test_a_start_that_fails_without_abort_is_still_a_failure(tmp_path: Path) -> 
     runner.interrupted.set()
     try:
         manager.enqueue(run_id, OPTIONS, runner)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 

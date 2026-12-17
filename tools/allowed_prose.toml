@@ -1239,6 +1239,7 @@ why = [
     "The one module of the tests that reads the real clock (test_repo_time.py checks this). Tests wait for events, never for time. A hang guard gives up on a wait that should have ended long before, so that a hang fails as an assertion that names what was awaited.",
     "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
     "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
+    "Wait inside a fake for the test to set the event. The code under test may catch an error raised here, so an event the test never set fails the test when it ends (conftest.py).",
     "Work a test leaves running goes on into later tests, and what it covers depends on timing.",
 ]
 
@@ -1668,7 +1669,6 @@ why = [
     "The hang guards by name, as the tests give them.",
     "A join that times out returns silently; the test then goes on as if the work had ended.",
     "Its positionals are the inner run's arguments: without a timeout it waits for good.",
-    "Runs only in spawned engine processes, where a long wait stands for work that never ends: the test process never waits for it.",
     "Such as the ten minutes Claude may take: a hang should fail the test before its timeout.",
     "Then a hang fails as an assertion that names what was awaited, also on Windows.",
 ]

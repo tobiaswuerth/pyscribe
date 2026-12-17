@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from controller_harness import fakes_of, rebuilt, running_controller, transcribed_run
 from fakes import FakeClock
-from hang_guards import process_ends, wait_until
+from hang_guards import process_ends, started_pid, wait_until
 from jobs_harness import events_until_finished
 from samples import NOW
 
@@ -51,7 +51,7 @@ def test_at_the_start_the_rule_deletes_what_it_finds_due(controller: AppControll
 
     later.cleanup.start()
     try:
-        wait_until(lambda: _audio_deleted(later, run_id))
+        wait_until(lambda: _audio_deleted(later, run_id), what="the audio to be deleted")
     finally:
         later.cleanup.stop()
 
@@ -75,7 +75,7 @@ def test_a_rule_set_meanwhile_is_applied_at_the_next_check(controller: AppContro
     checking.start()
     try:
         later._settings.update(delete_audio_after="7d")
-        wait_until(lambda: _audio_deleted(later, run_id))
+        wait_until(lambda: _audio_deleted(later, run_id), what="the audio to be deleted")
     finally:
         checking.stop()
 
@@ -92,10 +92,16 @@ def test_a_save_folder_that_cannot_be_read_is_looked_at_again(
 
     later.cleanup.start()
     try:
-        wait_until(lambda: "The network path was not found" in caplog.text)
+        wait_until(
+            lambda: "The network path was not found" in caplog.text,
+            what="the log to name the unreachable network path",
+        )
         switches.runs_error = None
         later.cleanup.soon()
-        wait_until(lambda: _audio_deleted(later, run_id))
+        wait_until(
+            lambda: _audio_deleted(later, run_id),
+            what="the audio to be deleted after the folder came back",
+        )
     finally:
         later.cleanup.stop()
 
@@ -108,7 +114,7 @@ def test_shutting_down_ends_the_background_threads(controller: AppController) ->
 
     controller.shutdown()
 
-    wait_until(lambda: not workers & _thread_names())
+    wait_until(lambda: not workers & _thread_names(), what="the audio workers to end")
 
 
 def test_shutting_down_ends_the_engine_and_its_models(controller: AppController) -> None:
@@ -118,7 +124,7 @@ def test_shutting_down_ends_the_engine_and_its_models(controller: AppController)
 
     rebuilt(replace(controller._s, engine=engine)).shutdown()
 
-    assert process_ends(job._engine.process.pid or 0)
+    assert process_ends(started_pid(job._engine.process))
 
 
 def test_a_transcription_starting_meanwhile_keeps_the_audio(controller: AppController) -> None:
