@@ -206,6 +206,7 @@ class Page:
             await self.listing.refresh()
             _ = self.recorder.settings_row.refresh()
         self.detail.run.update_progress(statuses)
+        self.detail.run.update_recording(status.elapsed_s)
         self.detail.run.lanes.update()
         self.run_list.update_figures(statuses, format_duration(status.elapsed_s))
         self.run_list.show_reading(reading=self.listing.reading > 0)

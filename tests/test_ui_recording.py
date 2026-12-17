@@ -14,6 +14,7 @@ from ui_harness import (
     has_marker,
     hides,
     is_enabled,
+    labels_in,
     page_env,
     sees,
     settle,
@@ -83,6 +84,18 @@ async def test_pause_and_resume(env: Env) -> None:
     user.find(marker="stop").click()
     await settle(env)
     await hides(user, "Paused")
+
+
+async def test_the_record_step_counts_the_time_of_the_recording(env: Env) -> None:
+    await start_recording(env)
+    await until(env, lambda: labels_in(env.user, "step:record") == ["Recording", "0:00"])
+
+    for _ in range(30):
+        env.clock.advance(0.1)
+        env.backend.emit(MIC.id, 0.1, at=env.clock.now())
+        env.recorder.pump()
+
+    await until(env, lambda: labels_in(env.user, "step:record") == ["Recording", "0:03"])
 
 
 async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
