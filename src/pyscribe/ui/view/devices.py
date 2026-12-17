@@ -141,10 +141,10 @@ class DevicesPane:
                     value=devices.levels().get(device.id, 0.0),
                     show_value=False,
                     size="3px",
-                    color="primary",
+                    color=None,
                 )
                 .props("instant-feedback rounded")
-                .classes("mt-2 ml-6 w-auto")
+                .classes("ps-level mt-2 ml-6 w-auto")
                 .mark("level-" + device_marker(device.id))
             )
             problem = devices.problems().get(device.id)

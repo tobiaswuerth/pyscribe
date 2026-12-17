@@ -5,6 +5,7 @@ from pathlib import Path
 from nicegui import ui
 
 from pyscribe.ui.opener import SystemOpener
+from pyscribe.ui.view.elements import text_button
 
 QUOTES = "\"'"
 
@@ -29,10 +30,8 @@ async def _ask_path(title: str, initial: str) -> Path | None:
         )
         field.on("keydown.enter", lambda: dialog.submit(field.value))
         with ui.row().classes("justify-end w-full"):
-            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("outline no-caps")
-            ui.button("OK", on_click=lambda: dialog.submit(field.value)).props("no-caps").mark(
-                "path-ok"
-            )
+            text_button("Cancel", lambda: dialog.submit(None))
+            text_button("OK", lambda: dialog.submit(field.value), look="filled").mark("path-ok")
     result = await dialog
     dialog.delete()
     return typed_path(result)

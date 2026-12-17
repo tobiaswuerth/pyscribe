@@ -39,7 +39,7 @@ def test_a_cut_leaves_its_lines_out_of_all_made_of_the_transcript(
 ) -> None:
     run_id = _lasting_ten_seconds(controller, transcribed_run(controller))
 
-    controller.cuts.cut(run_id, 1.5, 3.5)
+    controller.cuts.save(run_id, (Cut(start_s=1.5, end_s=3.5),))
 
     store = controller._s.store
     assert store.load_info(run_id).cuts == (Cut(start_s=1.5, end_s=3.5),)
@@ -56,9 +56,9 @@ def test_a_cut_leaves_its_lines_out_of_all_made_of_the_transcript(
 
 def test_a_part_restored_comes_back_everywhere(controller: AppController) -> None:
     run_id = _lasting_ten_seconds(controller, transcribed_run(controller))
-    controller.cuts.cut(run_id, 1.5, 3.5)
+    controller.cuts.save(run_id, (Cut(start_s=1.5, end_s=3.5),))
 
-    controller.cuts.restore(run_id, 2.0)
+    controller.cuts.save(run_id, ())
 
     assert controller._s.store.load_info(run_id).cuts == ()
     assert _lines(controller, run_id) == ["Hallo zusammen", "Grüezi"]
@@ -69,7 +69,7 @@ def test_a_transcript_written_after_a_cut_is_written_without_the_part(
     controller: AppController,
 ) -> None:
     run_id = _lasting_ten_seconds(controller, recorded_run(controller))
-    controller.cuts.cut(run_id, 1.5, 3.5)
+    controller.cuts.save(run_id, (Cut(start_s=1.5, end_s=3.5),))
     utterances = (
         Utterance(start=0, end=1, speaker="Speaker 1", text="Hallo zusammen"),
         Utterance(start=2, end=3, speaker="Speaker 2", text="Grüezi"),
@@ -86,7 +86,7 @@ def test_a_recording_is_cut_only_once_it_has_stopped(controller: AppController) 
     run_id = controller.recording.start()
 
     with pytest.raises(InvalidTransitionError, match="Stop the recording"):
-        controller.cuts.cut(run_id, 0.0, 1.0)
+        controller.cuts.save(run_id, (Cut(start_s=0.0, end_s=1.0),))
     controller.recording.stop()
 
 
@@ -94,7 +94,7 @@ def test_a_cut_of_the_whole_recording_says_what_to_do_instead(controller: AppCon
     run_id = _lasting_ten_seconds(controller, transcribed_run(controller))
 
     with pytest.raises(ValueError, match="Leave some of the recording uncut"):
-        controller.cuts.cut(run_id, 0.0, 10.0)
+        controller.cuts.save(run_id, (Cut(start_s=0.0, end_s=10.0),))
 
 
 def test_a_cut_of_a_recording_with_a_damaged_transcript_names_it_and_changes_nothing(
@@ -105,7 +105,7 @@ def test_a_cut_of_a_recording_with_a_damaged_transcript_names_it_and_changes_not
     (folder / "transcript.json").write_text("{damaged", encoding="utf-8")
 
     with pytest.raises(RunStoreError, match=r"transcript\.json in .* cannot be read"):
-        controller.cuts.cut(run_id, 1.5, 3.5)
+        controller.cuts.save(run_id, (Cut(start_s=1.5, end_s=3.5),))
 
     assert controller._s.store.load_info(run_id).cuts == ()
 
@@ -115,7 +115,7 @@ def test_a_cut_of_a_recording_deleted_meanwhile_says_so(controller: AppControlle
     controller._s.store.folders.delete(run_id)
 
     with pytest.raises(RunStoreError, match="no longer exists"):
-        controller.cuts.cut(run_id, 1.5, 3.5)
+        controller.cuts.save(run_id, (Cut(start_s=1.5, end_s=3.5),))
 
 
 def test_a_transcript_whose_recording_file_is_damaged_names_that_file(

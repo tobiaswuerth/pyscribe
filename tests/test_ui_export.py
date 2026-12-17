@@ -1,7 +1,9 @@
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile as sf
 from nicegui import ui
 from samples import NOW
 from ui_bulk_checks import confirm, press, transcribed
@@ -189,3 +191,49 @@ async def test_the_list_shows_a_queued_job_and_joins_the_steps_done(held: Env) -
     dots = element_of(held.user, f"run:{saved}", ui.element).descendants()
     joins = [e.classes for e in dots if e.tag == "b"]
     assert joins == [["done"], [], [], []]
+
+
+def _with_sound(env: Env, run_id: str) -> None:
+    info = env.store.load_info(run_id)
+    track = env.store.folders.run_dir(run_id) / info.tracks[0].file
+    sf.write(track, np.full(16_000, 0.2, dtype=np.float32), 16_000, format="WAV")
+    env.store.save_info(info.model_copy(update={"duration_s": 1.0}))
+
+
+async def test_the_audio_is_saved_where_asked_and_says_so(env: Env, tmp_path: Path) -> None:
+    run_id = await _shown(env)
+    _with_sound(env, run_id)
+    env.dialogs.folder = tmp_path / "Audio"
+    env.dialogs.folder.mkdir()
+
+    await press(env, f"export:{run_id}")
+    await press(env, f"save-audio:{run_id}")
+
+    assert env.dialogs.picked_for == ["Folder for the audio"]
+    saved = tmp_path / "Audio" / "20261102 - Plan.mp3"
+    await until(env, saved.exists)
+    assert env.user.notify.contains(f"Saved {saved.name} in {saved.parent}.")
+
+
+async def test_audio_that_cannot_be_read_is_not_saved_and_says_why(
+    env: Env, tmp_path: Path
+) -> None:
+    run_id = await _shown(env)
+    env.dialogs.folder = tmp_path / "Audio"
+    env.dialogs.folder.mkdir()
+
+    await press(env, f"export:{run_id}")
+    await press(env, f"save-audio:{run_id}")
+
+    await until(env, lambda: env.user.notify.contains("Cannot decode"))
+    assert list(env.dialogs.folder.iterdir()) == []
+
+
+async def test_no_folder_chosen_saves_no_audio(env: Env) -> None:
+    run_id = await _shown(env)
+    env.dialogs.folder = None
+
+    await press(env, f"export:{run_id}")
+    await press(env, f"save-audio:{run_id}")
+
+    assert env.dialogs.picked_for == ["Folder for the audio"]

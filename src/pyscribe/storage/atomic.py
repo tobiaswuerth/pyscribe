@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from typing import BinaryIO
 
 from pyscribe.domain.held import retry_while_held
 
@@ -22,12 +23,18 @@ logger = logging.getLogger(__name__)
 def write_text_atomic(
     path: Path, text: str, *, sleep: Callable[[float], None] = time.sleep
 ) -> None:
+    write_atomic(path, lambda handle: handle.write(text.encode("utf-8")), sleep=sleep)
+
+
+def write_atomic(
+    path: Path, write: Callable[[BinaryIO], object], *, sleep: Callable[[float], None] = time.sleep
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
+        with os.fdopen(fd, "wb") as handle:
+            write(handle)
             handle.flush()
             os.fsync(handle.fileno())
         _replace(tmp, path, sleep)

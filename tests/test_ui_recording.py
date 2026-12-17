@@ -233,7 +233,7 @@ async def test_the_level_meters_are_not_red_while_recording(env: Env) -> None:
 
     meter = env.user.find(marker="level-" + device_marker(MIC.id)).elements.pop()
 
-    assert meter.props["color"] == "primary"
+    assert ("color" in meter.props, "ps-level" in meter.classes) == (False, True)
     env.user.find(marker="stop").click()
     await settle(env)
 

@@ -118,6 +118,11 @@ class StepActions:
                 partial(self._notes.save_text, run_id),
                 f"save-text:{run_id}",
             )
+            if view.has_audio and view.recording is None:
+                ui.separator()
+                menu_entry(
+                    "Save audio…", partial(self._notes.save_audio, run_id), f"save-audio:{run_id}"
+                )
 
     def _folders(self, run_id: str) -> None:
         folder_items(
@@ -138,7 +143,7 @@ class StepActions:
                 "recording cannot be transcribed again. This cannot be undone.",
                 lambda: c.actions.delete_audio(run_id),
             ),
-            look="danger",
+            look="destroy",
         ).mark(f"delete-audio:{run_id}")
 
     @staticmethod

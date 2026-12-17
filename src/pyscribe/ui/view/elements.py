@@ -9,7 +9,10 @@ from nicegui.events import GenericEventArguments
 from pyscribe.ui.view.describe import folder_labels
 
 Action = Callable[[GenericEventArguments], object] | Callable[[], object]
-Look = Literal["quiet", "filled", "busy", "danger"]
+RECORDINGS_ICON = "sym_o_dock_to_left"
+RECORDER_ICON = "sym_o_dock_to_right"
+"""A window with its side panel marked, as browsers and editors show their panel toggles."""
+Look = Literal["quiet", "filled", "busy", "danger", "destroy", "include", "exclude"]
 
 
 def operable(

@@ -4,7 +4,7 @@ from nicegui import ui
 
 from pyscribe.ui.view.controls import RecorderControls
 from pyscribe.ui.view.devices import DevicesPane
-from pyscribe.ui.view.elements import icon_button
+from pyscribe.ui.view.elements import RECORDER_ICON, icon_button
 from pyscribe.ui.view.main_area import MainArea
 from pyscribe.ui.view.window import Window
 
@@ -28,7 +28,7 @@ class RecorderPanel:
         with ui.element("div").classes("ps-panel-head"):
             ui.label("Recorder").classes("ps-panel-title")
             ui.space()
-            icon_button("view_sidebar", "Hide the recorder", self._collapse).mark(
+            icon_button(RECORDER_ICON, "Hide the recorder", self._collapse).mark(
                 "collapse-recorder"
             )
         with ui.column().classes("w-full flex-1 min-h-0 overflow-auto px-3.5 pb-3 gap-0 no-wrap"):
@@ -40,7 +40,7 @@ class RecorderPanel:
 
     def rail(self) -> None:
         with ui.element("div").classes("ps-rail"):
-            icon_button("view_sidebar", "Show the recorder", self._collapse).mark("expand-recorder")
+            icon_button(RECORDER_ICON, "Show the recorder", self._collapse).mark("expand-recorder")
             self._controls.render_rail()
             ui.space()
             icon_button("settings", "Settings", self._main.toggle_settings).mark("rail-settings")

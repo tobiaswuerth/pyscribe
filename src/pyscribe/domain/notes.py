@@ -21,6 +21,7 @@ from pyscribe.domain.transcript import (
 
 NoteFormat = Literal["markdown", "text"]
 NOTE_SUFFIXES: dict[NoteFormat, str] = {"markdown": ".md", "text": ".txt"}
+AUDIO_SUFFIX = ".mp3"
 TITLE_MAX = 200
 NAME_TITLE_MAX = 120
 """The longest title in a note's file name, so the path stays short enough for Windows."""
@@ -106,11 +107,18 @@ class RunNotes(BaseModel):
 
 
 def note_file_name(title: str, created: datetime, note_format: NoteFormat = "markdown") -> str:
+    return _file_name(title, created, NOTE_SUFFIXES[note_format])
+
+
+def audio_file_name(title: str, created: datetime) -> str:
+    return _file_name(title, created, AUDIO_SUFFIX)
+
+
+def _file_name(title: str, created: datetime, suffix: str) -> str:
     words = _NOT_IN_NAMES.sub(" ", clean_title(title)).split()
     cut = " ".join(words)[:NAME_TITLE_MAX].encode("utf-8", "surrogatepass")[:NAME_TITLE_BYTES]
     name = cut.decode("utf-8", "ignore").rstrip(" .")  # a character cut in two is dropped
     stamp = created.astimezone().strftime("%Y%m%d")
-    suffix = NOTE_SUFFIXES[note_format]
     return f"{stamp} - {name}{suffix}" if name else f"{stamp}{suffix}"
 
 

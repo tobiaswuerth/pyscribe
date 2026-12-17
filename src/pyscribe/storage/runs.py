@@ -145,7 +145,7 @@ class RunFolders:
 
     def write(self, run_id: str, name: str, text: str) -> None:
         with self.lock:
-            run_dir = _existing(self, run_id)
+            run_dir = existing_run(self, run_id)
             self.sweep(run_dir)
             write_text_atomic(run_dir / name, text)
 
@@ -180,7 +180,7 @@ class RunStore:
 
     def save_transcript(self, run_id: str, transcript: Transcript) -> None:
         with self.folders.lock:
-            _existing(self.folders, run_id)
+            existing_run(self.folders, run_id)
             # The searchable text of a recording: what was cut is no part of it.
             kept = kept_transcript(transcript, self.load_info(run_id).cuts)
             self.folders.write(run_id, TRANSCRIPT_TXT, format_transcript(kept))
@@ -260,7 +260,7 @@ class RunCuts:
         """One change at a time, read to written; the text of the transcript follows."""
         store = self._store
         with store.folders.lock:
-            _existing(store.folders, run_id)
+            existing_run(store.folders, run_id)
             info, transcript = store.load_info(run_id), store.load_transcript(run_id)
             changed = info.model_copy(update={"cuts": change(info)})
             store.save_info(changed)
@@ -354,7 +354,7 @@ def _remove_tree(folder: Path) -> None:
         )
 
 
-def _existing(folders: RunFolders, run_id: str) -> Path:
+def existing_run(folders: RunFolders, run_id: str) -> Path:
     run_dir = folders.run_dir(run_id)
     if not run_dir.is_dir():
         msg = f"Run {run_id} no longer exists (it was deleted); nothing was saved."

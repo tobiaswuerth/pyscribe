@@ -15,7 +15,9 @@ class Palette:
     dim: str
     accent: str
     fill: str
+    destroy: str
     done: str
+    sound: str
     error: str
     warning: str
     on_fill: str
@@ -25,6 +27,9 @@ class Palette:
     hover: str
     sel: str
     recbg: str
+    donebg: str
+    stripe: str
+    exline: str
     ping_r: str
     ping_b: str
     shadow: str
@@ -41,9 +46,11 @@ LIGHT = Palette(
     dim="#8b8b90",
     accent="#0063c6",
     fill="#0071e3",
+    destroy="#d70015",
     done="#1d7533",
+    sound="#248a3d",
     error="#ce0014",
-    warning="#92400e",
+    warning="#a84300",
     on_fill="#ffffff",
     line="rgba(0,0,0,.09)",
     line2="rgba(0,0,0,.2)",
@@ -51,12 +58,15 @@ LIGHT = Palette(
     hover="rgba(0,0,0,.045)",
     sel="rgba(0,99,198,.1)",
     recbg="rgba(206,0,20,.07)",
+    donebg="rgba(29,117,51,.09)",
+    stripe="rgba(206,0,20,.22)",
+    exline="rgba(206,0,20,.5)",
     ping_r="rgba(206,0,20,.45)",
     ping_b="rgba(0,99,198,.45)",
     shadow="rgba(0,0,0,.35)",
     speakers=(
         "#6d28d9",
-        "#b45309",
+        "#4d7c0f",
         "#be185d",
         "#854d0e",
         "#0f766e",
@@ -75,9 +85,11 @@ DARK = Palette(
     dim="#6b6b72",
     accent="#47a1ff",
     fill="#0071e3",
+    destroy="#c9302c",
     done="#30d158",
+    sound="#30d158",
     error="#ff716a",
-    warning="#fbbf24",
+    warning="#ff9f0a",
     on_fill="#ffffff",
     line="rgba(255,255,255,.08)",
     line2="rgba(255,255,255,.2)",
@@ -85,12 +97,15 @@ DARK = Palette(
     hover="rgba(255,255,255,.055)",
     sel="rgba(71,161,255,.17)",
     recbg="rgba(255,113,106,.13)",
+    donebg="rgba(48,209,88,.13)",
+    stripe="rgba(255,113,106,.28)",
+    exline="rgba(255,113,106,.6)",
     ping_r="rgba(255,113,106,.6)",
     ping_b="rgba(71,161,255,.6)",
     shadow="rgba(0,0,0,.35)",
     speakers=(
         "#c4a5ff",
-        "#ffb86b",
+        "#bef264",
         "#f9a8d4",
         "#fde047",
         "#5eead4",
@@ -102,6 +117,9 @@ DARK = Palette(
 SPEAKER_COLOURS = len(LIGHT.speakers)
 PRIMARY = LIGHT.fill
 """Quasar's one primary colour, which its switches and sliders use in both modes."""
+NEGATIVE = LIGHT.destroy
+POSITIVE = LIGHT.done
+"""Quasar's colours of a message about a failure and a success, behind white text in both modes."""
 
 
 def variables(palette: Palette) -> dict[str, str]:
@@ -115,7 +133,9 @@ def variables(palette: Palette) -> dict[str, str]:
         "--ps-dim": palette.dim,
         "--ps-accent": palette.accent,
         "--ps-fill": palette.fill,
+        "--ps-destroy": palette.destroy,
         "--ps-done": palette.done,
+        "--ps-sound": palette.sound,
         "--ps-error": palette.error,
         "--ps-warning": palette.warning,
         "--ps-on-fill": palette.on_fill,
@@ -125,6 +145,9 @@ def variables(palette: Palette) -> dict[str, str]:
         "--ps-hover": palette.hover,
         "--ps-sel": palette.sel,
         "--ps-recbg": palette.recbg,
+        "--ps-donebg": palette.donebg,
+        "--ps-stripe": palette.stripe,
+        "--ps-exline": palette.exline,
         "--ps-ping-r": palette.ping_r,
         "--ps-ping-b": palette.ping_b,
         "--ps-shadow": palette.shadow,

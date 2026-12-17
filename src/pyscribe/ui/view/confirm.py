@@ -2,6 +2,7 @@ from collections.abc import Awaitable, Callable
 
 from nicegui import ui
 
+from pyscribe.ui.view.elements import text_button
 from pyscribe.ui.view.feedback import Background
 
 
@@ -15,10 +16,10 @@ class Confirmation:
         with ui.dialog() as self.dialog, ui.card().classes("gap-4 max-w-md"):
             self.text = ui.label("")
             with ui.row().classes("w-full justify-end"):
-                ui.button("Cancel", on_click=self.dialog.close).props("outline no-caps")
+                text_button("Cancel", self.dialog.close)
                 self.button = (
-                    ui.button("Delete", color="negative", on_click=self.confirm)
-                    .props("no-caps autofocus")
+                    text_button("Delete", self.confirm, look="destroy")
+                    .props("autofocus")
                     .mark("confirm")
                 )
 

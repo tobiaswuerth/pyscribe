@@ -5,7 +5,7 @@ from pyscribe.domain.jobs import JobStatus
 from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.ports import Clipboard, Dialogs, WindowPlacing
-from pyscribe.ui.theme import CSS, PRIMARY
+from pyscribe.ui.theme import CSS, NEGATIVE, POSITIVE, PRIMARY
 from pyscribe.ui.view.bulk import BulkCommands, BulkView
 from pyscribe.ui.view.commands import Copying, NoteSaving, RunCommands
 from pyscribe.ui.view.confirm import Confirmation
@@ -16,7 +16,6 @@ from pyscribe.ui.view.feedback import Background, Feedback
 from pyscribe.ui.view.listing import Listing
 from pyscribe.ui.view.main_area import MainArea
 from pyscribe.ui.view.panels import Panels
-from pyscribe.ui.view.part_cuts import CUT_SCRIPT
 from pyscribe.ui.view.recorder_panel import RecorderPanel
 from pyscribe.ui.view.run_list import RunList
 from pyscribe.ui.view.run_menu import RunMenu
@@ -27,6 +26,7 @@ from pyscribe.ui.view.state import Browsing
 from pyscribe.ui.view.step_actions import StepActions
 from pyscribe.ui.view.title import TitleField
 from pyscribe.ui.view.user_notes import RunFields, UserNotesField
+from pyscribe.ui.view.wave_script import WAVE_SCRIPT
 from pyscribe.ui.view.window import Window
 
 TICK_S = 0.2
@@ -135,9 +135,9 @@ class Page:
 
     async def render(self) -> None:
         ui.add_css(CSS)
-        ui.colors(primary=PRIMARY)
+        ui.colors(primary=PRIMARY, negative=NEGATIVE, positive=POSITIVE)
         ui.add_body_html(_WINDOW_SCRIPT)
-        ui.add_body_html(CUT_SCRIPT)
+        ui.add_body_html(WAVE_SCRIPT)
         window = ui.context.client.content.classes("ps-root").mark("window")
         window.on(FOCUS_EVENT, self.listing.refresh)  # another program may have changed the folder
         window.on(

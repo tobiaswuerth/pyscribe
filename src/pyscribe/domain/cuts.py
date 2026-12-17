@@ -70,13 +70,22 @@ def with_cut(
     if end - start < SHORTEST_CUT_S:
         msg = "A cut lasts at least half a second, within the recording: mark a longer part."
         raise ValueError(msg)
-    joined = within(_joined([*cuts, Cut(start_s=start, end_s=end)]), duration_s)
+    return saved_cuts([*cuts, Cut(start_s=start, end_s=end)], duration_s=duration_s)
+
+
+def saved_cuts(cuts: Sequence[Cut], *, duration_s: float) -> tuple[Cut, ...]:
+    joined = within(_joined(cuts), duration_s)
     if cut_length(joined) >= duration_s:
         msg = "Leave some of the recording uncut; to drop all of it, delete the recording."
         raise ValueError(msg)
     return joined
 
 
-def without_cut(cuts: Sequence[Cut], seconds: float) -> tuple[Cut, ...]:
-    restored = cut_at(cuts, seconds)
-    return tuple(cut for cut in cuts if cut is not restored)
+def without_span(cuts: Sequence[Cut], start_s: float, end_s: float) -> tuple[Cut, ...]:
+    kept: list[Cut] = []
+    for cut in cuts:
+        if cut.start_s < start_s:
+            kept.append(Cut(start_s=cut.start_s, end_s=min(cut.end_s, start_s)))
+        if cut.end_s > end_s:
+            kept.append(Cut(start_s=max(cut.start_s, end_s), end_s=cut.end_s))
+    return tuple(kept)

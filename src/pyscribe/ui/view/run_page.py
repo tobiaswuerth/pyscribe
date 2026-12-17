@@ -10,7 +10,7 @@ from pyscribe.ui.control.automation import Automation
 from pyscribe.ui.control.stages import RECORD, TRANSCRIBE, StageState, stage_states
 from pyscribe.ui.control.views import RunDetails, RunView
 from pyscribe.ui.formatting import format_bytes, stage_text
-from pyscribe.ui.view.describe import credited, short_date, sources
+from pyscribe.ui.view.describe import credited, short_date, shown_title, sources
 from pyscribe.ui.view.lanes import RecordingLanes
 from pyscribe.ui.view.player import Player
 from pyscribe.ui.view.process import StepLabels, steps
@@ -154,8 +154,8 @@ class RunPage:
         if _playable(shown) != self._played:
             self._played = _playable(shown)
             _ = self.player.refresh()
-        elif self._player is not None:  # a cut leaves the audio playing
-            self._player.cuts.show(_cuts(shown))
+        elif self._player is not None:  # a change of the parts excluded leaves the audio playing
+            self._player.show(_cuts(shown))
 
     @ui.refreshable_method
     def above(self) -> None:
@@ -189,7 +189,13 @@ class RunPage:
         if self._played is not None:
             run_id, duration_s = self._played
             with ui.element("div").classes("w-full px-4 py-3 border-t border-[var(--ps-line)]"):
-                self._player = Player(self._w, run_id, duration_s, _cuts(self._shown))
+                self._player = Player(
+                    self._w,
+                    run_id,
+                    duration_s,
+                    _cuts(self._shown),
+                    lambda: shown_title(self._shown.view, year=self._w.c.now().year),
+                )
                 self._player.render()
 
     @ui.refreshable_method

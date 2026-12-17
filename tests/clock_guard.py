@@ -19,7 +19,7 @@ CLOCK_READS_THAT_BOUND_A_WAIT = {
     "pyscribe.audio.importer._has_picture": "PyAV reads it inside av.open",
     "pyscribe.engine.audio_io.probe": "PyAV reads it inside av.open",
     "pyscribe.engine.audio_io._stated_samples": "PyAV reads it inside av.open",
-    "pyscribe.engine.audio_io._decoded_chunks": "PyAV reads it inside av.open and demux",
+    "pyscribe.engine.audio_io.decoded_chunks": "PyAV reads it inside av.open and demux",
 }
 clock_reads: set[str] = set()
 GUARDED_CLOCKS: set[Callable[[], object]] = set()

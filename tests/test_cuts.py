@@ -6,7 +6,15 @@ from hypothesis import given
 from hypothesis import strategies as st
 from samples import NOW
 
-from pyscribe.domain.cuts import Cut, cut_at, cut_length, with_cut, within, without_cut
+from pyscribe.domain.cuts import (
+    Cut,
+    cut_at,
+    cut_length,
+    saved_cuts,
+    with_cut,
+    within,
+    without_span,
+)
 from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance, kept_transcript
 
@@ -50,13 +58,12 @@ def test_a_cut_that_cannot_be_made_says_why(start_s: float, end_s: float, said: 
         with_cut((), start_s, end_s, duration_s=100.0)
 
 
-def test_a_cut_is_restored_by_any_time_within_it() -> None:
+def test_a_time_falls_into_the_cut_around_it_or_none() -> None:
     cuts = with_cut(with_cut((), 10.0, 20.0, duration_s=100.0), 40.0, 50.0, duration_s=100.0)
 
     assert cut_at(cuts, 15.0) == Cut(start_s=10.0, end_s=20.0)
+    assert cut_at(cuts, 45.0) == Cut(start_s=40.0, end_s=50.0)
     assert cut_at(cuts, 30.0) is None
-    assert without_cut(cuts, 45.0) == (Cut(start_s=10.0, end_s=20.0),)
-    assert without_cut(cuts, 30.0) == cuts
 
 
 def test_a_line_whose_middle_is_cut_is_left_out() -> None:
@@ -160,7 +167,6 @@ def test_cuts_written_by_hand_out_of_order_or_overlapping_are_read_as_one_each()
     info = _stored((50.0, 60.0), (1.0, 9.0), (2.0, 4.0))
 
     assert info.cuts == (Cut(start_s=1.0, end_s=9.0), Cut(start_s=50.0, end_s=60.0))
-    assert without_cut(info.cuts, 3.0) == (Cut(start_s=50.0, end_s=60.0),)
 
 
 def test_a_cut_past_the_end_counts_only_within_the_recording() -> None:
@@ -170,3 +176,34 @@ def test_a_cut_past_the_end_counts_only_within_the_recording() -> None:
     assert within(info.cuts, 0.0) == ()
     assert within(info.cuts, 90.0) == ()
     assert with_cut(info.cuts, 10.0, 20.0, duration_s=100.0)[0] == Cut(start_s=10.0, end_s=20.0)
+
+
+def test_including_a_span_takes_it_out_of_every_cut_it_touches() -> None:
+    cuts = (Cut(start_s=0.0, end_s=10.0), Cut(start_s=20.0, end_s=30.0))
+
+    assert without_span(cuts, 5.0, 25.0) == (
+        Cut(start_s=0.0, end_s=5.0),
+        Cut(start_s=25.0, end_s=30.0),
+    )
+    assert without_span(cuts, -1.0, 100.0) == ()
+    assert without_span(cuts, 10.0, 20.0) == cuts
+    assert without_span(cuts, 2.0, 4.0) == (
+        Cut(start_s=0.0, end_s=2.0),
+        Cut(start_s=4.0, end_s=10.0),
+        Cut(start_s=20.0, end_s=30.0),
+    )
+
+
+def test_cuts_to_be_saved_are_joined_kept_within_the_recording_and_leave_some_of_it() -> None:
+    cuts = (
+        Cut(start_s=50.0, end_s=200.0),
+        Cut(start_s=1.0, end_s=9.0),
+        Cut(start_s=2.0, end_s=4.0),
+    )
+
+    assert saved_cuts(cuts, duration_s=100.0) == (
+        Cut(start_s=1.0, end_s=9.0),
+        Cut(start_s=50.0, end_s=100.0),
+    )
+    with pytest.raises(ValueError, match="Leave some of the recording"):
+        saved_cuts((Cut(start_s=0.0, end_s=100.0),), duration_s=100.0)

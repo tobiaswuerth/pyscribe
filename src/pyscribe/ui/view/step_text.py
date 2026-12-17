@@ -46,7 +46,7 @@ def _record(view: RunView, state: StageState, moment: Moment) -> StepText:
     length = format_duration(view.info.duration_s)
     if view.info.cuts:
         cut = cut_length(within(view.info.cuts, view.info.duration_s))
-        length += f" \u00b7 {format_duration(cut)} cut"
+        length += f" \u00b7 {format_duration(cut)} excluded"
     if view.info.state is RecordingState.INTERRUPTED:
         return StepText("Recorded", _plain(f"{length} \u00b7 Interrupted"))
     return StepText("Recorded", _plain(length))

@@ -5,6 +5,7 @@ from typing import Final
 from pyscribe.domain.devices import RecorderState
 from pyscribe.storage.settings import Settings
 from pyscribe.ui.control.actions import RunActions, SeveralRuns
+from pyscribe.ui.control.audio_export import AudioExport
 from pyscribe.ui.control.automation import Automation
 from pyscribe.ui.control.cleanup import AudioCleanup
 from pyscribe.ui.control.cuts import Cuts
@@ -51,6 +52,7 @@ class AppController:
         self.microphones: Final = MicrophoneAccess(services.microphones)
         self.playback: Final = Playback(lambda: services.store)
         self.cuts: Final = Cuts(services, self.runs, self.guard)
+        self.audio_export: Final = AudioExport(services, self.runs)
         self.layout: Final = Layout(self._settings)
         self.window: Final = WindowKeeper(self._settings)
         self.guard.when_changed(self.cleanup.soon)

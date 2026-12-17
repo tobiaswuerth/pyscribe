@@ -2,16 +2,28 @@
 
 ## 3.2.0 - 2026-12-17
 
-- Parts of a recording can be cut: drag across the wave to mark one, then **Cut** it. The audio
-  stays whole on disk; playback jumps over the part, its lines leave the transcript, the search,
-  the summary and the export, and a transcription (also on a worker) hears it as silence. Times
-  stay those of the recording, and **Restore** brings a part back (#113).
+- Parts of a recording can be excluded: the pen beside the player's speed opens an audio editor.
+  Drag across its wave (or click, then Shift-click) to select a part, move its edges with the
+  mouse or the arrow keys, and **Include** or **Exclude** it; a double-click clears the selection.
+  The overview below the wave zooms and scrolls (so do the wheel and Ctrl+wheel), a selection
+  plays in a loop, and excluded parts are skipped on request. Nothing changes until **Save**. The
+  audio stays whole on disk; the window's player shows the excluded parts striped and jumps over
+  them, their lines leave the transcript, the search, the summary and the export, and a
+  transcription (also on a worker) hears them as silence. Times stay those of the recording (#113).
+- **Export > Save audio…** saves a recording's audio as one MP3 in a folder you pick, named like
+  its note: its tracks mixed, at the quality of the best one, without the excluded parts.
+- Colours have one meaning each, across the app: blue for what can be done next, a selection and
+  what is on; green for steps done and for sound kept or recorded (waves, the level of a chosen
+  device); red for what removes something, for recording and for excluded parts; orange for
+  warnings. Excluded parts are also striped, so they show without colour. **Delete now** is a
+  filled red button, and a button's arrow sits closer to its label.
+- The side panels' toggles show a window with its panel marked, on the panel's side (#120).
+- A summarizer whose answer is still being read when it ends is reported as such; its answer was
+  taken as empty before.
 - A recording has a Notes tab beside Summary and Transcript, from the moment it starts: a field
   that fills the page, to type your own notes or paste a chat from the meeting. The summary takes
   them into account, as data after the transcript; they stay with the recording, in `notes.json`,
   and are not part of the exported note (#116).
-- A summarizer whose answer is still being read when it ends is reported as such; its answer was
-  taken as empty before.
 - Aborting a transcription or closing PyScribe while the engine sends a long message no longer
   breaks the job that was following it: the engine is ended between two messages, and a message
   an engine leaves unfinished counts as its end.

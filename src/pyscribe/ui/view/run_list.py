@@ -10,7 +10,13 @@ from pyscribe.ui.control.stages import StageState, stage_states
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.formatting import count_label, percent
 from pyscribe.ui.view.describe import shown_title, snippet_parts, sources, when
-from pyscribe.ui.view.elements import icon_button, listbox, mark_selected, operable
+from pyscribe.ui.view.elements import (
+    RECORDINGS_ICON,
+    icon_button,
+    listbox,
+    mark_selected,
+    operable,
+)
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.listing import Listing
 from pyscribe.ui.view.run_menu import RunMenu
@@ -93,9 +99,9 @@ class RunList:
             ui.label("PyScribe").classes("ps-panel-title")
             ui.space()
             icon_button("add", "Add an audio or video file", self.add_file).mark("add-file")
-            icon_button("view_sidebar", "Hide the recordings", collapse).classes(
-                "-scale-x-100"
-            ).mark("collapse-recordings")
+            icon_button(RECORDINGS_ICON, "Hide the recordings", collapse).mark(
+                "collapse-recordings"
+            )
         with ui.element("div").classes("px-3 pb-2.5 flex-none"):
             self._search = (
                 ui.input(
@@ -116,9 +122,7 @@ class RunList:
 
     def rail(self, expand: Callable[[], None]) -> None:
         with ui.element("div").classes("ps-rail"):
-            icon_button("view_sidebar", "Show the recordings", expand).classes("-scale-x-100").mark(
-                "expand-recordings"
-            )
+            icon_button(RECORDINGS_ICON, "Show the recordings", expand).mark("expand-recordings")
             icon_button("add", "Add an audio or video file", self.add_file).mark("add-file")
 
     @ui.refreshable_method

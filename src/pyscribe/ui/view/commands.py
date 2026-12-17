@@ -109,6 +109,15 @@ class NoteSaving:
             return
         self.saved(path)
 
+    async def save_audio(self, run_id: str) -> None:
+        folder = await self._pick("Folder for the audio")
+        if folder is None:
+            return
+        export = self._w.c.audio_export
+        path = await self._w.background.offload(lambda: export.save(run_id, folder))
+        if path is not None:
+            self._w.feedback.notify(f"Saved {path.name} in {path.parent}.", kind="positive")
+
     async def pick_notes_folder(self) -> Path | None:
         return await self._pick("Folder for notes")
 

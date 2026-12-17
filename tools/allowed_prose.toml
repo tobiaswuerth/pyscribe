@@ -169,6 +169,7 @@ outside = [
 
 ["src/pyscribe/audio/peaks.py"]
 why = [
+    "Fine enough to edit at a tenth of a second; 1.4 MB for an hour of audio.",
     "How many tenths have samples: the full ones, and the one being written.",
     "Silence is counted as it is written, so the lanes of a recording line up as its tracks do. A tenth starts at its own sample, counted from the start, so a rate of no whole tenth (44.1 kHz) does not drift. Four bytes per tenth make 1.2 MB for an eight-hour track.",
     "The columns stand for `span` peaks, or all of them once there are more: a recording shorter than the span fills its lane from the left; a longer one is drawn whole.",
@@ -1092,7 +1093,7 @@ why = [
 
 ["src/pyscribe/ui/view/run_page.py"]
 why = [
-    "a cut leaves the audio playing",
+    "a change of the parts excluded leaves the audio playing",
     "it keeps the text and focus of the field",
     "One recording; drawn again in parts as it changes, so that its player plays on.",
 ]
@@ -2380,6 +2381,7 @@ why = [
 
 ["src/pyscribe/ui/theme.py"]
 outside = [
+    "Quasar's colours of a message about a failure and a success, behind white text in both modes.",
     "Quasar's one primary colour, which its switches and sliders use in both modes.",
 ]
 
@@ -2453,9 +2455,38 @@ why = [
     "Parts of a recording left out of its transcription, playback, transcript and summary.",
 ]
 
-["src/pyscribe/ui/view/part_cuts.py"]
+["src/pyscribe/ui/view/elements.py"]
+outside = [
+    "A window with its side panel marked, as browsers and editors show their panel toggles.",
+]
+
+["src/pyscribe/audio/export.py"]
 why = [
-    "not two numbers",
-    "Parts of a recording marked on its wave, and those cut away.",
-    "A drag across the wave ends in a click, which would play from its end.",
+    "A recording's audio as one file: its tracks mixed, the parts excluded left out. Mixed a block at a time, so an hours-long recording needs memory for a few seconds of each track, and kept at the rate of its best track, not the rate the models listen at.",
+]
+
+["src/pyscribe/ui/view/audio_editor.py"]
+why = [
+    "At page level: a redraw of the recording must not delete the editor and its changes.",
+    "Where playback starts again: a selection or the cursor once placed, not while it is dragged.",
+]
+
+["src/pyscribe/ui/view/edit_events.py"]
+why = [
+    "What the audio editor's page script reports, applied to what is being edited. The script runs in the page, so what it sends is checked like any input: a report that is not what the script sends changes nothing.",
+]
+
+["src/pyscribe/ui/view/editor_lane.py"]
+why = [
+    "Sent many times a second while a drag, a wheel or the audio goes on: a few are enough.",
+]
+
+["src/pyscribe/ui/view/wave.py"]
+why = [
+    "One wave clipped to the parts of each colour: a selection redraws a few rectangles.",
+]
+
+["tests/editor_checks.py"]
+why = [
+    "Four pixels of a lane 4000 pixels wide.",
 ]

@@ -23,6 +23,7 @@ from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import AudioDevice, RecorderState
 from pyscribe.ui.control.devices import LOOK_FIRST_S
+from pyscribe.ui.theme import CSS
 from pyscribe.ui.view.describe import device_marker
 
 
@@ -56,21 +57,21 @@ async def test_level_meters_move_without_recording(env: Env) -> None:
     assert env.controller.recording.status().run_id is None
 
 
-async def test_every_level_meter_is_blue_whether_its_device_is_ticked_or_not(env: Env) -> None:
-    def colours() -> list[str]:
-        return [
-            str(
-                element_of(env.user, "level-" + device_marker(d.id), ui.linear_progress).props[
-                    "color"
-                ]
-            )
-            for d in (MIC, SPEAKERS)
-        ]
+async def test_a_level_meter_is_green_for_a_ticked_device_and_grey_for_the_others(env: Env) -> None:
+    def meters() -> list[tuple[object, bool]]:
+        found = []
+        for device in (MIC, SPEAKERS):
+            meter = element_of(env.user, "level-" + device_marker(device.id), ui.linear_progress)
+            found.append((meter.props.get("color"), "ps-level" in meter.classes))
+        return found
 
-    assert colours() == ["primary", "primary"]
     env.user.find(marker=device_marker(MIC.id)).click()
     await settle(env)
-    assert colours() == ["primary", "primary"]
+
+    assert meters() == [(None, True), (None, True)]
+    assert element_of(env.user, device_marker(MIC.id), ui.element).classes.count("selected") == 1
+    assert ".ps-level { color: var(--ps-dim); }" in CSS
+    assert ".ps-device.selected .ps-level { color: var(--ps-sound); }" in CSS
 
 
 async def test_level_meters_keep_moving_once_the_devices_are_drawn_again(env: Env) -> None:

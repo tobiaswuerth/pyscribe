@@ -36,14 +36,14 @@ class NoteExistsError(InvalidTransitionError):
         self.path = path
 
 
-def _note_path(folder: Path, name: str, owned: Callable[[Path], bool]) -> Path:
+def free_path(folder: Path, name: str, owned: Callable[[Path], bool] = lambda _: False) -> Path:
     # A file of that name holding another recording's note, or one of the user's own, is left alone:
     # the note gets a number instead, 'YYYYMMDD - title (2).md'.
     for number in range(1, NOTE_NUMBERS + 1):
         path = folder / (name if number == 1 else numbered_note(name, number))
         if not path.exists() or owned(path):
             return path
-    msg = f"{folder} holds {NOTE_NUMBERS} notes named like {name} already; rename some of them."
+    msg = f"{folder} holds {NOTE_NUMBERS} files named like {name} already; rename some of them."
     raise InvalidTransitionError(msg)
 
 
@@ -153,7 +153,7 @@ class NoteFiles:
             name, text = self._note(run_id, note_format)
             before = self._reader.notes(run_id).exports
             owned = _owner(run_id, before, note_format)
-            path = _note_path(folder, name, owned)
+            path = free_path(folder, name, owned)
             if path.exists() and not replace:
                 raise NoteExistsError(path)
             # Recorded first: a text note is this recording's only while its record says so.
