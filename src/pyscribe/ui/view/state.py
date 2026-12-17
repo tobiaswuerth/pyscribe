@@ -23,8 +23,8 @@ class Browsing:
         by_id = {view.id: view for view in self.views}
         return [by_id[hit.id] for hit in self.hits if hit.id in by_id]
 
-    def hit(self, run_id: str) -> Hit | None:
-        return next((hit for hit in self.hits or () if hit.id == run_id), None)
+    def hits_by_id(self) -> dict[str, Hit]:
+        return {hit.id: hit for hit in self.hits or ()}
 
     def listed(self) -> list[RunView]:
         matches = self.matches()

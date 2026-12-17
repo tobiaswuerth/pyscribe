@@ -22,7 +22,6 @@ class Palette:
     line: str
     line2: str
     seg: str
-    on: str
     hover: str
     sel: str
     recbg: str
@@ -49,7 +48,6 @@ LIGHT = Palette(
     line="rgba(0,0,0,.09)",
     line2="rgba(0,0,0,.2)",
     seg="rgba(0,0,0,.055)",
-    on="#ffffff",
     hover="rgba(0,0,0,.045)",
     sel="rgba(0,99,198,.1)",
     recbg="rgba(206,0,20,.07)",
@@ -84,7 +82,6 @@ DARK = Palette(
     line="rgba(255,255,255,.08)",
     line2="rgba(255,255,255,.2)",
     seg="rgba(255,255,255,.075)",
-    on="rgba(255,255,255,.17)",
     hover="rgba(255,255,255,.055)",
     sel="rgba(71,161,255,.17)",
     recbg="rgba(255,113,106,.13)",
@@ -125,7 +122,6 @@ def variables(palette: Palette) -> dict[str, str]:
         "--ps-line": palette.line,
         "--ps-line2": palette.line2,
         "--ps-seg": palette.seg,
-        "--ps-on": palette.on,
         "--ps-hover": palette.hover,
         "--ps-sel": palette.sel,
         "--ps-recbg": palette.recbg,

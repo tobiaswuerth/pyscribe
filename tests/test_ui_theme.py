@@ -173,6 +173,13 @@ def test_every_variable_the_style_sheet_uses_is_set_by_both_themes() -> None:
     assert sets_the_theme["light"] == sets_the_theme["dark"]
 
 
+def test_every_variable_the_themes_set_is_used_by_the_style_sheet() -> None:
+    used = set(re.findall(r"var\((--ps-[\w-]+)\)", CSS))
+
+    for palette in (LIGHT, DARK):
+        assert sorted(set(variables(palette)) - used) == []
+
+
 def test_the_style_sheet_holds_no_colour_of_its_own() -> None:
     sheet = Path(__file__).parents[1].joinpath("src", "pyscribe", "ui", "theme.css")
     body = re.sub(r"/\*.*?\*/", "", sheet.read_text(encoding="utf-8"), flags=re.DOTALL)

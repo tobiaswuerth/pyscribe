@@ -190,6 +190,17 @@ async def test_the_clipboard_reports_what_the_browser_answered(*, answer: bool |
     assert 'writeText("Hallo \\"Welt\\"\\n")' in scripts[0]
 
 
+async def test_a_page_that_does_not_answer_is_a_clipboard_that_could_not_copy() -> None:
+    async def silent() -> bool | None:
+        raise TimeoutError
+
+    def run_javascript(code: str, *, timeout: float) -> Awaitable[bool | None]:
+        del code, timeout
+        return silent()
+
+    assert await BrowserClipboard(run_javascript=run_javascript).copy("Hallo") is False
+
+
 @pytest.mark.parametrize(
     ("typed", "path"),
     [

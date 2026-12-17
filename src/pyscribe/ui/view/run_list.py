@@ -4,7 +4,7 @@ from functools import partial
 from nicegui import run, ui
 
 from pyscribe.domain.jobs import JobState, JobStatus
-from pyscribe.domain.search import Snippet
+from pyscribe.domain.search import Hit, Snippet
 from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.control.stages import StageState, stage_states
 from pyscribe.ui.control.views import RunView
@@ -37,22 +37,23 @@ def stage_dots(states: tuple[StageState, ...]) -> None:
 
 
 def facts(view: RunView, *, year: int) -> None:
-    shown: list[tuple[str, str, str]] = []
+    shown: list[tuple[str, str, str, str]] = []
     if not view.title_is_date:
-        shown.append(("", when(view, year=year), ""))
+        shown.append(("", when(view, year=year), "", ""))
     if view.info is not None:
-        shown.append(("schedule", format_duration(view.info.duration_s), ""))
+        shown.append(("schedule", format_duration(view.info.duration_s), "", ""))
     counted = view.status.counts if view.status else None
     if counted is not None and counted.speakers:
-        shown.append(("group", str(counted.speakers), f"counts:{view.id}"))
-    for number, (icon, text, marker) in enumerate(shown):
+        speakers = count_label(counted.speakers, "speaker")
+        shown.append(("group", str(counted.speakers), f"counts:{view.id}", speakers))
+    for number, (icon, text, marker, tip) in enumerate(shown):
         if number:
             ui.label("\u00b7")
         if icon:
             ui.icon(icon).classes("text-xs")
         label = ui.label(text)
         if marker:
-            label.mark(marker).props["title"] = count_label(int(text), "speaker")
+            label.mark(marker).props["title"] = tip
 
 
 def snippet(run_id: str, found_in: Snippet) -> None:
@@ -135,6 +136,7 @@ class RunList:
             ).classes("text-sm ps-muted p-2")
             return
         matches = state.matches()
+        hits, marked = state.hits_by_id(), frozenset(state.marked)
         active = [v for v in matches if not v.archived]
         archived = [v for v in matches if v.archived]
         if not active and not (archived and state.show_archived):
@@ -142,13 +144,13 @@ class RunList:
         if active:
             with listbox("Recordings"):
                 for view in active:
-                    self.item(view)
+                    self.item(view, hits=hits, marked=marked)
         if archived and state.show_archived:
             head = ui.label("Archived").classes("ps-label ps-divided")
             head.mark("archived-head")
             with listbox("Archived recordings"):
                 for view in archived:
-                    self.item(view)
+                    self.item(view, hits=hits, marked=marked)
 
     @ui.refreshable_method
     def archived(self) -> None:
@@ -166,12 +168,12 @@ class RunList:
                 "ps-row" + (" ps-on-view" if state.show_archived else "")
             ).mark("show-archived")
 
-    def item(self, view: RunView) -> None:
+    def item(self, view: RunView, *, hits: dict[str, Hit], marked: frozenset[str]) -> None:
         states = stage_states(view, summarizing=self._w.summarizing(view.id))
         item = ui.element("div").classes("ps-run" + (" live" if view.recording else ""))
         item.mark(f"run:{view.id}")
         operable(item, partial(self._selection.pick, view.id), role="option", keys=CLICK_KEYS)
-        mark_selected(item, selected=view.id in self._w.state.marked)
+        mark_selected(item, selected=view.id in marked)
         self.items[view.id] = item
         year = self._w.c.now().year
         if view.recording is None:
@@ -184,7 +186,7 @@ class RunList:
                 label.props["title"] = title  # the browser's own tip, for a cut-off title
                 stage_dots(states)
             self.subtitle(view, year=year)
-            hit = self._w.state.hit(view.id)
+            hit = hits.get(view.id)
             if hit is not None and hit.snippet is not None:
                 snippet(view.id, hit.snippet)
 

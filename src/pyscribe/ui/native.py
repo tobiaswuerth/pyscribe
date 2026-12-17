@@ -55,4 +55,7 @@ class BrowserClipboard:
             f"navigator.clipboard ? navigator.clipboard.writeText({json.dumps(text)})"
             ".then(() => true, () => false) : false"
         )
-        return await self._run_javascript(script, timeout=CLIPBOARD_TIMEOUT_S) is True
+        try:
+            return await self._run_javascript(script, timeout=CLIPBOARD_TIMEOUT_S) is True
+        except TimeoutError:
+            return False
