@@ -1,29 +1,21 @@
 """SVG paths built from numbers alone, so nothing a device is named goes into markup."""
 
-import math
 from collections.abc import Sequence
 
 from nicegui import ui
 
-from pyscribe.domain.devices import RecorderState
+from pyscribe.domain.devices import RecorderState, meter_level
 from pyscribe.ui.view.describe import device_marker
 from pyscribe.ui.view.window import Window
 
 LANE_COLUMNS = 240
 LANE_SPAN_S = 60.0
 LANE_HEIGHT = 32
-FLOOR_DB = -60.0
-
-
-def level(peak: float) -> float:
-    if peak <= 0:
-        return 0.0
-    return min(1.0, max(0.0, 1.0 - 20.0 * math.log10(peak) / FLOOR_DB))
 
 
 def lane_path(peaks: Sequence[float]) -> str:
     middle = LANE_HEIGHT / 2
-    reaches = (max(0.5, level(peak) * middle) for peak in peaks)
+    reaches = (max(0.5, meter_level(peak) * middle) for peak in peaks)
     return "".join(
         f"M{column}.5 {middle - reach:g}V{middle + reach:g}" for column, reach in enumerate(reaches)
     )
