@@ -2,7 +2,8 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from ui_harness import Env, echo_play, hides, page_env, sees, settle
+from nicegui import ui
+from ui_harness import Env, echo_play, has_marker, page_env, sees, settle
 
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.ui.view.devices import no_devices
@@ -54,5 +55,8 @@ async def test_no_speakers_found_is_not_blamed_on_the_microphone_setting(env: En
     env.user.find(marker="refresh-devices").click()
     await settle(env)
 
-    await sees(env.user, no_devices(DeviceKind.OUTPUT))
-    await hides(env.user, no_devices(DeviceKind.INPUT))
+    await sees(env.user, marker=f"no-devices:{DeviceKind.OUTPUT}")
+    [hint] = env.user.find(marker=f"no-devices:{DeviceKind.OUTPUT}").elements
+    assert isinstance(hint, ui.label)
+    assert hint.text == no_devices(DeviceKind.OUTPUT)
+    assert not has_marker(env.user, f"no-devices:{DeviceKind.INPUT}")

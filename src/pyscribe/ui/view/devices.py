@@ -107,7 +107,9 @@ class DevicesPane:
             listed = devices.of_kind(kind)
             with ui.column().classes("w-full gap-0"):
                 if not listed:
-                    ui.label(no_devices(kind)).classes("text-sm ps-muted")
+                    ui.label(no_devices(kind)).classes("text-sm ps-muted").mark(
+                        f"no-devices:{kind}"
+                    )
                 for device in listed:
                     self.row(device, status, icon)
 
