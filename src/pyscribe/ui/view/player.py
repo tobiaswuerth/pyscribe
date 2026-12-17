@@ -61,7 +61,7 @@ class Player:
             self._speed.render(self._audio, f"speed:{run_id}")
             if self._duration_s > 0:
                 icon_button("edit", "Edit audio", self._edit).mark(f"edit-audio:{run_id}")
-        self.show(self._cuts, force=True)
+        self.show(self._cuts)
         ui.timer(0, self._draw, once=True)  # a long recording takes a while to read
 
     async def _draw(self) -> None:
@@ -72,9 +72,7 @@ class Player:
             peaks = []  # the player still plays what it can; the wave stays empty
         self._wave.draw(peaks)
 
-    def show(self, cuts: tuple[Cut, ...], *, force: bool = False) -> None:
-        if cuts == self._cuts and not force:
-            return
+    def show(self, cuts: tuple[Cut, ...]) -> None:
         self._cuts = cuts
         self._audio.props["data-cuts"] = skipped_parts(cuts)
         self._audio.update()

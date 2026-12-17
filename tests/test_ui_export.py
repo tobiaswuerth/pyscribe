@@ -237,3 +237,17 @@ async def test_no_folder_chosen_saves_no_audio(env: Env) -> None:
     await press(env, f"save-audio:{run_id}")
 
     assert env.dialogs.picked_for == ["Folder for the audio"]
+
+
+async def test_a_recording_without_audio_offers_no_audio_to_save(env: Env) -> None:
+    run_id = await _shown(env)
+    info = env.store.load_info(run_id)
+    env.store.save_info(info.model_copy(update={"audio_deleted": True}))
+    for track in info.tracks:
+        (env.store.folders.run_dir(run_id) / track.file).unlink(missing_ok=True)
+    await select_run(env, run_id)
+
+    await press(env, f"export:{run_id}")
+
+    assert has_marker(env.user, f"save-text:{run_id}")
+    assert not has_marker(env.user, f"save-audio:{run_id}")

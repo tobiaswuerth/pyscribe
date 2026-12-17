@@ -8,6 +8,9 @@ from pyscribe.ui.control.services import Services
 from pyscribe.ui.control.state import WorkGuard
 
 STILL_RECORDING = "Stop the recording before editing its audio."
+CHANGED_MEANWHILE = (
+    "The parts excluded changed in another window; close the editor and open it again."
+)
 
 
 class Cuts:
@@ -18,10 +21,12 @@ class Cuts:
         self._reader = reader
         self._guard = guard
 
-    def save(self, run_id: str, cuts: Sequence[Cut]) -> None:
+    def save(self, run_id: str, cuts: Sequence[Cut], *, before: Sequence[Cut]) -> None:
         def checked(info: RunInfo) -> tuple[Cut, ...]:
             if info.state is RecordingState.RECORDING:
                 raise InvalidTransitionError(STILL_RECORDING)
+            if info.cuts != tuple(before):
+                raise InvalidTransitionError(CHANGED_MEANWHILE)
             return saved_cuts(cuts, duration_s=info.duration_s)
 
         with self._guard.work():

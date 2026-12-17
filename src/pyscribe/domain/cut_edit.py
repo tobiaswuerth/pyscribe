@@ -50,8 +50,7 @@ class Selection:
         self._anchor, self._edge = None, None
 
     def grab(self, edge: int) -> None:
-        if self.selected is not None:
-            self._edge = edge
+        self._edge = edge
 
     def nudge(self, edge: int, by_s: float) -> None:
         if self.selected is None:
@@ -71,12 +70,12 @@ class Selection:
 
 class CutDraft:
     def __init__(self, cuts: Sequence[Cut], duration_s: float) -> None:
-        self.cuts = self._saved = tuple(cuts)
+        self.cuts = self.saved = tuple(cuts)
         self._duration_s = duration_s
 
     @property
     def changed(self) -> bool:
-        return self.cuts != self._saved
+        return self.cuts != self.saved
 
     def include(self, span: Span) -> None:
         self.cuts = without_span(self.cuts, *span)
@@ -163,8 +162,7 @@ def ruler_ticks(start_s: float, end_s: float) -> list[float]:
     span = end_s - start_s
     hours = 3600 * math.ceil(span / 3600 / (MOST_TICKS - 1))
     step = next((s for s in RULER_STEPS_S if span / s < MOST_TICKS), hours)
-    marks = (n * step for n in range(math.ceil(start_s / step), math.floor(end_s / step) + 1))
-    return [mark for mark in marks if start_s <= mark <= end_s]
+    return [n * step for n in range(math.ceil(start_s / step), math.floor(end_s / step) + 1)]
 
 
 def format_tenths(seconds: float) -> str:

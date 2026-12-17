@@ -187,6 +187,9 @@ def test_including_a_span_takes_it_out_of_every_cut_it_touches() -> None:
     )
     assert without_span(cuts, -1.0, 100.0) == ()
     assert without_span(cuts, 10.0, 20.0) == cuts
+    assert without_span(cuts, 13.0, 17.0) == cuts
+    assert without_span(cuts, 0.0, 5.0) == (Cut(start_s=5.0, end_s=10.0), cuts[1])
+    assert without_span(cuts, 25.0, 30.0) == (cuts[0], Cut(start_s=20.0, end_s=25.0))
     assert without_span(cuts, 2.0, 4.0) == (
         Cut(start_s=0.0, end_s=2.0),
         Cut(start_s=4.0, end_s=10.0),

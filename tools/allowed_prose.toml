@@ -2345,6 +2345,7 @@ why = [
 
 ["src/pyscribe/audio/playback.py"]
 why = [
+    "Mixed a block at a time: an hours-long recording would need hundreds of MB at once.",
     "MP3: hours of speech stay small, and every player reads it.",
 ]
 
@@ -2489,4 +2490,9 @@ why = [
 ["tests/editor_checks.py"]
 why = [
     "Four pixels of a lane 4000 pixels wide.",
+]
+
+["src/pyscribe/ui/control/audio_export.py"]
+why = [
+    "Taken at once, so that a save beside it, or a file the user makes meanwhile, is not replaced.",
 ]

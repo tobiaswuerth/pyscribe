@@ -295,3 +295,10 @@ def test_the_envelope_of_a_recording_is_read_once_while_it_is_edited(tmp_path: P
 
     assert playback.envelope(RUN_ID) is first
     assert len(first) == ENVELOPE_PER_SECOND
+
+
+def test_the_envelope_of_tracks_without_audio_says_so(tmp_path: Path) -> None:
+    sf.write(tmp_path / "mic.flac", np.zeros(0, dtype=np.float32), 16_000, format="FLAC")
+
+    with pytest.raises(AudioDecodeError, match="no audio to play"):
+        playback_envelope([tmp_path / "mic.flac"])

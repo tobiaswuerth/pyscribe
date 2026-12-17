@@ -50,7 +50,7 @@ class AudioEditor:
         try:
             shape = await run.io_bound(lambda: playback.envelope(run_id))
         except USER_ERRORS as error:
-            self._message.set_text(f"The wave cannot be shown: {error}")
+            self._unreadable.set_text(f"The wave cannot be shown: {error}")
             return
         self._lane.draw(shape)
 
@@ -64,6 +64,7 @@ class AudioEditor:
             ui.space()
             icon_button("close", "Close", self.cancel).mark(f"close-editor:{run_id}")
         self._lane.render()
+        self._unreadable = ui.label("").classes("text-xs ps-error").mark(f"wave-message:{run_id}")
         with ui.row().classes("items-center w-full gap-2"):
             self._readout = ui.label("").classes("text-xs ps-muted").mark(f"readout:{run_id}")
             ui.space()
@@ -130,8 +131,8 @@ class AudioEditor:
         self._changed(CLEAR)
 
     def save(self) -> None:
-        cuts = self._e.draft.cuts
-        if self._w.feedback.ok(lambda: self._w.c.cuts.save(self._run_id, cuts)):
+        cuts, before = self._e.draft.cuts, self._e.draft.saved
+        if self._w.feedback.ok(lambda: self._w.c.cuts.save(self._run_id, cuts, before=before)):
             self._close()
 
     def cancel(self) -> None:

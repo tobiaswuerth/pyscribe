@@ -55,32 +55,37 @@ class _Blocks:
 def _kept(block: Audio, first: int, cuts: Sequence[tuple[int, int]]) -> Iterator[Audio]:
     at = first
     for start, end in cuts:
-        if end <= at or start >= first + len(block):
-            continue
         yield block[at - first : max(at, start) - first]
         at = max(at, end)
     yield block[at - first :]
 
 
+def mixed_blocks(paths: Sequence[Path], *, rate: int, skipped: Skipped) -> Iterator[Audio]:
+    tracks = [_Blocks(path, rate, skipped) for path in paths]
+    while parts := [part for track in tracks if len(part := track.take(BLOCK_S * rate))]:
+        mixed = np.zeros(max(len(part) for part in parts), dtype=np.float32)
+        for part in parts:
+            mixed[: len(part)] += part
+        yield np.clip(mixed, -1.0, 1.0, out=mixed)
+    errors = [track.error for track in tracks]
+    if errors and errors[0] is not None and all(errors):
+        raise errors[0]
+
+
 def write_mix(
     paths: Sequence[Path], cuts: Sequence[Cut], out: BinaryIO, *, rate: int, skipped: Skipped
 ) -> None:
-    tracks = [_Blocks(path, rate, skipped) for path in paths]
     spans = [(round(cut.start_s * rate), round(cut.end_s * rate)) for cut in cuts]
-    block, first, written = BLOCK_S * rate, 0, 0
+    first = written = 0
     with sf.SoundFile(out, "w", samplerate=rate, channels=1, format="MP3") as sound:
-        while parts := [part for track in tracks if len(part := track.take(block))]:
-            mixed = np.zeros(max(len(part) for part in parts), dtype=np.float32)
-            for part in parts:
-                mixed[: len(part)] += part
-            np.clip(mixed, -1.0, 1.0, out=mixed)
+        for mixed in mixed_blocks(paths, rate=rate, skipped=skipped):
             for kept in _kept(mixed, first, spans):
                 sound.write(kept)
                 written += len(kept)
             first += len(mixed)
-        errors = [track.error for track in tracks]
-        if errors and errors[0] is not None and all(errors):
-            raise errors[0]
         if not first:
             msg = "The tracks hold no audio to save."
+            raise AudioDecodeError(msg)
+        if not written:
+            msg = "The parts excluded leave none of the audio to save."
             raise AudioDecodeError(msg)

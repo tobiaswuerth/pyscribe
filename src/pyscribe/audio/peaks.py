@@ -83,8 +83,4 @@ def view_columns(
 ) -> list[float]:
     first = math.floor(start_s * ENVELOPE_PER_SECOND)
     wanted = max(1, math.ceil(end_s * ENVELOPE_PER_SECOND) - first)
-    part = shape[first : first + wanted]
-    if wanted >= width:
-        return columns(part, width=width, span=wanted)
-    stretched = np.arange(width) * wanted // width
-    return [float(value) for value in part[stretched[stretched < len(part)]]]
+    return columns(shape[first : first + wanted], width=width, span=wanted)

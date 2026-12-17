@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import soundfile as sf
-from editor_checks import clicked, dragged, editing, lane, parts, pressed, readout
+from editor_checks import SLOP, clicked, dragged, editing, lane, parts, pressed, readout
 from nicegui import ui
 from ui_harness import (
     Env,
@@ -124,6 +124,8 @@ async def test_excluding_all_of_the_recording_says_what_to_do_instead(env: Env) 
 
     await dragged(env, run_id, 0.0, 1.0)
     await pressed(env, f"exclude:{run_id}")
+    unreadable = element_of(env.user, f"wave-message:{run_id}", ui.label)
+    await until(env, lambda: bool(unreadable.text))
 
     message = element_of(env.user, f"edit-message:{run_id}", ui.label).text
     assert message.startswith("Leave some of the recording uncut")
@@ -243,7 +245,7 @@ async def test_audio_that_cannot_be_read_leaves_the_editor_working_without_a_wav
 ) -> None:
     run_id = await editing(env)
 
-    message = element_of(env.user, f"edit-message:{run_id}", ui.label)
+    message = element_of(env.user, f"wave-message:{run_id}", ui.label)
     await until(env, lambda: message.text.startswith("The wave cannot be shown"))
     await dragged(env, run_id, 0.2, 0.5)
     assert is_enabled(env.user, f"exclude:{run_id}")
@@ -269,3 +271,31 @@ async def test_a_save_that_fails_says_why_and_keeps_the_editor_open(env: Env) ->
 
     assert has_marker(env.user, f"editor:{run_id}")
     assert env.user.notify.contains("recording.json")
+
+
+async def test_playback_waits_for_a_selection_to_be_let_go_before_it_loops_there(env: Env) -> None:
+    run_id = await editing(env)
+    audio = element_of(env.user, f"editor-audio:{run_id}", ui.audio)
+
+    lane(env, run_id, PRESS, [0.2, False, SLOP])
+    lane(env, run_id, MOVE, 0.5)
+    await settle(env)
+    held = audio.props["data-loop"]
+    lane(env, run_id, RELEASE, 0.5)
+    await settle(env)
+
+    assert held == ""
+    assert audio.props["data-loop"] != ""
+
+
+async def test_parts_changed_elsewhere_while_editing_are_not_saved_over(env: Env) -> None:
+    run_id = await editing(env)
+    env.controller.cuts.save(run_id, (Cut(start_s=1.0, end_s=2.0),), before=())
+    await dragged(env, run_id, 0.2, 0.5)
+    await pressed(env, f"exclude:{run_id}")
+
+    await pressed(env, f"save-edit:{run_id}")
+
+    assert has_marker(env.user, f"editor:{run_id}")
+    assert env.user.notify.contains("changed in another window")
+    assert env.store.load_info(run_id).cuts == (Cut(start_s=1.0, end_s=2.0),)

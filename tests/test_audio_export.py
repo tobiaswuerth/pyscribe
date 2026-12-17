@@ -58,11 +58,15 @@ def test_a_part_excluded_across_several_blocks_and_at_the_end_is_left_out(
 ) -> None:
     rate = 8_000
     _write(tmp_path / "mic.flac", _tone(30.0, rate), rate)
-    cuts = (Cut(start_s=5.0, end_s=25.0), Cut(start_s=29.0, end_s=40.0))
+    cuts = (
+        Cut(start_s=1.0, end_s=2.0),
+        Cut(start_s=5.0, end_s=25.0),
+        Cut(start_s=29.0, end_s=40.0),
+    )
 
     audio = _mixed([tmp_path / "mic.flac"], cuts, rate=rate)
 
-    assert len(audio) / rate == pytest.approx(9.0, abs=0.1)
+    assert len(audio) / rate == pytest.approx(8.0, abs=0.1)
 
 
 def test_tracks_are_added_up_and_a_loud_sum_is_held_at_full_scale(tmp_path: Path) -> None:
@@ -126,3 +130,36 @@ def test_the_audio_is_named_like_its_note() -> None:
 
     assert audio_file_name("Weekly sync: plans", created) == "20261126 - Weekly sync plans.mp3"
     assert audio_file_name("", created) == "20261126.mp3"
+
+
+def _clicks(audio: Audio, rate: int) -> list[float]:
+    loud = np.flatnonzero(np.abs(audio) > 0.5)
+    starts = loud[np.concatenate(([True], np.diff(loud) > rate // 10))]
+    return [float(start) / rate for start in starts]
+
+
+def test_no_sound_is_lost_or_moved_between_blocks(tmp_path: Path) -> None:
+    rate = 16_000
+    quiet = _tone(25.0, rate, 0.05)
+    for second in (1.0, 10.5, 21.0):
+        at = round(second * rate)
+        quiet[at : at + rate // 50] = 0.9
+    _write(tmp_path / "mic.flac", quiet, rate)
+
+    first, second, third = _clicks(_mixed([tmp_path / "mic.flac"], rate=rate), rate)
+
+    assert second - first == pytest.approx(9.5, abs=0.01)
+    assert third - first == pytest.approx(20.0, abs=0.01)
+
+
+def test_parts_excluded_that_leave_nothing_are_refused(tmp_path: Path) -> None:
+    _write(tmp_path / "mic.flac", _tone(2.0, 16_000), 16_000)
+
+    with pytest.raises(AudioDecodeError, match="leave none of the audio"):
+        write_mix(
+            [tmp_path / "mic.flac"],
+            (Cut(start_s=0.0, end_s=100.0),),
+            io.BytesIO(),
+            rate=16_000,
+            skipped=print,
+        )
