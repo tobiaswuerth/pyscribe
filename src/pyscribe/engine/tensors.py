@@ -33,7 +33,7 @@ def moved_to(model: _Movable, device: Device) -> Iterator[None]:
         # torch keeps freed memory for itself; other models need it.
         if device.type == "cuda":
             torch.cuda.empty_cache()
-        elif device.type == "mps":
+        else:  # Apple's, the one other device a model moves to
             torch.mps.empty_cache()
 
 
