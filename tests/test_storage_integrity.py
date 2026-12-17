@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -267,3 +268,19 @@ def test_cuts_that_cannot_be_written_with_their_transcript_change_nothing(tmp_pa
         store.cuts.change(run_id, lambda _info: (Cut(start_s=1.0, end_s=2.0),))
 
     assert store.load_info(run_id) == info
+
+
+@pytest.mark.parametrize("length", ["NaN", "Infinity", "-Infinity", "-1"])
+def test_a_stored_length_that_is_no_time_marks_the_recording_damaged(
+    tmp_path: Path, length: str
+) -> None:
+    store = RunStore(tmp_path)
+    run_id = _run(store)
+    file = store.folders.run_dir(run_id) / "recording.json"
+    text = file.read_text(encoding="utf-8")
+    file.write_text(re.sub(r'"duration_s":\s*[0-9.]+', f'"duration_s": {length}', text), "utf-8")
+
+    [entry] = store.listing.runs()
+
+    assert entry.problem is not None
+    assert "A recording's length is a number of seconds from 0." in entry.problem

@@ -37,6 +37,8 @@
 - Aborting a transcription or closing PyScribe while the engine sends a long message no longer
   breaks the job that was following it: the engine is ended between two messages, and a message
   an engine leaves unfinished counts as its end.
+- A recording whose stored length is no time (`NaN`, `Infinity` or below 0, as only an edit by hand
+  can write) is reported as damaged, as any damaged recording is; it broke the audio editor.
 
 ## 3.1.3 - 2026-12-17
 

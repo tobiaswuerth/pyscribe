@@ -1,3 +1,4 @@
+import math
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
@@ -53,6 +54,14 @@ class RunInfo(BaseModel):
     audio_deleted: bool = False
     """To save space; the transcript was kept."""
     cuts: Cuts = ()
+
+    @field_validator("duration_s")
+    @classmethod
+    def _a_length(cls, seconds: float) -> float:
+        if not math.isfinite(seconds) or seconds < 0:
+            msg = "A recording's length is a number of seconds from 0."
+            raise ValueError(msg)
+        return seconds
 
 
 _LABELS = {TrackKind.INPUT: "Mic", TrackKind.OUTPUT: "System", TrackKind.FILE: "Audio"}
