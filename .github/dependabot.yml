@@ -29,9 +29,9 @@ updates:
         patterns: ["*"]
     # These follow the PyTorch indexes, which Dependabot cannot resolve: it proposes versions that
     # break the lock (triton-windows must stay on the minor the locked CUDA torch pins on Linux;
-    # a test checks that). Update them by hand with `uv lock --upgrade-package`. So is
-    # nvidia-cublas-cu12: Dependabot pins one version for every platform, while the lock forks it
-    # (the newest has no Windows wheel, which `required-environments` needs). opentelemetry-api
+    # a test checks that). Update them by hand with `uv lock --upgrade-package`, and
+    # nvidia-cublas-cu12 too: Dependabot pins one version for every platform, while the lock forks
+    # it (the newest has no Windows wheel, which `required-environments` needs). opentelemetry-api
     # stays below 1.46 (the cap in pyproject.toml says why) until that cap is lifted by hand.
     ignore:
       - dependency-name: torch
