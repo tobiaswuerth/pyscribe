@@ -162,7 +162,8 @@ def ruler_ticks(start_s: float, end_s: float) -> list[float]:
     span = end_s - start_s
     hours = 3600 * math.ceil(span / 3600 / (MOST_TICKS - 1))
     step = next((s for s in RULER_STEPS_S if span / s < MOST_TICKS), hours)
-    return [n * step for n in range(math.ceil(start_s / step), math.floor(end_s / step) + 1)]
+    rounded = range(math.ceil(start_s / step), math.floor(end_s / step) + 1)
+    return [tick for n in rounded if (tick := n * step) >= start_s]
 
 
 def format_tenths(seconds: float) -> str:

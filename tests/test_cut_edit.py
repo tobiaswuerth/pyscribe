@@ -248,6 +248,7 @@ def test_the_parts_shown_cover_the_window_without_gaps(
         (0.0, 3725.0, [0.0, 600.0, 1200.0, 1800.0, 2400.0, 3000.0, 3600.0]),
         (100.0, 100.0, [100.0]),
         (0.0, 40.0, [0.0, 10.0, 20.0, 30.0, 40.0]),
+        (5e-324, 8.0, [2.0, 4.0, 6.0, 8.0]),
     ],
 )
 def test_the_ruler_marks_round_times_no_more_than_eight(
