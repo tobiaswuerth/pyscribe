@@ -20,7 +20,11 @@
 - Transcribing a long recording needs less memory: a track is decoded into one array instead of
   pieces joined at the end, and mixing keeps the mix and one track only. A model that fails to
   move to the GPU no longer stays half on it; the Apple GPU's cache is given back after speaker
-  separation (#94).
+  separation (#94). A file whose header claims far more audio than the file can hold no longer
+  makes PyScribe reserve memory for it.
+- A damaged track that the decoder gives up on is skipped like any unreadable track, so the other
+  tracks of the recording are still transcribed; an import of such a file says it cannot be read
+  (#101).
 - Copying when the window does not answer says it could not be copied; a title that could not be
   saved stays typed for another try; the recordings list rebuilds faster with a search that
   matches many recordings (#95).
@@ -35,8 +39,10 @@
   a fake that waits in vain fails its test even where the code under test catches errors; engine
   test targets hang for 60 s, not 600; test workers close their engines; weak tests made strict
   (#96, #97).
-- Gate checks find unbounded `concurrent.futures` and `asyncio` waits, refuse a checked folder
-  that does not exist and more ways to loosen mypy, and require the icons in the wheel (#98).
+- Gate checks find unbounded `concurrent.futures` and `asyncio` waits (aliases included), refuse a
+  checked folder that does not exist, accept a mypy setting only when it tightens the check,
+  refuse configuration files the tools would read before `pyproject.toml`, and require the icons
+  in the wheel (#98).
 - Dependabot leaves nvidia-cublas-cu12 and the capped opentelemetry-api alone, so its weekly uv
   updates run again (#99).
 - CONTRIBUTING names the upgrade fixtures a release needs and that `nox -s mutants` does not work
