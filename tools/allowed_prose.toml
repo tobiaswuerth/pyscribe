@@ -808,6 +808,7 @@ outside = [
 
 ["src/pyscribe/summary/process_tree.py"]
 why = [
+    "The program ended, but its output did not: what was read so far may not be all of it.",
     "each thread closes the pipe it takes",
     "kill-on-close ends what terminating the job did not",
     "Also ends the job's processes if PyScribe itself ends without ending them.",
@@ -824,7 +825,7 @@ outside = [
     "OpenProcess's bInheritHandle: the handle is PyScribe's alone.",
     "POSIX: the program leads a session of its own, and its process group is the job.",
     "Terminate, set quota (to join a job), set information and suspend/resume.",
-    "The output ends once every process holding it ended. A process that escaped the run (a POSIX one that left its session) may hold it open longer: what the program wrote before it ended is read by then.",
+    "The output ends once every process holding it ended. One that escaped the run (a POSIX one that left its session) may hold it open longer; so may a reader starved of time.",
     "The program has a session of its own, so its pid is the group id.",
     "The right to wait for a process to be gone.",
     "Until each process is gone it holds its folder. A process is gone once Windows closed its handles, which the job counts a moment later.",
@@ -2142,6 +2143,8 @@ outside = [
 
 ["tests/test_summary_tree.py"]
 why = [
+    "A reader that has not reached the end may not have read the answer yet: it is not empty.",
+    "ends nothing, as a job a process escaped from",
     "The system's own jobs, which end processes for real, noting what they were given.",
 ]
 

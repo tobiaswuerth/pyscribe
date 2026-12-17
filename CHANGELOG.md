@@ -10,6 +10,8 @@
   that fills the page, to type your own notes or paste a chat from the meeting. The summary takes
   them into account, as data after the transcript; they stay with the recording, in `notes.json`,
   and are not part of the exported note (#116).
+- A summarizer whose answer is still being read when it ends is reported as such; its answer was
+  taken as empty before.
 - Aborting a transcription or closing PyScribe while the engine sends a long message no longer
   breaks the job that was following it: the engine is ended between two messages, and a message
   an engine leaves unfinished counts as its end.

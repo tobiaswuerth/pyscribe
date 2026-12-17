@@ -207,6 +207,7 @@ class FakeJobs:
     started: list[int] = field(default_factory=list[int])
     ended: list[int] = field(default_factory=list[int])
     refuse: bool = False
+    output_wait_s: float = 10.0
 
     def start(self, pid: int) -> int:
         if self.refuse:
