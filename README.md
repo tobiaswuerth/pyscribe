@@ -148,9 +148,9 @@ graphics card holds only CUDA's own few hundred MB. **Abort** frees them all at 
   why.
 - **Search** (above the recordings) finds recordings by any word of their title, date, devices,
   summary or transcript, whatever the case and accents ("muller" finds "Müller"). Each word must be
-  found; parts of words match, so results come while you type; a typo is forgiven in words of five
-  letters or more; numbers match whole. Exact hits come first, title before summary before
-  transcript, and a hit in the summary or transcript shows its line.
+  found; parts of words match, so results come while you type; one typo is forgiven in words of five
+  letters or more, two from nine; numbers match whole. Exact hits come first, title before summary
+  before transcript, and a hit in the summary or transcript shows its line.
 
 ### Notes for Obsidian
 
@@ -192,7 +192,7 @@ your own, is kept, and the new one is saved as `YYYYMMDD - title (2).md` (or `.t
   | Your own command | gets the instructions and the transcript on standard input and answers with Markdown notes, the title first as a `# ` heading, or with JSON (`title`, `summary_markdown`). It is split into arguments as your system splits a command line (on Windows: quotes group words, `\"` is a quote) and runs with no shell in between unless it is a `.cmd` or `.bat` file: make sure it cannot use tools on the transcript. |
 
   A model goes by the tool's own name (empty: its default) and may hold letters, digits and
-  `. : / @ + -` only, since a Windows shell could act on anything else. Every summarizer, Claude
+  `. _ : / @ + -` only, since a Windows shell could act on anything else. Every summarizer, Claude
   Code included, ends with all it started (on Windows in a job object, elsewhere in a process group
   of its own); it gets 10 minutes and may answer with up to 16 MB.
 
@@ -251,7 +251,8 @@ pyscribe-worker --host 0.0.0.0   # port 41738; --port and --data-dir change them
   to let the worker through the firewall when it starts on `0.0.0.0`.
 - **Speakers:** the worker separates them itself, so it needs the Hugging Face token too: accept the
   speaker model's terms (see [First run](https://github.com/tobiaswuerth/pyscribe#first-run)), then
-  log in once on the worker with `hf auth login` or set `HF_TOKEN`. Without one, PyScribe refuses a
+  log in once on the worker with `uvx --from huggingface_hub hf auth login` (uv installs only
+  PyScribe's own commands, not `hf`) or set `HF_TOKEN`. Without one, PyScribe refuses a
   job with *Separate speakers* before uploading it.
 - **Connect:** in PyScribe, set **Transcribe on** to *Remote worker*, enter the URL (for example
   `http://gpu-box:41738`) and the token, and **Save**. PyScribe uploads the tracks, follows the job,
@@ -286,6 +287,10 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 | Converted models | `%LOCALAPPDATA%\PyScribe\Cache\models` · `~/Library/Caches/PyScribe/models` · `~/.cache/PyScribe/models` | Written on first use of a preset that needs conversion; delete to convert again. |
 | Downloaded models, Hugging Face token | `~/.cache/huggingface` | Managed by `huggingface_hub`. |
 | Worker jobs | `worker` next to `models` in the cache folder above, on the worker (`--data-dir` changes it) | Deleted once the client fetched the result; finished jobs, and uploads that never completed, older than a day are purged when the worker starts and when the next job arrives. |
+| Conversion staging | `models/ct2/<name>.partial-<pid>` in the converted models folder above (gigabytes) | Written by the engine converting a model; renamed into place when complete, and removed when the conversion ends or fails. One left by a killed engine is removed once older than 6 hours, the next time that model is prepared. |
+| Import staging | `.<file>.partial` in the new recording's folder | Written while PyScribe copies or decodes an imported file; renamed into place when complete, removed with the folder if the import fails. |
+| Write temporaries | `.<name>.<8 characters>.tmp` next to the file being written (settings, a recording's files, saved notes) | Written by every save, then renamed over the file; removed at once if the save fails. One left by a killed PyScribe is removed once older than an hour, when the recording is next listed or written. |
+| Summary folders | `pyscribe-summary-*` in the system's temp folder | Created as the working folder of a summarizer (it holds the tool's schema or instructions, never the transcript); removed when the summary ends. |
 | Deleted recordings | `.deleting-…` folders in the save folder | A recording is renamed to this while its files are removed; one left by a crash is removed the next time PyScribe reads the folder. |
 
 ## Limitations

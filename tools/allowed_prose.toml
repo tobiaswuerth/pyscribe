@@ -515,7 +515,7 @@ outside = [
     "huggingface_hub's own, untyped.",
     "GatedRepoError is one; 401 means a bad token",
     "Light on purpose (no torch): the app asks this before it starts an engine. The token is kept where Hugging Face's own tools keep it (huggingface_hub's token file), so the engine process and the `hf` command use it too.",
-    "The token Hugging Face's own tools use (`hf auth login`, HF_TOKEN).",
+    "The token Hugging Face's own tools use (`uvx --from huggingface_hub hf auth login`, HF_TOKEN).",
 ]
 
 ["src/pyscribe/engine/models.py"]

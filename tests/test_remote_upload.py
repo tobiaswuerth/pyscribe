@@ -225,6 +225,7 @@ def test_a_worker_without_a_hugging_face_token_refuses_speaker_separation_before
         runner.start(*run, TranscriptionOptions(diarize=True), CancelSignal())
 
     assert "RemoteError" not in str(refused.value)
+    assert "`uvx --from huggingface_hub hf auth login`" in str(refused.value)
     assert wire.requests == []
     assert wire.client.is_closed
 
