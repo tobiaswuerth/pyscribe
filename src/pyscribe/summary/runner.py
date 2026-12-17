@@ -9,6 +9,7 @@ from pyscribe.summary.process_tree import (
     ExitWait,
     Jobs,
     OutputTooLongError,
+    OutputUnfinishedError,
     ProcessGroups,
     Tree,
     load_win32_jobs,
@@ -72,6 +73,9 @@ class Runner:
             raise SummaryError(msg) from error
         except OutputTooLongError:
             msg = f"{label} answered with more than {OUTPUT_LIMIT >> 20} MB, which no summary is."
+            raise SummaryError(msg) from None
+        except OutputUnfinishedError:
+            msg = f"{label} ended, but something it started kept its answer open; try again."
             raise SummaryError(msg) from None
         finally:
             with self._lock:

@@ -1,10 +1,11 @@
+import sys
 from collections.abc import Awaitable, Callable
 from functools import partial
 
 from nicegui import run, ui
 
 from pyscribe.audio.recorder import RecorderStatus
-from pyscribe.domain.devices import AudioDevice, DeviceKind
+from pyscribe.domain.devices import AudioDevice, DeviceKind, RecorderState
 from pyscribe.ui.control.device_notices import DeviceChanges
 from pyscribe.ui.control.devices import DevicesBusyError
 from pyscribe.ui.view.describe import device_marker
@@ -17,10 +18,21 @@ LOST_HELP = (
     "PyScribe opens it again every few seconds and continues its track once audio arrives; "
     "until then the track records silence, so everything stays aligned."
 )
-NO_DEVICES = (
-    "No devices found. Check that the device is connected; on macOS allow PyScribe under "
-    "Privacy & Security, Microphone and System Audio Recording."
-)
+NO_DEVICES = "No devices found. Check that the device is connected."
+NO_DEVICES_HERE = {
+    ("darwin", DeviceKind.INPUT): " Allow microphone access under Privacy & Security, Microphone.",
+    ("darwin", DeviceKind.OUTPUT): (
+        " Allow it under Privacy & Security, Screen & System Audio Recording."
+    ),
+    ("win32", DeviceKind.INPUT): (
+        " Allow microphone access under Settings, Privacy & security, Microphone."
+    ),
+}
+"""Where the system lets PyScribe in; Windows lets any program hear its speakers."""
+
+
+def no_devices(kind: DeviceKind, platform: str = sys.platform) -> str:
+    return NO_DEVICES + NO_DEVICES_HERE.get((platform, kind), "")
 
 
 def _lost(device_id: str, status: RecorderStatus) -> bool:
@@ -29,7 +41,13 @@ def _lost(device_id: str, status: RecorderStatus) -> bool:
 
 def _row_classes(device_id: str, status: RecorderStatus, *, chosen: bool) -> str:
     lost = _lost(device_id, status)
-    return "ps-device" + (" selected" if chosen else "") + (" lost" if lost else "")
+    recording = status.state is RecorderState.RECORDING and device_id in status.devices
+    return (
+        "ps-device"
+        + (" selected" if chosen else "")
+        + (" lost" if lost else "")
+        + (" recording" if recording else "")
+    )
 
 
 def device_problem(error: str | None) -> str:
@@ -89,7 +107,9 @@ class DevicesPane:
             listed = devices.of_kind(kind)
             with ui.column().classes("w-full gap-0"):
                 if not listed:
-                    ui.label(NO_DEVICES).classes("text-sm ps-muted")
+                    ui.label(no_devices(kind)).classes("text-sm ps-muted").mark(
+                        f"no-devices:{kind}"
+                    )
                 for device in listed:
                     self.row(device, status, icon)
 
@@ -141,10 +161,10 @@ class DevicesPane:
                     value=devices.levels().get(device.id, 0.0),
                     show_value=False,
                     size="3px",
-                    color="primary",
+                    color=None,
                 )
                 .props("instant-feedback rounded")
-                .classes("mt-2 ml-6 w-auto")
+                .classes("ps-level mt-2 ml-6 w-auto")
                 .mark("level-" + device_marker(device.id))
             )
             problem = devices.problems().get(device.id)
@@ -163,7 +183,8 @@ class DevicesPane:
         if device_id in c.devices.selected and device_id in c.recording.status().devices:
             name = next((d.name for d in c.devices.listed if d.id == device_id), device_id)
             self._w.confirm.ask(
-                f"Stop recording '{name}'? Its track ends here; ticking it again starts a new one.",
+                f"Stop recording \u201c{name}\u201d?",
+                "Its track ends here; ticking it again starts a new one.",
                 lambda: c.devices.toggle(device_id),
                 label="Remove",
             )

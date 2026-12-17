@@ -131,7 +131,7 @@ async def test_deleting_the_audio_of_several_asks_first(env: Env) -> None:
     assert button(env, "bulk-delete-audio").text == "Delete audio (2)"
 
     await press(env, "bulk-delete-audio")
-    await sees(env.user, "Delete the audio files of 2 recordings?")
+    await sees(env.user, "Delete the audio of 2 recordings?")
     await confirm(env)
 
     assert env.store.load_info(first).audio_deleted
@@ -144,9 +144,15 @@ async def test_deleting_several_asks_first(env: Env) -> None:
     first, second, kept = add_run(env, 1).id, add_run(env, 2).id, add_run(env, 3).id
     await select_all(env, [first, second])
 
+    slots = [
+        element_of(env.user, m, ui.button).parent_slot for m in ("bulk-delete", "bulk-delete-audio")
+    ]
+    together = {id(slot.parent) for slot in slots if slot is not None}
     await press(env, "bulk-delete")
-    await sees(env.user, "Delete 2 recordings with their audio and transcripts?")
+    await sees(env.user, "Delete 2 recordings?")
     await confirm(env)
+
+    assert (len(slots), len(together)) == (2, 1)
 
     assert not env.store.folders.run_dir(first).exists()
     assert not env.store.folders.run_dir(second).exists()

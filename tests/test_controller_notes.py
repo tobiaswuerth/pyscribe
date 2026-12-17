@@ -150,7 +150,7 @@ def test_a_name_that_a_hundred_notes_share_is_refused(
         name = "20261126 - Weekly.md" if number == 1 else f"20261126 - Weekly ({number}).md"
         (tmp_path / name).write_text("Not a PyScribe note", encoding="utf-8")
 
-    with pytest.raises(InvalidTransitionError, match="holds 99 notes named like"):
+    with pytest.raises(InvalidTransitionError, match="holds 99 files named like"):
         controller.notes.save(run_id)
 
 

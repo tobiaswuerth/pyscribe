@@ -1,13 +1,6 @@
-import sys
-from pathlib import Path
-
 import pytest
 
 from pyscribe.summary.prompt import Notes, SummaryError, read_answer
-
-FAKE = [sys.executable, str(Path(__file__).with_name("fake_cli.py"))]
-TRANSCRIPT = "[00:00:01] Speaker 1: Grüezi, wir planen das Example-Projekt.\n"
-NOTES = Notes(title="Plan für Q1", markdown="## Summary\n\nÜbersicht.")
 
 
 @pytest.mark.parametrize("start", ['{"a":', ""], ids=["in-an-object", "alone"])

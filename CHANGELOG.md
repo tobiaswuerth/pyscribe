@@ -1,5 +1,45 @@
 # Changelog
 
+## 3.2.0 - 2026-12-17
+
+- Parts of a recording can be excluded: the pen beside the player's speed opens an audio editor.
+  Drag across its wave (or click, then Shift-click) to select a part, move its edges with the
+  mouse or the arrow keys, and **Include** or **Exclude** it; a double-click clears the selection.
+  The overview below the wave zooms and scrolls (so do the wheel and Ctrl+wheel), a selection
+  plays in a loop, and excluded parts are skipped on request. Nothing changes until **Save**. The
+  audio stays whole on disk; the window's player shows the excluded parts striped and jumps over
+  them, their lines leave the transcript, the search, the summary and the export, and a
+  transcription (also on a worker) hears them as silence. Times stay those of the recording (#113).
+- **Export > Save audio…** saves a recording's audio as one MP3 in a folder you pick, named like
+  its note: its tracks mixed, at the quality of the best one, without the excluded parts. A notice
+  with a spinner shows while it saves.
+- Colours have one meaning each, across the app: blue for what can be done next, a selection and
+  what is on; green for steps done and for sound kept or recorded (waves, the level of a chosen
+  device); red for what removes something, for recording and for excluded parts; orange for
+  warnings. Excluded parts are also striped, so they show without colour. Only the step up next
+  is blue; later steps that can be done wait in grey. While a recording runs, its devices, their
+  meters and ticks turn red, and **Stop** has a red ring. The audio step's button reads **Delete**,
+  in red without a background, and every question that deletes something has a title and says
+  what goes. A button's arrow sits closer to its label, and the speed button keeps its width.
+- **Summarize again** shows the step running, as the first summary does; it showed as done.
+- An empty list of speakers no longer points to the microphone setting: on Windows nothing needs
+  allowing, and on a Mac it names *Screen & System Audio Recording*.
+- The side panels' toggles show a window with its panel marked, on the panel's side (#120).
+- A newer PyScribe on PyPI is shown above **Settings**, with how to update and a link to what is
+  new; the x hides it until the next version. PyPI is asked once a day for the version number
+  alone, in the background; **Check for updates** in Settings turns this off (#118).
+- A summarizer whose answer is still being read when it ends is reported as such; its answer was
+  taken as empty before.
+- A recording has a Notes tab beside Summary and Transcript, from the moment it starts: a field
+  that fills the page, to type your own notes or paste a chat from the meeting. The summary takes
+  them into account: they go to the summarizer as data after the transcript, as Settings says.
+  They stay with the recording, in `notes.json`, and are not part of the exported note (#116).
+- Aborting a transcription or closing PyScribe while the engine sends a long message no longer
+  breaks the job that was following it: the engine is ended between two messages, and a message
+  an engine leaves unfinished counts as its end.
+- A recording whose stored length is no time (`NaN`, `Infinity` or below 0, as only an edit by hand
+  can write) is reported as damaged, as any damaged recording is; it broke the audio editor.
+
 ## 3.1.3 - 2026-12-17
 
 - While it records, the record step counts the time; it stayed at 0:00 (#112).

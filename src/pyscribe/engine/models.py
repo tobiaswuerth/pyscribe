@@ -14,10 +14,10 @@ from pyscribe.domain.held import retry_while_held
 from pyscribe.domain.transcription import ModelPreset
 
 STALE_PARTIAL_S = 6 * 3600.0
+"""A staging folder nothing was written to for this long was left by an engine that is gone."""
 MOVE_ATTEMPTS = 20
 MOVE_DELAY_S = 0.5
 """A virus scanner reads a new model's gigabytes before it lets go of them."""
-"""A staging folder nothing was written to for this long was left by an engine that is gone."""
 Converter = Callable[[str, Path], None]
 """Converts the Hugging Face repo (first argument) into the given empty folder."""
 

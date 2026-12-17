@@ -4,7 +4,7 @@ from nicegui import ui
 from nicegui.events import GenericEventArguments
 
 from pyscribe.ui.view.elements import mark_selected
-from pyscribe.ui.view.title import TitleField
+from pyscribe.ui.view.user_notes import RunFields
 from pyscribe.ui.view.window import Window
 
 CLICK_KEYS = ("ctrlKey", "metaKey", "shiftKey")
@@ -16,12 +16,12 @@ class Selection:
         self,
         w: Window,
         items: dict[str, ui.element],
-        title: TitleField,
+        fields: RunFields,
         reshow: Callable[[], None],
     ) -> None:
         self._w = w
         self._items = items
-        self._title = title
+        self._fields = fields
         self._reshow = reshow
 
     def pick(self, run_id: str, event: GenericEventArguments) -> None:
@@ -62,7 +62,7 @@ class Selection:
         if not self._w.state.several():
             self.select(self._w.state.marked[0])
             return
-        self._title.leave()
+        self._fields.leave()
         self._reshow()
 
     def clear_marks(self) -> None:
@@ -71,7 +71,7 @@ class Selection:
 
     def choose(self, run_id: str) -> None:
         # The list is not rebuilt, so it keeps its scroll.
-        self._title.leave()
+        self._fields.leave()
         state = self._w.state
         before = state.marked
         state.selected = state.anchor = run_id

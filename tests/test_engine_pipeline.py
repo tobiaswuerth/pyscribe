@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from engine_pipeline_helpers import FakeDiarizer, FakeRecognizer, cut_flac, keep_nothing, write_tone
 
+from pyscribe.domain.cuts import Cut
 from pyscribe.domain.transcript import SpeakerTurn, Word
 from pyscribe.domain.transcription import ModelPreset, TranscriptionOptions
 from pyscribe.engine.api import EngineRequest, Report
@@ -221,3 +222,36 @@ def test_a_recording_without_any_readable_track_fails_naming_what_to_do(tmp_path
             lambda *_: FakeDiarizer(),
             keep_nothing,
         )
+
+
+def test_parts_cut_reach_the_recognizer_as_silence(tmp_path: Path) -> None:
+    mic = tmp_path / "mic.flac"
+    write_tone(mic, 3.0)
+    recognizer = FakeRecognizer([])
+    request = EngineRequest(
+        tracks=(str(mic),), options=TranscriptionOptions(), cuts=(Cut(start_s=1.0, end_s=2.0),)
+    )
+
+    transcribe_tracks(
+        request, lambda *_: None, lambda *_: recognizer, lambda *_: FakeDiarizer(), keep_nothing
+    )
+
+    [heard] = recognizer.heard
+    assert float(np.abs(heard[SAMPLE_RATE : 2 * SAMPLE_RATE]).max()) == 0.0
+    assert float(np.abs(heard[: SAMPLE_RATE - 160]).max()) > 0.2
+    assert float(np.abs(heard[2 * SAMPLE_RATE + 160 :]).max()) > 0.2
+
+
+def test_a_cut_far_past_the_end_of_the_audio_silences_nothing(tmp_path: Path) -> None:
+    mic = tmp_path / "mic.flac"
+    write_tone(mic, 1.0)
+    recognizer = FakeRecognizer([])
+    far = Cut(start_s=1e308, end_s=1.7e308)
+    request = EngineRequest(tracks=(str(mic),), options=TranscriptionOptions(), cuts=(far,))
+
+    transcribe_tracks(
+        request, lambda *_: None, lambda *_: recognizer, lambda *_: FakeDiarizer(), keep_nothing
+    )
+
+    [heard] = recognizer.heard
+    assert float(np.abs(heard[-SAMPLE_RATE // 4 :]).max()) > 0.2

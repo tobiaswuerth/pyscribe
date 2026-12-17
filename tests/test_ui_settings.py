@@ -313,3 +313,13 @@ async def test_the_settings_follow_a_recordings_steps_in_their_order(env: Env) -
     ]
 
     assert names == ["Record", "Transcribe", "Summarize", "Export", "Delete audio"]
+
+
+async def test_done_is_the_settings_page_s_one_filled_button(env: Env) -> None:
+    env.user.find(marker="settings").click()
+    await settle(env)
+
+    done = element_of(env.user, "settings-close", ui.button)
+
+    assert "ps-filled" in done.classes
+    await sees(env.user, "Notes folders")

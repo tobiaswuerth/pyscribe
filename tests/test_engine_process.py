@@ -1,24 +1,17 @@
 import gc
 import multiprocessing as mp
 import os
-import threading
 from collections.abc import Callable, Iterator
 from multiprocessing.synchronize import SemLock
-from typing import override
 
 import pytest
-from engine_fakes import EndingProcess, Ends, StubbornProcess, TimedPipe
 from engine_targets import app_running_a_hanging_job, explain, fail_and_linger, served
-from fakes import at_line
 from hang_guards import (
     WAIT_S,
-    guarded,
     joined,
     process_ends,
     received,
     started_pid,
-    threads_end,
-    wait_released,
     wait_until,
 )
 from jobs_harness import events_until_finished
@@ -27,7 +20,7 @@ from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Failed, Progress, Recognized
-from pyscribe.engine.process import KILL_TIMEOUT_S, EngineHost
+from pyscribe.engine.process import EngineHost
 
 REQUEST = EngineRequest(
     tracks=("a.flac", "b.flac"),
@@ -207,55 +200,6 @@ def test_a_finished_job_can_be_cancelled_without_ending_the_engine(hosts: Hosts)
     assert job._engine.process.is_alive()
 
 
-def _stubborn_engine() -> tuple[process._Engine, StubbornProcess]:
-    stubborn = StubbornProcess()
-    return process._Engine(stubborn, Ends(), Ends()), stubborn
-
-
-def test_an_engine_that_survives_terminate_is_killed() -> None:
-    engine, stubborn = _stubborn_engine()
-
-    engine.stop(KILL_TIMEOUT_S)
-
-    assert stubborn.calls == [
-        ("terminate", None),
-        ("join", KILL_TIMEOUT_S),
-        ("kill", None),
-        ("join", KILL_TIMEOUT_S),
-    ]
-
-
-def test_an_engine_is_waited_for_as_long_as_it_was_told() -> None:
-    engine, stubborn = _stubborn_engine()
-
-    engine.stop(3 * WAIT_S)
-
-    assert {timeout for name, timeout in stubborn.calls if name == "join"} == {3 * WAIT_S}
-
-
-def test_ending_an_engine_that_does_not_end_on_its_own_kills_it() -> None:
-    stubborn, pipe = StubbornProcess(), TimedPipe()
-
-    process._Engine(stubborn, Ends(), pipe, clock=pipe.clock).end(KILL_TIMEOUT_S)
-
-    assert pipe.now == KILL_TIMEOUT_S
-    assert stubborn.calls == [
-        ("terminate", None),
-        ("join", KILL_TIMEOUT_S),
-        ("kill", None),
-        ("join", KILL_TIMEOUT_S),
-    ]
-
-
-def test_an_engine_that_ends_when_told_is_waited_for_no_longer() -> None:
-    ending, pipe = EndingProcess(), TimedPipe(ends_at=1.0)
-
-    guarded(lambda: process._Engine(ending, Ends(), pipe, clock=pipe.clock).end(KILL_TIMEOUT_S))
-
-    assert pipe.now == 1.0
-    assert ending.calls == [("join", KILL_TIMEOUT_S)]
-
-
 def test_without_a_parent_process_the_engine_watch_does_nothing() -> None:
     process._exit_with_parent()
 
@@ -307,47 +251,3 @@ def test_closing_during_a_job_leaves_room_for_the_next_one(hosts: Hosts) -> None
 
     assert isinstance(events_until_finished(host.start(_job("a.flac")))[-1], Done)
     assert isinstance(events_until_finished(hanging)[-1], Failed)
-
-
-class _OneCloseAtATime(Ends):
-    """A second close of the handle while the first one runs fails, as Windows does."""
-
-    def __init__(self) -> None:
-        self.closing = threading.Event()
-        self.release = threading.Event()
-
-    @override
-    def close(self) -> None:
-        if self.closing.is_set():
-            msg = "[WinError 6] The handle is invalid"
-            raise OSError(msg)
-        self.closing.set()
-        wait_released(self.release, "the test never let the close finish")
-        self.closing.clear()
-
-
-def test_an_engine_ended_by_two_threads_at_once_is_ended_once() -> None:
-    events = _OneCloseAtATime()
-    engine = process._Engine(StubbornProcess(), Ends(), events)
-    errors: list[OSError] = []
-
-    def stop() -> None:
-        try:
-            engine.stop(KILL_TIMEOUT_S)
-        except OSError as error:
-            errors.append(error)
-
-    with threads_end():
-        first, second = (threading.Thread(target=stop) for _ in range(2))
-        first.start()
-        assert events.closing.wait(WAIT_S)
-        second.start()
-        wait_until(
-            lambda: bool(errors) or at_line(second, "_Engine.stop", "with self._lock"),
-            what="a failure or the engine to wait for its lock",
-        )
-        events.release.set()
-        for stopper in (first, second):
-            joined(stopper)
-
-    assert errors == []

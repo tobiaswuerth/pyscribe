@@ -1,33 +1,44 @@
+from collections.abc import Callable
+
 from nicegui import run, ui
 from nicegui.events import GenericEventArguments
 
+from pyscribe.domain.cut_edit import segments
+from pyscribe.domain.cuts import Cut
 from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.playback import PLAYBACK_PATH
-from pyscribe.ui.view.elements import icon_button, text_button
+from pyscribe.ui.view.audio_editor import opener
+from pyscribe.ui.view.editor_playback import Speed
+from pyscribe.ui.view.elements import icon_button
 from pyscribe.ui.view.feedback import USER_ERRORS
+from pyscribe.ui.view.wave import WAVE_HEIGHT, StateWave
+from pyscribe.ui.view.wave_script import skipped_parts
 from pyscribe.ui.view.window import Window
 
 WAVE_COLUMNS = 220
-WAVE_HEIGHT = 26
-SPEEDS = (1.0, 1.5, 2.0)
-
-
-def wave_path(peaks: list[float]) -> str:
-    middle = WAVE_HEIGHT / 2
-    loudest = max(peaks, default=0.0) or 1.0
-    reaches = (max(1.0, peak / loudest * middle) for peak in peaks)
-    return "".join(
-        f"M{column}.5 {middle - reach:g}V{middle + reach:g}" for column, reach in enumerate(reaches)
-    )
+_SEEK = """(e) => {
+  const box = e.currentTarget.getBoundingClientRect();
+  emit((e.clientX - box.left) / box.width);
+}"""
 
 
 class Player:
-    def __init__(self, w: Window, run_id: str, duration_s: float) -> None:
+    def __init__(
+        self,
+        w: Window,
+        run_id: str,
+        duration_s: float,
+        cuts: tuple[Cut, ...],
+        title: Callable[[], str],
+    ) -> None:
         self._w = w
+        self._cuts = cuts
+        self._wave = StateWave(WAVE_COLUMNS, WAVE_HEIGHT)
+        self._edit = opener(w, run_id, duration_s, lambda: self._cuts, title)
         self._run_id = run_id
         self._duration_s = duration_s
         self._playing = False
-        self._speed = 0
+        self._speed = Speed()
 
     def render(self) -> None:
         run_id = self._run_id
@@ -44,20 +55,13 @@ class Player:
             self._audio.on("error", self._failed)
             self._button = icon_button("play_arrow", "Play", self.toggle).mark(f"play:{run_id}")
             self._time = ui.label("0:00").classes("clock text-xs ps-muted w-10 text-right")
-            svg = ui.element("svg").classes("ps-wave").mark(f"wave:{run_id}")
-            svg.props(f'viewBox="0 0 {WAVE_COLUMNS} {WAVE_HEIGHT}" preserveAspectRatio="none"')
-            svg.on(
-                "click",
-                self._seek,
-                js_handler="(e) => emit(e.offsetX / e.currentTarget.getBoundingClientRect().width)",
-            )
-            with svg:
-                self._rest = ui.element("path").classes("rest")
-                self._played = ui.element("path").classes("played")
-                self._played.style("clip-path: inset(0 100% 0 0)")
+            wave = self._wave.render(f"wave:{run_id}").classes("ps-wave")
+            wave.on("click", self._seek, js_handler=_SEEK)
             ui.label(format_duration(self._duration_s)).classes("clock text-xs ps-muted")
-            self._rate = text_button("1\u00d7", self.faster).mark(f"speed:{run_id}")
-            self._rate.props('aria-label="Playback speed"')
+            self._speed.render(self._audio, f"speed:{run_id}")
+            if self._duration_s > 0:
+                icon_button("edit", "Edit audio", self._edit).mark(f"edit-audio:{run_id}")
+        self.show(self._cuts)
         ui.timer(0, self._draw, once=True)  # a long recording takes a while to read
 
     async def _draw(self) -> None:
@@ -66,10 +70,13 @@ class Player:
             peaks = await run.io_bound(lambda: playback.waveform(run_id, width=WAVE_COLUMNS))
         except USER_ERRORS:
             peaks = []  # the player still plays what it can; the wave stays empty
-        drawn = wave_path(peaks)
-        for path in (self._rest, self._played):
-            path.props["d"] = drawn
-            path.update()
+        self._wave.draw(peaks)
+
+    def show(self, cuts: tuple[Cut, ...]) -> None:
+        self._cuts = cuts
+        self._audio.props["data-cuts"] = skipped_parts(cuts)
+        self._audio.update()
+        self._wave.mark(segments(cuts, None, 0.0, self._duration_s), 0.0, self._duration_s)
 
     def toggle(self) -> None:
         self._playing = not self._playing
@@ -78,12 +85,6 @@ class Player:
         else:
             self._audio.pause()
         self._show_playing()
-
-    def faster(self) -> None:
-        self._speed = (self._speed + 1) % len(SPEEDS)
-        speed = SPEEDS[self._speed]
-        _ = ui.run_javascript(f"getHtmlElement({self._audio.id}).playbackRate = {speed}")
-        self._rate.set_text(f"{speed:g}\u00d7")
 
     def _seek(self, event: GenericEventArguments) -> None:
         seconds = min(1.0, max(0.0, float(event.args))) * self._duration_s
@@ -95,7 +96,7 @@ class Player:
     def _show_time(self, seconds: float) -> None:
         self._time.set_text(format_duration(seconds))
         left = 100 - min(100.0, 100 * seconds / self._duration_s) if self._duration_s else 100
-        self._played.style(f"clip-path: inset(0 {left:.2f}% 0 0)")
+        self._wave.played.style(f"clip-path: inset(0 {left:.2f}% 0 0)")
 
     def _ended(self) -> None:
         self._playing = False

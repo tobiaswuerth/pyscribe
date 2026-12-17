@@ -4,11 +4,18 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from pyscribe.domain.file_names import NOTES_FILE, TRANSCRIPT_JSON
+from pyscribe.domain.file_names import INFO_FILE, NOTES_FILE, TRANSCRIPT_JSON
 from pyscribe.domain.jobs import JobStatus
 from pyscribe.domain.notes import RunNotes
-from pyscribe.domain.transcript import Transcript, format_transcript, speaker_count, word_count
-from pyscribe.storage.runs import RunEntry, RunStoreError
+from pyscribe.domain.runs import RunInfo
+from pyscribe.domain.transcript import (
+    Transcript,
+    format_transcript,
+    kept_transcript,
+    speaker_count,
+    word_count,
+)
+from pyscribe.storage.runs import RunEntry, RunStore, RunStoreError, existing_run
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.control.views import RunDetails, RunView
 
@@ -19,6 +26,14 @@ _UNREADABLE = (OSError, UnicodeDecodeError, ValidationError)
 def _unreadable(name: str, folder: Path) -> RunStoreError:
     msg = f"{name} in {folder} cannot be read; fix or delete it, then try again."
     return RunStoreError(msg)
+
+
+def readable_info(store: RunStore, run_id: str) -> RunInfo:
+    existing_run(store.folders, run_id)
+    try:
+        return store.load_info(run_id)
+    except _UNREADABLE as error:
+        raise _unreadable(INFO_FILE, store.folders.run_dir(run_id)) from error
 
 
 class RunReader:
@@ -66,10 +81,15 @@ class RunReader:
             return notes
 
     def transcript(self, run_id: str) -> Transcript | None:
+        """Without the lines of the parts cut away."""
+        store = self._s.store
         try:
-            return self._s.store.load_transcript(run_id)
+            transcript = store.load_transcript(run_id)
         except _UNREADABLE as error:
             raise _unreadable(TRANSCRIPT_JSON, self.run_dir(run_id)) from error
+        if transcript is None:
+            return None
+        return kept_transcript(transcript, readable_info(store, run_id).cuts)
 
     def run_dir(self, run_id: str) -> Path:
         return self._s.store.folders.run_dir(run_id)

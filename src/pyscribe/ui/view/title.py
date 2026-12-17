@@ -1,29 +1,19 @@
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from nicegui import ui
 
 from pyscribe.domain.notes import TITLE_MAX, clean_title
 from pyscribe.ui.view.describe import shown_title
+from pyscribe.ui.view.edits import FieldEdit
 from pyscribe.ui.view.window import Window
-
-
-@dataclass(slots=True)
-class TitleEdit:
-    run_id: str
-    saved: str
-    field: ui.input
-    focused: bool = False
-
-    def busy(self) -> bool:
-        return self.focused or str(self.field.value or "") != self.saved
 
 
 class TitleField:
     def __init__(self, w: Window, relisted: Callable[[], None]) -> None:
         self._w = w
         self._relisted = relisted
-        self.edit: TitleEdit | None = None
+        self.edit: FieldEdit | None = None
 
     @ui.refreshable_method
     def render(self) -> None:
@@ -38,7 +28,7 @@ class TitleField:
             .classes("ps-title w-full")
             .mark(f"title:{view.id}")
         )
-        edit = self.edit = TitleEdit(view.id, saved, field)
+        edit = self.edit = FieldEdit(view.id, saved, field)
         field.on("focus", lambda: setattr(edit, "focused", True))
         field.on("blur", lambda: self.rename(edit))
         field.on("keydown.enter", lambda: field.run_method("blur"))
@@ -49,7 +39,7 @@ class TitleField:
         if self.edit is not None:
             self.rename(self.edit)
 
-    def rename(self, edit: TitleEdit) -> None:
+    def rename(self, edit: FieldEdit) -> None:
         edit.focused = False
         typed = clean_title(str(edit.field.value or ""))
         if typed != edit.saved:
@@ -60,7 +50,7 @@ class TitleField:
         edit.field.set_value(edit.saved)
 
     @staticmethod
-    def revert(edit: TitleEdit) -> None:
+    def revert(edit: FieldEdit) -> None:
         edit.field.set_value(edit.saved)
         _ = edit.field.run_method("blur")
 

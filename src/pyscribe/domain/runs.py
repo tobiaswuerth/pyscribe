@@ -1,3 +1,4 @@
+import math
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
@@ -6,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, field_validator
 
+from pyscribe.domain.cuts import Cuts
 from pyscribe.domain.file_names import track_name_problem
 from pyscribe.domain.formats import STORED
 
@@ -51,6 +53,15 @@ class RunInfo(BaseModel):
     source: Literal["recording", "import"] = "recording"
     audio_deleted: bool = False
     """To save space; the transcript was kept."""
+    cuts: Cuts = ()
+
+    @field_validator("duration_s")
+    @classmethod
+    def _a_length(cls, seconds: float) -> float:
+        if not math.isfinite(seconds) or seconds < 0:
+            msg = "A recording's length is a number of seconds from 0."
+            raise ValueError(msg)
+        return seconds
 
 
 _LABELS = {TrackKind.INPUT: "Mic", TrackKind.OUTPUT: "System", TrackKind.FILE: "Audio"}

@@ -17,7 +17,8 @@ class MainArea:
 
     def render(self) -> None:
         with ui.element("div").classes("ps-main w-full"):
-            with ui.column().classes("w-full gap-0 px-9 pt-7 pb-10") as self._run:
+            run = ui.column().classes("w-full min-h-full gap-0 px-9 pt-7 pb-10")
+            with run.mark("run-page") as self._run:
                 self._detail.heading()
                 self._detail.render()
             with ui.column().classes("w-full gap-0 px-9 pt-7 pb-10") as self._options:

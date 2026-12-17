@@ -138,7 +138,7 @@ class CommandTool:
         self._preset = preset
         self._command = list(command) if command is not None else None
 
-    def summarize(self, transcript: str, model: str, *, language: str) -> Notes:
+    def summarize(self, transcript: str, model: str, *, language: str, context: str = "") -> Notes:
         preset = self._preset
         problem = model_problem(model)
         if problem is not None:
@@ -153,7 +153,8 @@ class CommandTool:
         files = dict(preset.files)
         if preset.system_file is not None:
             files[preset.system_file] = SYSTEM_PROMPT
-        prompt = whole_prompt(transcript, language=language, system=preset.system_file is None)
+        system = preset.system_file is None
+        prompt = whole_prompt(transcript, language=language, system=system, context=context)
         return _summarize(self._runner, _Job(preset.label, argv, prompt, files, preset.answer_file))
 
 
@@ -162,7 +163,7 @@ class CustomCommand:
         self._runner = runner
         self._line = line
 
-    def summarize(self, transcript: str, *, language: str) -> Notes:
+    def summarize(self, transcript: str, *, language: str, context: str = "") -> Notes:
         try:
             argv = split_command(self._line)
         except ValueError as error:
@@ -175,7 +176,7 @@ class CustomCommand:
             argv[0] = find_program(argv[0], "Correct the custom command in the settings.")
         else:
             argv[0] = str(Path(argv[0]).absolute())
-        prompt = whole_prompt(transcript, language=language, system=True)
+        prompt = whole_prompt(transcript, language=language, system=True, context=context)
         return _summarize(self._runner, _Job(CUSTOM_LABEL, argv, prompt, {}, None))
 
 

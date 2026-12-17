@@ -4,6 +4,7 @@ A tenth starts at its own sample, counted from the start, so a rate of no whole 
 does not drift. Four bytes per tenth make 1.2 MB for an eight-hour track.
 """
 
+import math
 from array import array
 from collections.abc import Sequence
 
@@ -13,6 +14,8 @@ import numpy.typing as npt
 from pyscribe.audio.backend import Block
 
 PEAKS_PER_SECOND = 10
+ENVELOPE_PER_SECOND = 100
+"""Fine enough to edit at a tenth of a second; 1.4 MB for an hour of audio."""
 
 
 class Peaks:
@@ -68,3 +71,16 @@ def columns(
     starts = [column * scale // width for column in range(count)]
     loudest = np.maximum.reduceat(np.asarray(values), starts)
     return [float(value) for value in loudest]
+
+
+def envelope(audio: npt.NDArray[np.float32], sample_rate: int) -> npt.NDArray[np.float32]:
+    step = sample_rate // ENVELOPE_PER_SECOND
+    return np.maximum.reduceat(np.abs(audio), np.arange(0, len(audio), step)).astype(np.float32)
+
+
+def view_columns(
+    shape: npt.NDArray[np.float32], start_s: float, end_s: float, *, width: int
+) -> list[float]:
+    first = math.floor(start_s * ENVELOPE_PER_SECOND)
+    wanted = max(1, math.ceil(end_s * ENVELOPE_PER_SECOND) - first)
+    return columns(shape[first : first + wanted], width=width, span=wanted)

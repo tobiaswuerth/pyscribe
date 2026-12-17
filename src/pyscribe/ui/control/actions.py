@@ -7,7 +7,7 @@ from pathlib import Path
 from pyscribe.audio.importer import import_audio
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED
-from pyscribe.domain.notes import TITLE_MAX, RunNotes, clean_title
+from pyscribe.domain.notes import TITLE_MAX, USER_NOTES_MAX, RunNotes, clean_title
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.hub import SIGNUP_URL
@@ -88,6 +88,22 @@ class RunActions:
                 run_id, lambda notes: notes.model_copy(update={"title": title or None})
             )
         self._guard.changed()
+
+    def set_user_notes(self, run_id: str, text: str) -> str:
+        # A character no file can hold (a lone surrogate) cannot be saved; the rest is kept.
+        text = text.encode("utf-8", "replace").decode("utf-8").strip()
+        if len(text) > USER_NOTES_MAX:
+            msg = (
+                f"Keep your notes to at most {USER_NOTES_MAX:,} characters: leave out what the "
+                "summary does not need."
+            )
+            raise ValueError(msg)
+        with self._guard.work():
+            self._reader.change_notes(
+                run_id, lambda notes: notes.model_copy(update={"user_notes": text})
+            )
+        self._guard.changed()
+        return text
 
     def delete_audio(self, run_id: str) -> None:
         with self._guard.work(), self._guard.hold(run_id, "audio"):

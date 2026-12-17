@@ -39,6 +39,7 @@ class Wiring:
     microphones: MicrophonePermission | None = None
     hub: FakeHub = field(default_factory=FakeHub)
     search: Callable[[RunStore], RunSearch] = RunSearch
+    newest_version: Callable[[], str | None] = lambda: None
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,7 @@ def wired_services(
         microphones=wiring.microphones,
         clock=clock.now,
         search=wiring.search,
+        newest_version=wiring.newest_version,
     )
     try:
         yield WiredServices(
@@ -111,8 +113,10 @@ def wired_services(
 
 
 @contextmanager
-def running_controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
-    with wired_services(tmp_path, clock) as wired:
+def running_controller(
+    tmp_path: Path, clock: FakeClock, wiring: Wiring | None = None
+) -> Iterator[AppController]:
+    with wired_services(tmp_path, clock, wiring) as wired:
         controller = AppController(wired.services, wired.settings_store.load())
         controller.devices.refresh()
         yield controller

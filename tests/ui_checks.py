@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from nicegui import ui
 from nicegui.testing.user import User
 from samples import NOW
@@ -60,3 +62,11 @@ def hint(user: User, marker: str) -> str:
 def list_dots(env: Env, run_id: str) -> list[str]:
     [mini] = [e for e in env.page.run_list.items[run_id].descendants() if "ps-mini" in e.classes]
     return [" ".join(e.classes) for e in mini.descendants() if e.tag == "i"]
+
+
+def record_dismissal(dismissed: list[ui.element]) -> Callable[[ui.element], None]:
+    # A browser removes a notification once it is dismissed; the simulated one does not.
+    def dismiss(notification: ui.element) -> None:
+        dismissed.append(notification)
+
+    return dismiss

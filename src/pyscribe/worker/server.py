@@ -146,6 +146,7 @@ class _Worker:
                     state=RecordingState.COMPLETE,
                     tracks=tracks,
                     source="import",
+                    cuts=parsed.cuts,
                 )
             )
             self.manager.enqueue(run_id, parsed.options, self.runner())

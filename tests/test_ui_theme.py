@@ -60,12 +60,31 @@ def test_every_text_colour_is_readable_on_the_page_and_on_a_card(mode: str) -> N
 
 @pytest.mark.parametrize("palette", [LIGHT, DARK])
 def test_white_text_is_readable_on_a_filled_button(palette: Palette) -> None:
-    ratio = contrast("#ffffff", palette.fill)
+    for fill in (palette.fill, palette.destroy, LIGHT.done):
+        ratio = contrast("#ffffff", fill)
 
-    assert ratio >= AA, f"white on {palette.fill} is only {ratio:.2f}:1"
+        assert ratio >= AA, f"white on {fill} is only {ratio:.2f}:1"
 
 
-_TINTED = ("sel", "seg", "recbg", "hover")
+@pytest.mark.parametrize("palette", [LIGHT, DARK])
+def test_the_green_of_sound_stands_out_from_every_background(palette: Palette) -> None:
+    for background in (palette.bg, palette.surface, palette.card):
+        ratio = contrast(palette.sound, background)
+        assert ratio >= NON_TEXT, f"{palette.sound} on {background} is only {ratio:.2f}:1"
+
+
+def test_no_view_gives_a_widget_a_colour_of_its_own() -> None:
+    sources = Path(view.__file__).parent.parent.rglob("*.py")
+    named = [
+        f"{source.name}: {found}"
+        for source in sources
+        for found in re.findall(r"color=\"\w+\"|\"outline\b", source.read_text(encoding="utf-8"))
+    ]
+
+    assert named == []
+
+
+_TINTED = ("sel", "seg", "recbg", "donebg", "hover")
 """The see-through backgrounds text sits on: a selected row, a button, a recording, a hover."""
 
 
@@ -155,6 +174,24 @@ def test_the_steps_scroll_sideways_in_a_card_narrower_than_they_are() -> None:
     assert "overflow-x: auto;" in rule
 
 
+def test_the_steps_share_the_width_of_their_card_but_keep_their_narrowest() -> None:
+    start = CSS.index("\n.ps-steps {") + 1
+    rule = CSS[start : CSS.index("}", start)]
+
+    assert "width: 100%;" in rule
+    assert "grid-auto-columns: minmax(var(--ps-step-narrowest), 1fr);" in rule
+
+
+def test_the_notes_field_takes_the_height_the_page_leaves_it() -> None:
+    start = CSS.index("\n.ps-user-notes {") + 1
+    rule = CSS[start : CSS.index("}", start)]
+
+    assert "flex: 1 1 auto;" in rule
+    assert "min-height: 240px;" in rule
+    assert ".ps-user-notes .q-field__control { flex: 1 1 auto; }" in CSS
+    assert ".ps-user-notes .q-field__native { align-self: stretch; resize: none; }" in CSS
+
+
 def test_the_style_sheet_is_built_from_these_colours() -> None:
     for palette in (LIGHT, DARK):
         for colour in (
@@ -167,7 +204,9 @@ def test_the_style_sheet_is_built_from_these_colours() -> None:
             palette.dim,
             palette.accent,
             palette.fill,
+            palette.destroy,
             palette.done,
+            palette.sound,
             palette.error,
             palette.warning,
         ):
@@ -200,3 +239,14 @@ def test_the_style_sheet_holds_no_colour_of_its_own() -> None:
     body = re.sub(r"/\*.*?\*/", "", sheet.read_text(encoding="utf-8"), flags=re.DOTALL)
 
     assert re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", body) == []
+
+
+def test_a_button_s_icon_sits_as_close_to_its_label_as_the_label_s_parts() -> None:
+    assert ".q-btn.ps-btn .q-btn__content { gap: 6px; flex-wrap: nowrap; }" in CSS
+    assert ".q-btn.ps-btn .q-icon.on-left, .q-btn.ps-btn .q-icon.on-right { margin: 0; }" in CSS
+
+
+def test_recorded_sound_is_red_a_step_that_can_wait_grey_and_a_removal_red_text() -> None:
+    assert ".ps-lane path { stroke: var(--ps-error); stroke-width: 2px; fill: none; }" in CSS
+    assert ".ps-dot.ready { border-color: var(--ps-muted); }" in CSS
+    assert ".q-btn.ps-remove { background: transparent; color: var(--ps-error); }" in CSS

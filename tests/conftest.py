@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Protocol
 import platformdirs
 import pytest
 from clock_guard import clock_reads
-from hang_guards import take_overdue
+from hang_guards import take_overdue, threads_end
 from hypothesis import settings
 
 from pyscribe.engine.process import TELEMETRY_OFF, EngineHost
@@ -212,6 +212,12 @@ def _no_wait_left_overdue() -> Iterator[None]:
     yield
     overdue = take_overdue()
     assert not overdue, f"a fake waited for the test in vain: {overdue}"
+
+
+@pytest.fixture(autouse=True)
+def _no_thread_left_running() -> Iterator[None]:
+    with threads_end():
+        yield
 
 
 @pytest.fixture(autouse=True)

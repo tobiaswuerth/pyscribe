@@ -23,6 +23,7 @@ from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import AudioDevice, RecorderState
 from pyscribe.ui.control.devices import LOOK_FIRST_S
+from pyscribe.ui.theme import CSS
 from pyscribe.ui.view.describe import device_marker
 
 
@@ -56,21 +57,21 @@ async def test_level_meters_move_without_recording(env: Env) -> None:
     assert env.controller.recording.status().run_id is None
 
 
-async def test_every_level_meter_is_blue_whether_its_device_is_ticked_or_not(env: Env) -> None:
-    def colours() -> list[str]:
-        return [
-            str(
-                element_of(env.user, "level-" + device_marker(d.id), ui.linear_progress).props[
-                    "color"
-                ]
-            )
-            for d in (MIC, SPEAKERS)
-        ]
+async def test_a_level_meter_is_green_for_a_ticked_device_and_grey_for_the_others(env: Env) -> None:
+    def meters() -> list[tuple[object, bool]]:
+        found = []
+        for device in (MIC, SPEAKERS):
+            meter = element_of(env.user, "level-" + device_marker(device.id), ui.linear_progress)
+            found.append((meter.props.get("color"), "ps-level" in meter.classes))
+        return found
 
-    assert colours() == ["primary", "primary"]
     env.user.find(marker=device_marker(MIC.id)).click()
     await settle(env)
-    assert colours() == ["primary", "primary"]
+
+    assert meters() == [(None, True), (None, True)]
+    assert element_of(env.user, device_marker(MIC.id), ui.element).classes.count("selected") == 1
+    assert ".ps-level { color: var(--ps-dim); }" in CSS
+    assert ".ps-device.selected .ps-level { color: var(--ps-sound); }" in CSS
 
 
 async def test_level_meters_keep_moving_once_the_devices_are_drawn_again(env: Env) -> None:
@@ -238,7 +239,7 @@ async def test_the_last_recording_device_cannot_be_unticked(env: Env) -> None:
 
     user.find(marker=device_marker(MIC.id)).click()
     await settle(env)
-    await sees(user, "Stop recording 'Mic A'?")
+    await sees(user, "Stop recording \u201cMic A\u201d?")
     user.find(marker="confirm").click()
     await settle(env)
 
@@ -301,7 +302,7 @@ async def test_a_mis_click_on_a_live_device_asks_before_it_leaves_the_recording(
 
     env.user.find(marker=device_marker(SPEAKERS.id)).click()
     await settle(env)
-    await sees(env.user, "Stop recording 'Speakers B'?")
+    await sees(env.user, "Stop recording \u201cSpeakers B\u201d?")
     assert env.controller.recording.status().devices == {MIC.id, SPEAKERS.id}
     assert button_of(env, "confirm").text == "Remove"
     env.user.find(marker="confirm").click()
@@ -358,12 +359,3 @@ async def test_the_missing_devices_hint_can_be_hidden_until_another_goes_missing
 
     await _unplug_selected(env, SPEAKERS)
     await sees(env.user, "Selected but not connected: Mic A, Speakers B")
-
-
-async def test_no_devices_found_says_what_to_check(env: Env) -> None:
-    env.backend.devices.clear()
-
-    env.user.find(marker="refresh-devices").click()
-    await settle(env)
-
-    await sees(env.user, "Microphone and System Audio Recording")

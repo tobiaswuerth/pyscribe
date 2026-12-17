@@ -9,8 +9,10 @@ from tools.patches import patches
 from tools.prose import prose
 from tools.semaphores import semaphores
 from tools.settings import settings
+from tools.strays import strays
 from tools.suppressions import suppressions
 from tools.twins import twins
+from tools.unused import unused
 from tools.waits import waits
 
 CHECKS: dict[str, Check] = {
@@ -24,6 +26,8 @@ CHECKS: dict[str, Check] = {
     "semaphores": semaphores,
     "prose": prose,
     "patches": patches,
+    "unused": unused,
+    "strays": strays,
 }
 
 

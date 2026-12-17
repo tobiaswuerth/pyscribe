@@ -6,7 +6,7 @@ from pyscribe.ui.view.elements import icon_button, menu
 from pyscribe.ui.view.run_menu import RunMenu
 from pyscribe.ui.view.run_page import AutomaticSummary, RunPage, Shown, automatic_summary
 from pyscribe.ui.view.step_actions import StepActions
-from pyscribe.ui.view.title import TitleField
+from pyscribe.ui.view.user_notes import RunFields
 from pyscribe.ui.view.window import Window
 
 
@@ -29,18 +29,18 @@ class Detail:
     def __init__(
         self,
         w: Window,
-        title: TitleField,
+        fields: RunFields,
         actions: StepActions,
         bulk: BulkView,
         run_menu: RunMenu,
     ) -> None:
         self._w = w
-        self._title = title
+        self._title = fields.title
         self._bulk = bulk
         self._menu = run_menu
         self._automatic_shown: AutomaticSummary | None = None
         self._drawn: str | None = None
-        self.run = RunPage(w, actions)
+        self.run = RunPage(w, actions, fields.user_notes)
 
     @ui.refreshable_method
     def render(self) -> None:
@@ -69,7 +69,7 @@ class Detail:
         details = (
             self._w.feedback.guard(lambda: self._w.c.runs.details(view.id)) if view.info else None
         )
-        return Shown(view, details, automatic, self._w.summarizing(view.id))
+        return Shown(view, details, automatic, self._w.summarizing(view))
 
     def heading(self) -> None:
         with ui.row().classes("items-start no-wrap w-full gap-2"):

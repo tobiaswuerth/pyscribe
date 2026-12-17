@@ -165,7 +165,11 @@ class LocalRunner:
             # Read at each start: a retry on the processor uses what the Apple GPU recognized.
             recognized = kept_words(run_dir, info, options)
             request = EngineRequest(
-                tracks=tracks, options=options, apple_gpu=apple_gpu, recognized=recognized
+                tracks=tracks,
+                options=options,
+                apple_gpu=apple_gpu,
+                recognized=recognized,
+                cuts=info.cuts,
             )
             return self._engine.start(request)
 

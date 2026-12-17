@@ -26,6 +26,7 @@ from pyscribe.audio.recorder import DISK_STUCK, RecorderStatus
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.jobs import JobState
 from pyscribe.domain.runs import RecordingState
+from pyscribe.ui.theme import CSS
 from pyscribe.ui.view.describe import device_marker
 
 
@@ -228,14 +229,22 @@ async def test_pressing_stop_twice_saves_once_without_an_error(env: Env) -> None
     assert not env.user.notify.contains("No recording")
 
 
-async def test_the_level_meters_are_not_red_while_recording(env: Env) -> None:
+async def test_a_device_being_recorded_turns_red_with_its_level_until_the_recording_stops(
+    env: Env,
+) -> None:
     await start_recording(env)
 
-    meter = env.user.find(marker="level-" + device_marker(MIC.id)).elements.pop()
-
-    assert meter.props["color"] == "primary"
+    row = element_of(env.user, device_marker(MIC.id), ui.element)
+    meter = element_of(env.user, "level-" + device_marker(MIC.id), ui.linear_progress)
+    recording = ("recording" in row.classes, "color" in meter.props)
     env.user.find(marker="stop").click()
     await settle(env)
+
+    assert recording == (True, False)
+    assert "recording" not in element_of(env.user, device_marker(MIC.id), ui.element).classes
+    assert ".ps-device.selected.recording { background: var(--ps-recbg); }" in CSS
+    assert ".ps-device.selected.recording .ps-level { color: var(--ps-error); }" in CSS
+    assert ".ps-device.selected.recording .ps-check { background: var(--ps-destroy); }" in CSS
 
 
 async def test_presses_that_arrive_while_a_start_is_running_are_ignored(env: Env) -> None:

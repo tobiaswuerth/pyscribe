@@ -3,19 +3,21 @@ from functools import partial
 
 from nicegui import ui
 
+from pyscribe.domain.cuts import Cut
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcription import PRESETS
 from pyscribe.ui.control.automation import Automation
 from pyscribe.ui.control.stages import RECORD, TRANSCRIBE, StageState, stage_states
 from pyscribe.ui.control.views import RunDetails, RunView
 from pyscribe.ui.formatting import format_bytes, stage_text
-from pyscribe.ui.view.describe import credited, short_date, sources
+from pyscribe.ui.view.describe import credited, short_date, shown_title, sources
 from pyscribe.ui.view.lanes import RecordingLanes
 from pyscribe.ui.view.player import Player
 from pyscribe.ui.view.process import StepLabels, steps
 from pyscribe.ui.view.step_actions import StepActions
 from pyscribe.ui.view.step_text import Moment, StepText, step_texts, transcribing
 from pyscribe.ui.view.tabs import NoteTabs
+from pyscribe.ui.view.user_notes import UserNotesField
 from pyscribe.ui.view.window import Window
 
 _MODEL_NAMES = {p.id: p.name for p in PRESETS}
@@ -106,6 +108,10 @@ def _playable(shown: Shown) -> tuple[str, float] | None:
     return None
 
 
+def _cuts(shown: Shown) -> tuple[Cut, ...]:
+    return () if shown.view.info is None else shown.view.info.cuts
+
+
 def _step_texts(
     w: Window, shown: Shown, states: tuple[StageState, ...], recorded_s: float
 ) -> tuple[StepText, ...]:
@@ -119,13 +125,15 @@ class RunPage:
     _shown: Shown
     _card: ui.column
 
-    def __init__(self, w: Window, actions: StepActions) -> None:
+    def __init__(self, w: Window, actions: StepActions, user_notes: UserNotesField) -> None:
         self._w = w
         self._actions = actions
         self._played: tuple[str, float] | None = None
+        self._player: Player | None = None
         self._progress: _Progress | None = None
         self._recording: tuple[tuple[StageState, ...], StepLabels] | None = None
-        self.tabs = NoteTabs(self.below.refresh)
+        self._user_notes = user_notes
+        self.tabs = NoteTabs(self.below.refresh, user_notes)
         self.lanes = RecordingLanes(w)
 
     def render(self, shown: Shown) -> None:
@@ -141,10 +149,13 @@ class RunPage:
         self._shown = shown
         _ = self.above.refresh()
         _ = self.process.refresh()
-        _ = self.below.refresh()
+        if not self._user_notes.busy():  # it keeps the text and focus of the field
+            _ = self.below.refresh()
         if _playable(shown) != self._played:
             self._played = _playable(shown)
             _ = self.player.refresh()
+        elif self._player is not None:  # a change of the parts excluded leaves the audio playing
+            self._player.show(_cuts(shown))
 
     @ui.refreshable_method
     def above(self) -> None:
@@ -174,21 +185,25 @@ class RunPage:
 
     @ui.refreshable_method
     def player(self) -> None:
+        self._player = None
         if self._played is not None:
             run_id, duration_s = self._played
             with ui.element("div").classes("w-full px-4 py-3 border-t border-[var(--ps-line)]"):
-                Player(self._w, run_id, duration_s).render()
+                self._player = Player(
+                    self._w,
+                    run_id,
+                    duration_s,
+                    _cuts(self._shown),
+                    lambda: shown_title(self._shown.view, year=self._w.c.now().year),
+                )
+                self._player.render()
 
     @ui.refreshable_method
     def below(self) -> None:
         view, details = self._shown.view, self._shown.details
         auto_transcribe = self._w.c.settings.transcription.auto_transcribe
         hints(view, self._shown.automatic, auto_transcribe=auto_transcribe)
-        job = view.status.state if view.status is not None else None
-        transcript = details is not None and details.transcript is not None
-        # A finished job whose transcript is gone still shows its tab, which says so.
-        if transcript or job is JobState.DONE or view.notes.summary is not None:
-            self.tabs.render(view, details)
+        self.tabs.render(view, details)
 
     def bar(self, run_id: str, status: JobStatus, labels: StepLabels) -> None:
         with ui.element("div").classes("ps-progress"):

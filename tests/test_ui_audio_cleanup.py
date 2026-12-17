@@ -83,9 +83,7 @@ async def test_a_rule_that_deletes_audio_now_asks_first_and_counts_only_those(
 
     await _choose(env, "7d")
 
-    await sees(
-        env.user, "This deletes the audio of 1 recording now. Their transcripts and notes stay."
-    )
+    await sees(env.user, "Delete the audio of 1 recording now?")
     env.user.find("Cancel").click()
     await settle(hanging)
     assert env.controller.cleanup.rule == "never"
@@ -131,7 +129,7 @@ async def test_a_rule_that_deletes_nothing_now_is_kept_without_asking(env: Env) 
     await _choose(env, "7d")
 
     await until(env, lambda: env.controller.cleanup.rule == "7d")
-    assert not shows(env.user, "This deletes the audio")
+    assert not shows(env.user, "Delete the audio of")
     assert _has_audio(env, recent)
 
 
@@ -193,7 +191,7 @@ async def test_a_recording_whose_transcript_cannot_be_read_keeps_its_audio(env: 
     await _choose(env, "7d")
 
     await until(env, lambda: env.controller.cleanup.rule == "7d")
-    assert not shows(env.user, "This deletes the audio")
+    assert not shows(env.user, "Delete the audio of")
     assert _has_audio(env, damaged)
 
 

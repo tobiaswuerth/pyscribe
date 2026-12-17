@@ -1,4 +1,6 @@
 import gc
+import os
+import signal
 import sys
 import threading
 import warnings
@@ -13,6 +15,7 @@ from hang_guards import WAIT_S, joined, process_ends, threads_end, wait_released
 from pyscribe.summary.process_tree import (
     Done,
     OutputTooLongError,
+    OutputUnfinishedError,
     Tree,
 )
 from pyscribe.summary.prompt import SummaryError
@@ -132,6 +135,7 @@ class _SystemJobsSeen:
     def __init__(self) -> None:
         self.creation_flags = SYSTEM_JOBS.creation_flags
         self.new_session = SYSTEM_JOBS.new_session
+        self.output_wait_s = SYSTEM_JOBS.output_wait_s
         self.started: list[int] = []
         self.ended: list[int] = []
 
@@ -191,3 +195,21 @@ def test_a_program_whose_output_cannot_be_read_is_ended_and_leaves_no_pipe_open(
     assert [str(w.message) for w in left if issubclass(w.category, ResourceWarning)] == []
     [pid] = jobs.started
     assert process_ends(pid)
+
+
+def test_output_held_open_past_the_wait_is_refused_not_taken_as_the_whole_answer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A reader that has not reached the end may not have read the answer yet: it is not empty."""
+    pid_file = tmp_path / "left.pid"
+    monkeypatch.setenv("FAKE_CLI_LEAVE", "holding")
+    monkeypatch.setenv("FAKE_CLI_LEAVE_PID", str(pid_file))
+    jobs = FakeJobs(output_wait_s=0.0)  # ends nothing, as a job a process escaped from
+
+    try:
+        with pytest.raises(OutputUnfinishedError):
+            _tree(jobs, tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20)
+    finally:
+        pid = int(pid_file.read_text(encoding="utf-8"))
+        os.kill(pid, signal.SIGTERM)
+        assert process_ends(pid)

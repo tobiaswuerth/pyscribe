@@ -145,3 +145,22 @@ def test_summarizers_given_no_runner_run_on_their_own(
     notes = summarizers.summarize(TRANSCRIPT, SummaryChoice(), language="German")
 
     assert notes.title == "Plan für Q1"
+
+
+@pytest.mark.parametrize("tool", list(SUMMARY_TOOLS))
+def test_every_summarizer_gets_the_context_after_the_transcript(
+    tool: SummaryTool,
+    summarizers: Summarizers,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    seen = tmp_path / "seen.json"
+    for variable in ("FAKE_CLI_SEEN", "FAKE_CLAUDE_SEEN"):
+        monkeypatch.setenv(variable, str(seen))
+    monkeypatch.setenv("FAKE_CLI_MODE", "json")
+    choice = SummaryChoice(tool=tool, command=" ".join(f'"{part}"' for part in FAKE_CLI))
+
+    summarizers.summarize(TRANSCRIPT, choice, language="German", context="Anna: budget 40k")
+
+    stdin = cast("str", json.loads(seen.read_text(encoding="utf-8"))["stdin"])
+    assert stdin.endswith("</transcript>\n\n<context>\nAnna: budget 40k\n</context>\n")

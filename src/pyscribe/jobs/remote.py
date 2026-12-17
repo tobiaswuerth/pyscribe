@@ -81,6 +81,7 @@ class RemoteRunner:
         manifest = Manifest(
             options=options,
             tracks=tuple(t.file for t in info.tracks),
+            cuts=info.cuts,
         )
         if cancel.is_set():
             msg = "The upload was aborted."

@@ -48,7 +48,7 @@ async def test_a_recordings_note_saved_before_is_replaced_only_when_confirmed(
 
     await press(env, f"export:{run_id}")
     await press(env, f"save-md:{run_id}")
-    await sees(env.user, "Replace it with this recording's note?")
+    await sees(env.user, "Replace the note?")
     assert note.read_text(encoding="utf-8") == added
     await confirm(env)
 

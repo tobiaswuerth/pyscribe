@@ -136,7 +136,7 @@ async def test_a_right_click_on_a_recording_offers_what_its_more_menu_does(env: 
     env.user.find(marker=f"list-archive:{older}").click()
     await until(env, lambda: env.store.load_notes(older).archived)
     env.user.find(marker=f"list-delete:{newer}").click()
-    await sees(env.user, "with its audio and transcript")
+    await sees(env.user, "goes with its audio, transcript and summary")
 
 
 async def test_the_archived_recordings_are_set_apart_by_a_line(env: Env) -> None:

@@ -2,6 +2,7 @@ from collections.abc import Awaitable, Callable
 
 from nicegui import ui
 
+from pyscribe.ui.view.elements import text_button
 from pyscribe.ui.view.feedback import Background
 
 
@@ -12,19 +13,21 @@ class Confirmation:
         self._confirmed: Callable[[], Awaitable[None]] | None = None
 
     def render(self) -> None:
-        with ui.dialog() as self.dialog, ui.card().classes("gap-4 max-w-md"):
-            self.text = ui.label("")
-            with ui.row().classes("w-full justify-end"):
-                ui.button("Cancel", on_click=self.dialog.close).props("outline no-caps")
+        with ui.dialog() as self.dialog, ui.card().classes("gap-2 max-w-md"):
+            self.title = ui.label("").classes("text-[15px] font-semibold").mark("confirm-title")
+            self.text = ui.label("").classes("ps-muted")
+            with ui.row().classes("w-full justify-end pt-2"):
+                text_button("Cancel", self.dialog.close)
                 self.button = (
-                    ui.button("Delete", color="negative", on_click=self.confirm)
-                    .props("no-caps autofocus")
+                    text_button("Delete", self.confirm, look="destroy")
+                    .props("autofocus")
                     .mark("confirm")
                 )
 
     def ask[T](
         self,
         question: str,
+        detail: str,
         action: Callable[[], T],
         *,
         label: str = "Delete",
@@ -36,7 +39,8 @@ class Confirmation:
                 then(result)
 
         self._confirmed = confirmed
-        self.text.set_text(question)
+        self.title.set_text(question)
+        self.text.set_text(detail)
         self.button.set_text(label)
         _ = self.dialog.open()
 

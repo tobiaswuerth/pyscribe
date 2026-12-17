@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from nicegui import run
+from nicegui import run, ui
 
 from pyscribe.domain.notes import NoteFormat
 from pyscribe.ui.control.notes import NoteExistsError
@@ -35,7 +35,7 @@ class RunCommands:
         except USER_ERRORS as error:
             self._w.feedback.fail(error, persistent=True)
         else:
-            name = f" of '{notes.title}'" if notes.title else ""
+            name = f" of \u201c{notes.title}\u201d" if notes.title else ""
             self._w.feedback.notify(f"Summary{name} ready.", kind="positive")
         finally:
             if not shown:
@@ -98,7 +98,8 @@ class NoteSaving:
             path = notes.save(run_id, folder=folder, note_format=note_format)
         except NoteExistsError as error:
             self._w.confirm.ask(
-                f"{error} Replace it with this recording's note? What was added to it is lost.",
+                "Replace the note?",
+                f"{error} What was added to it is lost.",
                 lambda: notes.save(run_id, replace=True, folder=folder, note_format=note_format),
                 label="Replace",
                 then=self.saved,
@@ -108,6 +109,21 @@ class NoteSaving:
             self._w.feedback.fail(error)
             return
         self.saved(path)
+
+    async def save_audio(self, run_id: str) -> None:
+        folder = await self._pick("Folder for the audio")
+        if folder is None:
+            return
+        export = self._w.c.audio_export
+        with self._w.feedback.client:
+            saving = ui.notification("Saving the audio\u2026", spinner=True, timeout=None)
+        saving.mark("saving-audio")
+        try:
+            path = await self._w.background.offload(lambda: export.save(run_id, folder))
+        finally:
+            saving.dismiss()
+        if path is not None:
+            self._w.feedback.notify(f"Saved {path.name} in {path.parent}.", kind="positive")
 
     async def pick_notes_folder(self) -> Path | None:
         return await self._pick("Folder for notes")

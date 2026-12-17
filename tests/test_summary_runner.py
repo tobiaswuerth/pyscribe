@@ -1,7 +1,10 @@
+import os
+import signal
 import sys
 from pathlib import Path
 
 import pytest
+from fakes import FakeJobs
 from hang_guards import WAIT_S, process_ends
 
 from pyscribe.summary.prompt import Notes, SummaryError
@@ -58,3 +61,18 @@ def test_a_command_that_cannot_start_says_so(missing: str, tmp_path: Path) -> No
 
     with pytest.raises(SummaryError, match="Your command could not be started"):
         CustomCommand(Runner(timeout_s=WAIT_S), line).summarize(TRANSCRIPT, language="")
+
+
+def test_an_answer_held_open_past_the_wait_says_so_instead_of_being_empty(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pid_file = _leaving(monkeypatch, tmp_path, "holding")
+    runner = Runner(timeout_s=WAIT_S, jobs=FakeJobs(output_wait_s=0.0))
+
+    try:
+        with pytest.raises(SummaryError, match=r"^Pi ended, but something it started kept its"):
+            CommandTool(runner, PI, FAKE).summarize(TRANSCRIPT, "", language="")
+    finally:
+        pid = int(pid_file.read_text(encoding="utf-8"))
+        os.kill(pid, signal.SIGTERM)
+        assert process_ends(pid)

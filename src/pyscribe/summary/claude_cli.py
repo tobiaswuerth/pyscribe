@@ -36,7 +36,7 @@ class ClaudeCli:
         self._command = list(command) if command is not None else None
         self._runner = runner
 
-    def summarize(self, transcript: str, model: str, *, language: str) -> Notes:
+    def summarize(self, transcript: str, model: str, *, language: str, context: str = "") -> Notes:
         """`language` is a name, such as German; `model` an alias, such as haiku."""
         problem = (
             model_problem(model)
@@ -70,7 +70,7 @@ class ClaudeCli:
         with scratch_folder() as empty:
             done = self._runner.run(
                 [*command, *arguments],
-                task(transcript, language=language).encode("utf-8", "replace"),
+                task(transcript, language=language, context=context).encode("utf-8", "replace"),
                 cwd=str(empty),
                 env=env,
                 label=LABEL,

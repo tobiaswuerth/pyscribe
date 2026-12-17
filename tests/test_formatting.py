@@ -1,10 +1,8 @@
 import re
-from datetime import UTC, datetime
 
 import pytest
 
 from pyscribe.domain.jobs import JobState, JobStatus
-from pyscribe.domain.runs import RecordingState, RunInfo
 from pyscribe.domain.transcript import Transcript, Utterance, format_duration
 from pyscribe.ui.formatting import (
     count_label,
@@ -15,14 +13,6 @@ from pyscribe.ui.formatting import (
     remaining_text,
     stage_text,
     transcript_html,
-)
-
-INFO = RunInfo(
-    id="2026-11-26_09-30-00",
-    created=datetime(2026, 11, 26, 9, 30, tzinfo=UTC),
-    duration_s=1,
-    state=RecordingState.COMPLETE,
-    tracks=(),
 )
 
 

@@ -6,7 +6,7 @@ from pyscribe.ui.control.stages import StageState
 from pyscribe.ui.control.transcription import presets_for
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.commands import Copying, NoteSaving, RunCommands
-from pyscribe.ui.view.describe import summarizer_name
+from pyscribe.ui.view.describe import shown_title, summarizer_name
 from pyscribe.ui.view.elements import (
     Look,
     folder_items,
@@ -85,7 +85,7 @@ class StepActions:
                     partial(self._commands.summarize, run_id),
                     f"summarize:{run_id}",
                 )
-        elif state in {"next", "running"}:
+        elif state in {"next", "ready", "running"}:
             look: Look = "busy" if state == "running" else "filled"
             button = text_button(
                 "Summarizing" if state == "running" else "Summarize",
@@ -118,6 +118,11 @@ class StepActions:
                 partial(self._notes.save_text, run_id),
                 f"save-text:{run_id}",
             )
+            if view.has_audio and view.recording is None:
+                ui.separator()
+                menu_entry(
+                    "Save audio…", partial(self._notes.save_audio, run_id), f"save-audio:{run_id}"
+                )
 
     def _folders(self, run_id: str) -> None:
         folder_items(
@@ -129,16 +134,17 @@ class StepActions:
         )
 
     def delete_audio(self, view: RunView, _state: StageState) -> None:
-        run_id, title = view.id, view.title
+        run_id, title = view.id, shown_title(view, year=self._w.c.now().year)
         c = self._w.c
         text_button(
-            "Delete now",
+            "Delete",
             lambda: self._w.confirm.ask(
-                f"Delete the audio files of '{title}'? The transcript stays, but the "
-                "recording cannot be transcribed again. This cannot be undone.",
+                "Delete the audio?",
+                f"The audio of \u201c{title}\u201d goes; its transcript stays, but it cannot "
+                "be transcribed again. This cannot be undone.",
                 lambda: c.actions.delete_audio(run_id),
             ),
-            look="danger",
+            look="remove",
         ).mark(f"delete-audio:{run_id}")
 
     @staticmethod

@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "3.1.3"
+version = "3.2.0"
 description = "Local meeting recorder and transcriber: microphones and system audio to speaker-labelled transcripts, AI summaries and Obsidian notes."
 readme = "README.md"
 license = "MIT"
@@ -350,7 +350,7 @@ type = "layers"
 layers = [
     "pyscribe.app",
     "pyscribe.ui | pyscribe.worker",
-    "pyscribe.jobs | pyscribe.audio | pyscribe.summary",
+    "pyscribe.jobs | pyscribe.audio | pyscribe.summary | pyscribe.releases",
     "pyscribe.engine | pyscribe.storage",
     "pyscribe.domain",
 ]

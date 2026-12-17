@@ -28,7 +28,7 @@ def decode_mono_16k(path: Path) -> Audio:
     # track's memory for a moment, which is left to a file that holds more than it states.
     decoded = np.empty(_stated_samples(path), dtype=np.float32)
     filled, beyond = 0, list[Audio]()
-    for chunk in _decoded_chunks(path):
+    for chunk in decoded_chunks(path):
         room = min(len(chunk), len(decoded) - filled)
         decoded[filled : filled + room] = chunk[:room]
         filled += room
@@ -52,10 +52,10 @@ def _stated_samples(path: Path) -> int:
     return stated if stated * SAMPLE_BYTES <= size * MOST_DECODED_PER_FILE_BYTE else 0
 
 
-def _decoded_chunks(path: Path) -> Iterator[Audio]:
+def decoded_chunks(path: Path, rate: int = SAMPLE_RATE) -> Iterator[Audio]:
     # A recording killed mid-write ends in a partial frame; that packet is dropped (and logged)
     # instead of losing the whole file.
-    resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
+    resampler = av.AudioResampler(format="flt", layout="mono", rate=rate)
     damaged = 0
     try:
         with av.open(str(path)) as container:
@@ -135,7 +135,7 @@ def decoded_duration(path: Path) -> float:
 
 def _decoded_samples(path: Path) -> int:
     # Counted while decoding, so a long recording never sits in memory.
-    return sum(len(chunk) for chunk in _decoded_chunks(path))
+    return sum(len(chunk) for chunk in decoded_chunks(path))
 
 
 def _samples(frame: av.AudioFrame) -> Audio:

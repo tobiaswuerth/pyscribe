@@ -75,6 +75,7 @@ class Jobs(Protocol):
     creation_flags: int
     """How the program is started, so that it starts nothing before it is in its job."""
     new_session: bool
+    output_wait_s: float
 
     def start(self, pid: int) -> int:
         """Put the program into a new job, let it run, and return the job."""
@@ -88,6 +89,7 @@ class ProcessGroups:
 
     creation_flags = 0
     new_session = True
+    output_wait_s = _REAP_S
 
     def start(self, pid: int) -> int:
         return pid
@@ -111,6 +113,7 @@ class Win32Jobs:
         self._kernel32 = kernel32
         self._ntdll = ntdll
         self._reap_s = reap_s
+        self.output_wait_s = reap_s
         self._clock = clock
 
     def start(self, pid: int) -> int:
@@ -213,6 +216,10 @@ class OutputTooLongError(RuntimeError):
     """The program wrote more than the limit; it was ended."""
 
 
+class OutputUnfinishedError(RuntimeError):
+    """The program ended, but its output did not: what was read so far may not be all of it."""
+
+
 class _Reader:
     def __init__(self, stream: IO[bytes], limit: int, over: Callable[[], None]) -> None:
         self._stream = stream
@@ -232,11 +239,11 @@ class _Reader:
                     return
                 self.data += chunk
 
-    def drain(self) -> None:
-        # The output ends once every process holding it ended. A process that escaped the run
-        # (a POSIX one that left its session) may hold it open longer: what the program wrote
-        # before it ended is read by then.
-        self._thread.join(timeout=_REAP_S)
+    def drain(self, wait_s: float) -> bool:
+        # The output ends once every process holding it ended. One that escaped the run (a POSIX
+        # one that left its session) may hold it open longer; so may a reader starved of time.
+        self._thread.join(timeout=wait_s)
+        return not self._thread.is_alive()
 
 
 type ExitWait = Callable[[subprocess.Popen[bytes], float], int]
@@ -262,6 +269,7 @@ class Tree:
         )
         self._lock = threading.Lock()
         self._ended = False
+        self._output_wait_s = jobs.output_wait_s
         try:
             self._end_all = partial(jobs.end, jobs.start(self._process.pid))
         except BaseException:
@@ -292,10 +300,11 @@ class Tree:
             returncode = wait(process, timeout_s)
         finally:
             self.end()  # what it left behind would hold the output open
-            out.drain()
-            err.drain()
+            ended = out.drain(self._output_wait_s) and err.drain(self._output_wait_s)
         if out.too_long or err.too_long:
             raise OutputTooLongError
+        if not ended:
+            raise OutputUnfinishedError
         return Done(returncode, bytes(out.data), bytes(err.data))
 
     def end(self) -> None:

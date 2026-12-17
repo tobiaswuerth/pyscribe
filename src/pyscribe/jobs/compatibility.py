@@ -1,15 +1,11 @@
 from pyscribe import __version__
-
-
-def _version_numbers(version: str) -> tuple[int, ...] | None:
-    parts = version.split(".")
-    return tuple(int(p) for p in parts) if all(p.isdigit() for p in parts) else None
+from pyscribe.domain.versions import version_numbers
 
 
 def update_hint(worker_version: str, app_version: str = __version__) -> str:
     if worker_version == app_version:
         return ""
-    worker, app = _version_numbers(worker_version), _version_numbers(app_version)
+    worker, app = version_numbers(worker_version), version_numbers(app_version)
     if not worker_version or (worker and app and worker < app):
         shown = worker_version or "an older version"
         return f"The worker runs PyScribe {shown}, this app {app_version}: update the worker."

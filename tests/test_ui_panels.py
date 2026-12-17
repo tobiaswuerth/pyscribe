@@ -113,3 +113,18 @@ async def test_the_rail_opens_and_closes_the_settings(env: Env) -> None:
     env.user.find(marker="rail-settings").click()
     await settle(env)
     assert not has_marker(env.user, "settings-view")
+
+
+@pytest.mark.parametrize(
+    ("panel", "icon"), [("recordings", "sym_o_dock_to_left"), ("recorder", "sym_o_dock_to_right")]
+)
+async def test_a_panel_toggle_shows_a_window_with_its_panel_on_that_side(
+    env: Env, panel: str, icon: str
+) -> None:
+    folding = element_of(env.user, f"collapse-{panel}", ui.button)
+    env.user.find(marker=f"collapse-{panel}").click()
+    await settle(env)
+
+    unfolding = element_of(env.user, f"expand-{panel}", ui.button)
+    assert (folding.props["icon"], unfolding.props["icon"]) == (icon, icon)
+    assert "-scale-x-100" not in unfolding.classes

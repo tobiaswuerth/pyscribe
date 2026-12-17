@@ -22,7 +22,8 @@ from ui_harness import (
 
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.transcript import format_duration
-from pyscribe.ui.view.player import WAVE_HEIGHT, wave_path
+from pyscribe.ui.theme import CSS
+from pyscribe.ui.view.wave import WAVE_HEIGHT, wave_path
 
 
 @pytest.fixture
@@ -57,9 +58,9 @@ def _path(env: Env, run_id: str, part: str) -> ui.element:
 async def test_a_recording_shows_the_wave_of_its_audio(env: Env) -> None:
     run_id = await _with_audio(env)
 
-    await until(env, lambda: bool(_path(env, run_id, "rest").props.get("d")))
+    await until(env, lambda: bool(_path(env, run_id, "included").props.get("d")))
 
-    drawn = str(_path(env, run_id, "rest").props["d"])
+    drawn = str(_path(env, run_id, "included").props["d"])
     assert drawn.startswith("M0.5 0V26")
     assert drawn.endswith("V14")
     assert _path(env, run_id, "played").props["d"] == drawn
@@ -70,7 +71,7 @@ async def test_audio_that_cannot_be_read_still_gets_its_player(env: Env) -> None
     await settle(env)
 
     assert has_marker(env.user, f"play:{run_id}")
-    assert not _path(env, run_id, "rest").props.get("d")
+    assert not _path(env, run_id, "included").props.get("d")
 
 
 async def test_play_pause_and_the_end_change_the_button(env: Env) -> None:
@@ -150,3 +151,7 @@ async def test_the_speed_goes_round_from_once_to_twice(env: Env) -> None:
         shown.append(speed.text)
 
     assert shown == ["1.5\u00d7", "2\u00d7", "1\u00d7"]
+    assert "ps-speed" in speed.classes
+    rule = next(line for line in CSS.splitlines() if line.startswith(".q-btn.ps-speed {"))
+    assert "width: 3.4em;" in rule
+    assert "background: transparent;" in rule
