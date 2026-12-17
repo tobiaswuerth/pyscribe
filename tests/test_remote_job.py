@@ -213,7 +213,7 @@ def test_a_delivered_transcript_is_not_downloaded_again_while_waiting_for_the_ac
     assert len(wire.requests) == asked
 
 
-def test_acknowledging_twice_or_a_job_without_transcript_changes_nothing() -> None:
+def test_acknowledging_a_job_without_transcript_changes_nothing() -> None:
     wire = Wire(lambda _request: status_answer(JobState.QUEUED))
     job = RemoteJob(wire.client, JOB_URL, timing=FAST)
     job.poll(0.0)
@@ -222,6 +222,20 @@ def test_acknowledging_twice_or_a_job_without_transcript_changes_nothing() -> No
 
     assert wire.sent == ["GET /v1/jobs/run-1"]
     assert not job.finished
+
+
+def test_acknowledging_a_delivered_transcript_twice_deletes_the_job_once() -> None:
+    wire = Wire(_done_worker)
+    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+    job.poll(0.0)
+    job.acknowledge()
+    asked = list(wire.sent)
+
+    job.acknowledge()
+
+    assert asked.count("DELETE /v1/jobs/run-1") == 1
+    assert wire.sent == asked
+    assert job.finished
 
 
 def test_a_transcript_that_could_not_be_saved_stays_on_the_worker_when_the_job_is_stopped() -> None:

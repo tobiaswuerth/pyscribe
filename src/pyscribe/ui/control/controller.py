@@ -66,12 +66,12 @@ class AppController:
         try:
             self._s.stop_summaries()
         finally:
-            with ExitStack() as cleanup:
-                cleanup.callback(self.automatic.stop)
-                cleanup.callback(self.cleanup.stop)
+            with ExitStack() as cleanup:  # its callbacks run last first
                 cleanup.callback(self._s.folder_lock.close)
                 cleanup.callback(self._s.engine.close)
                 cleanup.callback(self._s.jobs.shutdown)
+                cleanup.callback(self.automatic.stop)
+                cleanup.callback(self.cleanup.stop)
                 cleanup.callback(self._s.monitor.close)
                 cleanup.callback(self.window.keep)
                 if self._s.recorder.status().state is not RecorderState.IDLE:

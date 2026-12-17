@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import override
 
 from fake_core import PlainRunner, ScriptedJob, ScriptedRunner, started_manager, stored_run
-from hang_guards import WAIT_S
+from hang_guards import WAIT_S, wait_released
 from jobs_harness import state_of, wait_idle
 
 from pyscribe.domain.jobs import JobState
@@ -30,7 +30,7 @@ class _StartsSlowly(PlainRunner):
         del run_dir, info, options
         with cancel.on_set(self.interrupted.set):
             self.starting.set()
-            assert self.interrupted.wait(WAIT_S), "Abort did not reach the runner"
+            wait_released(self.interrupted, "Abort did not reach the runner")
         msg = "the upload was interrupted"
         raise ConnectionError(msg)
 
@@ -84,7 +84,7 @@ def test_abort_that_arrives_before_the_job_is_handed_over_stops_it_afterwards(
 
     try:
         manager.enqueue(run_id, OPTIONS, _AbortedWhileStarting(job))
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -99,7 +99,7 @@ def test_a_start_that_fails_without_abort_is_still_a_failure(tmp_path: Path) -> 
     runner.interrupted.set()
     try:
         manager.enqueue(run_id, OPTIONS, runner)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 

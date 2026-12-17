@@ -30,10 +30,10 @@ TOOL_NOTES: dict[SummaryTool, str] = {
         "transcript is sent to the model OpenClaw uses."
     ),
     "custom": (
-        "Your command gets the instructions and the transcript on standard input and answers "
-        "with the notes in Markdown, the title first as a '# ' heading (or as JSON with title "
-        "and summary_markdown). It runs as you wrote it: make sure it cannot use tools on the "
-        "transcript, which may tell it to."
+        "Your command gets the instructions and the transcript as UTF-8 on standard input and "
+        "answers in UTF-8 with the notes in Markdown, the title first as a '# ' heading (or as "
+        "JSON with title and summary_markdown). It runs as you wrote it: make sure it cannot use "
+        "tools on the transcript, which may tell it to."
     ),
 }
 

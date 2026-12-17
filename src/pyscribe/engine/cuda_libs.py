@@ -8,17 +8,23 @@ from collections.abc import Callable
 from ctypes import CDLL, RTLD_GLOBAL
 from importlib.metadata import Distribution, PackageNotFoundError, distribution
 
+from pyscribe.domain.errors import UserError
+
 CUBLAS_PACKAGE = "nvidia-cublas-cu12"
 CUBLAS_LIBRARIES = {
     "win32": ("nvidia/cublas/bin/cublasLt64_12.dll", "nvidia/cublas/bin/cublas64_12.dll"),
     "linux": ("nvidia/cublas/lib/libcublasLt.so.12", "nvidia/cublas/lib/libcublas.so.12"),
 }
 """cuBLASLt comes first: cuBLAS links against it."""
-MISSING = (
-    "The Whisper models need NVIDIA's cuBLAS 12 on the graphics card, and it is not installed. "
+_FIX = (
     "Reinstall PyScribe as the README shows, or choose Processor (CPU) as the device in the "
     "transcription settings."
 )
+MISSING = (
+    "The Whisper models need NVIDIA's cuBLAS 12 on the graphics card, and it is not installed. "
+    + _FIX
+)
+UNLOADABLE = "NVIDIA's cuBLAS 12 is installed but cannot be loaded ({library}: {error}). " + _FIX
 
 
 def load_cublas(
@@ -34,6 +40,10 @@ def load_cublas(
     try:
         package = find(CUBLAS_PACKAGE)
     except PackageNotFoundError as error:
-        raise RuntimeError(MISSING) from error
+        raise UserError(MISSING) from error
     for library in libraries:
-        load(str(package.locate_file(library)), RTLD_GLOBAL)
+        path = str(package.locate_file(library))
+        try:
+            load(path, RTLD_GLOBAL)
+        except OSError as error:
+            raise UserError(UNLOADABLE.format(library=path, error=error)) from error

@@ -206,7 +206,9 @@ def test_a_tap_allowed_after_pyscribe_gave_up_is_closed_again(
 
     tap.start_gate.set()
 
-    wait_until(lambda: tap.sessions[0].close_calls == 1)
+    wait_until(
+        lambda: tap.sessions[0].close_calls == 1, what="the capture session to be closed once"
+    )
     assert tap.sessions[0].is_recording
 
 
@@ -219,7 +221,7 @@ def test_a_tap_denied_after_pyscribe_gave_up_is_only_logged(
     with caplog.at_level(logging.ERROR):
         tap.fail_start = True
         tap.start_gate.set()
-        wait_until(lambda: bool(caplog.records))
+        wait_until(lambda: bool(caplog.records), what="a log record")
 
     assert [r.getMessage() for r in caplog.records] == [
         "The Core Audio tap for Fixture Speaker did not start"

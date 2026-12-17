@@ -7,7 +7,7 @@ from typing import cast
 
 import pytest
 from fakes import times_out_once_running
-from hang_guards import WAIT_S, guarded, process_ends, wait_until
+from hang_guards import WAIT_S, guarded, joined, process_ends, wait_until
 
 from pyscribe.summary.prompt import SCHEMA, SYSTEM_PROMPT, Notes, SummaryError
 from pyscribe.summary.runner import Runner
@@ -239,11 +239,9 @@ def test_closing_the_app_ends_a_running_tool(
 
     worker = threading.Thread(target=summarize)
     worker.start()
-    wait_until(started.exists)
+    wait_until(started.exists, what="the summary program to start")
     runner.shutdown()
-    worker.join(timeout=WAIT_S)
-
-    assert not worker.is_alive()
+    joined(worker)
     assert process_ends(int(started.read_text(encoding="utf-8")))
     [error] = errors
     assert "PyScribe is closing" in str(error)

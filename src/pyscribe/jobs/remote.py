@@ -69,7 +69,6 @@ class RemoteRunner:
         self._url = url.rstrip("/") + API
         self._token = token
         self._timing = timing
-        logging.getLogger("httpx2").setLevel(logging.WARNING)  # it logs every request at INFO
         self._client = client or (lambda: httpx2.Client(timeout=TIMEOUT))
 
     @property
@@ -184,8 +183,9 @@ def _preflight(url: str, transfer: Transfer) -> None:
     if transfer.manifest.options.diarize and health.hf_token is False:
         msg = (
             "The remote worker has no Hugging Face token, which speaker separation needs. "
-            "On the worker, accept the speaker model's terms and log in with `hf auth login` "
-            "(or set HF_TOKEN), or turn off speaker separation here."
+            "On the worker, accept the speaker model's terms and log in with "
+            "`uvx --from huggingface_hub hf auth login` (or set HF_TOKEN), or turn off speaker "
+            "separation here."
         )
         raise RemoteError(msg)
 

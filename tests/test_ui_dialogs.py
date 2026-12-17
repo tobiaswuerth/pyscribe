@@ -190,6 +190,17 @@ async def test_the_clipboard_reports_what_the_browser_answered(*, answer: bool |
     assert 'writeText("Hallo \\"Welt\\"\\n")' in scripts[0]
 
 
+async def test_a_page_that_does_not_answer_is_a_clipboard_that_could_not_copy() -> None:
+    async def silent() -> bool | None:
+        raise TimeoutError
+
+    def run_javascript(code: str, *, timeout: float) -> Awaitable[bool | None]:
+        del code, timeout
+        return silent()
+
+    assert await BrowserClipboard(run_javascript=run_javascript).copy("Hallo") is False
+
+
 @pytest.mark.parametrize(
     ("typed", "path"),
     [
@@ -293,7 +304,7 @@ async def test_the_dialog_and_the_typed_path_survive_a_refresh_of_the_area_it_wa
 
 
 def test_the_file_dialog_offers_every_common_audio_and_video_type() -> None:
-    offered = AUDIO_FILE_TYPES[0]
+    offered = AUDIO_FILE_TYPES[0].split("(")[1].removesuffix(")").split(";")
 
     for suffix in ("wav", "mp3", "m4a", "aiff", "aif", "avi", "m4v", "wmv", "mpg", "mkv"):
         assert f"*.{suffix}" in offered

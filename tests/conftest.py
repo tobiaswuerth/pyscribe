@@ -2,6 +2,7 @@
 
 import gc
 import inspect
+import multiprocessing
 import os
 import shutil
 import sys
@@ -14,6 +15,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import platformdirs
 import pytest
+from hang_guards import take_overdue
 from hypothesis import settings
 
 from pyscribe.engine.process import TELEMETRY_OFF, EngineHost
@@ -48,6 +50,7 @@ CLOCK_READS_THAT_BOUND_A_WAIT = {
     "pyscribe.summary.process_tree.Win32Jobs.end": "bounds the wait for a job's processes",
     "pyscribe.audio.importer._has_picture": "PyAV reads it inside av.open",
     "pyscribe.engine.audio_io.probe": "PyAV reads it inside av.open",
+    "pyscribe.engine.audio_io._stated_samples": "PyAV reads it inside av.open",
     "pyscribe.engine.audio_io._decoded_chunks": "PyAV reads it inside av.open and demux",
 }
 clock_reads: set[str] = set()
@@ -232,6 +235,22 @@ def _no_real_clock_decides(request: pytest.FixtureRequest) -> Iterator[None]:
         "PyScribe's code read the real clock in this test: pass it a fake clock (a FakeClock, a "
         f"fixed time), or list a read that only bounds a wait in conftest.py: {sorted(clock_reads)}"
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_wait_left_overdue() -> Iterator[None]:
+    take_overdue()
+    yield
+    overdue = take_overdue()
+    assert not overdue, f"a fake waited for the test in vain: {overdue}"
+
+
+@pytest.fixture(autouse=True)
+def _no_process_left_running() -> Iterator[None]:
+    before = set(multiprocessing.active_children())
+    yield
+    left = sorted(str(child) for child in set(multiprocessing.active_children()) - before)
+    assert not left, f"the test left processes running; close or end what started them: {left}"
 
 
 def pytest_configure(config: pytest.Config) -> None:

@@ -24,6 +24,7 @@ from ui_harness import (
 
 from pyscribe.domain.notes import TITLE_MAX, RunNotes
 from pyscribe.domain.runs import RunInfo
+from pyscribe.ui.control.state import MOVING
 from pyscribe.ui.view.describe import short_date
 
 
@@ -184,7 +185,7 @@ async def test_blanks_around_the_saved_title_are_no_change(env: Env) -> None:
     assert field.value == "Budget review"
 
 
-async def test_a_title_that_cannot_be_saved_is_explained_and_the_saved_one_is_shown(
+async def test_a_title_that_cannot_be_saved_is_explained_and_stays_typed(
     env: Env,
 ) -> None:
     field, info = await _editing(env, "x" * 201)
@@ -193,6 +194,36 @@ async def test_a_title_that_cannot_be_saved_is_explained_and_the_saved_one_is_sh
     await settle(env)
 
     await until(env, lambda: env.user.notify.contains("at most 200 characters"))
+    assert field.value == "x" * 201
+    assert env.store.load_notes(info.id).title is None
+
+
+async def test_a_title_that_could_not_be_saved_stays_typed_for_another_try(env: Env) -> None:
+    field, info = await _editing(env, "Weekly sync")
+
+    with env.controller.guard.moving():
+        env.user.find(marker=f"title:{info.id}").trigger("blur")
+        await settle(env)
+        await until(env, lambda: env.user.notify.contains(MOVING))
+    assert field.value == "Weekly sync"
+    assert env.store.load_notes(info.id).title is None
+
+    env.user.find(marker=f"title:{info.id}").trigger("focus").trigger("blur")
+    await settle(env)
+
+    assert env.store.load_notes(info.id).title == "Weekly sync"
+    assert field.value == "Weekly sync"
+
+
+async def test_escape_drops_a_title_that_could_not_be_saved(env: Env) -> None:
+    field, info = await _editing(env, "Weekly sync")
+    with env.controller.guard.moving():
+        env.user.find(marker=f"title:{info.id}").trigger("blur")
+        await settle(env)
+
+    env.user.find(marker=f"title:{info.id}").trigger("keydown.escape")
+    await settle(env)
+
     assert field.value == ""
     assert env.store.load_notes(info.id).title is None
 

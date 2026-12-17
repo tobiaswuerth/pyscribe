@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import pytest
-from hang_guards import WAIT_S, wait_until
+from hang_guards import wait_released, wait_until
 from jobs_harness import LOCKED
 
 from pyscribe.audio.backend import Block, BlockCallback
@@ -76,7 +76,7 @@ class FakeBackend:
         self.lists += 1
         if self.slow_list is not None:
             self.listing.set()
-            assert self.slow_list.wait(WAIT_S), "the test never let the listing finish"
+            wait_released(self.slow_list, "the test never let the listing finish")
         if self.list_error is not None:
             raise self.list_error
         return list(self.devices)
@@ -84,7 +84,7 @@ class FakeBackend:
     def open_stream(self, device: AudioDevice, on_block: BlockCallback) -> FakeStream:
         if self.slow_open is not None:
             self.opening.set()
-            assert self.slow_open.wait(WAIT_S), "the test never let the open finish"
+            wait_released(self.slow_open, "the test never let the open finish")
         if device.id in self.fail_open:
             msg = f"Device {device.name} is busy"
             raise OSError(msg)
@@ -166,7 +166,7 @@ class FakeSummarizer:
         self.calls.append((transcript, choice, language))
         self.started.set()
         if self.hold is not None:
-            assert self.hold.wait(timeout=WAIT_S)
+            wait_released(self.hold, "the test never released the summary")
         if self.crashes:
             raise self.crashes.pop(0)
         if self.error is not None:
@@ -219,7 +219,7 @@ class FakeJobs:
 
 def times_out_once_running(started: Path) -> ExitWait:
     def wait(process: subprocess.Popen[bytes], timeout_s: float) -> int:
-        wait_until(started.exists)
+        wait_until(started.exists, what="the fake program to start")
         raise subprocess.TimeoutExpired(process.args, timeout_s)
 
     return wait

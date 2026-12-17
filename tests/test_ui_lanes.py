@@ -18,7 +18,7 @@ from ui_harness import (
 )
 
 from pyscribe.ui.view.describe import device_marker
-from pyscribe.ui.view.lanes import LANE_COLUMNS, LANE_HEIGHT, lane_path, level
+from pyscribe.ui.view.lanes import LANE_COLUMNS, LANE_HEIGHT, lane_path
 
 
 @pytest.fixture
@@ -82,10 +82,11 @@ async def test_the_lanes_go_when_the_recording_stops(env: Env) -> None:
 
 
 def test_loudness_is_drawn_on_a_decibel_scale() -> None:
-    assert level(0.0) == 0.0
-    assert level(1.0) == 1.0
-    assert level(0.001) == 0.0
-    assert level(0.1) == pytest.approx(2 / 3)
+    middle = LANE_HEIGHT / 2
+    at_the_floor, two_thirds_up = lane_path([10 ** (-60 / 20)]), lane_path([10 ** (-20 / 20)])
+
+    assert at_the_floor == f"M0.5 {middle - 0.5:g}V{middle + 0.5:g}"
+    assert two_thirds_up == f"M0.5 {middle - middle * 2 / 3:g}V{middle + middle * 2 / 3:g}"
 
 
 def test_silence_is_a_flat_line_and_a_loud_column_spans_the_lane() -> None:
@@ -98,7 +99,6 @@ def test_silence_is_a_flat_line_and_a_loud_column_spans_the_lane() -> None:
 
 def test_two_columns_are_drawn_side_by_side_and_full_scale_is_the_top() -> None:
     assert lane_path([1.0, 2.0]) == f"M0.5 0V{LANE_HEIGHT:g}M1.5 0V{LANE_HEIGHT:g}"
-    assert level(2.0) == 1.0
 
 
 async def test_a_lane_is_a_line_at_silence_under_its_wave(env: Env) -> None:

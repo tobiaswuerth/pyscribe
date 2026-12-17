@@ -14,7 +14,7 @@ from controller_harness import (
 )
 from fake_programs import put_on_path
 from fakes import FakeClock
-from hang_guards import WAIT_S, wait_until
+from hang_guards import WAIT_S, joined, wait_until
 from samples import NOW
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -147,12 +147,10 @@ def test_closing_the_app_ends_a_summary_that_is_still_running(
 
     worker = threading.Thread(target=summarize)
     worker.start()
-    wait_until(started.exists)
+    wait_until(started.exists, what="the summary program to start")
 
     controller.shutdown()
-    worker.join(timeout=WAIT_S)
-
-    assert not worker.is_alive()
+    joined(worker)
     assert [str(e) for e in errors] == [
         "PyScribe is closing; the summary was stopped. Summarize again after the next start."
     ]

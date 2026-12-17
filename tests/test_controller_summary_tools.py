@@ -13,7 +13,7 @@ from controller_harness import (
 )
 from fake_services import Hold
 from fakes import FakeClock
-from hang_guards import WAIT_S, threads_end, wait_until
+from hang_guards import WAIT_S, joined, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import JobState
@@ -166,7 +166,7 @@ def test_another_recording_is_summarized_while_one_is(controller: AppController)
         for run_id in (first, second):
             threading.Thread(target=controller.summaries.summarize, args=(run_id,)).start()
         try:
-            wait_until(lambda: len(fake.calls) == 2)
+            wait_until(lambda: len(fake.calls) == 2, what="the second summary call")
             with pytest.raises(InvalidTransitionError, match="already being summarized"):
                 controller.summaries.summarize(first)
         finally:
@@ -199,8 +199,7 @@ def test_no_summary_starts_while_a_transcription_is_being_queued(
             controller.summaries.summarize(run_id)
     finally:
         hold.release.set()
-        queuer.join(WAIT_S)
-        assert not queuer.is_alive()
+        joined(queuer)
     assert summarizer(controller).calls == []
 
 
@@ -214,7 +213,7 @@ def test_a_recording_is_not_transcribed_again_while_its_summary_is_written(
     with threads_end():
         threading.Thread(target=controller.summaries.summarize, args=(run_id,)).start()
         try:
-            wait_until(lambda: len(fake.calls) == 1)
+            wait_until(lambda: len(fake.calls) == 1, what="the first summary call")
             with pytest.raises(InvalidTransitionError, match=r"^Wait for the summary"):
                 controller.actions.transcribe(run_id)
         finally:

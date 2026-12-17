@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import override
@@ -33,7 +34,7 @@ def test_job_runs_and_saves_transcript(tmp_path: Path, engine_runners: EngineRun
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, echo)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -55,7 +56,7 @@ def test_failure_is_recorded_with_its_message(
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, boom)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -66,15 +67,40 @@ def test_failure_is_recorded_with_its_message(
     assert store.load_transcript(run_id) is None
 
 
+def test_a_failed_transcription_is_logged_with_the_engines_traceback(
+    tmp_path: Path, engine_runners: EngineRunners, caplog: pytest.LogCaptureFixture
+) -> None:
+    boom = engine_runners("boom")
+    store, run_id = stored_run(tmp_path, NOW)
+    manager = _manager(store)
+    try:
+        with caplog.at_level(logging.ERROR, logger="pyscribe.jobs"):
+            manager.enqueue(run_id, OPTIONS, boom)
+            wait_idle(manager)
+    finally:
+        manager.shutdown()
+
+    [record] = caplog.records
+    assert record.getMessage().startswith(
+        f"Transcription of {run_id} failed: RuntimeError: Grafikkarte überhitzt\n"
+        "Traceback (most recent call last):"
+    )
+    assert ", in boom\n" in record.getMessage()
+    assert record.getMessage().endswith("\nRuntimeError: Grafikkarte überhitzt")
+
+
 def test_running_job_can_be_aborted(tmp_path: Path, engine_runners: EngineRunners) -> None:
     hang = engine_runners("hang")
     store, run_id = stored_run(tmp_path, NOW)
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, hang)
-        wait_until(lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging")
+        wait_until(
+            lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging",
+            what="the job to reach its hanging stage",
+        )
         manager.cancel(run_id)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -98,7 +124,7 @@ def test_queued_job_is_cancelled_without_running(
         assert second_status is not None
         assert second_status.state is JobState.CANCELLED
         manager.cancel(first)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -112,7 +138,7 @@ def test_cannot_enqueue_twice(tmp_path: Path, engine_runners: EngineRunners) -> 
         with pytest.raises(InvalidTransitionError):
             manager.enqueue(run_id, OPTIONS, hang)
         manager.cancel(run_id)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -123,9 +149,9 @@ def test_finished_job_can_be_restarted(tmp_path: Path, engine_runners: EngineRun
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, echo)
-        assert wait_idle(manager)
+        wait_idle(manager)
         manager.enqueue(run_id, TranscriptionOptions(model="parakeet-cpu"), echo)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -153,7 +179,7 @@ def test_start_failure_fails_the_job(tmp_path: Path) -> None:
     manager.start()
     try:
         manager.enqueue(run_id, OPTIONS, Broken())
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -197,7 +223,7 @@ def test_error_while_following_a_job_fails_it_and_the_queue_keeps_working(
     try:
         manager.enqueue(first, OPTIONS, _RunnerOfBrokenJobs())
         manager.enqueue(second, OPTIONS, echo)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -263,7 +289,7 @@ def test_cancel_racing_the_worker_never_errors(tmp_path: Path) -> None:
             for run_id in run_ids:
                 manager.enqueue(run_id, OPTIONS, _InstantRunner())
                 manager.cancel(run_id)  # the worker may be picking this very job up right now
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -293,7 +319,7 @@ def test_job_that_breaks_and_cannot_be_stopped_still_fails(tmp_path: Path) -> No
     manager = _manager(store)
     try:
         manager.enqueue(run_id, OPTIONS, _RunnerOfUnstoppableJobs())
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 

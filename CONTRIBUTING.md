@@ -35,7 +35,8 @@ uv run nox -s audit      # known advisories at the locked, the lowest and the ne
 uv run nox -s mutants -- "pyscribe.domain.search*"   # mutation tests of changed code (WSL on Windows)
 ```
 
-The scripts of `smoke` and `bench` are in `hardware/`.
+The scripts of `smoke` and `bench` are in `hardware/`. `nox -s mutants` does not work on this code
+yet (see [AGENTS.md](AGENTS.md)): mutate each changed line by hand and run the tests that cover it.
 
 What it enforces:
 
@@ -92,7 +93,9 @@ every dependency.
 
 Merging to `main` publishes to PyPI and creates the GitHub release once the top `CHANGELOG.md`
 section has a date (`## X.Y.Z - YYYY-MM-DD`, not in the future); `unreleased` does nothing. Each
-step runs only if it is still missing, so the next run on `main` finishes one that failed.
+step runs only if it is still missing, so the next run on `main` finishes one that failed. Once a
+release is published, the files it stores go into `tests/upgrades/<version>`: the next release must
+read them, and a test fails until they are there (steps: AGENTS.md, "Before a release").
 
 ## How to change things
 

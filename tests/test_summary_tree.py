@@ -8,7 +8,7 @@ from typing import override
 
 import pytest
 from fakes import FakeJobs
-from hang_guards import WAIT_S, process_ends, threads_end
+from hang_guards import WAIT_S, joined, process_ends, threads_end, wait_released
 
 from pyscribe.summary.process_tree import (
     Done,
@@ -62,7 +62,7 @@ class _HeldJobs(FakeJobs):
     @override
     def end(self, job: int) -> None:
         self.ending.set()
-        self.release.wait(WAIT_S)
+        wait_released(self.release, "the test never let the job end")
         super().end(job)
 
 
@@ -86,10 +86,8 @@ def test_ending_a_program_again_returns_only_once_its_processes_are_gone(tmp_pat
     second.start()
     assert again.wait(WAIT_S)
     jobs.release.set()
-    first.join(WAIT_S)
-    assert not first.is_alive()
-    second.join(WAIT_S)
-    assert not second.is_alive()
+    joined(first)
+    joined(second)
     assert ended_when_it_returned == [jobs.started]
     assert jobs.ended == jobs.started
 

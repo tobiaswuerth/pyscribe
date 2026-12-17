@@ -1,5 +1,5 @@
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -104,9 +104,10 @@ def wired_services(
             disk,
         )
     finally:
-        jobs.shutdown()
-        folder_lock.close()
-        engine.close()
+        with ExitStack() as closing:  # as the app closes them, each even if one before fails
+            closing.callback(folder_lock.close)
+            closing.callback(engine.close)
+            closing.callback(jobs.shutdown)
 
 
 @contextmanager

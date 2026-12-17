@@ -6,7 +6,7 @@ from typing import override
 
 import httpx2
 import pytest
-from hang_guards import WAIT_S, threads_end
+from hang_guards import joined, threads_end, wait_released
 from remote_harness import (
     CREATED,
     FAST,
@@ -203,14 +203,6 @@ def test_the_upload_thread_does_not_keep_the_app_alive(run: tuple[Path, RunInfo]
     assert daemon == [True]
 
 
-def test_the_runner_quiets_the_http_library_which_logs_every_poll() -> None:
-    logging.getLogger("httpx2").setLevel(logging.NOTSET)
-
-    RemoteRunner(URL, "fixture-token")
-
-    assert logging.getLogger("httpx2").level == logging.WARNING
-
-
 def _health(**fields: object) -> Handler:
     return lambda _request: httpx2.Response(200, json={"status": "ok", **fields})
 
@@ -225,6 +217,7 @@ def test_a_worker_without_a_hugging_face_token_refuses_speaker_separation_before
         runner.start(*run, TranscriptionOptions(diarize=True), CancelSignal())
 
     assert "RemoteError" not in str(refused.value)
+    assert "`uvx --from huggingface_hub hf auth login`" in str(refused.value)
     assert wire.requests == []
     assert wire.client.is_closed
 
@@ -331,7 +324,7 @@ def test_an_upload_that_outlasts_the_wake_interval_is_still_waited_for() -> None
     done = _CountedWaits()
 
     def send() -> Created:
-        assert done.woken_again.wait(WAIT_S)
+        wait_released(done.woken_again, "the upload was never waited for again")
         return created
 
     with threads_end():
@@ -340,8 +333,7 @@ def test_an_upload_that_outlasts_the_wake_interval_is_still_waited_for() -> None
         results: list[Created | None] = []
         waiter = threading.Thread(target=lambda: results.append(pending.created()))
         waiter.start()
-        waiter.join(WAIT_S)
-        assert not waiter.is_alive()
+        joined(waiter)
 
     assert results == [created]
     assert abandoned == []

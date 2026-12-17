@@ -34,10 +34,13 @@ class _Switch:
 
 def _events(job: RunningJob) -> list[EngineEvent]:
     events: list[EngineEvent] = []
-    while not events or not isinstance(events[-1], Done | Failed):
-        event = job.poll(0.0)
-        if event is not None:
+
+    def ended() -> bool:
+        if (event := job.poll(0.0)) is not None:
             events.append(event)
+        return bool(events) and isinstance(events[-1], Done | Failed)
+
+    wait_until(ended, what="the job to end with a transcript or a failure")
     return events
 
 
@@ -90,7 +93,7 @@ def _transcribed(
     runner = engine_runners("fails_on_the_apple_gpu", gpu=switch)
     try:
         manager.enqueue(run_id, TranscriptionOptions(diarize=False), runner)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
     return state_of(manager, run_id), store.load_transcript(run_id)
@@ -144,9 +147,12 @@ def test_aborting_a_transcription_on_the_apple_gpu_cancels_it(
     runner = engine_runners("hang", gpu=switch)
     try:
         manager.enqueue(run_id, TranscriptionOptions(diarize=False), runner)
-        wait_until(lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging")
+        wait_until(
+            lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging",
+            what="the job to reach its hanging stage",
+        )
         manager.cancel(run_id)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 

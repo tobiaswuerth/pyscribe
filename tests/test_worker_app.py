@@ -142,7 +142,7 @@ def test_concurrent_deletes_of_a_finished_job_get_204_once_and_404_otherwise(
 ) -> None:
     created = _upload(worker, "a.flac")
     run_id = created.json()["id"]
-    wait_until(lambda: _finished(worker, run_id))
+    wait_until(lambda: _finished(worker, run_id), what="the worker to finish the job")
 
     def delete(_: int) -> int:
         return worker.client().delete(f"/v1/jobs/{run_id}", headers=HEADERS).status_code
@@ -159,7 +159,7 @@ def test_a_delete_that_finds_the_folder_already_gone_gets_404(worker: Worker) ->
     The concurrent test above reaches this only when its threads happen to overlap.
     """
     run_id = _upload(worker, "a.flac").json()["id"]
-    wait_until(lambda: _finished(worker, run_id))
+    wait_until(lambda: _finished(worker, run_id), what="the worker to finish the job")
     shutil.rmtree(worker.store.folders.run_dir(run_id))
 
     response = worker.client().delete(f"/v1/jobs/{run_id}", headers=HEADERS)
@@ -209,7 +209,7 @@ def test_the_longest_allowed_track_name_is_accepted_and_the_job_can_be_cancelled
     cancelled = worker.client().post(f"/v1/jobs/{run_id}/cancel", headers=HEADERS)
 
     assert cancelled.status_code == 202
-    wait_until(lambda: _finished(worker, run_id))
+    wait_until(lambda: _finished(worker, run_id), what="the worker to finish the job")
 
 
 def _finished_job_on_disk(root: Path) -> str:

@@ -16,7 +16,7 @@ from controller_harness import (
     transcribed_run,
 )
 from fakes import FakeClock
-from hang_guards import WAIT_S
+from hang_guards import WAIT_S, joined
 from samples import NOW
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -221,8 +221,7 @@ def test_notes_of_one_name_saved_at_once_each_keep_a_file_of_their_own(
         for worker in workers:
             worker.start()
         for worker in workers:
-            worker.join(timeout=WAIT_S)
-            assert not worker.is_alive()
+            joined(worker)
 
         owners = [note_recording(p.read_text(encoding="utf-8")) for p in folder.iterdir()]
         assert sorted(owner or "" for owner in owners) == sorted(runs)
@@ -255,8 +254,7 @@ def test_changes_to_a_recordings_notes_made_at_once_are_all_kept(
         for worker in workers:
             worker.start()
         for worker in workers:
-            worker.join(timeout=WAIT_S)
-            assert not worker.is_alive()
+            joined(worker)
 
         notes = controller.runs.notes(run_id)
         assert (notes.title, notes.archived) == ("Plan", True)

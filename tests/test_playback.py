@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 from engine_pipeline_helpers import cut_flac
-from hang_guards import WAIT_S, threads_end, wait_until
+from hang_guards import WAIT_S, joined, threads_end, wait_released, wait_until
 from starlette.requests import Request
 
 from pyscribe.audio.playback import playback_mp3, playback_waveform
@@ -194,7 +194,7 @@ def test_audio_is_deleted_only_once_nothing_reads_it(tmp_path: Path) -> None:
     def read() -> None:
         with store.audio.reading(RUN_ID):
             reading.set()
-            assert release.wait(WAIT_S)
+            wait_released(release, "the test never let the reader go")
 
     with threads_end():
         reader = threading.Thread(target=read)
@@ -202,11 +202,10 @@ def test_audio_is_deleted_only_once_nothing_reads_it(tmp_path: Path) -> None:
         assert reading.wait(WAIT_S)
         deleter = threading.Thread(target=store.audio.delete, args=(RUN_ID,))
         deleter.start()
-        wait_until(lambda: _being_deleted(store))
+        wait_until(lambda: _being_deleted(store), what="the recording to be deleted")
         assert track.exists()
         release.set()
-        deleter.join(WAIT_S)
-        assert not deleter.is_alive()
+        joined(deleter)
 
     assert not track.exists()
     assert store.load_info(RUN_ID).audio_deleted

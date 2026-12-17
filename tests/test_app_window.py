@@ -1,10 +1,13 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import pytest
 from app_harness import Launch, launched, log_into
+from hang_guards import joined, process_ends, received
 from nicegui import app
+from window_targets import SPAWN, app_with_a_window, closed_window
 
 from pyscribe.app import Outside
 from pyscribe.storage.settings import PanelLayout, SettingsStore, WindowState
@@ -157,3 +160,49 @@ def test_a_maximized_start_goes_to_pywebview_through_nicegui(
     Outside().open_maximized()
 
     assert window_args == {"maximized": True}
+
+
+def test_a_window_is_told_to_end_with_its_app_and_a_browser_tab_is_not(launch: Launch) -> None:
+    launch.start()
+    launch.shut_down()
+    told_the_window = launch.windows_ending_with_the_app
+    launch.start("--mode", "browser")
+
+    assert told_the_window == 1
+    assert launch.windows_ending_with_the_app == 1
+
+
+def _func_given_to_pywebview(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    start_args: dict[str, object] = {}
+    monkeypatch.setattr(app.native, "start_args", start_args)
+    Outside().end_window_with_app()
+    func = start_args.pop("func")
+    assert start_args == {}
+    assert callable(func)
+    return cast("Callable[[], None]", func)
+
+
+def test_a_window_ends_once_its_app_is_killed(monkeypatch: pytest.MonkeyPatch) -> None:
+    func = _func_given_to_pywebview(monkeypatch)
+    answers, up = SPAWN.Pipe(duplex=False)
+    started = SPAWN.Process(target=app_with_a_window, args=(func, up))
+    started.start()
+    try:
+        window_pid: int = received(answers)
+    finally:
+        started.kill()  # like Task Manager or a crash: the app gets no chance to clean up
+        joined(started, what="the killed app")
+
+    assert process_ends(window_pid)  # otherwise it would hold the log file open for good
+
+
+def test_a_closed_window_ends_while_its_app_runs_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    func = _func_given_to_pywebview(monkeypatch)
+    closed = SPAWN.Process(target=closed_window, args=(func,), daemon=True)
+    closed.start()
+    try:
+        joined(closed, what="the process of the closed window")
+    finally:
+        closed.kill()  # one that waited for this process would hold pytest's exit for good
+
+    assert closed.exitcode == 0

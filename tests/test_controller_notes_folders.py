@@ -12,7 +12,7 @@ from controller_harness import (
     transcribed_run,
 )
 from fakes import FakeClock
-from hang_guards import WAIT_S
+from hang_guards import WAIT_S, joined
 from samples import NOW
 
 from pyscribe.domain.errors import InvalidTransitionError
@@ -154,8 +154,7 @@ def test_folders_chosen_at_once_from_several_windows_are_all_kept(
     for worker in workers:
         worker.start()
     for worker in workers:
-        worker.join(timeout=WAIT_S)
-        assert not worker.is_alive()
+        joined(worker)
 
     assert set(controller.notes.folders) == set(folders)
     assert set(rebuilt(controller._s).notes.folders) == set(folders)

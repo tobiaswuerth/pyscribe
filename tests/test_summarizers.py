@@ -7,7 +7,7 @@ import pytest
 from fake_programs import put_on_path
 from hang_guards import WAIT_S
 
-from pyscribe.domain.summaries import SummaryChoice, SummaryTool
+from pyscribe.domain.summaries import SUMMARY_TOOLS, SummaryChoice, SummaryTool
 from pyscribe.summary.prompt import Notes, SummaryError
 from pyscribe.summary.runner import Runner
 from pyscribe.summary.summarizers import Summarizers
@@ -68,11 +68,15 @@ def test_the_users_own_command_writes_the_notes(
     assert _argv(seen) == ["--mine"]
 
 
-def test_closing_the_app_stops_every_summarizer(summarizers: Summarizers) -> None:
+@pytest.mark.parametrize("tool", list(SUMMARY_TOOLS))
+def test_closing_the_app_stops_every_summarizer(
+    summarizers: Summarizers, tool: SummaryTool
+) -> None:
     summarizers.shutdown()
+    choice = SummaryChoice(tool=tool, command=" ".join(f'"{part}"' for part in FAKE_CLI))
 
     with pytest.raises(SummaryError, match="PyScribe is closing"):
-        summarizers.summarize(TRANSCRIPT, SummaryChoice(tool="pi"), language="")
+        summarizers.summarize(TRANSCRIPT, choice, language="")
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,8 @@ def test_a_wheel_holds_only_the_package_and_its_typing_marker() -> None:
         "pyscribe/__init__.py",
         "pyscribe/py.typed",
         "pyscribe/ui/theme.css",
+        "pyscribe/ui/assets/pyscribe.ico",
+        "pyscribe/ui/assets/pyscribe.png",
         "pyscribe_app-2.0.0.dist-info/METADATA",
     ]
     assert wheel_problems(good) == []
@@ -18,6 +20,14 @@ def test_a_wheel_holds_only_the_package_and_its_typing_marker() -> None:
         "The wheel holds files outside the package: ['tools/checks.py', 'tests/a.py']",
         "The wheel lacks pyscribe/py.typed, which the 'Typing :: Typed' classifier promises.",
         "The wheel lacks pyscribe/ui/theme.css, which the window's style sheet is read from.",
+        (
+            "The wheel lacks pyscribe/ui/assets/pyscribe.ico, which the window and the tab take "
+            "their icon from."
+        ),
+        (
+            "The wheel lacks pyscribe/ui/assets/pyscribe.png, which a window outside Windows "
+            "takes its icon from."
+        ),
     ]
 
 
@@ -39,7 +49,13 @@ def test_a_source_archive_holds_only_tracked_files_and_its_metadata() -> None:
 def test_a_built_package_is_read_from_its_two_archives(tmp_path: Path) -> None:
     wheel, sdist = tmp_path / "p.whl", tmp_path / "p.tar.gz"
     with zipfile.ZipFile(wheel, "w") as archive:
-        for name in ("pyscribe/py.typed", "pyscribe/ui/theme.css", "notes.txt"):
+        for name in (
+            "pyscribe/py.typed",
+            "pyscribe/ui/theme.css",
+            "pyscribe/ui/assets/pyscribe.ico",
+            "pyscribe/ui/assets/pyscribe.png",
+            "notes.txt",
+        ):
             archive.writestr(name, "")
     with tarfile.open(sdist, "w:gz") as archive:
         for name in ("p-1/PKG-INFO", "p-1/pyproject.toml", "p-1/secret.env"):

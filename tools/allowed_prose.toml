@@ -90,6 +90,7 @@ shown = [
 ["src/pyscribe/app.py"]
 outside = [
     "NiceGUI gives a Windows window the favicon; pywebview needs it elsewhere.",
+    "pywebview runs `func` in a thread of the window's process, which a killed app cannot end.",
 ]
 why = [
     "ValueError: a name with a NUL, which no system takes",
@@ -413,11 +414,11 @@ why = [
 why = [
     "A track file as it was when its words were recognized: a changed file has other words.",
     "Words a model recognized in a recording, kept until its transcript is saved.",
-    "Every turn reaching the word starts no earlier than word.start - longest.",
     "Sorted by start, so each word only compares the few turns that can win.",
     "Tells a restart whose transcript this is.",
     "Ties go to the earlier turn, then the smaller speaker name, so results are deterministic. Times are compared exactly, as fractions: float subtraction could round two different distances to one value.",
     "latest[i]: among turns[0..i], the one ending last (ties: earlier start, smaller name).",
+    "Of the turns starting before the word, the one ending last overlaps it most; if several cover it to its end, the first of them to start wins.",
 ]
 
 ["src/pyscribe/domain/transcription.py"]
@@ -461,9 +462,14 @@ why = [
     "Counted while decoding, so a long recording never sits in memory.",
     "Tracks are added one at a time, so a long multi-track recording needs memory for the mix plus one track, not for all of them at once.",
     "Works for truncated files whose headers lie.",
+    "Filled in place, as long as the file states: chunks joined at the end need twice a long track's memory for a moment, which is left to a file that holds more than it states.",
+    "before the next one is decoded",
+    "decoding the file says what is wrong with it",
 ]
 outside = [
     "PyAV is used rather than soundfile because it also reads FLAC files whose writer was killed (no length in the header) and every format a user might import (mp3, m4a, mp4, ogg, ...).",
+    "An MP3 at 64 kbit/s decodes to 8 times its size. A header that states more may lie, and is not trusted with the memory: the file is decoded in pieces, joined at the end.",
+    "PyAV's own, for a codec it cannot set up",
 ]
 
 ["src/pyscribe/engine/cuda_libs.py"]
@@ -515,7 +521,7 @@ outside = [
     "huggingface_hub's own, untyped.",
     "GatedRepoError is one; 401 means a bad token",
     "Light on purpose (no torch): the app asks this before it starts an engine. The token is kept where Hugging Face's own tools keep it (huggingface_hub's token file), so the engine process and the `hf` command use it too.",
-    "The token Hugging Face's own tools use (`hf auth login`, HF_TOKEN).",
+    "The token Hugging Face's own tools use (`uvx --from huggingface_hub hf auth login`, HF_TOKEN).",
 ]
 
 ["src/pyscribe/engine/models.py"]
@@ -566,7 +572,7 @@ why = [
     "An app that was killed cannot terminate it.",
     "Ends with exactly one Done/Failed.",
     "Nothing to delete: an engine process keeps nothing once it has ended.",
-    "Tell the parent why, then let the error end the process (traceback goes to stderr).",
+    "Tell the parent why and where, for its log, then let the error end the process.",
 ]
 outside = [
     "Runs engine targets in a spawned child process that takes one job after another. The process keeps what a job loaded, such as its models, for the next job. Threads cannot interrupt CUDA or CTranslate2 work, and killing the process is the only way to free its GPU memory at once: Abort ends it outright, and so does a job that fails. The target is given as \"module:function\" and imported in the child only, which keeps torch out of the parent process.",
@@ -586,11 +592,14 @@ outside = [
 
 ["src/pyscribe/engine/tensors.py"]
 outside = [
-    "torch keeps freed memory for itself; other models need it",
+    "torch keeps freed memory for itself; other models need it.",
     "Imported only inside the engine process. Importing it loads the cuDNN that CTranslate2 uses too, so the engine imports it before the Whisper adapter.",
     "Pyannote takes a tensor of one channel.",
     "The CPU build reports no CUDA version.",
     "torch turns TF32 on for cuDNN; pyannote turns it off, as it lowers its accuracy, and warns.",
+]
+why = [
+    "Apple's, the one other device a model moves to",
 ]
 
 ["src/pyscribe/engine/whisper.py"]
@@ -617,6 +626,7 @@ why = [
     "Jobs run one at a time because GPU memory is the limit.",
     "first, so a failed write changes nothing",
     "outside the lock: it writes a file, or interrupts what the runner waits for",
+    "released, as every orphan, before the next job",
 ]
 
 ["src/pyscribe/jobs/orphans.py"]
@@ -643,9 +653,6 @@ why = [
     "Clean up after an upload that ended after Abort: nobody will ever follow its job.",
     "Only this worker's own job addresses are followed: the token never goes anywhere else, whatever a stored file says.",
     "Without this an aborted upload would run on to its end, with the track files held open.",
-]
-outside = [
-    "it logs every request at INFO",
 ]
 
 ["src/pyscribe/jobs/runners.py"]
@@ -861,6 +868,9 @@ why = [
 why = [
     "Whatever fails on the way, the rest still happens.",
     "the status tells the next start",
+]
+outside = [
+    "its callbacks run last first",
 ]
 
 ["src/pyscribe/ui/control/device_notices.py"]
@@ -1142,6 +1152,11 @@ outside = [
     "set in xdist's workers",
 ]
 
+["tests/controller_harness.py"]
+why = [
+    "as the app closes them, each even if one before fails",
+]
+
 ["tests/devices/players_darwin.py"]
 why = [
     "Play a tone at the output's own sample rate, so the device's rate stays as it is.",
@@ -1238,6 +1253,7 @@ why = [
     "The one module of the tests that reads the real clock (test_repo_time.py checks this). Tests wait for events, never for time. A hang guard gives up on a wait that should have ended long before, so that a hang fails as an assertion that names what was awaited.",
     "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
     "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
+    "Wait inside a fake for the test to set the event. The code under test may catch an error raised here, so an event the test never set fails the test when it ends (conftest.py).",
     "Work a test leaves running goes on into later tests, and what it covers depends on timing.",
 ]
 
@@ -1283,6 +1299,18 @@ why = [
 ["tests/test_app_log.py"]
 why = [
     "The function as shipped; the tests write their log into their tmp_path instead.",
+]
+outside = [
+    "as in the app: pytest's handlers stop basicConfig",
+]
+
+["tests/test_app_window.py"]
+outside = [
+    "like Task Manager or a crash: the app gets no chance to clean up",
+]
+why = [
+    "one that waited for this process would hold pytest's exit for good",
+    "otherwise it would hold the log file open for good",
 ]
 
 ["tests/test_audio_alignment.py"]
@@ -1430,11 +1458,17 @@ why = [
 ["tests/test_engine_audio.py"]
 why = [
     "12 MB of float32 samples if all of it were kept",
+    "nothing left over that it does not hold",
 ]
 
 ["tests/test_engine_cuda_libs.py"]
 outside = [
     "CTranslate2 is built for CUDA 12: the engine loads cuBLAS 12 itself, whatever CUDA torch has.",
+]
+
+["tests/test_engine_gpu_memory.py"]
+outside = [
+    "Record the GPU caches torch gives back; off a Mac, Metal's own refuses to run.",
 ]
 
 ["tests/test_engine_hardware.py"]
@@ -1658,9 +1692,9 @@ why = [
     "The hang guards by name, as the tests give them.",
     "A join that times out returns silently; the test then goes on as if the work had ended.",
     "Its positionals are the inner run's arguments: without a timeout it waits for good.",
-    "Runs only in spawned engine processes, where a long wait stands for work that never ends: the test process never waits for it.",
     "Such as the ten minutes Claude may take: a hang should fail the test before its timeout.",
     "Then a hang fails as an assertion that names what was awaited, also on Windows.",
+    "The code a fake serves may catch the AssertionError; a wait in vain must fail the test.",
 ]
 outside = [
     "Event.wait, Thread.join and Future.result without a time wait for good (a getter called get does not, so get is not among them).",
@@ -1765,6 +1799,11 @@ why = [
 ["tests/test_transcript.py"]
 outside = [
     "Float subtraction rounds both distances to 3.0, though turn B ends nearer to the word.",
+]
+why = [
+    "All three cover the word: the first to start wins, and of those starting together the smaller name, though another ends later.",
+    "music taken for a voice",
+    "equal overlaps: the earlier start, then the name",
 ]
 
 ["tests/test_transcription_options.py"]
@@ -1915,6 +1954,13 @@ outside = [
     "The two endpoints Windows sets up again when a call app switches a headset to calls.",
 ]
 
+["tests/window_targets.py"]
+outside = [
+    "As NiceGUI opens its window: a daemon process of the spawn context.",
+    "As pywebview's webview.start(func=...): func in a thread of its own, then the window's loop, here one whose window was closed at once.",
+    "only now: a process killed while it starts takes its child with it",
+]
+
 ["tools/__main__.py"]
 why = [
     "Run repository checks by name: `python -m tools limits stubs`; with none, list them.",
@@ -1923,6 +1969,15 @@ why = [
 ["tools/imports.py"]
 why = [
     "Skip the code's own modules, which the code beside the package imports by name too.",
+]
+
+["tools/settings.py"]
+outside = [
+    "Read before pyproject.toml, or instead of it for the folder they sit in.",
+    "With the disallow_, warn_ and check_ flags, what tightens type checking when it is true; every other setting may loosen it (strict_optional, implicit_reexport, always_true, platform, ...).",
+]
+why = [
+    "Set for the whole project only, and pinned above.",
 ]
 
 ["tools/stubs.py"]

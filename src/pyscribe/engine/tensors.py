@@ -25,13 +25,16 @@ def moved_to(model: _Movable, device: Device) -> Iterator[None]:
     if device == _PROCESSOR:
         yield
         return
-    model.to(device)
     try:
+        model.to(device)
         yield
     finally:
         model.to(_PROCESSOR)
+        # torch keeps freed memory for itself; other models need it.
         if device.type == "cuda":
-            torch.cuda.empty_cache()  # torch keeps freed memory for itself; other models need it
+            torch.cuda.empty_cache()
+        else:  # Apple's, the one other device a model moves to
+            torch.mps.empty_cache()
 
 
 def stacked(tensors: Sequence[torch.Tensor]) -> torch.Tensor:

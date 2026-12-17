@@ -73,7 +73,8 @@ class Automation:
     def _transcribed(self, run_id: str) -> None:
         if self.summaries:
             with self._lock:
-                self._waiting.append(run_id)
+                if run_id not in self._waiting:
+                    self._waiting.append(run_id)
             self._worker.wake()
 
     def _turn(self) -> None:
@@ -81,6 +82,8 @@ class Automation:
             while not self._worker.stopping:
                 with self._lock:
                     self._current = None  # after a failure is noted, so a window sees both at once
+                    if not self.summaries:
+                        self._waiting.clear()
                     if not self._waiting:
                         return
                     self._current = run_id = self._waiting.popleft()

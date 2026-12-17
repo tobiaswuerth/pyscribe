@@ -20,6 +20,15 @@ from pyscribe.engine.whisper import WhisperRecognizer
 SECOND = np.full(SAMPLE_RATE, 0.25, dtype=np.float32)
 
 
+@pytest.fixture(autouse=True)
+def released(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the GPU caches torch gives back; off a Mac, Metal's own refuses to run."""
+    given_back: list[str] = []
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: given_back.append("cuda"))
+    monkeypatch.setattr(torch.mps, "empty_cache", lambda: given_back.append("mps"))
+    return given_back
+
+
 def _ignore(fraction: float) -> None:
     del fraction
 
@@ -73,13 +82,18 @@ def test_whisper_elsewhere_stays_where_it_was_loaded(device: Processor) -> None:
 
 
 class _Speakers:
-    def __init__(self, failure: Exception | None = None) -> None:
+    def __init__(
+        self, failure: Exception | None = None, move_failure: Exception | None = None
+    ) -> None:
         self.at = torch.device("cpu")
         self.ran_at: list[str] = []
         self._failure = failure
+        self._move_failure = move_failure
 
     def to(self, device: torch.device) -> "_Speakers":
         self.at = device
+        if self._move_failure is not None and device.type != "cpu":
+            raise self._move_failure
         return self
 
     def __call__(self, inputs: dict[str, object], hook: diarize.Hook) -> DiarizeOutput:
@@ -124,3 +138,26 @@ def test_the_speaker_model_leaves_the_gpu_when_separating_speakers_fails() -> No
 
     assert speakers.ran_at == ["cuda"]
     assert speakers.at.type == "cpu"
+
+
+def test_the_speaker_model_leaves_the_gpu_when_moving_it_there_fails() -> None:
+    speakers = _Speakers(move_failure=RuntimeError("CUDA out of memory"))
+    diarizer = _diarizer(Processor.CUDA, speakers)
+
+    with pytest.raises(RuntimeError, match="out of memory"):
+        diarizer.diarize(SECOND, _ignore)
+
+    assert speakers.ran_at == []
+    assert speakers.at.type == "cpu"
+
+
+@pytest.mark.parametrize(
+    ("device", "given_back"),
+    [(Processor.CUDA, ["cuda"]), (Processor.APPLE_GPU, ["mps"]), (Processor.CPU, [])],
+)
+def test_the_memory_the_speaker_model_held_on_a_gpu_is_given_back(
+    released: list[str], device: Processor, given_back: list[str]
+) -> None:
+    _diarizer(device, _Speakers()).diarize(SECOND, _ignore)
+
+    assert released == given_back

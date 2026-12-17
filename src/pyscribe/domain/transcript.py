@@ -1,5 +1,5 @@
 import math
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 from fractions import Fraction
@@ -89,28 +89,25 @@ class _TurnIndex:
     def __init__(self, turns: Sequence[SpeakerTurn]) -> None:
         self.turns = sorted(turns, key=lambda t: (t.start, t.end, t.speaker))
         self.starts = [t.start for t in self.turns]
-        self.longest = max(Fraction(t.end) - Fraction(t.start) for t in self.turns)
         # latest[i]: among turns[0..i], the one ending last (ties: earlier start, smaller name).
         self.latest: list[SpeakerTurn] = []
         for turn in self.turns:
             best = self.latest[-1] if self.latest else turn
             self.latest.append(min(best, turn, key=lambda t: (-t.end, t.start, t.speaker)))
+        self.reach = [t.end for t in self.latest]
 
     def speaker_for(self, word: Word) -> str:
+        first = bisect_left(self.starts, word.start)
         after = bisect_right(self.starts, word.end)
-        # Every turn reaching the word starts no earlier than word.start - longest.
-        candidates: list[SpeakerTurn] = []
-        earliest = Fraction(word.start) - self.longest
-        index = after - 1
-        while index >= 0 and self.turns[index].start >= earliest:
-            candidates.append(self.turns[index])
-            index -= 1
-        if after > 0:
-            candidates.append(self.latest[after - 1])
-        index = after
-        while index < len(self.turns) and self.turns[index].start == self.turns[after].start:
-            candidates.append(self.turns[index])
-            index += 1
+        candidates = self.turns[first:after]
+        if first > 0:
+            # Of the turns starting before the word, the one ending last overlaps it most; if
+            # several cover it to its end, the first of them to start wins.
+            candidates.append(self.latest[first - 1])
+            if self.reach[first - 1] >= word.end:
+                candidates += self._starting_with(bisect_left(self.reach, word.end), first)
+        if after < len(self.turns):
+            candidates += self._starting_with(after, len(self.turns))
 
         word_start, word_end = Fraction(word.start), Fraction(word.end)
 
@@ -121,6 +118,11 @@ class _TurnIndex:
             return (-overlap, distance, t.start, t.speaker)
 
         return min(candidates, key=rank).speaker
+
+    def _starting_with(self, index: int, stop: int) -> list[SpeakerTurn]:
+        start = self.turns[index].start
+        end = bisect_right(self.starts, start, index, stop)
+        return self.turns[index:end]
 
 
 def build_utterances(

@@ -25,7 +25,7 @@ from pyscribe.audio.run_files import RunFiles
 from pyscribe.domain.transcription import ComputeDevice
 from pyscribe.engine.hardware import default_device, on_apple_silicon
 from pyscribe.engine.hub import HuggingFace
-from pyscribe.engine.process import EngineHost
+from pyscribe.engine.process import EngineHost, watch_parent
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.workers import WorkerRunner, worker_runner
 from pyscribe.storage.instance import AlreadyRunningError, FolderLock, hold_instance_lock
@@ -151,6 +151,11 @@ def _open_maximized() -> None:
     app.native.window_args["maximized"] = True
 
 
+def _end_window_with_app() -> None:
+    # pywebview runs `func` in a thread of the window's process, which a killed app cannot end.
+    app.native.start_args["func"] = watch_parent
+
+
 @dataclass(frozen=True)
 class Outside:
     backend: Callable[[], AudioBackend] = default_backend
@@ -168,6 +173,7 @@ class Outside:
     route: Callable[[str, Endpoint], None] = app.add_api_route
     on_window: Callable[[str, WindowHandler], None] = app.native.on
     open_maximized: Callable[[], None] = _open_maximized
+    end_window_with_app: Callable[[], None] = _end_window_with_app
 
 
 def create_controller(settings_path: Path, outside: Outside) -> AppController:
@@ -283,6 +289,8 @@ def _serve(controller: AppController, mode: str, port: int | None, outside: Outs
         logger.info(SERVING.format(host=HOST, port=port))
     dialogs: Dialogs = NativeDialogs() if native else TypedPathDialogs()
     placing = NativePlacing() if native else None
+    if native:
+        outside.end_window_with_app()
     if native and outside.platform != "win32":
         # NiceGUI gives a Windows window the favicon; pywebview needs it elsewhere.
         outside.window_icon(str(WINDOW_ICON))

@@ -45,7 +45,8 @@ def _running(tmp_path: Path) -> tuple[JobManager, RunStore, str, ScriptedJob]:
     job = ScriptedJob()
     manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
     wait_until(
-        lambda: (s := manager.watch.status(run_id)) is not None and s.state is JobState.RUNNING
+        lambda: (s := manager.watch.status(run_id)) is not None and s.state is JobState.RUNNING,
+        what="the job to run",
     )
     return manager, store, run_id, job
 
@@ -96,7 +97,7 @@ def test_a_running_job_cannot_be_forgotten_but_a_finished_one_can(tmp_path: Path
         ):
             manager.forget(run_id)
         manager.cancel(run_id)
-        assert wait_idle(manager)
+        wait_idle(manager)
         manager.forget(run_id)
     finally:
         manager.shutdown()
@@ -129,7 +130,7 @@ def _saved_progress(tmp_path: Path, clock: Callable[[], float]) -> list[float]:
     ]
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -169,7 +170,7 @@ def test_a_job_is_starting_until_its_engine_reports_and_then_shows_its_time_left
     ]
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -197,7 +198,7 @@ def test_a_stage_that_runs_again_after_a_notice_counts_its_pace_from_its_new_sta
     ]
     try:
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from hang_guards import WAIT_S
+from hang_guards import wait_released
 from nicegui import ui
 from ui_bulk_checks import SUMMARY
 from ui_harness import (
@@ -160,7 +160,7 @@ class _HeldSearch(RunSearch):
     def find(self, query: str, views: Sequence[RunView]) -> list[Hit]:
         self.asked.append(query)
         if query == "older":
-            assert self.release.wait(WAIT_S)
+            wait_released(self.release, "the test never let the search finish")
         return [Hit(query, 0, 0, None)]
 
 

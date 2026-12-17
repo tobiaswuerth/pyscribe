@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from engine_targets import say_telemetry
-from hang_guards import WAIT_S, Sending, received
+from hang_guards import Sending, joined, received
 from jobs_harness import events_until_finished
 
 from pyscribe.domain.transcription import TranscriptionOptions
@@ -58,7 +58,6 @@ def test_importing_the_engine_leaves_the_environment_of_the_app_alone() -> None:
     child = context.Process(target=_import_what_the_app_imports, args=(result,))
     child.start()
     changed: list[str] = received(answers)
-    child.join(timeout=WAIT_S)
-    assert not child.is_alive()
+    joined(child)
 
     assert changed == []

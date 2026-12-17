@@ -10,6 +10,7 @@ import importlib
 import multiprocessing as mp
 import os
 import threading
+import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from multiprocessing.context import SpawnContext
@@ -65,6 +66,10 @@ def _exit_with_parent() -> None:
         os._exit(1)
 
 
+def watch_parent() -> None:
+    threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
+
+
 def _run(target: str, request_json: str, events: _Sending[EngineEvent]) -> None:
     def report(stage: str, fraction: float, stage_fraction: float | None = None, /) -> None:
         events.send(Progress(stage, fraction, stage_fraction))
@@ -77,15 +82,15 @@ def _run(target: str, request_json: str, events: _Sending[EngineEvent]) -> None:
         transcript = _resolve(target)(request, report, keep)
         events.send(Done(transcript))
     except BaseException as error:
-        # Tell the parent why, then let the error end the process (traceback goes to stderr).
-        events.send(Failed(describe(error)))
+        # Tell the parent why and where, for its log, then let the error end the process.
+        events.send(Failed(describe(error), "".join(traceback.format_exception(error))))
         raise
 
 
 def _serve(target: str, requests: _Receiving[str], events: _Sending[EngineEvent]) -> None:
     for name, value in TELEMETRY_OFF.items():
         os.environ.setdefault(name, value)
-    threading.Thread(target=_exit_with_parent, name="parent-watch", daemon=True).start()
+    watch_parent()
     try:
         while True:
             try:

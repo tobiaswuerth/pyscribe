@@ -8,7 +8,7 @@ from typing import override
 
 import pytest
 from fakes import FakeJobs, times_out_once_running
-from hang_guards import WAIT_S, guarded, process_ends, wait_until
+from hang_guards import WAIT_S, guarded, joined, process_ends, wait_until
 
 from pyscribe.summary.claude_cli import API_KEY_IGNORED, INSTALL_HELP, ClaudeCli
 from pyscribe.summary.prompt import Notes, SummaryError
@@ -223,12 +223,10 @@ def test_closing_the_app_ends_a_running_claude_with_everything_it_started(
     runner = Runner(timeout_s=2 * WAIT_S)
     cli = ClaudeCli(_shim(tmp_path) if through_shim else FAKE, runner=runner)
     worker, errors = _summarize_in_background(cli)
-    wait_until(started.exists)
+    wait_until(started.exists, what="the summary program to start")
 
     runner.shutdown()
-    worker.join(timeout=WAIT_S)
-
-    assert not worker.is_alive()
+    joined(worker)
     assert process_ends(int(started.read_text(encoding="utf-8")))
     [error] = errors
     assert "PyScribe is closing" in str(error)

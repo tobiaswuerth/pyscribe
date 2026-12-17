@@ -127,9 +127,11 @@ class FakeContainer:
         *,
         rates: list[int | None],
         duration: int | None = None,
+        size: int | None = None,
     ) -> None:
         self.streams = FakeStreams(rates)
         self.duration = duration
+        self.size = size
         self._packets = packets
 
     def __enter__(self) -> Self:

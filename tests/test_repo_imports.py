@@ -2,7 +2,7 @@ import importlib
 import multiprocessing as mp
 import sys
 
-from hang_guards import WAIT_S, Sending, received
+from hang_guards import Sending, joined, received
 
 HEAVY = ("torch", "faster_whisper", "pyannote", "onnx_asr", "transformers", "ctranslate2")
 
@@ -19,7 +19,6 @@ def test_starting_the_app_does_not_load_ml_libraries() -> None:
     process = context.Process(target=_loaded_heavy_modules, args=(result,))
     process.start()
     loaded: list[str] = received(answers)
-    process.join(timeout=WAIT_S)
-    assert not process.is_alive()
+    joined(process)
 
     assert loaded == []

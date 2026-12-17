@@ -11,6 +11,10 @@ import numpy as np
 import numpy.typing as npt
 
 SAMPLE_RATE: Final = 16_000
+SAMPLE_BYTES = 4
+MOST_DECODED_PER_FILE_BYTE = 8
+"""An MP3 at 64 kbit/s decodes to 8 times its size. A header that states more may lie, and is not
+trusted with the memory: the file is decoded in pieces, joined at the end."""
 Audio = npt.NDArray[np.float32]
 logger = logging.getLogger(__name__)
 
@@ -20,10 +24,32 @@ class AudioDecodeError(RuntimeError):
 
 
 def decode_mono_16k(path: Path) -> Audio:
-    chunks = list(_decoded_chunks(path))
-    if not chunks:
-        return np.zeros(0, dtype=np.float32)
-    return np.concatenate(chunks).astype(np.float32, copy=False)
+    # Filled in place, as long as the file states: chunks joined at the end need twice a long
+    # track's memory for a moment, which is left to a file that holds more than it states.
+    decoded = np.empty(_stated_samples(path), dtype=np.float32)
+    filled, beyond = 0, list[Audio]()
+    for chunk in _decoded_chunks(path):
+        room = min(len(chunk), len(decoded) - filled)
+        decoded[filled : filled + room] = chunk[:room]
+        filled += room
+        if room < len(chunk):
+            beyond.append(chunk[room:])
+    if beyond:
+        return np.concatenate([decoded[:filled], *beyond])
+    unused = len(decoded) - filled
+    return decoded[:filled] if unused <= SAMPLE_RATE else decoded[:filled].copy()
+
+
+def _stated_samples(path: Path) -> int:
+    try:
+        with av.open(str(path)) as container:
+            duration, size = container.duration, container.size
+    except av.FFmpegError:
+        return 0  # decoding the file says what is wrong with it
+    if duration is None or size is None:
+        return 0
+    stated = round(duration * SAMPLE_RATE / av.time_base)
+    return stated if stated * SAMPLE_BYTES <= size * MOST_DECODED_PER_FILE_BYTE else 0
 
 
 def _decoded_chunks(path: Path) -> Iterator[Audio]:
@@ -45,7 +71,7 @@ def _decoded_chunks(path: Path) -> Iterator[Audio]:
                 for frame in frames:
                     yield from (_samples(out) for out in resampler.resample(frame))
             yield from (_samples(out) for out in resampler.resample(None))
-    except av.FFmpegError as error:
+    except (av.FFmpegError, ValueError) as error:  # PyAV's own, for a codec it cannot set up
         msg = f"Cannot decode {path}: {error}"
         raise AudioDecodeError(msg) from error
     if damaged:
@@ -79,7 +105,8 @@ def mix_down(tracks: Iterable[Audio]) -> Audio:
         if len(track) > len(mixed):
             mixed = np.pad(mixed, (0, len(track) - len(mixed)))
         mixed[: len(track)] += track
-    peak = float(np.abs(mixed).max(initial=0.0))
+        del track  # before the next one is decoded
+    peak = max(float(mixed.max(initial=0.0)), -float(mixed.min(initial=0.0)))
     if peak > 1.0:
         mixed /= peak
     return mixed

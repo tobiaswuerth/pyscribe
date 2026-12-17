@@ -44,7 +44,7 @@ def http_status(error: Exception) -> int | None:
 
 
 def stored_token() -> str | None:
-    # The token Hugging Face's own tools use (`hf auth login`, HF_TOKEN).
+    # The token Hugging Face's own tools use (`uvx --from huggingface_hub hf auth login`, HF_TOKEN).
     return huggingface_hub.get_token()
 
 

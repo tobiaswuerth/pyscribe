@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "3.1.0"
+version = "3.1.1"
 description = "Local meeting recorder and transcriber: microphones and system audio to speaker-labelled transcripts, AI summaries and Obsidian notes."
 readme = "README.md"
 license = "MIT"
@@ -71,9 +71,9 @@ dependencies = [
     # Transcription engine. Installed with `--torch-backend auto` (an NVIDIA GPU) or `cpu`, uv
     # picks that build of torch; the gpu and cpu groups pick it for development.
     "faster-whisper>=1.2.1",
-    # CTranslate2 needs cuBLAS 12, which torch's CUDA 13 builds lack (engine/cuda_libs.py loads
-    # it); its CUDA builds exist for these platforms only. Torch's CUDA 12.6 build pins cuBLAS
-    # 12.6, and CTranslate2 runs with it.
+    # CTranslate2 needs cuBLAS 12; the CUDA 13.2 torch of the gpu group brings none, so
+    # engine/cuda_libs.py loads this package's. Its builds exist for these platforms only, and
+    # [tool.uv] required-environments keeps the lock on versions with a Windows wheel.
     "nvidia-cublas-cu12>=12.6; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64')",
     "onnx-asr[hub]>=0.12",
     "pyannote-audio>=4.1.1",
