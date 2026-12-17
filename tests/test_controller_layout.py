@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 from pyscribe.storage.settings import PanelLayout, PanelState, SettingsStore
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.layout import (
+    FOLD_ORDER,
     MAIN_NARROWEST,
     PANEL_NARROWEST,
     PANEL_WIDEST,
@@ -110,6 +111,15 @@ def test_a_panel_folded_by_hand_is_not_folded_again_and_leaves_room() -> None:
     assert folded_for_space(900, closed) == {"recorder"}
 
 
+def test_a_panel_folded_first_stays_folded_when_the_next_must_fold_too() -> None:
+    layout = PanelLayout(
+        recordings=PanelState(width=220, open=True), recorder=PanelState(width=221, open=True)
+    )
+
+    assert folded_for_space(968, layout) == {"recordings", "recorder"}
+    assert folded_for_space(1000, layout) == {"recordings"}
+
+
 def test_a_panel_opened_by_hand_stays_open_however_narrow() -> None:
     assert folded_for_space(900, OPEN, opened_by_hand="recordings") == {"recorder"}
     assert folded_for_space(400, OPEN, opened_by_hand="recorder") == {"recordings"}
@@ -140,8 +150,9 @@ def test_a_wider_window_never_folds_more_and_each_fold_was_needed(
     assert folded_for_space(window + wider, layout, opened_by_hand=pinned) <= folded
     sides = {"recordings": layout.recordings, "recorder": layout.recorder}
     assert all(sides[panel].open and panel != pinned for panel in folded)
-    for panel in folded:
-        assert window - _taken(layout, folded - {panel}) < MAIN_NARROWEST
+    if folded:
+        last = max(folded, key=FOLD_ORDER.index)
+        assert window - _taken(layout, folded - {last}) < MAIN_NARROWEST
     if "recorder" in folded and layout.recordings.open and pinned != "recordings":
         assert "recordings" in folded
     foldable = {p for p, state in sides.items() if state.open and p != pinned}
