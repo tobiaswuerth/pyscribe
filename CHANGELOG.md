@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.1.2 - 2026-12-17
+
+- PyScribe needs NiceGUI 4.2, which reads every message from the window with meteorjson, a
+  patched fork of orjson: orjson 3.13.0, the newest, has four known flaws that no release fixes
+  (PYSEC-2026-4403 to 4406). NiceGUI 4.2 also stops audio and image elements whose file names
+  need URL encoding from leaving a route behind on every page load. `nox -s audit` passes again,
+  at the locked, the lowest and the newest versions.
+- The audit session may accept an advisory only until a release fixes it (`--ignore-until-fixed`);
+  a test refuses a plain `--ignore`.
+- Dependabot proposes uv-build on its own: its update fails until CI's setup-uv pins follow, and
+  among the other dependencies it held them all up. CI installs uv 0.13.13.
+- Dependency updates: check-jsonschema 0.40 for the hooks, and eleven locked packages.
+
 ## 3.1.1 - 2026-12-17
 
 - The window no longer outlives PyScribe: when PyScribe was killed or crashed, the window's own
