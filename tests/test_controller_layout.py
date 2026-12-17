@@ -86,6 +86,7 @@ OPEN = PanelLayout()
     ("window", "folded"),
     [
         (1300, set()),
+        (1280, set()),
         (1100, {"recordings"}),
         (900, {"recordings", "recorder"}),
         (400, {"recordings", "recorder"}),
@@ -97,9 +98,9 @@ def test_a_narrow_window_folds_the_recordings_first_then_the_recorder(
     assert folded_for_space(window, OPEN) == folded
 
 
-def test_the_main_area_keeps_room_for_five_steps_of_128_px_and_their_margins() -> None:
-    assert folded_for_space(288 + 272 + 740, OPEN) == set()
-    assert folded_for_space(288 + 272 + 739, OPEN) == {"recordings"}
+def test_the_main_area_keeps_room_for_five_steps_of_120_px_and_their_margins() -> None:
+    assert folded_for_space(288 + 272 + 700, OPEN) == set()
+    assert folded_for_space(288 + 272 + 699, OPEN) == {"recordings"}
 
 
 def test_a_panel_folded_by_hand_is_not_folded_again_and_leaves_room() -> None:

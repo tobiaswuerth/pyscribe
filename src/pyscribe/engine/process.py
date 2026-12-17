@@ -10,8 +10,9 @@ import importlib
 import multiprocessing as mp
 import os
 import threading
+import time
 import traceback
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from multiprocessing.context import SpawnContext
 from multiprocessing.process import BaseProcess
@@ -29,6 +30,7 @@ from pyscribe.engine.api import (
     Progress,
     Recognized,
 )
+from pyscribe.engine.logs import Logged, forward_to_parent, log_again
 
 SPAWN = mp.get_context("spawn")
 KILL_TIMEOUT_S = 5.0
@@ -87,9 +89,27 @@ def _run(target: str, request_json: str, events: _Sending[EngineEvent]) -> None:
         raise
 
 
-def _serve(target: str, requests: _Receiving[str], events: _Sending[EngineEvent]) -> None:
+class _OneAtATime[T]:
+    """Any thread of the engine may log, while its job reports from another."""
+
+    def __init__(self, sending: _Sending[T]) -> None:
+        self._sending = sending
+        self._lock = threading.Lock()
+
+    def send(self, item: T, /) -> None:
+        with self._lock:
+            self._sending.send(item)
+
+    def close(self) -> None:
+        with self._lock:
+            self._sending.close()
+
+
+def _serve(target: str, requests: _Receiving[str], sending: _Sending[EngineEvent | Logged]) -> None:
     for name, value in TELEMETRY_OFF.items():
         os.environ.setdefault(name, value)
+    events = _OneAtATime(sending)
+    stop_forwarding = forward_to_parent(events.send)
     watch_parent()
     try:
         while True:
@@ -99,6 +119,7 @@ def _serve(target: str, requests: _Receiving[str], events: _Sending[EngineEvent]
                 return
             _run(target, request_json, events)
     finally:
+        stop_forwarding()  # from here on, Python itself shows on stderr what is logged
         events.close()
 
 
@@ -106,10 +127,34 @@ def _serve(target: str, requests: _Receiving[str], events: _Sending[EngineEvent]
 class _Engine:
     process: BaseProcess
     requests: _Sending[str]
-    events: _Receiving[EngineEvent]
+    events: _Receiving[EngineEvent | Logged]
+    clock: Callable[[], float] = time.monotonic
     _lock: threading.Lock = field(default_factory=threading.Lock)
     """The thread that follows a job and the one that aborts it or closes the app may end the
     engine at once; a pipe closed twice at once fails on Windows."""
+    _reading: threading.Lock = field(default_factory=threading.Lock)
+    """The thread that follows a job and the one that closes the app may both read what the
+    engine sends; two reads at once would tear its messages apart."""
+
+    def next_event(self, timeout: float) -> EngineEvent | None:
+        """Return the next event within the timeout, logging the records the engine sends first.
+
+        A record ends the wait: what else is there is read too, as long as the wait lasts.
+        """
+        with self._reading:
+            deadline = self.clock() + timeout
+            try:
+                while self.events.poll(timeout):
+                    item = self.events.recv()
+                    if not isinstance(item, Logged):
+                        return item
+                    log_again(item)
+                    if self.clock() >= deadline:
+                        break
+                    timeout = 0.0
+            except (EOFError, OSError):  # the engine has closed its end: it is ending
+                self.process.join(timeout)
+        return None
 
     def stop(self, timeout_s: float) -> None:
         with self._lock:
@@ -124,7 +169,10 @@ class _Engine:
 
     def end(self, timeout_s: float) -> None:
         self.requests.close()  # the engine ends once it reads the end of its requests
-        self.process.join(timeout_s)
+        deadline = self.clock() + timeout_s
+        # Read on while it ends: records that fill the pipe would hold up its last send.
+        while self.process.is_alive() and (left := deadline - self.clock()) > 0:
+            self.next_event(left)
         self.stop(timeout_s)
 
 
@@ -207,9 +255,9 @@ class EngineJob:
         # Ends with exactly one Done/Failed.
         if self._finished:
             return None
-        event = self._next(timeout)
+        event = self._engine.next_event(timeout)
         if event is None and not self._engine.process.is_alive():
-            event = self._next(_DRAIN_AFTER_EXIT_S) or Failed(
+            event = self._engine.next_event(_DRAIN_AFTER_EXIT_S) or Failed(
                 "The engine process exited unexpectedly "
                 f"(exit code {self._engine.process.exitcode})."
             )
@@ -222,15 +270,6 @@ class EngineJob:
     def cancel(self) -> None:
         if not self._finished:
             self._end()
-
-    def _next(self, timeout: float) -> EngineEvent | None:
-        try:
-            if not self._engine.events.poll(timeout):
-                return None
-            return self._engine.events.recv()
-        except (EOFError, OSError):  # the engine has closed its end: it is ending
-            self._engine.process.join(timeout)
-            return None
 
     def _end(self) -> None:
         self._finished = True

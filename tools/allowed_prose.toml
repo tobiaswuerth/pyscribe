@@ -524,6 +524,12 @@ outside = [
     "The token Hugging Face's own tools use (`uvx --from huggingface_hub hf auth login`, HF_TOKEN).",
 ]
 
+["src/pyscribe/engine/logs.py"]
+why = [
+    "The engine process's warnings and errors, passed to the process that started it. The engine has no log file of its own: one file written by two processes breaks when it rotates.",
+    "libraries log their progress as INFO, a line a stage",
+]
+
 ["src/pyscribe/engine/models.py"]
 why = [
     "Engines rename only complete models into place: a folder without one is a broken leftover, which would block every rename onto it.",
@@ -560,6 +566,11 @@ why = [
 
 ["src/pyscribe/engine/process.py"]
 why = [
+    "Any thread of the engine may log, while its job reports from another.",
+    "The thread that follows a job and the one that closes the app may both read what the engine sends; two reads at once would tear its messages apart.",
+    "Return the next event within the timeout, logging the records the engine sends first. A record ends the wait: what else is there is read too, as long as the wait lasts.",
+    "Read on while it ends: records that fill the pipe would hold up its last send.",
+    "from here on, Python itself shows on stderr what is logged",
     "its job ends with it",
     "The thread that follows a job and the one that aborts it or closes the app may end the engine at once; a pipe closed twice at once fails on Windows.",
     "the engine ends once it reads the end of its requests",
@@ -1121,6 +1132,16 @@ outside = [
     "The engine process holds the track files open until it has been stopped.",
 ]
 
+["tests/app_harness.py"]
+why = [
+    "else a later configure_logging captures none",
+]
+
+["tests/clock_guard.py"]
+why = [
+    "The real clock, wrapped so that a test fails when PyScribe's code reads it (conftest.py). conftest.py imports it before any module of PyScribe, so a clock that a module takes as it loads, as a default, is the wrapped one too.",
+]
+
 ["tests/conftest.py"]
 why = [
     "A link in an allowed folder can lead into a denied one: either spelling denies.",
@@ -1181,8 +1202,18 @@ why = [
     "Cut a track short, as when its header was only partly written at a crash.",
 ]
 
+["tests/engine_fakes.py"]
+why = [
+    "What the engine sends arrives at the times given; waiting for it moves the pipe's clock.",
+]
+
 ["tests/engine_targets.py"]
 why = [
+    "Leave a thread that logs on after the job, more than the pipe to the app holds.",
+    "Past what one write to a pipe carries whole on Linux, so writes from two threads can mix.",
+    "as libraries that report their progress do",
+    "When the library record of `log_then_echo` says it was made.",
+    "Warn as the libraries in the engine do: through warnings, a logger, and chatter.",
     "Says how many jobs this engine process has run; fails or hangs where its track says so.",
     "Fail, but leave a thread that is not a daemon, which keeps the process alive.",
     "Keep a word whose time is no number, then finish the job.",
@@ -2357,6 +2388,7 @@ why = [
 
 ["src/pyscribe/ui/view/panels.py"]
 why = [
+    "A panel opened by hand folds no other: the steps scroll instead, until the window's width changes.",
     "the window has room for it again",
     "a wider panel can leave too little room for the other",
 ]

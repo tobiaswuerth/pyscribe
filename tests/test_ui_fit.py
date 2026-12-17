@@ -57,12 +57,12 @@ async def test_a_panel_folded_by_hand_stays_folded_when_there_is_room(env: Env) 
     assert _folded(env) == {"recorder"}
 
 
-async def test_a_panel_opened_by_hand_in_a_narrow_window_stays_open_until_there_is_room(
+async def test_a_panel_opened_by_hand_leaves_the_other_open_until_the_window_narrows(
     env: Env,
 ) -> None:
     await _window(env, 1100)
     await _press(env, "expand-recordings")
-    assert _folded(env) == {"recorder"}
+    assert _folded(env) == set()
 
     await _window(env, 900)
     assert _folded(env) == {"recorder"}

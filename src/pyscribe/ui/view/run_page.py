@@ -6,7 +6,7 @@ from nicegui import ui
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcription import PRESETS
 from pyscribe.ui.control.automation import Automation
-from pyscribe.ui.control.stages import TRANSCRIBE, stage_states
+from pyscribe.ui.control.stages import RECORD, TRANSCRIBE, StageState, stage_states
 from pyscribe.ui.control.views import RunDetails, RunView
 from pyscribe.ui.formatting import format_bytes, stage_text
 from pyscribe.ui.view.describe import credited, short_date, sources
@@ -14,7 +14,7 @@ from pyscribe.ui.view.lanes import RecordingLanes
 from pyscribe.ui.view.player import Player
 from pyscribe.ui.view.process import StepLabels, steps
 from pyscribe.ui.view.step_actions import StepActions
-from pyscribe.ui.view.step_text import Moment, step_texts, transcribing
+from pyscribe.ui.view.step_text import Moment, StepText, step_texts, transcribing
 from pyscribe.ui.view.tabs import NoteTabs
 from pyscribe.ui.view.window import Window
 
@@ -106,6 +106,13 @@ def _playable(shown: Shown) -> tuple[str, float] | None:
     return None
 
 
+def _step_texts(
+    w: Window, shown: Shown, states: tuple[StageState, ...], recorded_s: float
+) -> tuple[StepText, ...]:
+    view, details, c = shown.view, shown.details, w.c
+    return step_texts(view, states, details, c.settings, Moment(c.now(), recorded_s))
+
+
 class RunPage:
     """One recording; drawn again in parts as it changes, so that its player plays on."""
 
@@ -117,6 +124,7 @@ class RunPage:
         self._actions = actions
         self._played: tuple[str, float] | None = None
         self._progress: _Progress | None = None
+        self._recording: tuple[tuple[StageState, ...], StepLabels] | None = None
         self.tabs = NoteTabs(self.below.refresh)
         self.lanes = RecordingLanes(w)
 
@@ -146,14 +154,15 @@ class RunPage:
     def process(self) -> None:
         self._progress = None
         self.lanes.clear()
-        view, details = self._shown.view, self._shown.details
+        view = self._shown.view
         states = stage_states(view, summarizing=self._shown.summarizing)
-        c = self._w.c
-        recorded = c.recording.status().elapsed_s if view.recording is not None else 0.0
-        texts = step_texts(view, states, details, c.settings, Moment(c.now(), recorded))
+        recording = view.recording is not None
+        recorded = self._w.c.recording.status().elapsed_s if recording else 0.0
+        texts = _step_texts(self._w, self._shown, states, recorded)
         failed = states[TRANSCRIBE] == "failed"
         self._card.classes(add="failed" if failed else None, remove=None if failed else "failed")
-        steps(view, states, texts, self._actions, partial(self.bar, view.id))
+        labels = steps(view, states, texts, self._actions, partial(self.bar, view.id))
+        self._recording = (states, labels[RECORD]) if recording else None
         if failed and view.status is not None and view.status.error:
             with ui.column().classes("w-full gap-1 px-5 py-3 border-t border-[var(--ps-line)]"):
                 ui.label("Transcription failed.").classes("text-[13px] font-semibold ps-error")
@@ -187,6 +196,14 @@ class RunPage:
         with labels.details[0]:
             tip = ui.tooltip(stage_text(status))
         self._progress = _Progress(run_id, fill.mark(f"progress:{run_id}"), labels, tip)
+
+    def update_recording(self, elapsed_s: float) -> None:
+        if self._recording is None:
+            return
+        states, labels = self._recording
+        text = _step_texts(self._w, self._shown, states, elapsed_s)[RECORD]
+        for label, part in zip(labels.details, text.detail, strict=True):
+            label.set_text(part.text)
 
     def update_progress(self, statuses: dict[str, JobStatus]) -> None:
         shown = self._progress

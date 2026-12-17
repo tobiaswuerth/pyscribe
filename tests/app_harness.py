@@ -150,3 +150,4 @@ def log_into(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             root.removeHandler(handler)
             handler.close()
         root.setLevel(level)
+        logging.captureWarnings(capture=False)  # else a later configure_logging captures none

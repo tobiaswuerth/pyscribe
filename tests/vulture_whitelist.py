@@ -14,6 +14,8 @@ _ = (
     mock.keep_unstorable_words,
     mock.recognize_then_fail,
     mock.say_recognized,
+    mock.log_then_echo,
+    mock.log_from_threads,
     # Read by pytest from tests/conftest.py by name.
     mock.collect_ignore,
     # Attributes of other libraries' objects that the tests assign.

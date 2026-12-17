@@ -1,11 +1,13 @@
 """Engine targets for process tests; imported by dotted path inside the spawned child."""
 
 import importlib
+import logging
 import os
 import threading
+import warnings
 
 import hang_guards
-from hang_guards import POLL_S, Sending, started_pid, wait_until
+from hang_guards import POLL_S, Sending, joined, started_pid, wait_until
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcript import Transcript, Utterance, Word
@@ -119,6 +121,69 @@ def served(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
         return hang(request, report, keep)
     utterance = Utterance(start=0, end=1, speaker="Speaker 1", text=f"job {_SERVED[0]}")
     return Transcript(utterances=(utterance,), model=request.options.model, language="de")
+
+
+STAMPED = 1_000_000_000.5
+"""When the library record of `log_then_echo` says it was made."""
+THREADS, RECORDS = 4, 50
+LONG = "x" * 20_000
+"""Past what one write to a pipe carries whole on Linux, so writes from two threads can mix."""
+STRAGGLER = "example.straggler"
+
+
+def _log_on() -> None:
+    straggler = logging.getLogger(STRAGGLER)
+    while True:
+        straggler.warning("still busy %s", LONG)
+
+
+def flood_after_the_job(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    """Leave a thread that logs on after the job, more than the pipe to the app holds."""
+    threading.Thread(target=_log_on, daemon=True).start()
+    return echo(request, report, keep)
+
+
+def flood_during_the_job(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    threading.Thread(target=_log_on, daemon=True).start()
+    return hang(request, report, keep)
+
+
+def log_then_echo(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    """Warn as the libraries in the engine do: through warnings, a logger, and chatter."""
+    warnings.warn("Mean of empty slice", RuntimeWarning, stacklevel=1)
+    library = logging.getLogger("example.library")
+    library.handle(
+        logging.makeLogRecord(
+            {
+                "name": library.name,
+                "levelno": logging.WARNING,
+                "levelname": "WARNING",
+                "msg": "Fell back to the processor for %s",
+                "args": ("Grüezi.flac",),
+                "created": STAMPED,
+                "msecs": 500.0,
+            }
+        )
+    )
+    library.error("The model file is damaged")
+    library.setLevel(logging.INFO)  # as libraries that report their progress do
+    library.info("Processing audio with duration 00:10")
+    return echo(request, report, keep)
+
+
+def log_from_threads(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
+    def chatter(thread: int) -> None:
+        for record in range(RECORDS):
+            logging.getLogger(f"thread.{thread}").warning("record %d %s", record, LONG)
+
+    threads = [threading.Thread(target=chatter, args=(t,)) for t in range(THREADS)]
+    for thread in threads:
+        thread.start()
+    for step in range(RECORDS):
+        report("Working", step / RECORDS)
+    for thread in threads:
+        joined(thread, what="a thread that logs")
+    return echo(request, report, keep)
 
 
 def fail_and_linger(request: EngineRequest, report: Report, keep: Keep) -> Transcript:

@@ -54,7 +54,8 @@ def steps(
     texts: tuple[StepText, ...],
     actions: StepActions,
     progress: Callable[[JobStatus, StepLabels], None],
-) -> None:
+) -> list[StepLabels]:
+    labels: list[StepLabels] = []
     buttons = (
         None,
         actions.transcript,
@@ -68,9 +69,11 @@ def steps(
             with step.mark(f"step:{STEP_NAMES[number]}"):
                 _line(states, number)
                 shown = _texts(text, state)
+                labels.append(shown)
                 running = number == TRANSCRIBE and state == "running"
                 if running and shown.details and view.status is not None:
                     progress(view.status, shown)
                 with ui.row().classes("justify-center pt-3 min-h-[40px]"):
                     if button is not None:
                         button(view, state)
+    return labels
