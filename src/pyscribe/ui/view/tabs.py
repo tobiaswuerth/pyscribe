@@ -18,6 +18,19 @@ EMPTY_TRANSCRIPT = "The transcript is empty: no speech was recognized."
 TABS = {"summary": "Summary", "transcript": "Transcript", "notes": "Notes"}
 
 
+def _present(view: RunView, details: RunDetails | None) -> list[str]:
+    summary = view.notes.summary is not None
+    job = view.status.state if view.status is not None else None
+    transcribed = details is not None and details.transcript is not None
+    # A finished job whose transcript is gone still shows its tab, which says so.
+    present = {
+        "summary": summary,
+        "transcript": transcribed or job is JobState.DONE or summary,
+        "notes": True,
+    }
+    return [key for key in TABS if present[key]]
+
+
 class NoteTabs:
     """Summary, transcript and notes one at a time; the tab chosen stays for the next recording."""
 
@@ -30,20 +43,11 @@ class NoteTabs:
     def render(self, view: RunView, details: RunDetails | None) -> None:
         self._show_a_new_summary(view)
         summary = view.notes.summary
-        job = view.status.state if view.status is not None else None
-        transcribed = details is not None and details.transcript is not None
-        # A finished job whose transcript is gone still shows its tab, which says so.
-        present = {
-            "summary": summary is not None,
-            "transcript": transcribed or job is JobState.DONE or summary is not None,
-            "notes": True,
-        }
-        shown = self.tab if present[self.tab] else next(key for key in TABS if present[key])
+        present = _present(view, details)
+        shown = self.tab if self.tab in present else present[0]
         with ui.element("div").classes("ps-tabs mt-7").props("role=tablist"):
-            for key, label in TABS.items():
-                if not present[key]:
-                    continue
-                tab = ui.label(label).classes("ps-tab" + (" on" if key == shown else ""))
+            for key in present:
+                tab = ui.label(TABS[key]).classes("ps-tab" + (" on" if key == shown else ""))
                 operable(tab, partial(self.choose, key), role="tab")
                 tab.props(f"aria-selected={str(key == shown).lower()}").mark(f"tab-{key}")
         if shown == "notes":
