@@ -1,6 +1,6 @@
 from functools import partial
 
-from nicegui import run, ui
+from nicegui import background_tasks, run, ui
 
 from pyscribe.ui.view.elements import icon_button, text_button
 from pyscribe.ui.view.window import Window
@@ -34,9 +34,9 @@ class UpdateNotice:
         self._w.feedback.ok(self._w.c.updates.dismiss)
         _ = self.render.refresh()
 
-    async def check(self) -> None:
+    def check(self) -> None:
         updates = self._w.c.updates
-        if updates.due():
-            await run.io_bound(updates.check)
+        if updates.claim():
+            _ = background_tasks.create(run.io_bound(updates.check), name="pyscribe-update-check")
         if updates.available() != self._shown:  # also once it is hidden or the check turned off
             _ = self.render.refresh()

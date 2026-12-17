@@ -16,14 +16,19 @@ class Updates:
         self._checked_at: float | None = None
         self._newest: str | None = None
 
-    def due(self) -> bool:
+    def claim(self) -> bool:
         if not self._settings.current.check_updates:
             return False
-        return self._checked_at is None or self._s.clock() - self._checked_at >= CHECK_EVERY_S
+        now = self._s.clock()
+        if self._checked_at is not None and now - self._checked_at < CHECK_EVERY_S:
+            return False
+        self._checked_at = now
+        return True
 
     def check(self) -> None:
-        self._checked_at = self._s.clock()
-        self._newest = self._s.newest_version()
+        newest = self._s.newest_version()
+        if newest is not None:
+            self._newest = newest
 
     def available(self) -> str | None:
         settings, newest = self._settings.current, self._newest

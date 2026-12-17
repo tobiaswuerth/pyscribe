@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from controller_harness import Wiring, running_controller
+from controller_harness import Wiring, rebuilt, running_controller
 from fakes import FakeClock
 
 from pyscribe import __version__
@@ -31,12 +31,12 @@ def _controller(
 
 def test_a_newer_release_is_offered_once_checked(tmp_path: Path, clock: FakeClock) -> None:
     with _controller(tmp_path, clock, [NEWER]) as controller:
-        assert controller.updates.due()
+        claimed = controller.updates.claim()
         before = controller.updates.available()
         controller.updates.check()
 
         assert (before, controller.updates.available()) == (None, NEWER)
-        assert not controller.updates.due()
+        assert (claimed, controller.updates.claim()) == (True, False)
 
 
 @pytest.mark.parametrize("answer", [__version__, "0.0.1", None])
@@ -51,12 +51,13 @@ def test_this_release_an_older_one_or_none_offers_nothing(
 
 def test_pypi_is_asked_again_a_day_later(tmp_path: Path, clock: FakeClock) -> None:
     with _controller(tmp_path, clock, [None, NEWER]) as controller:
+        controller.updates.claim()
         controller.updates.check()
         clock.advance(CHECK_EVERY_S - 1)
-        early = controller.updates.due()
+        early = controller.updates.claim()
         clock.advance(1)
 
-        assert (early, controller.updates.due()) == (False, True)
+        assert (early, controller.updates.claim()) == (False, True)
         controller.updates.check()
         assert controller.updates.available() == NEWER
 
@@ -78,21 +79,32 @@ def test_with_the_check_off_pypi_is_not_asked_and_nothing_is_offered(
 ) -> None:
     with _controller(tmp_path, clock, [NEWER]) as controller:
         controller.updates.set_enabled(enabled=False)
-        due = controller.updates.due()
+        due = controller.updates.claim()
         controller.updates.check()
 
         assert (due, controller.updates.available()) == (False, None)
-        assert controller._settings.current.check_updates is False
+        assert controller.settings.check_updates is False
 
 
 def test_hiding_when_no_release_is_known_keeps_the_one_hidden(
     tmp_path: Path, clock: FakeClock
 ) -> None:
+    with _controller(tmp_path, clock, [NEWER]) as controller:
+        controller.updates.check()
+        controller.updates.dismiss()
+        started_again = rebuilt(controller._s)
+
+        started_again.updates.dismiss()
+
+        assert started_again.settings.skipped_version == NEWER
+
+
+def test_a_day_pypi_cannot_be_reached_keeps_the_release_it_named_before(
+    tmp_path: Path, clock: FakeClock
+) -> None:
     with _controller(tmp_path, clock, [NEWER, None]) as controller:
         controller.updates.check()
-        controller.updates.dismiss()
         clock.advance(CHECK_EVERY_S)
         controller.updates.check()
-        controller.updates.dismiss()
 
-        assert controller._settings.current.skipped_version == NEWER
+        assert controller.updates.available() == NEWER
