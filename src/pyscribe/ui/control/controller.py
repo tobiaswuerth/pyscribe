@@ -50,7 +50,7 @@ class AppController:
         self.cleanup: Final = AudioCleanup(self.several, self._settings)
         self.microphones: Final = MicrophoneAccess(services.microphones)
         self.playback: Final = Playback(lambda: services.store)
-        self.cuts: Final = Cuts(services, self.guard)
+        self.cuts: Final = Cuts(services, self.runs, self.guard)
         self.layout: Final = Layout(self._settings)
         self.window: Final = WindowKeeper(self._settings)
         self.guard.when_changed(self.cleanup.soon)

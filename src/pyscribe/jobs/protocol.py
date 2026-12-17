@@ -13,7 +13,7 @@ from collections import Counter
 
 from pydantic import BaseModel, Field, field_validator
 
-from pyscribe.domain.cuts import Cut
+from pyscribe.domain.cuts import Cuts
 from pyscribe.domain.file_names import caseless, track_name_problem
 from pyscribe.domain.formats import STORED
 from pyscribe.domain.transcription import TranscriptionOptions
@@ -30,7 +30,7 @@ class Manifest(BaseModel):
 
     options: TranscriptionOptions
     tracks: tuple[str, ...] = Field(min_length=1)
-    cuts: tuple[Cut, ...] = ()
+    cuts: Cuts = ()
     """An older worker leaves them in; the app leaves their lines out of what it shows."""
 
     @field_validator("tracks")

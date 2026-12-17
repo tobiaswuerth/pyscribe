@@ -6,6 +6,7 @@ from fractions import Fraction
 
 from pydantic import BaseModel, field_validator
 
+from pyscribe.domain.cuts import Cut, Cuts, cut_at
 from pyscribe.domain.formats import STORED
 
 
@@ -34,6 +35,8 @@ class Recognition(_Frozen):
     language: str
     audio: tuple[AudioStamp, ...]
     words: tuple[Word, ...]
+    cuts: Cuts = ()
+    """Silent while the words were recognized."""
 
     @field_validator("words")
     @classmethod
@@ -63,6 +66,14 @@ class Transcript(_Frozen):
     language: str
     job_started_at: datetime | None = None
     """Tells a restart whose transcript this is."""
+
+
+def kept_transcript(transcript: Transcript, cuts: Sequence[Cut]) -> Transcript:
+    # A line goes when its middle is cut: most of what was said in it then was.
+    if not cuts:
+        return transcript
+    kept = tuple(u for u in transcript.utterances if cut_at(cuts, (u.start + u.end) / 2) is None)
+    return transcript.model_copy(update={"utterances": kept})
 
 
 def word_count(transcript: Transcript) -> int:

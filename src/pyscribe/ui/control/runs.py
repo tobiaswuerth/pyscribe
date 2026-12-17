@@ -4,11 +4,16 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from pyscribe.domain.cuts import kept_transcript
 from pyscribe.domain.file_names import INFO_FILE, NOTES_FILE, TRANSCRIPT_JSON
 from pyscribe.domain.jobs import JobStatus
 from pyscribe.domain.notes import RunNotes
-from pyscribe.domain.transcript import Transcript, format_transcript, speaker_count, word_count
+from pyscribe.domain.transcript import (
+    Transcript,
+    format_transcript,
+    kept_transcript,
+    speaker_count,
+    word_count,
+)
 from pyscribe.storage.runs import RunEntry, RunStoreError
 from pyscribe.ui.control.services import Services
 from pyscribe.ui.control.views import RunDetails, RunView

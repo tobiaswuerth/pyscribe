@@ -4,9 +4,11 @@ import math
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from samples import NOW
 
-from pyscribe.domain.cuts import Cut, cut_at, cut_length, kept_transcript, with_cut, without_cut
-from pyscribe.domain.transcript import Transcript, Utterance
+from pyscribe.domain.cuts import Cut, cut_at, cut_length, with_cut, within, without_cut
+from pyscribe.domain.runs import RecordingState, RunInfo
+from pyscribe.domain.transcript import Transcript, Utterance, kept_transcript
 
 HOUR = 3600.0
 
@@ -30,7 +32,7 @@ def test_a_cut_is_kept_within_the_recording_and_joins_those_it_touches() -> None
         Cut(start_s=50.0, end_s=80.0),
         Cut(start_s=95.0, end_s=100.0),
     )
-    assert cut_length(cuts) == 45.0
+    assert cut_length(within(cuts, 100.0)) == 45.0
 
 
 @pytest.mark.parametrize(
@@ -81,7 +83,7 @@ def test_cuts_stay_ordered_apart_and_within_the_recording(spans: list[tuple[floa
 
     assert all(0.0 <= c.start_s < c.end_s <= HOUR for c in cuts)
     assert all(a.end_s < b.start_s for a, b in itertools.pairwise(cuts))
-    assert cut_length(cuts) < HOUR
+    assert cut_length(within(cuts, HOUR)) < HOUR
 
 
 @given(
@@ -105,3 +107,66 @@ def test_no_line_kept_has_its_middle_in_a_cut(
     assert len(kept.utterances) + sum(
         cut_at(cuts, (u.start + u.end) / 2) is not None for u in transcript.utterances
     ) == len(transcript.utterances)
+
+
+@pytest.mark.parametrize(
+    "span",
+    [
+        '{"start_s": 0, "end_s": Infinity}',
+        '{"start_s": NaN, "end_s": 1}',
+        '{"start_s": 2, "end_s": 2}',
+        '{"start_s": -1, "end_s": 2}',
+        '{"start_s": 3, "end_s": 2}',
+    ],
+    ids=["endless", "no number", "empty", "before the start", "backwards"],
+)
+def test_a_cut_stored_is_a_span_of_the_recording(span: str) -> None:
+    with pytest.raises(ValueError, match="from one time to a later one"):
+        Cut.model_validate_json(span)
+
+
+def test_a_cut_holds_its_start_but_not_its_end() -> None:
+    cut = Cut(start_s=10.0, end_s=20.0)
+
+    assert (cut_at((cut,), 10.0), cut_at((cut,), 20.0)) == (cut, None)
+
+
+def test_a_part_marked_backwards_is_cut_forwards() -> None:
+    assert with_cut((), 30.0, 20.0, duration_s=100.0) == (Cut(start_s=20.0, end_s=30.0),)
+
+
+def test_cuts_that_meet_or_lie_within_another_become_one() -> None:
+    cuts = with_cut((), 10.0, 40.0, duration_s=100.0)
+    cuts = with_cut(cuts, 20.0, 30.0, duration_s=100.0)
+    cuts = with_cut(cuts, 40.0, 50.0, duration_s=100.0)
+
+    assert cuts == (Cut(start_s=10.0, end_s=50.0),)
+
+
+def _stored(*spans: tuple[float, float], duration_s: float = 100.0) -> RunInfo:
+    return RunInfo.model_validate(
+        {
+            "id": "2026-11-26_09-30-00",
+            "created": NOW,
+            "duration_s": duration_s,
+            "state": RecordingState.COMPLETE,
+            "tracks": (),
+            "cuts": [{"start_s": start, "end_s": end} for start, end in spans],
+        }
+    )
+
+
+def test_cuts_written_by_hand_out_of_order_or_overlapping_are_read_as_one_each() -> None:
+    info = _stored((50.0, 60.0), (1.0, 9.0), (2.0, 4.0))
+
+    assert info.cuts == (Cut(start_s=1.0, end_s=9.0), Cut(start_s=50.0, end_s=60.0))
+    assert without_cut(info.cuts, 3.0) == (Cut(start_s=50.0, end_s=60.0),)
+
+
+def test_a_cut_past_the_end_counts_only_within_the_recording() -> None:
+    info = _stored((90.0, 1e9))
+
+    assert within(info.cuts, info.duration_s) == (Cut(start_s=90.0, end_s=100.0),)
+    assert within(info.cuts, 0.0) == ()
+    assert within(info.cuts, 90.0) == ()
+    assert with_cut(info.cuts, 10.0, 20.0, duration_s=100.0)[0] == Cut(start_s=10.0, end_s=20.0)

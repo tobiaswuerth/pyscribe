@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from hang_guards import WAIT_S
 
+from pyscribe.domain.cuts import Cut
 from pyscribe.domain.file_names import RECOGNITION_FILE
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Word
@@ -179,3 +180,12 @@ def test_words_that_cannot_be_read_are_passed_over_and_logged(
 
     assert found is None
     assert RECOGNITION_FILE in caplog.text
+
+
+def test_words_recognized_before_the_cuts_changed_are_not_used(tmp_path: Path) -> None:
+    store, run_id, info = _run(tmp_path)
+    cut = info.model_copy(update={"cuts": (Cut(start_s=0.25, end_s=0.75),)})
+    Recognitions(store.folders).save(run_id, cut, ENGLISH, [Word(start=0, end=0.2, text="Hi")])
+
+    assert _kept(store, run_id, cut) == (Word(start=0, end=0.2, text="Hi"),)
+    assert _kept(store, run_id, info) is None

@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -124,3 +125,66 @@ async def test_the_audio_plays_on_through_a_cut_and_its_restoring(env: Env) -> N
     assert json.loads(str(audio.props["data-cuts"])) == []
     wave = element_of(env.user, f"wave:{run_id}", ui.element)
     assert not [e for e in wave.descendants() if "cut" in e.classes]
+
+
+async def test_a_part_marked_stays_marked_while_the_recording_is_redrawn(env: Env) -> None:
+    run_id, _ = await _playable(env)
+    await _marked(env, run_id, 0.2, 0.5)
+
+    env.controller.actions.set_title(run_id, "Weekly sync")
+    await settle(env)
+
+    assert has_marker(env.user, f"cut:{run_id}")
+
+
+async def test_a_recording_opened_with_parts_cut_plays_around_them(env: Env) -> None:
+    info = add_run(env, 1, audio=10)
+    env.controller.cuts.cut(info.id, 60.0, 120.0)
+
+    await select_run(env, info.id)
+
+    audio = element_of(env.user, f"audio:{info.id}", ui.audio)
+    assert json.loads(str(audio.props["data-cuts"])) == [[60.0, 120.0]]
+
+
+@pytest.mark.parametrize("sent", ["05", "nonsense", None, 3, [0.1], {"a": 1}])
+async def test_a_mark_that_is_no_span_marks_nothing(
+    env: Env, sent: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    run_id, _ = await _playable(env)
+
+    env.user.find(marker=f"wave:{run_id}").trigger(SELECT_EVENT, sent)
+    await settle(env)
+
+    assert not has_marker(env.user, f"cut:{run_id}")
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+async def test_a_mark_backwards_or_past_the_wave_marks_the_part_within_it(env: Env) -> None:
+    run_id, duration = await _playable(env)
+
+    await _marked(env, run_id, 0.5, -3)
+
+    await sees(env.user, f"0:00 \u2013 {format_duration(duration * 0.5)}")
+
+
+async def test_a_recording_of_unknown_length_shows_no_part_cut(env: Env) -> None:
+    info = add_run(env, 1, audio=10)
+    cut = (Cut(start_s=1.0, end_s=2.0),)
+    env.store.save_info(info.model_copy(update={"duration_s": 0.0, "cuts": cut}))
+
+    await select_run(env, info.id)
+
+    wave = element_of(env.user, f"wave:{info.id}", ui.element)
+    assert not [e for e in wave.descendants() if "cut" in e.classes]
+    assert has_marker(env.user, f"speed:{info.id}")
+
+
+async def test_a_cut_past_the_end_counts_only_its_part_within_the_recording(env: Env) -> None:
+    info = add_run(env, 1, audio=10)
+    past = (Cut(start_s=info.duration_s - 25, end_s=1e9),)
+    env.store.save_info(info.model_copy(update={"cuts": past}))
+
+    await select_run(env, info.id)
+
+    await sees(env.user, f"{format_duration(info.duration_s)} \u00b7 0:25 cut")

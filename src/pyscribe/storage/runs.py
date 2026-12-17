@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from pyscribe.domain.cuts import Cut, kept_transcript
+from pyscribe.domain.cuts import Cut
 from pyscribe.domain.file_names import (
     INFO_FILE,
     NOTES_FILE,
@@ -25,7 +25,7 @@ from pyscribe.domain.file_names import (
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RunInfo
-from pyscribe.domain.transcript import Transcript, format_transcript
+from pyscribe.domain.transcript import Transcript, format_transcript, kept_transcript
 from pyscribe.storage.atomic import sweep_stale_temps, write_text_atomic
 
 _TOMBSTONE = ".deleting-"
@@ -260,10 +260,10 @@ class RunCuts:
         """One change at a time, read to written; the text of the transcript follows."""
         store = self._store
         with store.folders.lock:
-            info = store.load_info(run_id)
+            _existing(store.folders, run_id)
+            info, transcript = store.load_info(run_id), store.load_transcript(run_id)
             changed = info.model_copy(update={"cuts": change(info)})
             store.save_info(changed)
-            transcript = store.load_transcript(run_id)
             if transcript is not None:
                 store.save_transcript(run_id, transcript)
             return changed

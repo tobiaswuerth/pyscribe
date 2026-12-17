@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+from pyscribe.domain.cuts import within
 from pyscribe.domain.transcript import (
     SpeakerTurn,
     Transcript,
@@ -84,7 +85,8 @@ def _read_tracks(request: EngineRequest, report: Report) -> Audio:
         report(f"Skipping the unreadable track {path.name}", 0.0)
 
     audio = read_mixed([Path(path) for path in request.tracks], skipped)
-    for cut in request.cuts:  # silence: the times of what is kept stay those of the recording
+    for cut in within(request.cuts, len(audio) / SAMPLE_RATE):
+        # Silence: the times of what is kept stay those of the recording.
         audio[round(cut.start_s * SAMPLE_RATE) : round(cut.end_s * SAMPLE_RATE)] = 0.0
     return audio
 

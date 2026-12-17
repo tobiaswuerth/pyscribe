@@ -8,6 +8,7 @@ from fakes import FakeClock
 from pyscribe.domain.cuts import Cut
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.transcript import Transcript, Utterance
+from pyscribe.storage.runs import RunStoreError
 from pyscribe.ui.control.controller import AppController
 
 
@@ -94,3 +95,24 @@ def test_a_cut_of_the_whole_recording_says_what_to_do_instead(controller: AppCon
 
     with pytest.raises(ValueError, match="Leave some of the recording uncut"):
         controller.cuts.cut(run_id, 0.0, 10.0)
+
+
+def test_a_cut_of_a_recording_with_a_damaged_transcript_names_it_and_changes_nothing(
+    controller: AppController,
+) -> None:
+    run_id = _lasting_ten_seconds(controller, transcribed_run(controller))
+    folder = controller._s.store.folders.run_dir(run_id)
+    (folder / "transcript.json").write_text("{damaged", encoding="utf-8")
+
+    with pytest.raises(RunStoreError, match=r"transcript\.json in .* cannot be read"):
+        controller.cuts.cut(run_id, 1.5, 3.5)
+
+    assert controller._s.store.load_info(run_id).cuts == ()
+
+
+def test_a_cut_of_a_recording_deleted_meanwhile_says_so(controller: AppController) -> None:
+    run_id = _lasting_ten_seconds(controller, transcribed_run(controller))
+    controller._s.store.folders.delete(run_id)
+
+    with pytest.raises(RunStoreError, match="no longer exists"):
+        controller.cuts.cut(run_id, 1.5, 3.5)

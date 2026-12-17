@@ -43,7 +43,8 @@ def kept_words(
         audio = _stamps(run_dir, info)
     except OSError:
         return None  # audio that cannot be read is the engine's to report
-    if (kept.model, kept.language, kept.audio) != (options.model, options.language, audio):
+    used = (options.model, options.language, audio, info.cuts)
+    if (kept.model, kept.language, kept.audio, kept.cuts) != used:
         return None
     return kept.words
 
@@ -57,7 +58,11 @@ class Recognitions:
     ) -> None:
         audio = _stamps(self._folders.run_dir(run_id), info)
         recognition = Recognition(
-            model=options.model, language=options.language, audio=audio, words=tuple(words)
+            model=options.model,
+            language=options.language,
+            audio=audio,
+            words=tuple(words),
+            cuts=info.cuts,
         )
         self._folders.write(run_id, RECOGNITION_FILE, recognition.model_dump_json())
 

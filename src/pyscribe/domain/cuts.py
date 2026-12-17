@@ -5,11 +5,11 @@ Its audio stays whole, and nothing made of it uses them again.
 
 import math
 from collections.abc import Sequence
+from typing import Annotated
 
-from pydantic import BaseModel, model_validator
+from pydantic import AfterValidator, BaseModel, model_validator
 
 from pyscribe.domain.formats import STORED
-from pyscribe.domain.transcript import Transcript
 
 SHORTEST_CUT_S = 0.5
 
@@ -27,6 +27,29 @@ class Cut(BaseModel):
             msg = "A cut runs from one time to a later one, both numbers of seconds from 0."
             raise ValueError(msg)
         return self
+
+
+def _joined(cuts: Sequence[Cut]) -> tuple[Cut, ...]:
+    joined: list[Cut] = []
+    for cut in sorted(cuts, key=lambda c: c.start_s):
+        if joined and cut.start_s <= joined[-1].end_s:
+            last = joined.pop()
+            joined.append(Cut(start_s=last.start_s, end_s=max(last.end_s, cut.end_s)))
+        else:
+            joined.append(cut)
+    return tuple(joined)
+
+
+Cuts = Annotated[tuple[Cut, ...], AfterValidator(_joined)]
+"""In order and apart, also when written by hand."""
+
+
+def within(cuts: Sequence[Cut], duration_s: float) -> tuple[Cut, ...]:
+    return tuple(
+        Cut(start_s=cut.start_s, end_s=min(cut.end_s, duration_s))
+        for cut in cuts
+        if cut.start_s < duration_s
+    )
 
 
 def cut_length(cuts: Sequence[Cut]) -> float:
@@ -47,7 +70,7 @@ def with_cut(
     if end - start < SHORTEST_CUT_S:
         msg = "A cut lasts at least half a second, within the recording: mark a longer part."
         raise ValueError(msg)
-    joined = _joined([*cuts, Cut(start_s=start, end_s=end)])
+    joined = within(_joined([*cuts, Cut(start_s=start, end_s=end)]), duration_s)
     if cut_length(joined) >= duration_s:
         msg = "Leave some of the recording uncut; to drop all of it, delete the recording."
         raise ValueError(msg)
@@ -57,22 +80,3 @@ def with_cut(
 def without_cut(cuts: Sequence[Cut], seconds: float) -> tuple[Cut, ...]:
     restored = cut_at(cuts, seconds)
     return tuple(cut for cut in cuts if cut is not restored)
-
-
-def kept_transcript(transcript: Transcript, cuts: Sequence[Cut]) -> Transcript:
-    # A line goes when its middle is cut: most of what was said in it then was.
-    if not cuts:
-        return transcript
-    kept = tuple(u for u in transcript.utterances if cut_at(cuts, (u.start + u.end) / 2) is None)
-    return transcript.model_copy(update={"utterances": kept})
-
-
-def _joined(cuts: Sequence[Cut]) -> tuple[Cut, ...]:
-    joined: list[Cut] = []
-    for cut in sorted(cuts, key=lambda c: c.start_s):
-        if joined and cut.start_s <= joined[-1].end_s:
-            last = joined.pop()
-            joined.append(Cut(start_s=last.start_s, end_s=max(last.end_s, cut.end_s)))
-        else:
-            joined.append(cut)
-    return tuple(joined)

@@ -4,7 +4,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pyscribe.domain.cuts import Cut
+from pyscribe.domain.cuts import Cuts
 from pyscribe.domain.transcript import Transcript, Word
 from pyscribe.domain.transcription import TranscriptionOptions
 
@@ -18,7 +18,7 @@ class EngineRequest(BaseModel):
     apple_gpu: bool = False
     recognized: tuple[Word, ...] | None = None
     """Words recognized in these tracks by an earlier run with the same model and language."""
-    cuts: tuple[Cut, ...] = ()
+    cuts: Cuts = ()
 
 
 @dataclass(frozen=True, slots=True)

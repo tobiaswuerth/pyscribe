@@ -413,6 +413,8 @@ why = [
 
 ["src/pyscribe/domain/transcript.py"]
 why = [
+    "Silent while the words were recognized.",
+    "A line goes when its middle is cut: most of what was said in it then was.",
     "A track file as it was when its words were recognized: a changed file has other words.",
     "Words a model recognized in a recording, kept until its transcript is saved.",
     "Sorted by start, so each word only compares the few turns that can win.",
@@ -558,7 +560,7 @@ outside = [
 
 ["src/pyscribe/engine/pipeline.py"]
 why = [
-    "silence: the times of what is kept stay those of the recording",
+    "Silence: the times of what is kept stay those of the recording.",
     "out of memory before the next model comes in",
     "Diarization gets the rest of the progress bar.",
     "Loaded first: a missing model licence or login then fails in seconds, not after hours.",
@@ -2438,12 +2440,13 @@ why = [
 
 ["src/pyscribe/domain/cuts.py"]
 why = [
+    "In order and apart, also when written by hand.",
     "Parts of a recording the user cut away. Its audio stays whole, and nothing made of it uses them again.",
-    "A line goes when its middle is cut: most of what was said in it then was.",
 ]
 
 ["src/pyscribe/ui/control/cuts.py"]
 why = [
+    "names a file it cannot read",
     "Parts of a recording left out of its transcription, playback, transcript and summary.",
 ]
 

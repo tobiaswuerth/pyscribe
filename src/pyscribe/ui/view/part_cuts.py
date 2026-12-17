@@ -4,7 +4,7 @@ from functools import partial
 from nicegui import ui
 from nicegui.events import GenericEventArguments
 
-from pyscribe.domain.cuts import Cut
+from pyscribe.domain.cuts import Cut, within
 from pyscribe.domain.transcript import format_duration
 from pyscribe.ui.view.elements import text_button
 from pyscribe.ui.view.window import Window
@@ -80,7 +80,7 @@ SEEK_UNLESS_DRAGGED = """(e) => {
 
 
 def _listed(cuts: tuple[Cut, ...]) -> str:
-    return json.dumps([[cut.start_s, cut.end_s] for cut in cuts])
+    return json.dumps([[cut.start_s, cut.end_s] for cut in cuts], separators=(",", ":"))
 
 
 def _span(args: object) -> tuple[float, float] | None:
@@ -107,7 +107,7 @@ class PartCuts:
 
     @ui.refreshable_method
     def shade(self) -> None:
-        for cut in self._cuts:
+        for cut in within(self._cuts, self._duration_s):
             x = 100 * cut.start_s / self._duration_s
             width = 100 * (cut.end_s - cut.start_s) / self._duration_s
             ui.element("rect").classes("cut").props(
@@ -117,15 +117,14 @@ class PartCuts:
     def follow(self, wave: ui.element, audio: ui.audio) -> None:
         self._wave, self._audio = wave, audio
         wave.on(SELECT_EVENT, self.mark, js_handler="(e) => emit(e.detail)")
-        audio.props["data-cuts"] = _listed(self._cuts)
+        audio.props(f'data-cuts="{_listed(self._cuts)}"')
 
     def show(self, cuts: tuple[Cut, ...]) -> None:
         if cuts == self._cuts:
             return
         self._cuts = cuts
         if self._audio is not None:
-            self._audio.props["data-cuts"] = _listed(cuts)
-            self._audio.update()
+            self._audio.props(f'data-cuts="{_listed(cuts)}"')
         _ = self.shade.refresh()
         self.keep()
 
