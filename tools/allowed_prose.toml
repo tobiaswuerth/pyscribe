@@ -462,9 +462,13 @@ why = [
     "Counted while decoding, so a long recording never sits in memory.",
     "Tracks are added one at a time, so a long multi-track recording needs memory for the mix plus one track, not for all of them at once.",
     "Works for truncated files whose headers lie.",
+    "Filled in place, as long as the file states: chunks joined at the end need twice a long track's memory for a moment, which is left to a file that holds more than it states.",
+    "before the next one is decoded",
+    "decoding the file says what is wrong with it",
 ]
 outside = [
     "PyAV is used rather than soundfile because it also reads FLAC files whose writer was killed (no length in the header) and every format a user might import (mp3, m4a, mp4, ogg, ...).",
+    "Speech at 6 kbit/s decodes to about 85 times its size: a header that states more lies.",
 ]
 
 ["src/pyscribe/engine/cuda_libs.py"]
@@ -587,7 +591,7 @@ outside = [
 
 ["src/pyscribe/engine/tensors.py"]
 outside = [
-    "torch keeps freed memory for itself; other models need it",
+    "torch keeps freed memory for itself; other models need it.",
     "Imported only inside the engine process. Importing it loads the cuDNN that CTranslate2 uses too, so the engine imports it before the Whisper adapter.",
     "Pyannote takes a tensor of one channel.",
     "The CPU build reports no CUDA version.",
@@ -1455,6 +1459,11 @@ why = [
 ["tests/test_engine_cuda_libs.py"]
 outside = [
     "CTranslate2 is built for CUDA 12: the engine loads cuBLAS 12 itself, whatever CUDA torch has.",
+]
+
+["tests/test_engine_gpu_memory.py"]
+outside = [
+    "The GPU caches torch gives back; off a Mac, Metal's own refuses to run.",
 ]
 
 ["tests/test_engine_hardware.py"]

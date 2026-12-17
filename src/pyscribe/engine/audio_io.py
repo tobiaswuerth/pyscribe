@@ -11,6 +11,9 @@ import numpy as np
 import numpy.typing as npt
 
 SAMPLE_RATE: Final = 16_000
+SAMPLE_BYTES = 4
+MOST_DECODED_PER_FILE_BYTE = 128
+"""Speech at 6 kbit/s decodes to about 85 times its size: a header that states more lies."""
 Audio = npt.NDArray[np.float32]
 logger = logging.getLogger(__name__)
 
@@ -20,10 +23,32 @@ class AudioDecodeError(RuntimeError):
 
 
 def decode_mono_16k(path: Path) -> Audio:
-    chunks = list(_decoded_chunks(path))
-    if not chunks:
-        return np.zeros(0, dtype=np.float32)
-    return np.concatenate(chunks).astype(np.float32, copy=False)
+    # Filled in place, as long as the file states: chunks joined at the end need twice a long
+    # track's memory for a moment, which is left to a file that holds more than it states.
+    decoded = np.empty(_stated_samples(path), dtype=np.float32)
+    filled, beyond = 0, list[Audio]()
+    for chunk in _decoded_chunks(path):
+        room = min(len(chunk), len(decoded) - filled)
+        decoded[filled : filled + room] = chunk[:room]
+        filled += room
+        if room < len(chunk):
+            beyond.append(chunk[room:])
+    if beyond:
+        return np.concatenate([decoded[:filled], *beyond])
+    decoded.resize(filled, refcheck=False)
+    return decoded
+
+
+def _stated_samples(path: Path) -> int:
+    try:
+        with av.open(str(path)) as container:
+            duration, size = container.duration, container.size
+    except av.FFmpegError:
+        return 0  # decoding the file says what is wrong with it
+    if duration is None or size is None:
+        return 0
+    stated = round(duration * SAMPLE_RATE / av.time_base)
+    return stated if stated * SAMPLE_BYTES <= size * MOST_DECODED_PER_FILE_BYTE else 0
 
 
 def _decoded_chunks(path: Path) -> Iterator[Audio]:
@@ -79,7 +104,8 @@ def mix_down(tracks: Iterable[Audio]) -> Audio:
         if len(track) > len(mixed):
             mixed = np.pad(mixed, (0, len(track) - len(mixed)))
         mixed[: len(track)] += track
-    peak = float(np.abs(mixed).max(initial=0.0))
+        del track  # before the next one is decoded
+    peak = max(float(mixed.max(initial=0.0)), -float(mixed.min(initial=0.0)))
     if peak > 1.0:
         mixed /= peak
     return mixed
