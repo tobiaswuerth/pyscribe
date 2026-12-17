@@ -4,7 +4,7 @@ import threading
 from pathlib import Path
 
 from fakes import FakeBackend, FakeClock
-from hang_guards import WAIT_S, guarded, threads_end
+from hang_guards import WAIT_S, guarded, joined, threads_end
 from recorder_harness import recorder_env
 
 from pyscribe.audio import recorder as recorder_module
@@ -57,8 +57,7 @@ def _status_while_a_write_is_stuck(
             during: RecorderStatus = guarded(recorder.status)
         finally:
             disk.answers.set()
-        pump.join(WAIT_S)
-        assert not pump.is_alive()
+        joined(pump)
     return during
 
 

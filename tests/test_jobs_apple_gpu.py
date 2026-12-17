@@ -90,7 +90,7 @@ def _transcribed(
     runner = engine_runners("fails_on_the_apple_gpu", gpu=switch)
     try:
         manager.enqueue(run_id, TranscriptionOptions(diarize=False), runner)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
     return state_of(manager, run_id), store.load_transcript(run_id)
@@ -144,9 +144,12 @@ def test_aborting_a_transcription_on_the_apple_gpu_cancels_it(
     runner = engine_runners("hang", gpu=switch)
     try:
         manager.enqueue(run_id, TranscriptionOptions(diarize=False), runner)
-        wait_until(lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging")
+        wait_until(
+            lambda: (s := manager.watch.status(run_id)) is not None and s.stage == "Hanging",
+            what="the job to reach its hanging stage",
+        )
         manager.cancel(run_id)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 

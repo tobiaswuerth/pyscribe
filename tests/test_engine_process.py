@@ -10,7 +10,15 @@ from typing import override
 import pytest
 from engine_targets import app_running_a_hanging_job, explain, fail_and_linger, served
 from fakes import at_line
-from hang_guards import WAIT_S, process_ends, received, threads_end, wait_until
+from hang_guards import (
+    WAIT_S,
+    joined,
+    process_ends,
+    received,
+    started_pid,
+    threads_end,
+    wait_until,
+)
 from jobs_harness import events_until_finished
 
 from pyscribe.domain.transcript import Word
@@ -94,8 +102,7 @@ def test_an_engine_that_ended_while_idle_is_started_again(hosts: Hosts) -> None:
     first = host.start(_job("a.flac"))
     events_until_finished(first)
     first._engine.process.kill()
-    first._engine.process.join(WAIT_S)
-    assert not first._engine.process.is_alive()
+    joined(first._engine.process)
 
     assert _said(events_until_finished(host.start(_job("a.flac")))) == "job 1"
 
@@ -117,7 +124,7 @@ def test_closing_ends_the_engine(hosts: Hosts) -> None:
 
     host.close()
 
-    assert process_ends(job._engine.process.pid or 0)
+    assert process_ends(started_pid(job._engine.process))
     assert job._engine.process.exitcode == 0
     assert isinstance(events_until_finished(host.start(REQUEST))[-1], Done)
 
@@ -128,7 +135,8 @@ def test_an_engine_that_would_hang_after_its_failure_is_ended(hosts: Hosts) -> N
     events = events_until_finished(job)
 
     assert isinstance(events[-1], Failed)
-    wait_until(lambda: not job._engine.process.is_alive())  # it would keep its GPU memory
+    # it would keep its GPU memory
+    wait_until(lambda: not job._engine.process.is_alive(), what="the engine process to end")
 
 
 def test_exception_in_child_becomes_failed_event(hosts: Hosts) -> None:
@@ -172,8 +180,7 @@ def test_engine_ends_itself_when_the_app_is_killed() -> None:
         engine_pid: int = received(answers)
     finally:
         app.kill()  # like Task Manager or a crash: the app gets no chance to clean up
-        app.join(WAIT_S)
-        assert not app.is_alive()
+        joined(app)
 
     assert process_ends(engine_pid)  # otherwise it would hold the GPU until it finished
 
@@ -357,10 +364,12 @@ def test_an_engine_ended_by_two_threads_at_once_is_ended_once() -> None:
         first.start()
         assert events.closing.wait(WAIT_S)
         second.start()
-        wait_until(lambda: bool(errors) or at_line(second, "_Engine.stop", "with self._lock"))
+        wait_until(
+            lambda: bool(errors) or at_line(second, "_Engine.stop", "with self._lock"),
+            what="a failure or the engine to wait for its lock",
+        )
         events.release.set()
         for stopper in (first, second):
-            stopper.join(WAIT_S)
-            assert not stopper.is_alive()
+            joined(stopper)
 
     assert errors == []

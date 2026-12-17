@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from hang_guards import WAIT_S
+from hang_guards import joined
 from release import (
     ROOT,
     TIMEOUT_SECONDS,
@@ -219,8 +219,7 @@ def _serving(statuses: list[int]) -> Iterator[_Server]:
     thread.start()
     try:
         yield server
-        thread.join(timeout=WAIT_S)
-        assert not thread.is_alive(), "the test server still waits for a request"
+        joined(thread, what="the test server")
     finally:
         server.listener.close()
 

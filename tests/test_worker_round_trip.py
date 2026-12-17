@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from contextlib import ExitStack
 from datetime import timedelta
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import pytest
 from fakes import FakeClock
 from fastapi.testclient import TestClient
 from hang_guards import wait_until
-from jobs_harness import wait_idle
+from jobs_harness import state_of, wait_idle
 from remote_harness import FAST
 from worker_harness import AUTH, NOW, Worker, a_hugging_face_token, echo_worker
 
@@ -74,7 +75,7 @@ def test_remote_round_trip(worker: Worker, local_run: tuple[Path, RunInfo]) -> N
 
     job = runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
     seen: list[EngineEvent] = []
-    wait_until(lambda: _poll_into(job, seen))
+    wait_until(lambda: _poll_into(job, seen), what="the job to finish on the worker")
 
     assert isinstance(seen[-1], Done)
     texts = [u.text for u in seen[-1].transcript.utterances]
@@ -99,9 +100,9 @@ def test_remote_failure_is_reported(tmp_path: Path, local_run: tuple[Path, RunIn
             run_dir, info, TranscriptionOptions(), CancelSignal()
         )
         seen: list[EngineEvent] = []
-        wait_until(lambda: _poll_into(job, seen))
+        wait_until(lambda: _poll_into(job, seen), what="the job to finish on the worker")
     finally:
-        w.manager.shutdown()
+        w.close()
 
     assert seen[-1] == Failed("Remote worker: RuntimeError: Grafikkarte überhitzt")
 
@@ -117,9 +118,9 @@ def test_the_worker_transcribes_on_the_device_the_client_chose(
             run_dir, info, TranscriptionOptions(device=device), CancelSignal()
         )
         seen: list[EngineEvent] = []
-        wait_until(lambda: _poll_into(job, seen))
+        wait_until(lambda: _poll_into(job, seen), what="the job to finish on the worker")
     finally:
-        w.manager.shutdown()
+        w.close()
 
     assert isinstance(seen[-1], Done)
     assert [u.text for u in seen[-1].transcript.utterances] == [f"on {device}"]
@@ -136,10 +137,11 @@ def test_remote_cancel_stops_and_removes_the_job(
         )
         wait_until(
             lambda: any(s.state is JobState.RUNNING for s in w.manager.watch.statuses().values()),
+            what="the job to run on the worker",
         )
         job.cancel()
     finally:
-        w.manager.shutdown()
+        w.close()
 
     assert job.finished
     assert list(w.store.folders.root.iterdir()) == []
@@ -175,7 +177,7 @@ def test_network_blips_while_polling_are_retried(
         run_dir, info, TranscriptionOptions(), CancelSignal()
     )
     seen: list[EngineEvent] = []
-    wait_until(lambda: _poll_into(job, seen))
+    wait_until(lambda: _poll_into(job, seen), what="the job to finish on the worker")
 
     assert blips == {"status": 0, "transcript": 0}
     assert isinstance(seen[-1], Done)
@@ -198,11 +200,12 @@ def test_job_that_cannot_be_queued_leaves_no_folder(
         msg = "no engine available"
         raise RuntimeError(msg)
 
+    engine = EngineHost()
     app = create_app(
         store,
         manager,
         AUTH,
-        engine=EngineHost(),
+        engine=engine,
         outside=Outside(now=lambda: NOW, runner=broken_runner, stored_token=a_hugging_face_token),
     )
     run_dir, info = local_run
@@ -211,6 +214,7 @@ def test_job_that_cannot_be_queued_leaves_no_folder(
         RemoteRunner(
             "http://testserver", AUTH, client=lambda: TestClient(app, raise_server_exceptions=False)
         ).start(run_dir, info, TranscriptionOptions(), CancelSignal())
+    engine.close()
 
     assert not store.folders.root.exists() or list(store.folders.root.iterdir()) == []
 
@@ -222,18 +226,19 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
     store = RunStore(tmp_path / "worker")
     manager = JobManager(store, now=lambda: clock[0], clock=FakeClock().now)
     manager.start()
+    engine = EngineHost("engine_targets:echo")
     app = create_app(
         store,
         manager,
         AUTH,
-        engine=EngineHost("engine_targets:echo"),
+        engine=engine,
         outside=Outside(now=lambda: clock[0], stored_token=a_hugging_face_token),
     )
     run_dir, info = local_run
     runner = RemoteRunner("http://testserver", AUTH, client=lambda: TestClient(app), timing=FAST)
     try:
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
-        assert wait_idle(manager)
+        wait_idle(manager)
         [old] = manager.watch.statuses()
         clock[0] = NOW + timedelta(days=2)
         real_rename = Path.rename
@@ -246,10 +251,14 @@ def test_old_job_whose_folder_is_locked_does_not_block_new_jobs(
 
         monkeypatch.setattr(Path, "rename", rename_with_old_folder_in_use)
         runner.start(run_dir, info, TranscriptionOptions(), CancelSignal())
-        assert wait_idle(manager)
+        wait_idle(manager)
+        [new] = set(manager.watch.statuses()) - {old}
+        assert state_of(manager, new) is JobState.DONE
         assert old in manager.watch.statuses()
     finally:
-        manager.shutdown()
+        with ExitStack() as stack:
+            stack.callback(engine.close)
+            stack.callback(manager.shutdown)
 
 
 @pytest.mark.parametrize("token", ["bad\ntoken", "bad\x00token", "tökén"])

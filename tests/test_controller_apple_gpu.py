@@ -8,7 +8,7 @@ import pytest
 from controller_harness import fakes_of, rebuilt, recorded_run, running_controller
 from fake_core import ScriptedJob, ScriptedRunner
 from fakes import FakeClock
-from hang_guards import WAIT_S, threads_end
+from hang_guards import joined, threads_end
 
 from pyscribe.domain.transcript import Transcript
 from pyscribe.engine.api import Done
@@ -108,8 +108,7 @@ def test_a_gpu_failure_is_kept_while_the_window_changes_settings_at_the_same_tim
         chooser.start()
         for _ in range(40):
             switch.failed("RuntimeError: Metal ran out of memory")
-        chooser.join(WAIT_S)
-        assert not chooser.is_alive()
+        joined(chooser)
 
     assert not controller.settings.transcription.apple_gpu
 

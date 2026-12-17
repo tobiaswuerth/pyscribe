@@ -51,7 +51,10 @@ def test_a_recording_started_while_devices_are_listed_records_what_was_found(
         start = threading.Thread(target=controller.recording.start)
         start.start()
         try:
-            wait_until(lambda: at_line(start, "Recording.start", "with self._devices.listing"))
+            wait_until(
+                lambda: at_line(start, "Recording.start", "with self._devices.listing"),
+                what="the recording start to wait on the device listing",
+            )
         finally:
             release.set()
 

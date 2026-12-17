@@ -6,7 +6,7 @@ from typing import override
 
 import pytest
 from fakes import FakeBackend, FakeClock, FakeStream, SwitchDisk, make_device
-from hang_guards import WAIT_S, guarded, wait_until
+from hang_guards import WAIT_S, guarded, joined, wait_until
 from recorder_harness import NOW, RATE
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, BlockCallback
@@ -75,8 +75,7 @@ def test_status_does_not_wait_for_stop_to_close_the_streams(tmp_path: Path) -> N
         assert recorder.status().state is RecorderState.RECORDING
     finally:
         backend.release.set()
-        stopper.join(WAIT_S)
-        assert not stopper.is_alive()
+        joined(stopper)
 
     assert recorder.status().state is RecorderState.IDLE
 
@@ -94,13 +93,12 @@ def test_a_device_reopened_while_stop_closes_the_streams_is_closed_too(tmp_path:
     try:
         assert backend.closing.wait(WAIT_S)
         reopen.set()
-        wait_until(lambda: len(backend.begun) == 2)
+        wait_until(lambda: len(backend.begun) == 2, what="two sessions to begin")
     finally:
         reopen.set()
         backend.release.set()
         for thread in (pump, stopper):
-            thread.join(WAIT_S)
-            assert not thread.is_alive()
+            joined(thread)
 
     assert not any(s.active for s in backend.opened)
 
@@ -115,8 +113,7 @@ def test_status_does_not_wait_for_a_removed_device_to_close(tmp_path: Path) -> N
         guarded(recorder.status)
     finally:
         backend.release.set()
-        remover.join(WAIT_S)
-        assert not remover.is_alive()
+        joined(remover)
 
     assert recorder.status().devices == frozenset()
     recorder.stop()
@@ -134,8 +131,7 @@ def test_a_recording_stopped_while_a_device_is_being_removed_ends_once_and_the_r
         info = recorder.stop()
     finally:
         backend.release.set()
-        remover.join(WAIT_S)
-        assert not remover.is_alive()
+        joined(remover)
 
     assert info.state is RecordingState.COMPLETE
     assert recorder.status().state is RecorderState.IDLE
@@ -157,8 +153,7 @@ def test_status_does_not_wait_for_the_streams_of_a_recording_that_failed(tmp_pat
         assert "No space left" in (recorder.status().error or "")
     finally:
         backend.release.set()
-        pumper.join(WAIT_S)
-        assert not pumper.is_alive()
+        joined(pumper)
     recorder.stop()
 
 
@@ -179,8 +174,7 @@ def test_stopping_twice_at_once_stops_once_and_refuses_the_other(tmp_path: Path)
     finally:
         backend.release.set()
         for stopper in stoppers:
-            stopper.join(WAIT_S)
-            assert not stopper.is_alive()
+            joined(stopper)
 
     assert sorted(type(r).__name__ for r in results) == ["InvalidTransitionError", "RunInfo"]
     assert [str(r) for r in results if isinstance(r, Exception)] == ["No recording is running."]
@@ -197,15 +191,14 @@ def test_status_does_not_wait_for_a_refused_device_to_close(tmp_path: Path) -> N
     try:
         assert backend.closing.wait(WAIT_S)
         reopen.set()
-        wait_until(lambda: len(backend.begun) == 2)
+        wait_until(lambda: len(backend.begun) == 2, what="two sessions to begin")
 
         assert guarded(recorder.status).notice != DISK_STUCK
     finally:
         reopen.set()
         backend.release.set()
         for thread in (adder, stopper):
-            thread.join(WAIT_S)
-            assert not thread.is_alive()
+            joined(thread)
 
     assert not any(s.active for s in backend.opened)
 
@@ -226,5 +219,4 @@ def test_a_device_cannot_be_added_once_stop_has_begun(tmp_path: Path) -> None:
             recorder.add_device(make_device("Mic C", DeviceKind.INPUT, RATE))
     finally:
         backend.release.set()
-        stopper.join(WAIT_S)
-        assert not stopper.is_alive()
+        joined(stopper)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from hang_guards import WAIT_S, threads_end, wait_until
+from hang_guards import WAIT_S, joined, threads_end, wait_until
 from remote_harness import (
     CREATED,
     FAST,
@@ -42,7 +42,7 @@ def test_an_abort_between_two_attempts_ends_the_upload(run: tuple[Path, RunInfo]
     with pytest.raises(RemoteError):
         start_job(wire, run, cancel)
 
-    wait_until(lambda: wire.client.is_closed)
+    wait_until(lambda: wire.client.is_closed, what="the client to be closed")
     assert wire.sent == ["POST /v1/jobs"]
 
 
@@ -78,13 +78,13 @@ def test_abort_does_not_wait_for_an_upload_and_the_job_it_creates_is_deleted(
     starter.start()
     assert uploading.wait(WAIT_S)
     cancel.set()
-    starter.join(WAIT_S)
-
-    assert not starter.is_alive()
+    joined(starter)
     assert [str(e) for e in outcome] == ["The upload was aborted."]
 
     answered.set()
-    wait_until(lambda: "DELETE /v1/jobs/run-1" in seen)
+    wait_until(
+        lambda: "DELETE /v1/jobs/run-1" in seen, what="the worker to receive the delete request"
+    )
 
 
 def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_and_closed(
@@ -116,12 +116,14 @@ def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_
     starter.start()
     assert uploading.wait(WAIT_S)
     cancel.set()
-    starter.join(WAIT_S)
-    assert not starter.is_alive()
+    joined(starter)
 
     with caplog.at_level(logging.WARNING):
         answered.set()
-        wait_until(lambda: all(c.is_closed for c in clients) and len(clients) == 2)
+        wait_until(
+            lambda: all(c.is_closed for c in clients) and len(clients) == 2,
+            what="every client to be closed",
+        )
 
     assert "Could not delete the aborted job on the worker" in caplog.text
 
@@ -148,9 +150,7 @@ def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_
         connection, _ = server.accept()
         with connection:
             cancel.set()
-            starter.join(WAIT_S)
-
-            assert not starter.is_alive()
+            joined(starter)
             assert [str(e) for e in outcome] == ["The upload was aborted."]
 
 
@@ -221,11 +221,11 @@ def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer()
         assert asking.wait(WAIT_S)
 
         cancel.set()
-        poller.join(WAIT_S)
-        returned = not poller.is_alive()
-        slow.set()
+        try:
+            joined(poller)
+        finally:
+            slow.set()
 
-    assert returned
     assert polled == [None]
     assert not job.finished
 
@@ -240,10 +240,8 @@ def test_abort_ends_the_wait_between_two_status_requests() -> None:
         poller.start()
 
         cancel.set()
-        poller.join(WAIT_S / 4)
-        returned = not poller.is_alive()
+        joined(poller, within=WAIT_S / 4)
 
-    assert returned
     assert polled == [None]
     assert wire.sent == []
 

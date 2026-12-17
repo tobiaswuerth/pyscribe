@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from hang_guards import eventually, wait_until
+from hang_guards import wait_until
 
 from pyscribe.domain.jobs import JobState
 from pyscribe.engine.api import EngineEvent
@@ -21,8 +21,8 @@ def state_of(manager: JobManager, run_id: str) -> JobState:
     return status.state
 
 
-def wait_idle(manager: JobManager) -> bool:
-    return eventually(lambda: not manager.watch.busy)
+def wait_idle(manager: JobManager) -> None:
+    wait_until(lambda: not manager.watch.busy, what="the job manager to go idle")
 
 
 def events_until_finished(job: RunningJob) -> list[EngineEvent]:
@@ -33,5 +33,5 @@ def events_until_finished(job: RunningJob) -> list[EngineEvent]:
             events.append(event)
         return job.finished
 
-    wait_until(finished)
+    wait_until(finished, what="the job to finish")
     return events

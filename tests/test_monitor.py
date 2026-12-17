@@ -3,7 +3,7 @@ import threading
 
 import pytest
 from fakes import FakeBackend, FakeClock, frequent_thread_switches, make_device
-from hang_guards import WAIT_S, guarded, wait_until
+from hang_guards import WAIT_S, guarded, joined, wait_until
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S
 from pyscribe.audio.monitor import LevelMonitor
@@ -119,8 +119,7 @@ def test_concurrent_refreshes_leave_no_stream_running(
         for thread in threads:
             thread.start()
         for thread in threads:
-            thread.join(timeout=WAIT_S)
-            assert not thread.is_alive()
+            joined(thread)
     monitor.close()
 
     assert not [s.device.name for s in backend.opened if s.active]
@@ -168,8 +167,7 @@ def test_dropping_a_device_that_never_opened_leaves_the_others_running(
 def _revive(monitor: LevelMonitor) -> None:
     monitor.revive()
     for thread in [t for t in threading.enumerate() if t.name == "meter-revive"]:
-        thread.join(WAIT_S)
-        assert not thread.is_alive()
+        joined(thread)
 
 
 def _unplug(monitor: LevelMonitor, backend: FakeBackend, clock: FakeClock) -> None:
@@ -195,7 +193,10 @@ def test_a_slow_open_does_not_hold_up_revive_levels_or_problems(
     finally:
         release.set()
 
-    wait_until(lambda: backend.streams[MIC.id] is not unplugged)
+    wait_until(
+        lambda: backend.streams[MIC.id] is not unplugged,
+        what="the unplugged microphone's stream to be replaced",
+    )
     assert backend.streams[MIC.id].active
     assert unplugged.closed
     assert len(backend.opened) == 2
@@ -216,10 +217,12 @@ def test_revive_does_not_wait_for_a_watch_that_is_opening(
         guarded(monitor.revive)
     finally:
         release.set()
-        watcher.join(WAIT_S)
-        assert not watcher.is_alive()
+        joined(watcher)
 
-    wait_until(lambda: backend.streams[MIC.id] is not unplugged)
+    wait_until(
+        lambda: backend.streams[MIC.id] is not unplugged,
+        what="the unplugged microphone's stream to be replaced",
+    )
     assert backend.streams[MIC.id].active
     assert backend.streams[OUT.id].active
 
@@ -239,8 +242,11 @@ def test_a_stream_opened_for_a_meter_that_was_dropped_meanwhile_is_closed(
     finally:
         release.set()
 
-    wait_until(lambda: len(backend.opened) == 3)
-    wait_until(lambda: not any(s.active for s in backend.opened if s.device.id == MIC.id))
+    wait_until(lambda: len(backend.opened) == 3, what="the third stream to be opened")
+    wait_until(
+        lambda: not any(s.active for s in backend.opened if s.device.id == MIC.id),
+        what="the microphone's streams to be inactive",
+    )
     assert set(monitor.levels()) == {OUT.id}
 
 
@@ -307,11 +313,10 @@ def test_problems_are_always_messages_while_meters_open_and_fail(
         threads = [threading.Thread(target=toggle), threading.Thread(target=read)]
         for thread in threads:
             thread.start()
-        wait_until(lambda: len(snapshots) > 2000)
+        wait_until(lambda: len(snapshots) > 2000, what="more than 2000 snapshots")
         stop.set()
         for thread in threads:
-            thread.join(WAIT_S)
-            assert not thread.is_alive()
+            joined(thread)
 
     assert all(isinstance(m, str) for snapshot in snapshots for m in snapshot.values())
 
@@ -332,7 +337,7 @@ def test_the_thread_that_reopens_a_device_cannot_keep_the_process_alive(
         assert all(t.daemon for t in started)
     finally:
         release.set()
-    wait_until(lambda: backend.streams[MIC.id].active)
+    wait_until(lambda: backend.streams[MIC.id].active, what="the microphone's stream to be active")
 
 
 def test_a_reopen_that_takes_longer_than_the_retry_interval_leaks_no_stream(
@@ -350,7 +355,7 @@ def test_a_reopen_that_takes_longer_than_the_retry_interval_leaks_no_stream(
     finally:
         release.set()
 
-    wait_until(lambda: backend.streams[MIC.id].active)
+    wait_until(lambda: backend.streams[MIC.id].active, what="the microphone's stream to be active")
     assert monitor.problems() == {}
     monitor.close()
     assert len(backend.opened) == 2
@@ -367,4 +372,4 @@ def test_revive_does_not_wait_for_the_device_it_reopens(
         guarded(monitor.revive)
     finally:
         release.set()
-    wait_until(lambda: backend.streams[MIC.id].active)
+    wait_until(lambda: backend.streams[MIC.id].active, what="the microphone's stream to be active")

@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -25,16 +25,22 @@ class Worker:
 
         self.manager = JobManager(self.store, now=lambda: NOW, clock=FakeClock().now)
         self.manager.start()
+        self.engine = EngineHost(target)
         self.app = create_app(
             self.store,
             self.manager,
             AUTH,
-            engine=EngineHost(target),
+            engine=self.engine,
             outside=Outside(now=lambda: NOW, stored_token=a_hugging_face_token),
         )
 
     def client(self) -> TestClient:
         return TestClient(self.app)
+
+    def close(self) -> None:
+        with ExitStack() as stack:
+            stack.callback(self.engine.close)
+            stack.callback(self.manager.shutdown)
 
 
 @contextmanager
@@ -43,4 +49,4 @@ def echo_worker(root: Path) -> Iterator[Worker]:
     try:
         yield worker
     finally:
-        worker.manager.shutdown()
+        worker.close()

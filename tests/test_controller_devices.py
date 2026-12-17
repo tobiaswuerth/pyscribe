@@ -134,7 +134,10 @@ def test_levels_reopen_a_meter_whose_device_came_back(
 
     controller.devices.levels()  # the meter reopens on its own thread, so the UI tick never waits
 
-    wait_until(lambda: backend.streams[MIC.id] is not dropped)
+    wait_until(
+        lambda: backend.streams[MIC.id] is not dropped,
+        what="the unplugged microphone's stream to be replaced",
+    )
     assert dropped.closed
     assert backend.streams[MIC.id].active
 

@@ -65,7 +65,7 @@ def test_progress_that_cannot_be_saved_does_not_fail_the_job(
     manager = started_manager(store, NOW)
     try:
         manager.enqueue(run_id, OPTIONS, echo)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -90,7 +90,7 @@ def test_enqueue_that_cannot_be_saved_changes_nothing(
         assert not manager.watch.busy
         full[0] = False
         manager.enqueue(run_id, OPTIONS, echo)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -113,7 +113,7 @@ def test_job_whose_start_cannot_be_saved_fails_and_the_queue_goes_on(
         assert manager.watch.wait_finished(first, timeout=WAIT_S)
         broken.clear()
         manager.enqueue(second, OPTIONS, echo)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -150,7 +150,7 @@ def test_a_run_that_vanished_fails_in_memory_and_the_queue_goes_on(
             manager.enqueue(vanished, OPTIONS, ScriptedRunner(ScriptedJob()))
             assert manager.watch.wait_finished(vanished, timeout=WAIT_S)
             manager.enqueue(fine, OPTIONS, ScriptedRunner(ScriptedJob([Done(TRANSCRIPT)])))
-            assert wait_idle(manager)
+            wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -169,7 +169,7 @@ def test_a_finished_job_whose_status_cannot_be_written_is_done_now_and_after_a_r
     try:
         with caplog.at_level(logging.WARNING):
             manager.enqueue(run_id, OPTIONS, ScriptedRunner(ScriptedJob(events)))
-            assert wait_idle(manager)
+            wait_idle(manager)
     finally:
         manager.shutdown()
 

@@ -7,8 +7,7 @@ from pathlib import Path
 import pytest
 from conftest import RUN_FOLDER_VARIABLE
 from hang_guards import SESSION_TIMEOUT_S, SESSION_WAIT_S
-
-CONFTEST = (Path(__file__).parent / "conftest.py").read_text(encoding="utf-8")
+from inner_sessions import copy_the_conftest_into
 
 
 def _temp_of_its_own(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
@@ -35,7 +34,7 @@ def test_the_folders_of_a_run_live_in_one_folder_in_the_temporary_folder() -> No
 def test_a_worker_that_ends_abruptly_leaves_no_folder_behind(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     pytester.makepyfile(
         test_abrupt="""
         import os
@@ -57,7 +56,7 @@ def test_a_worker_that_ends_abruptly_leaves_no_folder_behind(
 def test_a_run_whose_folder_cannot_be_removed_fails_and_says_so(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     pytester.makepyfile(
         test_stuck="""
         import os
@@ -88,7 +87,7 @@ def test_a_run_whose_folder_cannot_be_removed_fails_and_says_so(
 def test_a_file_a_worker_keeps_open_until_it_ends_does_not_fail_the_run(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    pytester.makeconftest(CONFTEST)
+    copy_the_conftest_into(pytester.path)
     pytester.makepyfile(
         test_open="""
         import os
@@ -114,7 +113,7 @@ def test_pytest_removing_an_old_run_with_a_folder_named_like_a_store_does_not_fa
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     tests = pytester.mkdir("tests")  # as in the repository, whose root the run starts in
-    (tests / "conftest.py").write_text(CONFTEST, encoding="utf-8")
+    copy_the_conftest_into(tests)
     (tests / "test_nothing.py").write_text("def test_nothing(tmp_path):\n    pass\n", "utf-8")
     temp = _temp_of_its_own(monkeypatch, tmp_path)
     old_run = temp / f"pytest-of-{getpass.getuser()}" / "garbage-old-run"

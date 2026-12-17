@@ -6,7 +6,7 @@ import pytest
 from controller_harness import running_controller, summarizer, transcribed_run
 from fake_core import ScriptedJob, ScriptedRunner
 from fakes import FakeClock
-from hang_guards import WAIT_S, threads_end, wait_until
+from hang_guards import WAIT_S, joined, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED
@@ -35,8 +35,7 @@ def test_a_recording_whose_summary_is_being_written_is_not_deleted(
             controller.actions.delete_run(run_id)
 
         fake.hold.set()
-        writing.join(WAIT_S)
-        assert not writing.is_alive()
+        joined(writing)
 
     [view] = controller.runs.views()
     assert view.notes.summary is not None
@@ -59,8 +58,7 @@ def test_a_recording_is_summarized_once_at_a_time_and_transcribed_after(
             controller.actions.transcribe(run_id)
 
         fake.hold.set()
-        writing.join(WAIT_S)
-        assert not writing.is_alive()
+        joined(writing)
 
     assert len(fake.calls) == 1
 
@@ -71,13 +69,16 @@ def test_a_recording_is_summarized_only_once_its_transcription_has_ended(
     run_id = transcribed_run(controller)
     jobs = controller._s.jobs
     jobs.enqueue(run_id, TranscriptionOptions(), ScriptedRunner(ScriptedJob()))
-    wait_until(lambda: jobs.watch.status(run_id) is not None)
+    wait_until(
+        lambda: jobs.watch.status(run_id) is not None, what="the job to be known to the manager"
+    )
 
     with pytest.raises(InvalidTransitionError, match="Wait for the transcription to finish"):
         controller.summaries.summarize(run_id)
 
     controller.actions.abort(run_id)
     wait_until(
-        lambda: (status := jobs.watch.status(run_id)) is not None and status.state in FINISHED
+        lambda: (status := jobs.watch.status(run_id)) is not None and status.state in FINISHED,
+        what="the job to finish",
     )
     assert controller.summaries.summarize(run_id).summary is not None

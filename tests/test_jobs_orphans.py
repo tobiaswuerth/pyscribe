@@ -46,7 +46,7 @@ def _run_one_job(manager: JobManager, store: RunStore, runner: _Runner) -> str:
     manager.start()
     try:
         manager.enqueue(run_id, OPTIONS, runner)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
     return run_id
@@ -140,10 +140,10 @@ def test_an_orphan_whose_run_got_a_newer_job_leaves_that_job_recorded(tmp_path: 
     # The worker could not be asked about FIRST (not its job); the run is transcribed again.
     try:
         manager.enqueue(crashed, OPTIONS, offline)
-        assert wait_idle(manager)
+        wait_idle(manager)
         _, other = stored_run(tmp_path, NOW + timedelta(minutes=5))
         manager.enqueue(other, OPTIONS, _Runner(lambda reference: reference == FIRST))
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()
 
@@ -159,9 +159,10 @@ def test_the_reference_of_a_running_job_is_visible_while_it_runs(tmp_path: Path)
         manager.enqueue(run_id, OPTIONS, ScriptedRunner(job))
 
         wait_until(
-            lambda: (s := manager.watch.status(run_id)) is not None and s.remote_job == FIRST
+            lambda: (s := manager.watch.status(run_id)) is not None and s.remote_job == FIRST,
+            what="the job to store its remote address",
         )
         manager.cancel(run_id)
-        assert wait_idle(manager)
+        wait_idle(manager)
     finally:
         manager.shutdown()

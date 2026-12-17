@@ -344,7 +344,10 @@ def test_jobs_left_on_the_worker_are_followed_again_when_the_app_starts(tmp_path
         started.worker_runner = worker
         started.start()
         statuses = started.controller.runs.statuses
-        wait_until(lambda: (s := statuses().get(run_id)) is not None and s.state is JobState.DONE)
+        wait_until(
+            lambda: (s := statuses().get(run_id)) is not None and s.state is JobState.DONE,
+            what="the job to be done",
+        )
 
     stored = store.load_status(run_id)  # after the app: a second store skips its lock
     assert stored is not None
