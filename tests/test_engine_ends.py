@@ -111,6 +111,21 @@ def test_an_engine_is_not_ended_while_a_message_from_it_is_half_read() -> None:
     assert stubborn.calls[0] == ("terminate", None)
 
 
+def test_an_engine_whose_message_never_ends_is_ended_once_its_wait_is_over() -> None:
+    stubborn, pipe = StubbornProcess(), _SlowMessage()
+    engine = process._Engine(stubborn, Ends(), pipe)
+
+    with threads_end():
+        reader = threading.Thread(target=engine.next_event, args=(WAIT_S,))
+        reader.start()
+        assert pipe.reading.wait(WAIT_S)
+        engine.stop(0.0)
+        pipe.release.set()
+        joined(reader)
+
+    assert stubborn.calls[0] == ("terminate", None)
+
+
 class _CutShort:
     def poll(self, timeout: float, /) -> bool:
         del timeout

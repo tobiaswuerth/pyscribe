@@ -116,3 +116,14 @@ def test_a_cut_of_a_recording_deleted_meanwhile_says_so(controller: AppControlle
 
     with pytest.raises(RunStoreError, match="no longer exists"):
         controller.cuts.cut(run_id, 1.5, 3.5)
+
+
+def test_a_transcript_whose_recording_file_is_damaged_names_that_file(
+    controller: AppController,
+) -> None:
+    run_id = transcribed_run(controller)
+    folder = controller._s.store.folders.run_dir(run_id)
+    (folder / "recording.json").write_text("{damaged", encoding="utf-8")
+
+    with pytest.raises(RunStoreError, match=r"recording\.json in .* cannot be read"):
+        controller.runs.transcript(run_id)

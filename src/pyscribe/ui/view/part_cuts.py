@@ -96,14 +96,15 @@ def _span(args: object) -> tuple[float, float] | None:
 class PartCuts:
     """Parts of a recording marked on its wave, and those cut away."""
 
+    _wave: ui.element
+    _audio: ui.audio
+
     def __init__(self, w: Window, run_id: str, duration_s: float, cuts: tuple[Cut, ...]) -> None:
         self._w = w
         self._run_id = run_id
         self._duration_s = duration_s
         self._cuts = cuts
         self._marked: tuple[float, float] | None = None
-        self._wave: ui.element | None = None
-        self._audio: ui.audio | None = None
 
     @ui.refreshable_method
     def shade(self) -> None:
@@ -123,8 +124,7 @@ class PartCuts:
         if cuts == self._cuts:
             return
         self._cuts = cuts
-        if self._audio is not None:
-            self._audio.props(f'data-cuts="{_listed(cuts)}"')
+        self._audio.props(f'data-cuts="{_listed(cuts)}"')
         _ = self.shade.refresh()
         self.keep()
 
@@ -143,7 +143,7 @@ class PartCuts:
                 ui.label(f"{format_duration(start)} \u2013 {format_duration(end)}").classes(
                     "text-xs"
                 )
-                text_button("Cut", self.cut).mark(f"cut:{run_id}")
+                text_button("Cut", partial(self.cut, start, end)).mark(f"cut:{run_id}")
                 text_button("Keep", self.keep).mark(f"keep:{run_id}")
         for number, cut in enumerate(self._cuts):
             with ui.row().classes("items-center gap-2 pt-1"):
@@ -152,17 +152,15 @@ class PartCuts:
                 restore = partial(self.restore, cut)
                 text_button("Restore", restore).mark(f"restore:{run_id}:{number}")
 
-    def cut(self) -> None:
-        if self._marked is not None:
-            start, end = self._marked
-            self._w.feedback.guard(lambda: self._w.c.cuts.cut(self._run_id, start, end))
+    def cut(self, start_s: float, end_s: float) -> None:
+        self._w.feedback.guard(lambda: self._w.c.cuts.cut(self._run_id, start_s, end_s))
 
     def keep(self) -> None:
         self._marked = None
-        if self._wave is not None:
-            wave = self._wave.id
-            js = f"getHtmlElement({wave}).querySelector('.selection')?.setAttribute('width', 0)"
-            _ = self._wave.client.run_javascript(js)
+        js = (
+            f"getHtmlElement({self._wave.id}).querySelector('.selection')?.setAttribute('width', 0)"
+        )
+        _ = self._wave.client.run_javascript(js)
         _ = self.bar.refresh()
 
     def restore(self, cut: Cut) -> None:
