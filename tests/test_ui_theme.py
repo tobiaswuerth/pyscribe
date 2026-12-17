@@ -155,6 +155,14 @@ def test_the_steps_scroll_sideways_in_a_card_narrower_than_they_are() -> None:
     assert "overflow-x: auto;" in rule
 
 
+def test_the_steps_share_the_width_of_their_card_but_keep_their_narrowest() -> None:
+    start = CSS.index("\n.ps-steps {") + 1
+    rule = CSS[start : CSS.index("}", start)]
+
+    assert "width: 100%;" in rule
+    assert "grid-auto-columns: minmax(var(--ps-step-narrowest), 1fr);" in rule
+
+
 def test_the_style_sheet_is_built_from_these_colours() -> None:
     for palette in (LIGHT, DARK):
         for colour in (
