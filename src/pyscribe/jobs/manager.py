@@ -120,7 +120,9 @@ class JobManager:
                 return
             if run_id in table.pending:
                 table.queue.remove(run_id)
-                del table.pending[run_id]
+                task = table.pending.pop(run_id)
+                if isinstance(task, Resumed):  # released, as every orphan, before the next job
+                    table.orphans[task.reference] = run_id
                 cancelled = transition(status, JobState.CANCELLED, at=self._now())
                 table.statuses[run_id] = cancelled
                 table.lock.notify_all()

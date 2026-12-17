@@ -3,8 +3,9 @@
 import logging
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import override
 
 import httpx2
 import pytest
@@ -21,7 +22,7 @@ from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, Failed, Progress, Recognized
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote import RESUME_OUTAGE_S, RemoteRunner
-from pyscribe.jobs.runners import CancelSignal, Resuming
+from pyscribe.jobs.runners import CancelSignal, Resuming, RunningJob
 from pyscribe.jobs.workers import worker_runner
 from pyscribe.storage.runs import RunStore
 from pyscribe.storage.settings import TranscriptionSettings
@@ -261,3 +262,38 @@ def test_a_worker_address_the_settings_got_wrong_does_not_stop_the_app(
 
     assert runner is None
     assert "must start with http://" in caplog.text
+
+
+class _Releasing(ResumingRunner):
+    def __init__(self, job: RunningJob) -> None:
+        super().__init__(job, WORKER)
+        self.released: list[str] = []
+
+    @override
+    def release(self, reference: str) -> bool:
+        self.released.append(reference)
+        return True
+
+
+def test_a_resumed_job_cancelled_before_it_runs_is_released_on_the_worker(tmp_path: Path) -> None:
+    store, run_id = _app_run(tmp_path / "app")
+    reference = f"{WORKER}/v1/jobs/left-behind"
+    _left_on_the_worker(store, run_id, reference)
+    _, next_run = stored_run(tmp_path / "app", NOW + timedelta(minutes=1))
+    runner = _Releasing(ScriptedJob([Done(SAID)]))
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
+    manager.load_existing(runner)
+
+    manager.cancel(run_id)
+    manager.start()
+    try:
+        manager.enqueue(next_run, OPTIONS, runner)
+        wait_idle(manager)
+    finally:
+        manager.shutdown()
+
+    assert runner.resumed == []
+    assert runner.released == [reference]
+    cancelled = store.load_status(run_id)
+    assert cancelled is not None
+    assert (cancelled.state, cancelled.remote_job) == (JobState.CANCELLED, None)

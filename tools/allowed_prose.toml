@@ -618,6 +618,7 @@ why = [
     "Jobs run one at a time because GPU memory is the limit.",
     "first, so a failed write changes nothing",
     "outside the lock: it writes a file, or interrupts what the runner waits for",
+    "released, as every orphan, before the next job",
 ]
 
 ["src/pyscribe/jobs/orphans.py"]
