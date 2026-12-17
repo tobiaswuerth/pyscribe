@@ -7,9 +7,8 @@ json, claude (as `claude -p --output-format json` answers), preamble, fenced, un
 with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (never answers,
 after writing its process id to FAKE_CLI_STARTED) or flood (17 MB of output, then it never ends).
 With FAKE_CLI_LEAVE set to detached, holding or holding-answer, it first starts a process that
-never ends and writes its pid to the file
-FAKE_CLI_LEAVE_PID: detached from its output, holding it open, or holding its answer (standard
-output) open alone. With FAKE_CLI_DEAF set it ends at
+never ends and writes its pid to the file FAKE_CLI_LEAVE_PID: detached from its output, holding
+it open, or holding its answer (standard output) open alone. With FAKE_CLI_DEAF set it ends at
 once, without reading its standard input. An answer goes to the file after --output-last-message
 when that is given, else to standard output.
 """

@@ -167,8 +167,8 @@ class HuggingFace:
     token: Callable[[], str | None] = huggingface_hub.get_token
     cached: Callable[[str, str], bool] = _cached
     models_root: Path | None = None
-    download: Download = download_weights
     """Where converted models live; the default user cache folder if None."""
+    download: Download = download_weights
 
     def model_ready(self, preset: ModelPreset) -> bool:
         if preset.needs_conversion:
