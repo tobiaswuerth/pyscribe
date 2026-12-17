@@ -21,7 +21,9 @@ TIMEOUT_AT = {"wait_for": 1, "communicate": 1}
 """Where the method takes its timeout among its positional arguments."""
 SELECT_TIMEOUT_AT = 3
 QUALIFIED_TIMEOUT_AT = {"concurrent.futures.wait": 1, "concurrent.futures.as_completed": 1}
-KEYWORD_ONLY_TIMEOUT = frozenset({"asyncio.wait"})
+KEYWORD_ONLY_TIMEOUT = frozenset(
+    f"asyncio.{module}{name}" for module in ("", "tasks.") for name in ("wait", "as_completed")
+)
 WAITS = WITHOUT_ARGUMENTS | TIMEOUT_AT.keys() | SUBPROCESS_WAITS | {"put", "as_completed"}
 """Calls that wait, so that a timeout of None tells them to wait for ever; a notice's does not."""
 
@@ -66,8 +68,8 @@ def _unbounded(call: ast.Call, imported: Mapping[str, str]) -> bool:
             return _positional_timeout_blocks(call, QUALIFIED_TIMEOUT_AT[qualified])
     timeout = next((k.value for k in call.keywords if k.arg == "timeout"), None)
     if timeout is not None:
-        name = function.attr if isinstance(function, ast.Attribute) else ast.unparse(function)
-        return name in WAITS and _blocking(timeout)
+        called = qualified or ast.unparse(function)
+        return called.rsplit(".", 1)[-1] in WAITS and _blocking(timeout)
     if isinstance(function, ast.Name):
         return imported.get(function.id) in _SUBPROCESS_FUNCTIONS
     return isinstance(function, ast.Attribute) and _unbounded_method(call, function, imported)

@@ -99,6 +99,12 @@ def test_the_waits_of_a_repository_are_read_beside_the_tests_only(tmp_path: Path
         "import asyncio\nasyncio.wait(tasks)\n",
         "import asyncio as aio\naio.wait(tasks, timeout=None)\n",
         "from asyncio import wait as pause\npause(tasks)\n",
+        "from concurrent.futures import wait as w\nw(pending, timeout=None)\n",
+        "from concurrent.futures import as_completed as ac\nac(pending, timeout=None)\n",
+        "from asyncio import wait as aw\naw(tasks, timeout=None)\n",
+        "import asyncio\nasyncio.tasks.wait(tasks)\n",
+        "from asyncio import tasks\ntasks.wait(tasks)\n",
+        "import asyncio\nasyncio.as_completed(tasks)\n",
     ],
 )
 def test_a_wait_told_outright_to_block_is_found(source: str) -> None:
