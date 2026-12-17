@@ -8,8 +8,8 @@ import pytest
 from engine_targets import app_running_a_hanging_job, explain, fail_and_linger, served
 from hang_guards import (
     WAIT_S,
+    Watched,
     joined,
-    process_ends,
     received,
     started_pid,
     wait_until,
@@ -115,11 +115,12 @@ def test_the_engine_takes_one_job_at_a_time(hosts: Hosts) -> None:
 def test_closing_ends_the_engine(hosts: Hosts) -> None:
     host = hosts("echo")
     job = host.start(REQUEST)
+    engine = Watched(started_pid(job._engine.process))
     events_until_finished(job)
 
     host.close()
 
-    assert process_ends(started_pid(job._engine.process))
+    assert engine.ends()
     assert job._engine.process.exitcode == 0
     assert isinstance(events_until_finished(host.start(REQUEST))[-1], Done)
 
@@ -181,12 +182,12 @@ def test_engine_ends_itself_when_the_app_is_killed() -> None:
     app = context.Process(target=app_running_a_hanging_job, args=(engine_pids,))
     app.start()
     try:
-        engine_pid: int = received(answers)
+        engine = Watched(received(answers))
     finally:
         app.kill()  # like Task Manager or a crash: the app gets no chance to clean up
         joined(app)
 
-    assert process_ends(engine_pid)  # otherwise it would hold the GPU until it finished
+    assert engine.ends()  # otherwise it would hold the GPU until it finished
 
 
 def test_a_finished_job_can_be_cancelled_without_ending_the_engine(hosts: Hosts) -> None:

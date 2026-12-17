@@ -1,6 +1,4 @@
 import gc
-import os
-import signal
 import sys
 import threading
 import warnings
@@ -9,8 +7,8 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from fakes import FakeJobs
-from hang_guards import WAIT_S, joined, process_ends, threads_end, wait_released
+from fakes import FakeJobs, LeavesBehind
+from hang_guards import WAIT_S, Watched, joined, threads_end, wait_released
 
 from pyscribe.summary.process_tree import (
     Done,
@@ -108,9 +106,11 @@ def test_a_program_that_ends_without_reading_its_input_is_not_waited_for(
 
 @dataclass
 class _BrokenJobs(FakeJobs):
+    watched: list[Watched] = field(default_factory=list[Watched])
+
     @override
     def start(self, pid: int) -> int:
-        self.started.append(pid)
+        self.watched.append(Watched(pid))
         msg = "the job API broke"
         raise RuntimeError(msg)
 
@@ -125,8 +125,8 @@ def test_a_program_whose_job_breaks_in_another_way_is_not_left_running(
     with pytest.raises(RuntimeError, match="the job API broke"):
         _tree(jobs, tmp_path)
 
-    [pid] = jobs.started
-    assert process_ends(pid)
+    [program] = jobs.watched
+    assert program.ends()
 
 
 class _SystemJobsSeen:
@@ -136,11 +136,11 @@ class _SystemJobsSeen:
         self.creation_flags = SYSTEM_JOBS.creation_flags
         self.new_session = SYSTEM_JOBS.new_session
         self.output_wait_s = SYSTEM_JOBS.output_wait_s
-        self.started: list[int] = []
+        self.watched: list[Watched] = []
         self.ended: list[int] = []
 
     def start(self, pid: int) -> int:
-        self.started.append(pid)
+        self.watched.append(Watched(pid))
         return SYSTEM_JOBS.start(pid)
 
     def end(self, job: int) -> None:
@@ -169,8 +169,8 @@ def test_a_program_whose_input_cannot_be_fed_is_ended(
             tree.finish(b"", timeout_s=WAIT_S, limit=1 << 20)
 
     assert len(jobs.ended) == 1
-    [pid] = jobs.started
-    assert process_ends(pid)
+    [program] = jobs.watched
+    assert program.ends()
 
 
 def test_a_program_whose_output_cannot_be_read_is_ended_and_leaves_no_pipe_open(
@@ -193,8 +193,8 @@ def test_a_program_whose_output_cannot_be_read_is_ended_and_leaves_no_pipe_open(
         gc.collect()
 
     assert [str(w.message) for w in left if issubclass(w.category, ResourceWarning)] == []
-    [pid] = jobs.started
-    assert process_ends(pid)
+    [program] = jobs.watched
+    assert program.ends()
 
 
 def test_output_held_open_past_the_wait_is_refused_not_taken_as_the_whole_answer(
@@ -205,11 +205,11 @@ def test_output_held_open_past_the_wait_is_refused_not_taken_as_the_whole_answer
     monkeypatch.setenv("FAKE_CLI_LEAVE", "holding")
     monkeypatch.setenv("FAKE_CLI_LEAVE_PID", str(pid_file))
     jobs = FakeJobs(output_wait_s=0.0)  # ends nothing, as a job a process escaped from
+    left = LeavesBehind(pid_file)
 
     try:
         with pytest.raises(OutputUnfinishedError):
-            _tree(jobs, tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20)
+            _tree(jobs, tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20, wait=left)
     finally:
-        pid = int(pid_file.read_text(encoding="utf-8"))
-        os.kill(pid, signal.SIGTERM)
-        assert process_ends(pid)
+        left.watched().end()
+        assert left.watched().ends()

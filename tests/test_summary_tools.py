@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from fakes import times_out_once_running
-from hang_guards import WAIT_S, guarded, joined, process_ends, wait_until
+from fakes import TimesOutOnceRunning
+from hang_guards import WAIT_S, guarded, joined, watched_once_written
 
 from pyscribe.summary.prompt import SCHEMA, SYSTEM_PROMPT, Notes, SummaryError
 from pyscribe.summary.runner import Runner
@@ -214,12 +214,13 @@ def test_a_tool_that_takes_too_long_is_stopped(
     started = tmp_path / "started"
     monkeypatch.setenv("FAKE_CLI_MODE", "hang")
     monkeypatch.setenv("FAKE_CLI_STARTED", str(started))
-    tool = CommandTool(Runner(timeout_s=60, wait=times_out_once_running(started)), OPENCLAW, FAKE)
+    wait = TimesOutOnceRunning(started)
+    tool = CommandTool(Runner(timeout_s=60, wait=wait), OPENCLAW, FAKE)
 
     with pytest.raises(SummaryError, match=r"OpenClaw did not answer within"):
         guarded(lambda: tool.summarize(TRANSCRIPT, "", language=""), raising=SummaryError)
 
-    assert process_ends(int(started.read_text(encoding="utf-8")))
+    assert wait.program_ends()
 
 
 def test_closing_the_app_ends_a_running_tool(
@@ -239,10 +240,10 @@ def test_closing_the_app_ends_a_running_tool(
 
     worker = threading.Thread(target=summarize)
     worker.start()
-    wait_until(started.exists, what="the summary program to start")
+    program = watched_once_written(started)
     runner.shutdown()
     joined(worker)
-    assert process_ends(int(started.read_text(encoding="utf-8")))
+    assert program.ends()
     [error] = errors
     assert "PyScribe is closing" in str(error)
 

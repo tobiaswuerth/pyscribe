@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import pytest
-from hang_guards import wait_released, wait_until
+from hang_guards import Watched, wait_released, watched_once_written
 from jobs_harness import LOCKED
 
 from pyscribe.audio.backend import Block, BlockCallback
@@ -20,7 +20,7 @@ from pyscribe.audio.session import TrackFile
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import Access, HuggingFace
-from pyscribe.summary.process_tree import ExitWait
+from pyscribe.summary.process_tree import wait_for_exit
 from pyscribe.summary.prompt import Notes, SummaryError
 
 
@@ -220,12 +220,32 @@ class FakeJobs:
         self.ended.append(job)
 
 
-def times_out_once_running(started: Path) -> ExitWait:
-    def wait(process: subprocess.Popen[bytes], timeout_s: float) -> int:
-        wait_until(started.exists, what="the fake program to start")
+class TimesOutOnceRunning:
+    def __init__(self, started: Path) -> None:
+        self._started = started
+        self.program: Watched | None = None
+
+    def __call__(self, process: subprocess.Popen[bytes], timeout_s: float) -> int:
+        self.program = watched_once_written(self._started)
         raise subprocess.TimeoutExpired(process.args, timeout_s)
 
-    return wait
+    def program_ends(self) -> bool:
+        assert self.program is not None, "the program never started"
+        return self.program.ends()
+
+
+class LeavesBehind:
+    def __init__(self, pid_file: Path) -> None:
+        self._pid_file = pid_file
+        self.left: Watched | None = None
+
+    def __call__(self, process: subprocess.Popen[bytes], timeout_s: float) -> int:
+        self.left = watched_once_written(self._pid_file)
+        return wait_for_exit(process, timeout_s)
+
+    def watched(self) -> Watched:
+        assert self.left is not None, "the program left nothing behind"
+        return self.left
 
 
 def at_line(thread: threading.Thread, qualname: str, statement: str) -> bool:

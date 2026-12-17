@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import NoReturn, Protocol
 
@@ -186,40 +186,101 @@ def threads_end() -> Iterator[None]:
 if sys.platform == "win32":
     import _winapi
 
-    def process_ends(pid: int) -> bool:
-        """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
+    type _Reference = int
+
+    def _refer(pid: int) -> _Reference | None:
         synchronize, terminate, inherit_handle = 0x00100000, 0x0001, False
         try:
-            handle = _winapi.OpenProcess(synchronize | terminate, inherit_handle, pid)
+            return _winapi.OpenProcess(synchronize | terminate, inherit_handle, pid)
         except OSError:
-            return True
+            return None
+
+    def _ended(process: _Reference, within: float) -> bool:
+        return _winapi.WaitForSingleObject(process, round(within * 1000)) == _winapi.WAIT_OBJECT_0
+
+    def _kill(process: _Reference) -> None:
+        _winapi.TerminateProcess(process, 1)
+
+    def _release(process: _Reference) -> None:
+        _winapi.CloseHandle(process)
+
+elif sys.platform == "linux":
+    import select
+
+    type _Reference = int
+
+    def _refer(pid: int) -> _Reference | None:
         try:
-            if _winapi.WaitForSingleObject(handle, round(WAIT_S * 1000)) == _winapi.WAIT_OBJECT_0:
-                return True
-            _winapi.TerminateProcess(handle, 1)
-            return False
-        finally:
-            _winapi.CloseHandle(handle)
+            return os.pidfd_open(pid)
+        except ProcessLookupError:
+            return None
+
+    def _ended(process: _Reference, within: float) -> bool:
+        ending = select.poll()
+        ending.register(process, select.POLLIN)
+        return bool(ending.poll(round(within * 1000)))
+
+    def _kill(process: _Reference) -> None:
+        with suppress(ProcessLookupError):
+            signal.pidfd_send_signal(process, signal.SIGKILL)
+
+    def _release(process: _Reference) -> None:
+        os.close(process)
 
 else:
+    import select
 
-    def _zombie(pid: int) -> bool:
-        """Whether the process ended and waits to be reaped; Linux says, macOS has no /proc."""
-        try:
-            return ") Z " in Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
-        except OSError:
-            return False
+    type _Reference = tuple[select.kqueue, int]
 
-    def _gone(pid: int) -> bool:
+    def _refer(pid: int) -> _Reference | None:
+        ending = select.kqueue()
+        exit_of = select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)
         try:
-            os.kill(pid, 0)  # signal 0 only checks that the process exists
+            ending.control([exit_of], 0)
         except ProcessLookupError:
-            return True
-        return _zombie(pid)
+            ending.close()
+            return None
+        return ending, pid
 
-    def process_ends(pid: int) -> bool:
-        """Wait for a process to end; kill it if it does not, so a failing test leaves nothing."""
-        if _eventually(lambda: _gone(pid)):
+    def _ended(process: _Reference, within: float) -> bool:
+        return bool(process[0].control(None, 1, within))
+
+    def _kill(process: _Reference) -> None:
+        with suppress(ProcessLookupError):
+            os.kill(process[1], signal.SIGKILL)
+
+    def _release(process: _Reference) -> None:
+        process[0].close()
+
+
+class Watched:
+    """A process the system refers to, not its id: a later process may get the id once it ended.
+
+    Make one while the process runs, or before its id is free: right after it was started, or
+    while it is known to wait.
+    """
+
+    def __init__(self, pid: int) -> None:
+        self._process = _refer(pid)
+
+    def end(self) -> None:
+        if self._process is not None:
+            _kill(self._process)
+
+    def ends(self) -> bool:
+        """Wait for it to end; end it if it does not, so a failing test leaves nothing."""
+        process, self._process = self._process, None
+        if process is None:
             return True
-        os.kill(pid, signal.SIGKILL)
-        return False
+        try:
+            if _ended(process, WAIT_S):
+                return True
+            _kill(process)
+            return False
+        finally:
+            _release(process)
+
+
+def watched_once_written(pid_file: Path) -> Watched:
+    wait_until(pid_file.exists, what=f"the fake program to write {pid_file.name}")
+    return Watched(int(pid_file.read_text(encoding="utf-8")))

@@ -1287,10 +1287,6 @@ why = [
 ]
 
 ["tests/hang_guards.py"]
-outside = [
-    "Whether the process ended and waits to be reaped; Linux says, macOS has no /proc.",
-    "signal 0 only checks that the process exists",
-]
 why = [
     "What pytest-timeout gives a test that runs an inner pytest session.",
     "The longest a test waits for a whole inner pytest session, which starts several Python processes: a busy machine slowed one from 5 s past WAIT_S (test_repo_waits.py keeps it there).",
@@ -1298,8 +1294,8 @@ why = [
     "How long a fake program that never answers runs: past the hang guard of every wait for one thing, and then it ends, so a test that failed to stop it leaves nothing for long.",
     "The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the whole xdist worker, and CI shows only \"worker crashed\" (test_repo_waits.py checks this).",
     "The one module of the tests that reads the real clock (test_repo_time.py checks this). Tests wait for events, never for time. A hang guard gives up on a wait that should have ended long before, so that a hang fails as an assertion that names what was awaited.",
-    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
-    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
+    "A process the system refers to, not its id: a later process may get the id once it ended. Make one while the process runs, or before its id is free: right after it was started, or while it is known to wait.",
+    "Wait for it to end; end it if it does not, so a failing test leaves nothing.",
     "Wait inside a fake for the test to set the event. The code under test may catch an error raised here, so an event the test never set fails the test when it ends (conftest.py).",
     "Work a test leaves running goes on into later tests, and what it covers depends on timing.",
 ]

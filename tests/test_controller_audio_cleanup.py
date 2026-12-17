@@ -9,7 +9,7 @@ import pytest
 from controller_harness import fakes_of, rebuilt, running_controller, transcribed_run
 from fake_services import SwitchFolderLock
 from fakes import FakeClock
-from hang_guards import process_ends, started_pid, wait_until
+from hang_guards import Watched, started_pid, wait_until
 from jobs_harness import events_until_finished
 from samples import NOW
 
@@ -147,11 +147,12 @@ def test_shutting_down_ends_the_background_threads_before_it_lets_go_of_the_fold
 def test_shutting_down_ends_the_engine_and_its_models(controller: AppController) -> None:
     engine = EngineHost("engine_targets:echo")
     job = engine.start(EngineRequest(tracks=("a.flac",), options=TranscriptionOptions()))
+    process = Watched(started_pid(job._engine.process))
     events_until_finished(job)
 
     rebuilt(replace(controller._s, engine=engine)).shutdown()
 
-    assert process_ends(started_pid(job._engine.process))
+    assert process.ends()
 
 
 def test_a_transcription_starting_meanwhile_keeps_the_audio(controller: AppController) -> None:

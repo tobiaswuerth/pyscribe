@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from fakes import FakeJobs, times_out_once_running
-from hang_guards import WAIT_S, guarded, joined, process_ends, wait_until
+from fakes import FakeJobs, TimesOutOnceRunning
+from hang_guards import WAIT_S, guarded, joined, watched_once_written
 
 from pyscribe.summary.claude_cli import API_KEY_IGNORED, INSTALL_HELP, ClaudeCli
 from pyscribe.summary.prompt import Notes, SummaryError
@@ -191,12 +191,13 @@ def test_a_claude_that_takes_too_long_is_stopped_with_everything_it_started(
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")
     monkeypatch.setenv("FAKE_CLAUDE_STARTED", str(started))
     command = _shim(tmp_path) if through_shim else FAKE
-    cli = ClaudeCli(command, runner=Runner(timeout_s=60, wait=times_out_once_running(started)))
+    wait = TimesOutOnceRunning(started)
+    cli = ClaudeCli(command, runner=Runner(timeout_s=60, wait=wait))
 
     with pytest.raises(SummaryError, match=r"^Claude did not answer within 1 min; try again\.$"):
         guarded(lambda: cli.summarize(TRANSCRIPT, "haiku", language="German"), raising=SummaryError)
 
-    assert process_ends(int(started.read_text(encoding="utf-8")))
+    assert wait.program_ends()
 
 
 def _summarize_in_background(cli: ClaudeCli) -> tuple[threading.Thread, list[SummaryError]]:
@@ -223,11 +224,11 @@ def test_closing_the_app_ends_a_running_claude_with_everything_it_started(
     runner = Runner(timeout_s=2 * WAIT_S)
     cli = ClaudeCli(_shim(tmp_path) if through_shim else FAKE, runner=runner)
     worker, errors = _summarize_in_background(cli)
-    wait_until(started.exists, what="the summary program to start")
+    program = watched_once_written(started)
 
     runner.shutdown()
     joined(worker)
-    assert process_ends(int(started.read_text(encoding="utf-8")))
+    assert program.ends()
     [error] = errors
     assert "PyScribe is closing" in str(error)
     assert "Summarize again" in str(error)
@@ -253,10 +254,13 @@ def test_the_wait_is_reported_in_minutes(monkeypatch: pytest.MonkeyPatch, tmp_pa
     started = tmp_path / "started"
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "hang")
     monkeypatch.setenv("FAKE_CLAUDE_STARTED", str(started))
-    runner = Runner(timeout_s=90, wait=times_out_once_running(started))
+    wait = TimesOutOnceRunning(started)
+    runner = Runner(timeout_s=90, wait=wait)
 
     with pytest.raises(SummaryError, match=r"^Claude did not answer within 1\.5 min; try again\.$"):
         ClaudeCli(FAKE, runner=runner).summarize(TRANSCRIPT, "haiku", language="German")
+
+    assert wait.program_ends()
 
 
 def test_closing_the_app_leaves_a_claude_that_already_finished_alone() -> None:

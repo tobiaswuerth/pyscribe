@@ -60,7 +60,7 @@ if leave := os.environ.get("FAKE_CLI_LEAVE"):
         stderr=pipe,
         env={**os.environ, "PYTHONPATH": str(Path(__file__).parent)},
     )
-    Path(os.environ["FAKE_CLI_LEAVE_PID"]).write_text(str(child.pid), encoding="utf-8")
+    write_text_atomic(Path(os.environ["FAKE_CLI_LEAVE_PID"]), str(child.pid))
 if mode == "flood":
     sys.stdout.buffer.write(b"x" * (17 << 20))
     sys.stdout.flush()
