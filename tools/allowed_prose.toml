@@ -468,7 +468,8 @@ why = [
 ]
 outside = [
     "PyAV is used rather than soundfile because it also reads FLAC files whose writer was killed (no length in the header) and every format a user might import (mp3, m4a, mp4, ogg, ...).",
-    "Speech at 6 kbit/s decodes to about 85 times its size: a header that states more lies.",
+    "An MP3 at 64 kbit/s decodes to 8 times its size. A header that states more may lie, and is not trusted with the memory: the file is decoded in pieces, joined at the end.",
+    "PyAV's own, for a codec it cannot set up",
 ]
 
 ["src/pyscribe/engine/cuda_libs.py"]
@@ -596,6 +597,9 @@ outside = [
     "Pyannote takes a tensor of one channel.",
     "The CPU build reports no CUDA version.",
     "torch turns TF32 on for cuDNN; pyannote turns it off, as it lowers its accuracy, and warns.",
+]
+why = [
+    "Apple's, the one other device a model moves to",
 ]
 
 ["src/pyscribe/engine/whisper.py"]
@@ -1454,6 +1458,7 @@ why = [
 ["tests/test_engine_audio.py"]
 why = [
     "12 MB of float32 samples if all of it were kept",
+    "nothing left over that it does not hold",
 ]
 
 ["tests/test_engine_cuda_libs.py"]

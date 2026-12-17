@@ -12,8 +12,9 @@ import numpy.typing as npt
 
 SAMPLE_RATE: Final = 16_000
 SAMPLE_BYTES = 4
-MOST_DECODED_PER_FILE_BYTE = 128
-"""Speech at 6 kbit/s decodes to about 85 times its size: a header that states more lies."""
+MOST_DECODED_PER_FILE_BYTE = 8
+"""An MP3 at 64 kbit/s decodes to 8 times its size. A header that states more may lie, and is not
+trusted with the memory: the file is decoded in pieces, joined at the end."""
 Audio = npt.NDArray[np.float32]
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,10 @@ def decode_mono_16k(path: Path) -> Audio:
         filled += room
         if room < len(chunk):
             beyond.append(chunk[room:])
-    return np.concatenate([decoded[:filled], *beyond]) if beyond else decoded[:filled]
+    if beyond:
+        return np.concatenate([decoded[:filled], *beyond])
+    unused = len(decoded) - filled
+    return decoded[:filled] if unused <= SAMPLE_RATE else decoded[:filled].copy()
 
 
 def _stated_samples(path: Path) -> int:
@@ -67,7 +71,7 @@ def _decoded_chunks(path: Path) -> Iterator[Audio]:
                 for frame in frames:
                     yield from (_samples(out) for out in resampler.resample(frame))
             yield from (_samples(out) for out in resampler.resample(None))
-    except av.FFmpegError as error:
+    except (av.FFmpegError, ValueError) as error:  # PyAV's own, for a codec it cannot set up
         msg = f"Cannot decode {path}: {error}"
         raise AudioDecodeError(msg) from error
     if damaged:
