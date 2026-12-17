@@ -567,7 +567,7 @@ why = [
 ["src/pyscribe/engine/process.py"]
 why = [
     "Any thread of the engine may log, while its job reports from another.",
-    "a record ended the wait: read what else is there, the rest next poll",
+    "A record ended the wait: read what else is there, the rest at the next poll.",
     "its job ends with it",
     "The thread that follows a job and the one that aborts it or closes the app may end the engine at once; a pipe closed twice at once fails on Windows.",
     "the engine ends once it reads the end of its requests",
@@ -1196,6 +1196,8 @@ why = [
 
 ["tests/engine_targets.py"]
 why = [
+    "Past what one write to a pipe carries whole on Linux, so writes from two threads can mix.",
+    "as libraries that report their progress do",
     "When the library record of `log_then_echo` says it was made.",
     "Warn as the libraries in the engine do: through warnings, a logger, and chatter.",
     "Says how many jobs this engine process has run; fails or hangs where its track says so.",

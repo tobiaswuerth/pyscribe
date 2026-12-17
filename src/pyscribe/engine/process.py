@@ -249,9 +249,8 @@ class EngineJob:
                 if not isinstance(item, Logged):
                     return item
                 log_again(item)
-                timeout = (
-                    0.0  # a record ended the wait: read what else is there, the rest next poll
-                )
+                # A record ended the wait: read what else is there, the rest at the next poll.
+                timeout = 0.0
         except (EOFError, OSError):  # the engine has closed its end: it is ending
             self._engine.process.join(timeout)
         return None

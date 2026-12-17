@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from app_harness import log_into
 from engine_fakes import Ends, StubbornProcess
-from engine_targets import RECORDS, STAMPED, THREADS
+from engine_targets import LONG, RECORDS, STAMPED, THREADS
 from jobs_harness import events_until_finished
 
 from pyscribe import app as app_module
@@ -68,7 +68,7 @@ def test_records_from_many_engine_threads_arrive_whole_beside_the_progress_of_th
 
     forwarded = [(r.name, r.getMessage()) for r in caplog.records if r.processName == ENGINE]
     assert sorted(forwarded) == sorted(
-        (f"thread.{thread}", f"record {record}")
+        (f"thread.{thread}", f"record {record} {LONG}")
         for thread in range(THREADS)
         for record in range(RECORDS)
     )

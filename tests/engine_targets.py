@@ -126,6 +126,8 @@ def served(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
 STAMPED = 1_000_000_000.5
 """When the library record of `log_then_echo` says it was made."""
 THREADS, RECORDS = 4, 50
+LONG = "x" * 20_000
+"""Past what one write to a pipe carries whole on Linux, so writes from two threads can mix."""
 
 
 def log_then_echo(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
@@ -146,6 +148,7 @@ def log_then_echo(request: EngineRequest, report: Report, keep: Keep) -> Transcr
         )
     )
     library.error("The model file is damaged")
+    library.setLevel(logging.INFO)  # as libraries that report their progress do
     library.info("Processing audio with duration 00:10")
     return echo(request, report, keep)
 
@@ -153,7 +156,7 @@ def log_then_echo(request: EngineRequest, report: Report, keep: Keep) -> Transcr
 def log_from_threads(request: EngineRequest, report: Report, keep: Keep) -> Transcript:
     def chatter(thread: int) -> None:
         for record in range(RECORDS):
-            logging.getLogger(f"thread.{thread}").warning("record %d", record)
+            logging.getLogger(f"thread.{thread}").warning("record %d %s", record, LONG)
 
     threads = [threading.Thread(target=chatter, args=(t,)) for t in range(THREADS)]
     for thread in threads:
