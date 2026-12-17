@@ -1463,7 +1463,7 @@ outside = [
 
 ["tests/test_engine_gpu_memory.py"]
 outside = [
-    "The GPU caches torch gives back; off a Mac, Metal's own refuses to run.",
+    "Record the GPU caches torch gives back; off a Mac, Metal's own refuses to run.",
 ]
 
 ["tests/test_engine_hardware.py"]

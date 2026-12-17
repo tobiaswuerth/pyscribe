@@ -22,7 +22,7 @@ SECOND = np.full(SAMPLE_RATE, 0.25, dtype=np.float32)
 
 @pytest.fixture(autouse=True)
 def released(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The GPU caches torch gives back; off a Mac, Metal's own refuses to run."""
+    """Record the GPU caches torch gives back; off a Mac, Metal's own refuses to run."""
     given_back: list[str] = []
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: given_back.append("cuda"))
     monkeypatch.setattr(torch.mps, "empty_cache", lambda: given_back.append("mps"))

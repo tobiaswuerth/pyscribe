@@ -33,10 +33,7 @@ def decode_mono_16k(path: Path) -> Audio:
         filled += room
         if room < len(chunk):
             beyond.append(chunk[room:])
-    if beyond:
-        return np.concatenate([decoded[:filled], *beyond])
-    decoded.resize(filled, refcheck=False)
-    return decoded
+    return np.concatenate([decoded[:filled], *beyond]) if beyond else decoded[:filled]
 
 
 def _stated_samples(path: Path) -> int:
