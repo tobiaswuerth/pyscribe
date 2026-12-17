@@ -5,7 +5,7 @@ from typing import cast
 
 import pytest
 from app_harness import Launch, launched, log_into
-from hang_guards import WAIT_S, process_ends, received
+from hang_guards import joined, process_ends, received
 from nicegui import app
 from window_targets import SPAWN, app_with_a_window, closed_window
 
@@ -191,8 +191,7 @@ def test_a_window_ends_once_its_app_is_killed(monkeypatch: pytest.MonkeyPatch) -
         window_pid: int = received(answers)
     finally:
         started.kill()  # like Task Manager or a crash: the app gets no chance to clean up
-        started.join(WAIT_S)
-        assert not started.is_alive()
+        joined(started, what="the killed app")
 
     assert process_ends(window_pid)  # otherwise it would hold the log file open for good
 
@@ -202,8 +201,7 @@ def test_a_closed_window_ends_while_its_app_runs_on(monkeypatch: pytest.MonkeyPa
     closed = SPAWN.Process(target=closed_window, args=(func,), daemon=True)
     closed.start()
     try:
-        closed.join(WAIT_S)
-        assert not closed.is_alive()
+        joined(closed, what="the process of the closed window")
     finally:
         closed.kill()  # one that waited for this process would hold pytest's exit for good
 
