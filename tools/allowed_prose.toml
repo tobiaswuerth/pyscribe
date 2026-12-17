@@ -810,6 +810,7 @@ outside = [
 
 ["src/pyscribe/summary/process_tree.py"]
 why = [
+    "How a read of the program's output is stopped on this system.",
     "The program ended, but its output did not: what was read so far may not be all of it.",
     "each thread closes the pipe it takes",
     "kill-on-close ends what terminating the job did not",
@@ -827,7 +828,6 @@ outside = [
     "OpenProcess's bInheritHandle: the handle is PyScribe's alone.",
     "POSIX: the program leads a session of its own, and its process group is the job.",
     "Terminate, set quota (to join a job), set information and suspend/resume.",
-    "The output ends once every process holding it ended. One that escaped the run (a POSIX one that left its session) may hold it open longer; so may a reader starved of time.",
     "The program has a session of its own, so its pid is the group id.",
     "The right to wait for a process to be gone.",
     "Until each process is gone it holds its folder. A process is gone once Windows closed its handles, which the job counts a moment later.",
@@ -851,6 +851,7 @@ outside = [
 
 ["src/pyscribe/summary/runner.py"]
 why = [
+    "Whatever else went wrong, the summary ended because PyScribe is closing.",
     "More than a summarizer writes for any meeting.",
 ]
 
@@ -1160,6 +1161,7 @@ why = [
 
 ["tests/conftest.py"]
 why = [
+    "Collected now, what a test left unclosed fails that test, not whichever runs when it is.",
     "A link in an allowed folder can lead into a denied one: either spelling denies.",
     "Real audio devices deliver their blocks by the real clock.",
     "The one temporary folder of a test run, which every process of the run puts its folders in: the process that starts the run makes it, its xdist workers inherit it, and it goes at the end of the run with all they left, also a worker that ended abruptly.",
@@ -1262,7 +1264,7 @@ outside = [
     "Latin-1, no UTF-8",
 ]
 why = [
-    "Stands in for a summarizer's command: Codex, Pi, OpenClaw or the user's own. It writes what it saw (its arguments, the files of its folder with their text, its standard input) as JSON to the file FAKE_CLI_SEEN, if set, then answers as FAKE_CLI_MODE says: markdown (default), json, claude (as `claude -p --output-format json` answers), preamble, fenced, untitled, empty, crash (exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3 with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (never answers, after writing its process id to FAKE_CLI_STARTED) or flood (17 MB of output, then it never ends). With FAKE_CLI_LEAVE set to detached or holding, it first starts a process that never ends and writes its pid to the file FAKE_CLI_LEAVE_PID: detached from its output, or holding it open. With FAKE_CLI_DEAF set it ends at once, without reading its standard input. An answer goes to the file after --output-last-message when that is given, else to standard output.",
+    "Stands in for a summarizer's command: Codex, Pi, OpenClaw or the user's own. It writes what it saw (its arguments, the files of its folder with their text, its standard input) as JSON to the file FAKE_CLI_SEEN, if set, then answers as FAKE_CLI_MODE says: markdown (default), json, claude (as `claude -p --output-format json` answers), preamble, fenced, untitled, empty, crash (exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3 with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (never answers, after writing its process id to FAKE_CLI_STARTED) or flood (17 MB of output, then it never ends). With FAKE_CLI_LEAVE set to detached, holding or holding-answer, it first starts a process that never ends and writes its pid to the file FAKE_CLI_LEAVE_PID: detached from its output, holding it open, or holding its answer (standard output) open alone. With FAKE_CLI_DEAF set it ends at once, without reading its standard input. An answer goes to the file after --output-last-message when that is given, else to standard output.",
 ]
 
 ["tests/fake_portaudio.py"]
@@ -1287,10 +1289,6 @@ why = [
 ]
 
 ["tests/hang_guards.py"]
-outside = [
-    "Whether the process ended and waits to be reaped; Linux says, macOS has no /proc.",
-    "signal 0 only checks that the process exists",
-]
 why = [
     "What pytest-timeout gives a test that runs an inner pytest session.",
     "The longest a test waits for a whole inner pytest session, which starts several Python processes: a busy machine slowed one from 5 s past WAIT_S (test_repo_waits.py keeps it there).",
@@ -1298,8 +1296,9 @@ why = [
     "How long a fake program that never answers runs: past the hang guard of every wait for one thing, and then it ends, so a test that failed to stop it leaves nothing for long.",
     "The longest a test waits for one thing. Shorter than the time pytest-timeout gives a test, so a hang fails as an assertion that names what was awaited: on Windows the timeout itself ends the whole xdist worker, and CI shows only \"worker crashed\" (test_repo_waits.py checks this).",
     "The one module of the tests that reads the real clock (test_repo_time.py checks this). Tests wait for events, never for time. A hang guard gives up on a wait that should have ended long before, so that a hang fails as an assertion that names what was awaited.",
-    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
-    "Wait for a process to end; kill it if it does not, so a failing test leaves nothing.",
+    "A process the system refers to, not its id: a later process may get the id once it ended. Make one while the process runs, or before its id is free: right after it was started, or while it is known to wait.",
+    "Wait for it to end; end it if it does not, so a failing test leaves nothing.",
+    "On Windows a hang past pytest-timeout ends the worker, and with it what pytest captured: this goes to the worker's own stderr, which CI keeps.",
     "Wait inside a fake for the test to set the event. The code under test may catch an error raised here, so an event the test never set fails the test when it ends (conftest.py).",
     "Work a test leaves running goes on into later tests, and what it covers depends on timing.",
 ]
@@ -1993,6 +1992,7 @@ outside = [
     "Engine targets of the process tests, imported by dotted path inside the spawned child.",
     "Read by pytest from tests/conftest.py by name.",
     "Attributes of other libraries' objects that the tests assign.",
+    "Methods of a fake stream that io.BufferedReader calls.",
     "Keys of the pyproject.toml tables in tests/repo_files.py, which the tests read as strings.",
 ]
 
@@ -2531,4 +2531,26 @@ why = [
 ["tests/ui_checks.py"]
 why = [
     "A browser removes a notification once it is dismissed; the simulated one does not.",
+]
+
+["src/pyscribe/summary/output.py"]
+outside = [
+    "A cancelled read fails as an invalid argument, the C library's word for it.",
+    "The right CancelSynchronousIo needs.",
+]
+why = [
+    "How long a POSIX read waits for output before it looks whether it was stopped.",
+    "Let go, on the reader's thread, of what `own` took.",
+    "Prepare, on the reader's thread, before it reads.",
+    "POSIX: a read waits a moment at a time for output, and looks for a stop in between.",
+    "Wait at most `wait_s` in all for the readers to end; stop those that have not by then.",
+    "A program's output, read on a thread of its own until the pipe ends or no one waits for it. A process outside the program's job or group may hold the pipe open long after the program ended. The reader then stops once it is no longer awaited, rather than block until that process lets go.",
+    "Between tries to stop a read: a try may come just before the reader starts its next read.",
+    "Windows reads a pipe only blocking: a stop cancels the read under way on its thread.",
+    "Opened by the reader itself, closed as it ends: its id may be another's by then.",
+]
+
+["tests/test_summary_output.py"]
+why = [
+    "the system's library is not loaded",
 ]

@@ -69,17 +69,24 @@ class Runner:
         try:
             done = tree.finish(data, timeout_s=self.timeout_s, limit=OUTPUT_LIMIT, wait=self._wait)
         except subprocess.TimeoutExpired as error:
+            self._check_not_closing()
             msg = f"{label} did not answer within {self.timeout_s / 60:g} min; try again."
             raise SummaryError(msg) from error
         except OutputTooLongError:
+            self._check_not_closing()
             msg = f"{label} answered with more than {OUTPUT_LIMIT >> 20} MB, which no summary is."
             raise SummaryError(msg) from None
         except OutputUnfinishedError:
+            self._check_not_closing()
             msg = f"{label} ended, but something it started kept its answer open; try again."
             raise SummaryError(msg) from None
         finally:
             with self._lock:
                 self._running.discard(tree)
+        self._check_not_closing()
+        return done
+
+    def _check_not_closing(self) -> None:
+        # Whatever else went wrong, the summary ended because PyScribe is closing.
         if self._closing:
             raise SummaryError(CLOSING)
-        return done

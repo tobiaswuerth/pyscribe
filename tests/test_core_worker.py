@@ -11,7 +11,7 @@ from fake_core import ScriptedJob, ScriptedRunner
 from fakes import FakeClock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from hang_guards import process_ends, started_pid, wait_until
+from hang_guards import Watched, started_pid, wait_until
 from jobs_harness import events_until_finished, wait_idle
 from worker_main import main_without_port_check
 
@@ -235,6 +235,7 @@ def test_a_stopped_worker_ends_its_engine_and_its_models(
 ) -> None:
     engine = EngineHost("engine_targets:echo")
     job = engine.start(EngineRequest(tracks=("a.flac",), options=TranscriptionOptions()))
+    process = Watched(started_pid(job._engine.process))
     events_until_finished(job)
     monkeypatch.setenv(AUTH_ENV_VAR, AUTH)
 
@@ -245,7 +246,7 @@ def test_a_stopped_worker_ends_its_engine_and_its_models(
         ["--data-dir", str(tmp_path)], serve, Outside(now=lambda: NOW, engine=lambda: engine)
     )
 
-    assert process_ends(started_pid(job._engine.process))
+    assert process.ends()
 
 
 def test_a_token_that_is_short_enough_to_guess_is_refused_with_a_way_to_make_one(
