@@ -15,6 +15,7 @@ from engine_targets import (
     STAMPED,
     STRAGGLER,
     THREADS,
+    echo,
     flood_after_the_job,
     flood_during_the_job,
 )
@@ -202,3 +203,29 @@ def test_closing_while_another_thread_follows_the_job_passes_every_record_whole(
 
     assert set(_straggled(caplog)) == {f"still busy {LONG}"}
     assert isinstance(followed[-1], Failed)
+
+
+class _Sending:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def send(self, item: EngineEvent | Logged, /) -> None:
+        del item
+        if self.closed:
+            msg = "handle is closed"
+            raise OSError(msg)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_record_logged_after_the_engine_closed_its_pipe_is_no_logging_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sending = _Sending()
+
+    process._serve(f"engine_targets:{echo.__name__}", Ends(), sending)
+    logging.getLogger(STRAGGLER).warning("Still saving the cache")
+
+    assert sending.closed
+    assert "--- Logging error ---" not in capsys.readouterr().err

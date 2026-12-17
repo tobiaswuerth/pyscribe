@@ -109,7 +109,7 @@ def _serve(target: str, requests: _Receiving[str], sending: _Sending[EngineEvent
     for name, value in TELEMETRY_OFF.items():
         os.environ.setdefault(name, value)
     events = _OneAtATime(sending)
-    forward_to_parent(events.send)
+    stop_forwarding = forward_to_parent(events.send)
     watch_parent()
     try:
         while True:
@@ -119,6 +119,7 @@ def _serve(target: str, requests: _Receiving[str], sending: _Sending[EngineEvent
                 return
             _run(target, request_json, events)
     finally:
+        stop_forwarding()  # from here on, Python itself shows on stderr what is logged
         events.close()
 
 

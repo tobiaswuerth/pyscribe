@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from multiprocessing.context import SpawnProcess
-from typing import override
+from typing import Never, override
 
 from pyscribe.engine.api import EngineEvent
 from pyscribe.engine.logs import Logged
@@ -84,7 +84,7 @@ class Ends:
         del timeout
         return False
 
-    def recv(self) -> EngineEvent:
+    def recv(self) -> Never:
         raise EOFError
 
     def close(self) -> None:

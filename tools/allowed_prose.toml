@@ -570,6 +570,7 @@ why = [
     "The thread that follows a job and the one that closes the app may both read what the engine sends; two reads at once would tear its messages apart.",
     "Return the next event within the timeout, logging the records the engine sends first. A record ends the wait: what else is there is read too, as long as the wait lasts.",
     "Read on while it ends: records that fill the pipe would hold up its last send.",
+    "from here on, Python itself shows on stderr what is logged",
     "its job ends with it",
     "The thread that follows a job and the one that aborts it or closes the app may end the engine at once; a pipe closed twice at once fails on Windows.",
     "the engine ends once it reads the end of its requests",

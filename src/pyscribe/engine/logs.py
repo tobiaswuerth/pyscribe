@@ -6,6 +6,7 @@ The engine has no log file of its own: one file written by two processes breaks 
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import override
 
 
@@ -41,9 +42,11 @@ class ToParent(logging.Handler):
             self.handleError(record)
 
 
-def forward_to_parent(send: Callable[[Logged], None]) -> None:
-    logging.getLogger().addHandler(ToParent(send))
+def forward_to_parent(send: Callable[[Logged], None]) -> Callable[[], None]:
+    handler, root = ToParent(send), logging.getLogger()
+    root.addHandler(handler)
     logging.captureWarnings(capture=True)
+    return partial(root.removeHandler, handler)
 
 
 def log_again(logged: Logged) -> None:
