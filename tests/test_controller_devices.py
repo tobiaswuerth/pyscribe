@@ -1,11 +1,10 @@
 import itertools
 from collections.abc import Iterator
 from pathlib import Path
-from typing import cast
 
 import pytest
 from controller_harness import backend_of, running_controller
-from fakes import FakeBackend, FakeClock
+from fakes import FakeClock
 from hang_guards import wait_until
 from samples import MIC, SPEAKERS
 
@@ -98,8 +97,7 @@ def test_unknown_device_is_explained(controller: AppController) -> None:
 
 
 def test_failed_refresh_keeps_the_meters_running(controller: AppController) -> None:
-    backend = controller._s.backend
-    assert isinstance(backend, FakeBackend)
+    backend = backend_of(controller)
     backend.list_error = OSError("audio service restarting")
 
     with pytest.raises(OSError, match="restarting"):
@@ -110,7 +108,7 @@ def test_failed_refresh_keeps_the_meters_running(controller: AppController) -> N
 
 def test_every_device_is_metered_whether_selected_or_not(controller: AppController) -> None:
     """Seeing which device is active helps choosing the right one to record."""
-    backend = cast("FakeBackend", controller._s.backend)
+    backend = backend_of(controller)
     backend.devices.append(SPEAKERS)
     controller.devices.refresh()
 
@@ -126,8 +124,7 @@ def test_every_device_is_metered_whether_selected_or_not(controller: AppControll
 def test_levels_reopen_a_meter_whose_device_came_back(
     controller: AppController, clock: FakeClock
 ) -> None:
-    backend = controller._s.backend
-    assert isinstance(backend, FakeBackend)
+    backend = backend_of(controller)
     dropped = backend.streams[MIC.id]
     dropped.active = False  # unplugged, or reset by a call app
     clock.advance(RECONNECT_EVERY_S)
@@ -145,8 +142,7 @@ def test_levels_reopen_a_meter_whose_device_came_back(
 def test_the_audio_devices_that_could_not_be_listed_are_remembered(
     controller: AppController,
 ) -> None:
-    backend = controller._s.backend
-    assert isinstance(backend, FakeBackend)
+    backend = backend_of(controller)
     assert [controller.devices.error] == [None]
     backend.list_error = OSError("sound server is down")
 

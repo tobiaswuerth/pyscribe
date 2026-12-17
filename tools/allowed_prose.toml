@@ -1644,6 +1644,9 @@ outside = [
 ]
 
 ["tests/test_repo_dependencies.py"]
+why = [
+    "Its update fails until the workflows install the same uv, which would hold up the rest.",
+]
 outside = [
     "PyPI's Linux torchcodec needs CUDA torch; next to the CPU build it fails to load.",
     "Without Triton, torch's CUDA build warns on import; on Windows it comes as triton-windows.",

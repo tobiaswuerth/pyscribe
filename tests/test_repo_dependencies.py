@@ -114,6 +114,14 @@ def test_dependabot_leaves_cublas_and_the_capped_opentelemetry_alone() -> None:
     assert '- dependency-name: opentelemetry-api\n        versions: [">= 1.46"]' in dependabot
 
 
+def test_dependabot_proposes_uv_build_apart_from_the_other_dependencies() -> None:
+    """Its update fails until the workflows install the same uv, which would hold up the rest."""
+    dependabot = read_text(".github", "dependabot.yml")
+    uv = dependabot[dependabot.index("package-ecosystem: uv") :]
+
+    assert 'patterns: ["*"]\n        exclude-patterns: ["uv-build"]' in uv
+
+
 def test_dependabot_keeps_the_hooks_of_the_gate_current() -> None:
     ecosystems = re.findall(r"package-ecosystem: ([\w-]+)", read_text(".github", "dependabot.yml"))
 

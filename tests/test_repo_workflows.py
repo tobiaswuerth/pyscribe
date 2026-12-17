@@ -90,6 +90,9 @@ def test_a_weekly_audit_looks_up_advisories_at_the_locked_lowest_and_newest_vers
     session = nox[nox.index("def audit(") :].split("\n@nox.session", 1)[0]
     for needed in ('"audit"', '"lowest-direct"', '"--upgrade"', '"--locked"'):
         assert needed in session, f"the audit session misses {needed}"
+    assert not re.search(r"--ignore[=\"' ]", nox), (
+        "accept an advisory only until a release fixes it: --ignore-until-fixed"
+    )
 
 
 def _gate_sessions() -> list[str]:
