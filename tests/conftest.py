@@ -2,6 +2,7 @@
 
 import gc
 import inspect
+import multiprocessing
 import os
 import shutil
 import sys
@@ -242,6 +243,14 @@ def _no_wait_left_overdue() -> Iterator[None]:
     yield
     overdue = take_overdue()
     assert not overdue, f"a fake waited for the test in vain: {overdue}"
+
+
+@pytest.fixture(autouse=True)
+def _no_process_left_running() -> Iterator[None]:
+    before = set(multiprocessing.active_children())
+    yield
+    left = sorted(str(child) for child in set(multiprocessing.active_children()) - before)
+    assert not left, f"the test left processes running; close or end what started them: {left}"
 
 
 def pytest_configure(config: pytest.Config) -> None:

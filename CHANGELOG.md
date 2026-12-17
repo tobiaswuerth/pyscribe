@@ -37,8 +37,9 @@
 
 - Tests: a join or a wait that runs out dumps every thread's stack and names what it waited for;
   a fake that waits in vain fails its test even where the code under test catches errors; engine
-  test targets hang for 60 s, not 600; test workers close their engines; weak tests made strict
-  (#96, #97).
+  test targets hang for 60 s, not 600; test workers close their engines; a test that leaves a
+  process running fails, and no fake asserts its own wait any more; weak tests made strict (#96,
+  #97).
 - Gate checks find unbounded `concurrent.futures` and `asyncio` waits (aliases included), refuse a
   checked folder that does not exist, accept a mypy setting only when it tightens the check,
   refuse configuration files the tools would read before `pyproject.toml`, and require the icons

@@ -1,5 +1,6 @@
 """A job stopped after its speech was recognized keeps the words for the next run (issue #55)."""
 
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,12 +31,13 @@ def _state(store: RunStore, run_id: str) -> JobState:
 
 def _transcribe(store: RunStore, run_id: str, target: str, options: TranscriptionOptions) -> None:
     manager = JobManager(store, now=lambda: NOW, clock=lambda: 0.0)
+    engine = EngineHost(f"engine_targets:{target}")
     manager.start()
-    try:
-        manager.enqueue(run_id, options, LocalRunner(EngineHost(f"engine_targets:{target}")))
+    with ExitStack() as stack:
+        stack.callback(engine.close)
+        stack.callback(manager.shutdown)
+        manager.enqueue(run_id, options, LocalRunner(engine))
         wait_idle(manager)
-    finally:
-        manager.shutdown()
 
 
 def _said(store: RunStore, run_id: str) -> str:
