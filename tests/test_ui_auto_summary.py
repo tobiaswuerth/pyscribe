@@ -314,3 +314,41 @@ async def test_an_automatic_summary_that_fails_unexpectedly_is_shown_and_the_nex
     await until(env, lambda: _summarized(env, waiting))
     assert not _summarized(env, first)
     assert env.controller.automatic.problem(first, None) == "KeyError: 'summary'"
+
+
+async def test_turning_them_off_leaves_the_waiting_ones_unwritten(env: Env) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+    first = await transcribed_recording(env)
+    await until(env, env.summarizer.started.is_set)
+    waiting = await _recorded_again(env)
+
+    await open_settings(env)
+    env.user.find(marker="auto-summarize").click()
+    await settle(env)
+    env.summarizer.hold.set()
+
+    await until(env, lambda: _summarized(env, first))
+    await until(env, lambda: env.controller.automatic.summarizing is None)
+    assert not _summarized(env, waiting)
+    assert len(env.summarizer.calls) == 1
+
+
+async def test_a_recording_transcribed_again_while_its_summary_waits_is_summarized_once(
+    env: Env,
+) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+    first = await transcribed_recording(env)
+    await until(env, env.summarizer.started.is_set)
+    waiting = await _recorded_again(env)
+    transcribed: list[str] = []
+    env.jobs.when_transcribed(transcribed.append)
+
+    await _transcribe_again(env, waiting)
+    await until(env, lambda: transcribed == [waiting])
+    env.summarizer.hold.set()
+
+    await until(env, lambda: _summarized(env, first) and _summarized(env, waiting))
+    await until(env, lambda: env.controller.automatic.summarizing is None)
+    assert len(env.summarizer.calls) == 2
