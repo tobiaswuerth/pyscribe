@@ -2372,6 +2372,7 @@ why = [
 
 ["src/pyscribe/ui/view/panels.py"]
 why = [
+    "A panel opened by hand folds no other: the steps scroll instead, until the window's width changes.",
     "the window has room for it again",
     "a wider panel can leave too little room for the other",
 ]

@@ -140,6 +140,13 @@ def test_a_menu_separator_keeps_its_margins_inside_the_menu() -> None:
     assert "width: auto" in rule
 
 
+def test_the_steps_scroll_sideways_in_a_card_narrower_than_they_are() -> None:
+    [rule] = [line for line in CSS.splitlines() if line.startswith(".ps-steps {")]
+
+    assert "width: 100%;" in rule
+    assert "overflow-x: auto;" in rule
+
+
 def test_the_style_sheet_is_built_from_these_colours() -> None:
     for palette in (LIGHT, DARK):
         for colour in (

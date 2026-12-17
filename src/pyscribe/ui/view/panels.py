@@ -29,6 +29,9 @@ class Panels:
         self._window: float | None = None
         self._squeezed: frozenset[Panel] = frozenset()
         self._pinned: Panel | None = None
+        self._held = False
+        """A panel opened by hand folds no other: the steps scroll instead, until the window's
+        width changes."""
 
     def splitter(self, panel: Panel, *, reverse: bool) -> ui.splitter:
         splitter = ui.splitter(reverse=reverse, limits=(PANEL_NARROWEST, PANEL_WIDEST))
@@ -47,13 +50,14 @@ class Panels:
             layout = self._w.c.layout
             shown = layout.panel(panel).open and panel not in self._squeezed
             if not shown:
-                self._pinned = panel
+                self._pinned, self._held = panel, True
             self._w.feedback.guard(lambda: layout.set_open(panel, is_open=not shown))
             self._fit()
 
         return toggled
 
     def fit(self, window: float) -> None:
+        self._held = self._held and window == self._window
         self._window = window
         self._fit()
 
@@ -64,6 +68,8 @@ class Panels:
             if self._pinned not in folded_for_space(self._window, layout):
                 self._pinned = None  # the window has room for it again
             squeezed = folded_for_space(self._window, layout, opened_by_hand=self._pinned)
+            if self._held:
+                squeezed &= self._squeezed - {self._pinned}
         self._squeezed = squeezed
         for side in self._sides.values():
             self._show(side)

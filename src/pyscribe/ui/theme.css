@@ -107,7 +107,8 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
                flex: none; animation: ps-ping 1.4s ease-out infinite;
                --ps-ping-colour: var(--ps-ping-r); --ps-ping-reach: 8px; }
 .ps-live-dot.still { background: var(--ps-muted); animation: none; }
-.ps-steps { display: grid; grid-auto-flow: column; overflow-x: auto; grid-auto-columns: minmax(var(--ps-step-narrowest), 1fr); }
+.ps-steps { display: grid; width: 100%; overflow-x: auto; grid-auto-flow: column;
+             grid-auto-columns: minmax(var(--ps-step-narrowest), 1fr); }
 .ps-title .q-field__native { font-size: 24px; font-weight: 700; letter-spacing: -.02em;
                              color: var(--ps-text); }
 .ps-title .q-field__native::placeholder { color: var(--ps-text); opacity: 1; }

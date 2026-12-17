@@ -5,7 +5,7 @@ from pyscribe.ui.control.stages import STEP_NAMES
 from pyscribe.ui.control.state import SettingsKeeper
 
 Panel = Literal["recordings", "recorder"]
-STEP_NARROWEST = 128
+STEP_NARROWEST = 120
 """The narrowest column of a recording's step: room for its widest button."""
 PANEL_NARROWEST = 220
 PANEL_WIDEST = 440
