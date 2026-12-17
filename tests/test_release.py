@@ -1,8 +1,10 @@
+import gc
 import http.client
 import runpy
 import socket
 import sys
 import threading
+import warnings
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import date
@@ -230,6 +232,15 @@ def test_http_status_reports_the_status_of_real_answers_whatever_it_is() -> None
 
     assert statuses == [200, 404, 503]
 
+
+def test_http_status_leaves_no_connection_open_for_the_garbage_collector() -> None:
+    with warnings.catch_warnings(record=True) as left, _serving([200, 404]) as server:
+        warnings.simplefilter("always")
+        http_status(server.url, {})
+        http_status(server.url, {})
+        gc.collect()
+
+    assert [str(w.message) for w in left if issubclass(w.category, ResourceWarning)] == []
 
 def test_http_status_asks_for_the_path_of_the_url_or_the_root() -> None:
     with _serving([200, 200]) as server:
