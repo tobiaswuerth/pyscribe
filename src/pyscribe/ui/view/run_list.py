@@ -110,8 +110,8 @@ class RunList:
                     on_change=lambda e: self._listing.search(str(e.value or "")),
                 )
                 .props(
-                    'dense borderless clearable debounce=250 aria-label="Search titles, notes and '
-                    'transcripts"'
+                    'dense borderless clearable debounce=250 aria-label="Search titles, summaries '
+                    'and transcripts"'
                 )
                 .classes("ps-search w-full")
                 .mark("search")
