@@ -49,7 +49,7 @@ dependencies = [
     "fastapi>=0.165",
     "httpx2>=2.16",
     "huggingface_hub>=2.4",
-    "nicegui>=4.1,<5",
+    "nicegui>=4.2,<5",
     # FastAPI 0.165 calls opentelemetry._logs.get_logger as 1.45 defines it; 1.46 changed it, so
     # every request fails. Lift once FastAPI uses opentelemetry.logs.
     "opentelemetry-api>=1.45.2,<1.46",
