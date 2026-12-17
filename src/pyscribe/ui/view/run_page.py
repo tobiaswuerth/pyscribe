@@ -143,7 +143,7 @@ class RunPage:
         self._shown = shown
         _ = self.above.refresh()
         _ = self.process.refresh()
-        if not self._user_notes.busy(shown.view.id):  # it keeps the text and focus of the field
+        if not self._user_notes.busy():  # it keeps the text and focus of the field
             _ = self.below.refresh()
         if _playable(shown) != self._played:
             self._played = _playable(shown)

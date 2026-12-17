@@ -155,6 +155,7 @@ async def test_notes_saved_are_drawn_anew_when_they_change_elsewhere(env: Env, t
     field.type(typed)
     field.trigger("blur")
     await settle(env)
+    assert _field_value(env, run_id) == "Agenda"
 
     env.controller.actions.set_user_notes(run_id, "Agenda, as another window wrote it")
 

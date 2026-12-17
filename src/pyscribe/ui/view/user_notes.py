@@ -30,8 +30,8 @@ class UserNotesField:
         field.on("blur", lambda: self.save(edit))
         ui.label(USED).classes("text-xs ps-muted pt-1")
 
-    def busy(self, run_id: str) -> bool:
-        return self.edit is not None and self.edit.run_id == run_id and self.edit.busy()
+    def busy(self) -> bool:
+        return self.edit is not None and self.edit.busy()
 
     def leave(self) -> None:
         if self.edit is not None:
