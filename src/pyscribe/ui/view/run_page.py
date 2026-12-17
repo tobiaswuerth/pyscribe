@@ -106,6 +106,13 @@ def _playable(shown: Shown) -> tuple[str, float] | None:
     return None
 
 
+def _step_texts(
+    w: Window, shown: Shown, states: tuple[StageState, ...], recorded_s: float
+) -> tuple[StepText, ...]:
+    view, details, c = shown.view, shown.details, w.c
+    return step_texts(view, states, details, c.settings, Moment(c.now(), recorded_s))
+
+
 class RunPage:
     """One recording; drawn again in parts as it changes, so that its player plays on."""
 
@@ -151,7 +158,7 @@ class RunPage:
         states = stage_states(view, summarizing=self._shown.summarizing)
         recording = view.recording is not None
         recorded = self._w.c.recording.status().elapsed_s if recording else 0.0
-        texts = self.texts(states, recorded)
+        texts = _step_texts(self._w, self._shown, states, recorded)
         failed = states[TRANSCRIBE] == "failed"
         self._card.classes(add="failed" if failed else None, remove=None if failed else "failed")
         labels = steps(view, states, texts, self._actions, partial(self.bar, view.id))
@@ -190,15 +197,11 @@ class RunPage:
             tip = ui.tooltip(stage_text(status))
         self._progress = _Progress(run_id, fill.mark(f"progress:{run_id}"), labels, tip)
 
-    def texts(self, states: tuple[StageState, ...], recorded_s: float) -> tuple[StepText, ...]:
-        view, details, c = self._shown.view, self._shown.details, self._w.c
-        return step_texts(view, states, details, c.settings, Moment(c.now(), recorded_s))
-
     def update_recording(self, elapsed_s: float) -> None:
         if self._recording is None:
             return
         states, labels = self._recording
-        text = self.texts(states, elapsed_s)[RECORD]
+        text = _step_texts(self._w, self._shown, states, elapsed_s)[RECORD]
         for label, part in zip(labels.details, text.detail, strict=True):
             label.set_text(part.text)
 
