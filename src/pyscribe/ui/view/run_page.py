@@ -199,7 +199,6 @@ class RunPage:
             return
         states, labels = self._recording
         text = self.texts(states, elapsed_s)[RECORD]
-        labels.name.set_text(text.name)
         for label, part in zip(labels.details, text.detail, strict=True):
             label.set_text(part.text)
 

@@ -96,6 +96,11 @@ async def test_the_record_step_counts_the_time_of_the_recording(env: Env) -> Non
         env.recorder.pump()
 
     await until(env, lambda: labels_in(env.user, "step:record") == ["Recording", "0:03"])
+    env.user.find(marker="pause").click()
+    await settle(env)
+    env.clock.advance(2.0)
+    env.recorder.pump()
+    await until(env, lambda: labels_in(env.user, "step:record") == ["Paused", "0:03"])
 
 
 async def test_recording_that_cannot_write_is_reported(env: Env) -> None:
