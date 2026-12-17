@@ -17,6 +17,7 @@ from hang_guards import (
     received,
     started_pid,
     threads_end,
+    wait_released,
     wait_until,
 )
 from jobs_harness import events_until_finished
@@ -353,7 +354,7 @@ class _OneCloseAtATime(_Ends):
             msg = "[WinError 6] The handle is invalid"
             raise OSError(msg)
         self.closing.set()
-        assert self.release.wait(WAIT_S)
+        wait_released(self.release, "the test never let the close finish")
         self.closing.clear()
 
 

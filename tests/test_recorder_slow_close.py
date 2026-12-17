@@ -6,7 +6,7 @@ from typing import override
 
 import pytest
 from fakes import FakeBackend, FakeClock, FakeStream, SwitchDisk, make_device
-from hang_guards import WAIT_S, guarded, joined, wait_until
+from hang_guards import WAIT_S, guarded, joined, wait_released, wait_until
 from recorder_harness import NOW, RATE
 
 from pyscribe.audio.backend import RECONNECT_EVERY_S, BlockCallback
@@ -30,7 +30,7 @@ class _SlowCloseStream(FakeStream):
     def close(self) -> None:
         self.begun.append(self)
         self.closing.set()
-        assert self.release.wait(WAIT_S), "the test never let the close finish"
+        wait_released(self.release, "the test never let the close finish")
         super().close()
 
 

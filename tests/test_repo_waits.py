@@ -51,6 +51,50 @@ def test_every_join_with_a_timeout_in_the_tests_goes_through_the_hang_guards() -
     assert found == [], f"use hang_guards.joined, which dumps every thread's stack: {found}"
 
 
+def _asserted_waits_in_fakes(source: str) -> list[int]:
+    methods = (
+        node
+        for cls in ast.walk(ast.parse(source))
+        if isinstance(cls, ast.ClassDef)
+        for node in ast.walk(cls)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    )
+    return sorted(
+        node.lineno
+        for method in methods
+        for node in ast.walk(method)
+        if isinstance(node, ast.Assert)
+        and isinstance(node.test, ast.Call)
+        and isinstance(node.test.func, ast.Attribute)
+        and node.test.func.attr == "wait"
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "flagged"),
+    [
+        ("class F:\n    def close(self):\n        assert self.done.wait(5)\n", [3]),
+        ("class F:\n    async def get(self):\n        assert done.wait(5), 'x'\n", [3]),
+        ("class F:\n    def close(self):\n        wait_released(self.done, 'x')\n", []),
+        ("def test_a():\n    assert done.wait(5)\n", []),
+        ("class F:\n    def close(self):\n        assert self.closed\n", []),
+    ],
+)
+def test_waits_a_fake_asserts_are_found(source: str, flagged: list[int]) -> None:
+    assert _asserted_waits_in_fakes(source) == flagged
+
+
+def test_no_fake_asserts_a_wait_inside_the_code_under_test() -> None:
+    """The code a fake serves may catch the AssertionError; a wait in vain must fail the test."""
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{line}"
+        for path in sorted((ROOT / "tests").rglob("*.py"))
+        for line in _asserted_waits_in_fakes(path.read_text(encoding="utf-8"))
+    ]
+
+    assert found == [], f"use hang_guards.wait_released: {found}"
+
+
 TEST_TIMEOUT_S = float(read_pyproject()["tool"]["pytest"]["ini_options"]["timeout"])
 """What pytest-timeout gives a test. On Windows it then ends the whole xdist worker, and CI shows
 only "worker crashed", without the test's own message."""

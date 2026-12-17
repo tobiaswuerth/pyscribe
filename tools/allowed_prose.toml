@@ -1694,6 +1694,7 @@ why = [
     "Its positionals are the inner run's arguments: without a timeout it waits for good.",
     "Such as the ten minutes Claude may take: a hang should fail the test before its timeout.",
     "Then a hang fails as an assertion that names what was awaited, also on Windows.",
+    "The code a fake serves may catch the AssertionError; a wait in vain must fail the test.",
 ]
 outside = [
     "Event.wait, Thread.join and Future.result without a time wait for good (a getter called get does not, so get is not among them).",

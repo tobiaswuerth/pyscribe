@@ -4,7 +4,7 @@ import threading
 from pathlib import Path
 
 from fakes import FakeBackend, FakeClock
-from hang_guards import WAIT_S, guarded, joined, threads_end
+from hang_guards import WAIT_S, guarded, joined, threads_end, wait_released
 from recorder_harness import recorder_env
 
 from pyscribe.audio import recorder as recorder_module
@@ -23,7 +23,7 @@ class _StuckFile:
     def write(self, data: Block) -> None:
         if self._disk.stuck:
             self._disk.waiting.set()
-            assert self._disk.answers.wait(WAIT_S)
+            wait_released(self._disk.answers, "the test never let the disk answer")
         self._file.write(data)
 
     def close(self) -> None:
