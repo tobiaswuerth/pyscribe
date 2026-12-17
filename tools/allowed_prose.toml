@@ -1136,6 +1136,11 @@ why = [
     "else a later configure_logging captures none",
 ]
 
+["tests/clock_guard.py"]
+why = [
+    "The real clock, wrapped so that a test fails when PyScribe's code reads it (conftest.py). conftest.py imports it before any module of PyScribe, so a clock that a module takes as it loads, as a default, is the wrapped one too.",
+]
+
 ["tests/conftest.py"]
 why = [
     "A link in an allowed folder can lead into a denied one: either spelling denies.",

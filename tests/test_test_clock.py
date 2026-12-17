@@ -4,11 +4,12 @@ from dataclasses import fields
 from pathlib import Path
 from types import ModuleType
 
-import conftest
+import clock_guard
 import pytest
 from hang_guards import SESSION_TIMEOUT_S, SESSION_WAIT_S
 from inner_sessions import copy_the_conftest_into
 
+from pyscribe.engine import process
 from pyscribe.engine.models import ensure_converted
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote_job import RemoteTiming
@@ -46,8 +47,8 @@ def _sample(tmp_path: Path, name: str, code: str = READ) -> ModuleType:
 
 def _reads_of(module: ModuleType, function: str) -> list[str]:
     getattr(module, function)()
-    found = sorted(read.split(" ")[0] for read in conftest.clock_reads)
-    conftest.clock_reads.clear()
+    found = sorted(read.split(" ")[0] for read in clock_guard.clock_reads)
+    clock_guard.clock_reads.clear()
     return found
 
 
@@ -72,9 +73,14 @@ def test_the_clocks_pyscribe_takes_by_default_are_the_guarded_ones() -> None:
         inspect.signature(ensure_converted).parameters["now"].default,
         RemoteTiming().clock,
         next(f.default for f in fields(Services) if f.name == "clock"),
+        next(f.default for f in fields(process._Engine) if f.name == "clock"),
     ]
 
-    assert all(default in conftest.GUARDED_CLOCKS for default in defaults)
+    assert all(default in clock_guard.GUARDED_CLOCKS for default in defaults)
+
+
+def test_no_module_of_pyscribe_loads_before_the_clock_is_guarded() -> None:
+    assert clock_guard.LOADED_FIRST == []
 
 
 @pytest.mark.timeout(SESSION_TIMEOUT_S)
