@@ -228,7 +228,7 @@ class SettingsView:
     def _app(self) -> None:
         updates = self._w.c.updates
         with (
-            ui.column().classes("ps-group w-full gap-0"),
+            ui.column().classes("ps-group gap-0 ml-11 self-stretch"),
             setting("Check for updates", sub="Asks PyPI once a day for the newest version"),
         ):
             ui.switch(

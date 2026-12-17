@@ -32,7 +32,8 @@ class Updates:
         return newest if is_newer(newest, self._current) else None
 
     def dismiss(self) -> None:
-        self._settings.update(skipped_version=self._newest)
+        if self._newest is not None:
+            self._settings.update(skipped_version=self._newest)
 
     def set_enabled(self, *, enabled: bool) -> None:
         self._settings.update(check_updates=enabled)

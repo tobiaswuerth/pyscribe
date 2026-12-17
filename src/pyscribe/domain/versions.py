@@ -1,6 +1,13 @@
+import re
+
+_RELEASE = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,9})*")
+"""Plain ASCII release numbers; a part of nine digits is more than any version needs."""
+
+
 def version_numbers(version: str) -> tuple[int, ...] | None:
-    parts = version.split(".")
-    return tuple(int(p) for p in parts) if all(p.isdigit() for p in parts) else None
+    if not _RELEASE.fullmatch(version):
+        return None
+    return tuple(int(part) for part in version.split("."))
 
 
 def is_newer(candidate: str, current: str) -> bool:

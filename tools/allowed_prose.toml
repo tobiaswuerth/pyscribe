@@ -2505,10 +2505,17 @@ why = [
 
 ["src/pyscribe/releases.py"]
 why = [
+    "PyPI's page of a package with all its releases is far below a megabyte.",
+    "The whole answer, however slowly it trickles in; the timeout bounds each read only.",
     "The newest release of PyScribe on PyPI: its version number alone is asked for.",
 ]
 
 ["src/pyscribe/ui/view/update_notice.py"]
 why = [
     "also once it is hidden or the check turned off",
+]
+
+["src/pyscribe/domain/versions.py"]
+why = [
+    "Plain ASCII release numbers; a part of nine digits is more than any version needs.",
 ]

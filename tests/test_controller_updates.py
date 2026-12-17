@@ -83,3 +83,16 @@ def test_with_the_check_off_pypi_is_not_asked_and_nothing_is_offered(
 
         assert (due, controller.updates.available()) == (False, None)
         assert controller._settings.current.check_updates is False
+
+
+def test_hiding_when_no_release_is_known_keeps_the_one_hidden(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    with _controller(tmp_path, clock, [NEWER, None]) as controller:
+        controller.updates.check()
+        controller.updates.dismiss()
+        clock.advance(CHECK_EVERY_S)
+        controller.updates.check()
+        controller.updates.dismiss()
+
+        assert controller._settings.current.skipped_version == NEWER
