@@ -34,10 +34,13 @@ class _Switch:
 
 def _events(job: RunningJob) -> list[EngineEvent]:
     events: list[EngineEvent] = []
-    while not events or not isinstance(events[-1], Done | Failed):
-        event = job.poll(0.0)
-        if event is not None:
+
+    def ended() -> bool:
+        if (event := job.poll(0.0)) is not None:
             events.append(event)
+        return bool(events) and isinstance(events[-1], Done | Failed)
+
+    wait_until(ended, what="the job to end with a transcript or a failure")
     return events
 
 
