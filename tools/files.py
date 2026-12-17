@@ -66,6 +66,13 @@ def python_files(root: Path) -> list[Path]:
 
 
 def read_sources(root: Path, paths: Sequence[str]) -> dict[str, str]:
+    for path in paths:
+        if not (root / path).exists():
+            msg = (
+                f"{path}: a check reads this path, but it does not exist; if it was renamed or "
+                "removed, change the paths of the check."
+            )
+            raise FileNotFoundError(msg)
     files = [
         file
         for path in paths

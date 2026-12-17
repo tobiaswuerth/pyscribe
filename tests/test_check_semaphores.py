@@ -62,6 +62,7 @@ def test_the_tests_and_the_code_beside_them_are_read(tmp_path: Path) -> None:
             "tests/test_a.py": "context.Queue()\n",
             "src/pyscribe/b.py": "context.Lock()\n",
             "docs/c.py": "context.Queue()\n",
+            **dict.fromkeys(("tools/d.py", "scripts/e.py", "hardware/f.py", "noxfile.py"), ""),
         },
     )
 

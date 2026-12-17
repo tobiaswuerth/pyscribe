@@ -182,6 +182,12 @@ def test_coverage_settings_that_hide_code_are_rejected(section: str, key: str) -
         ("disallow_untyped_defs", False),
         ("warn_return_any", False),
         ("check_untyped_defs", False),
+        ("ignore_missing_imports", True),
+        ("follow_imports", "skip"),
+        ("follow_imports", "silent"),
+        ("follow_imports", "error"),
+        ("exclude", ["tools"]),
+        ("exclude", "tools"),
     ],
 )
 def test_mypy_that_stops_reporting_errors_is_rejected(key: str, value: object) -> None:
@@ -189,7 +195,7 @@ def test_mypy_that_stops_reporting_errors_is_rejected(key: str, value: object) -
     mypy = _table(config, ("tool", "mypy"))
     mypy[key] = value
     mypy["overrides"] = [
-        {"module": "a", "ignore_missing_imports": True, "disallow_any_generics": True},
+        {"module": "a", "follow_imports": "normal", "disallow_any_generics": True},
         {"module": ["b", "c"], key: value},
     ]
 

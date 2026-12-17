@@ -116,7 +116,9 @@ def _loosening_mypy_keys(section: Toml) -> list[str]:
     return sorted(
         key
         for key, value in section.items()
-        if (key in {"ignore_errors", "disable_error_code"} and value)
+        if (key in {"ignore_errors", "disable_error_code", "ignore_missing_imports"} and value)
+        or key == "exclude"
+        or (key == "follow_imports" and value != "normal")
         or (key.startswith("allow_") and value)
         or (key.startswith(("disallow_", "warn_", "check_")) and value is False)
     )

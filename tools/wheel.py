@@ -7,6 +7,8 @@ WHEEL_PREFIXES = ("pyscribe/", "pyscribe_app-")
 WHEEL_REQUIRED = {
     "pyscribe/py.typed": "which the 'Typing :: Typed' classifier promises",
     "pyscribe/ui/theme.css": "which the window's style sheet is read from",
+    "pyscribe/ui/assets/pyscribe.ico": "which the window and the tab take their icon from",
+    "pyscribe/ui/assets/pyscribe.png": "which a window outside Windows takes its icon from",
 }
 SDIST_WRITTEN = frozenset({"PKG-INFO", "pyproject.toml.orig"})
 """What the build backend writes into a source archive besides the tracked files."""

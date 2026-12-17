@@ -55,6 +55,8 @@ def test_the_waits_of_a_repository_are_read_beside_the_tests_only(tmp_path: Path
             "hardware/b.py": "def f(e):\n    e.wait()\n",
             "noxfile.py": "def f(q):\n    q.get()\n",
             "tests/test_c.py": "def f(t):\n    t.join()\n",
+            "tools/d.py": "",
+            "scripts/e.py": "",
         },
     )
 
@@ -89,6 +91,14 @@ def test_the_waits_of_a_repository_are_read_beside_the_tests_only(tmp_path: Path
         "import select\nselect.select(r, w, x)\n",
         "import select\nselect.select(r, w, x, None)\n",
         "import subprocess\nsubprocess.getoutput('x')\n",
+        "import concurrent.futures\nconcurrent.futures.wait(pending)\n",
+        "import concurrent.futures as cf\ncf.as_completed(pending)\n",
+        "from concurrent.futures import wait\nwait(pending)\n",
+        "from concurrent import futures\nfutures.wait(pending, None)\n",
+        "from concurrent.futures import as_completed as done\ndone(pending)\n",
+        "import asyncio\nasyncio.wait(tasks)\n",
+        "import asyncio as aio\naio.wait(tasks, timeout=None)\n",
+        "from asyncio import wait as pause\npause(tasks)\n",
     ],
 )
 def test_a_wait_told_outright_to_block_is_found(source: str) -> None:
@@ -109,6 +119,13 @@ def test_a_wait_told_outright_to_block_is_found(source: str) -> None:
         "selector.select(0.5)\n",
         "logger.exception('failed')\n",
         "ui.notification('Adding a file', timeout=None)\n",
+        "event.wait(timeout_s)\n",
+        "wait(tasks)\n",
+        "import concurrent.futures as cf\ncf.wait(pending, 5)\n",
+        "import concurrent.futures as cf\ncf.as_completed(pending, timeout_s)\n",
+        "from concurrent.futures import wait\nwait(pending, timeout=2)\n",
+        "import asyncio\nasyncio.wait(tasks, timeout=timeout_s)\n",
+        "import asyncio\nasyncio.wait_for(task, 3)\n",
     ],
 )
 def test_a_wait_that_cannot_block_for_ever_is_not_found(source: str) -> None:

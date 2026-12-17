@@ -20,6 +20,8 @@ _SUBPROCESS_FUNCTIONS = frozenset(f"subprocess.{name}" for name in SUBPROCESS_WA
 TIMEOUT_AT = {"wait_for": 1, "communicate": 1}
 """Where the method takes its timeout among its positional arguments."""
 SELECT_TIMEOUT_AT = 3
+QUALIFIED_TIMEOUT_AT = {"concurrent.futures.wait": 1, "concurrent.futures.as_completed": 1}
+KEYWORD_ONLY_TIMEOUT = frozenset({"asyncio.wait"})
 WAITS = WITHOUT_ARGUMENTS | TIMEOUT_AT.keys() | SUBPROCESS_WAITS | {"put", "as_completed"}
 """Calls that wait, so that a timeout of None tells them to wait for ever; a notice's does not."""
 
@@ -48,8 +50,20 @@ def _positional_timeout_blocks(call: ast.Call, at: int) -> bool:
     return not timeout or _blocking(timeout[0])
 
 
+def _qualified_name(function: ast.expr, imported: Mapping[str, str]) -> str | None:
+    head, _, rest = ast.unparse(function).partition(".")
+    module = imported.get(head)
+    return None if module is None else f"{module}.{rest}" if rest else module
+
+
 def _unbounded(call: ast.Call, imported: Mapping[str, str]) -> bool:
     function = call.func
+    qualified = _qualified_name(function, imported)
+    if qualified and not any(k.arg == "timeout" for k in call.keywords):
+        if qualified in KEYWORD_ONLY_TIMEOUT:
+            return True
+        if qualified in QUALIFIED_TIMEOUT_AT:
+            return _positional_timeout_blocks(call, QUALIFIED_TIMEOUT_AT[qualified])
     timeout = next((k.value for k in call.keywords if k.arg == "timeout"), None)
     if timeout is not None:
         name = function.attr if isinstance(function, ast.Attribute) else ast.unparse(function)

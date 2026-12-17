@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from sample_repo import write_repo
 
 from tools.files import (
@@ -52,6 +53,16 @@ def test_a_folder_read_on_its_own_skips_no_folder_named_like_a_generated_one(
     root = write_repo(tmp_path, {"tests/recordings/c.py": "x = 1\n", "tests/__pycache__/d.py": ""})
 
     assert read_sources(root, ("tests",)) == {"tests/recordings/c.py": "x = 1\n"}
+
+
+def test_a_named_path_that_does_not_exist_is_refused(tmp_path: Path) -> None:
+    root = write_repo(tmp_path, {"src/a.py": "x = 1\n", "noxfile.py": ""})
+
+    with pytest.raises(FileNotFoundError, match=r"tests.*renamed"):
+        read_sources(root, ("src", "tests"))
+    with pytest.raises(FileNotFoundError, match=r"setup\.py"):
+        read_sources(root, ("setup.py",))
+    assert read_sources(root, ("src", "noxfile.py")) == {"src/a.py": "x = 1\n", "noxfile.py": ""}
 
 
 def test_text_files_include_the_checked_hidden_folders_and_nested_generated_names(
