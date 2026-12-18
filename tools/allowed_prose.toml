@@ -1161,6 +1161,7 @@ why = [
 
 ["tests/conftest.py"]
 why = [
+    "A process that outlived its test, or that holds what the test waits for, is named here.",
     "Collected now, what a test left unclosed fails that test, not whichever runs when it is.",
     "A link in an allowed folder can lead into a denied one: either spelling denies.",
     "Real audio devices deliver their blocks by the real clock.",
@@ -2535,6 +2536,7 @@ why = [
 
 ["src/pyscribe/summary/output.py"]
 outside = [
+    "Not select.select, which refuses descriptors from 1024 on.",
     "A cancelled read fails as an invalid argument, the C library's word for it.",
     "The right CancelSynchronousIo needs.",
 ]
@@ -2551,6 +2553,9 @@ why = [
 ]
 
 ["tests/test_summary_output.py"]
+outside = [
+    "Windows' select takes any socket, whatever its number",
+]
 why = [
     "the system's library is not loaded",
 ]

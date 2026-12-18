@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.1 - 2026-12-18
+
+- Closing PyScribe while a summary runs says so (*PyScribe is closing*), also when the summarizer
+  timed out, answered too much or left something holding its answer open at that moment.
+- A summarizer that leaves a process holding its answer open no longer keeps two threads waiting
+  in PyScribe until that process ends: they stop once the answer is refused, and the wait for the
+  answer is one limit for both of its streams, not one each.
+
 ## 3.2.0 - 2026-12-17
 
 - Parts of a recording can be excluded: the pen beside the player's speed opens an audio editor.

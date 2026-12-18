@@ -7,7 +7,7 @@ lets go.
 
 import ctypes
 import os
-import select
+import selectors
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -38,8 +38,10 @@ class Stopper(Protocol):
 
 
 def readable(fd: int, wait_s: float) -> bool:
-    ready, _, _ = select.select([fd], [], [], wait_s)
-    return bool(ready)
+    # Not select.select, which refuses descriptors from 1024 on.
+    with selectors.DefaultSelector() as selector:
+        selector.register(fd, selectors.EVENT_READ)
+        return bool(selector.select(wait_s))
 
 
 class PollingStopper:

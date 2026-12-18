@@ -2,7 +2,9 @@ import ctypes
 import io
 import os
 import socket
-from collections.abc import Buffer
+import sys
+from collections.abc import Buffer, Iterator
+from contextlib import contextmanager
 from typing import Protocol, override
 
 import pytest
@@ -25,6 +27,38 @@ def test_the_readiness_check_says_whether_something_waits_to_be_read() -> None:
         sending.sendall(b"x")
 
         assert (before, readable(receiving.fileno(), WAIT_S)) == (False, True)
+
+
+if sys.platform == "win32":
+
+    @contextmanager
+    def _numbered_past_select_s_limit(descriptor: int) -> Iterator[int]:
+        yield descriptor  # Windows' select takes any socket, whatever its number
+
+else:
+    import fcntl
+    import resource
+
+    @contextmanager
+    def _numbered_past_select_s_limit(descriptor: int) -> Iterator[int]:
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 2048), hard))
+        try:
+            high = fcntl.fcntl(descriptor, fcntl.F_DUPFD, 1024)
+            try:
+                yield high
+            finally:
+                os.close(high)
+        finally:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_the_readiness_check_takes_a_descriptor_numbered_past_select_s_limit() -> None:
+    sending, receiving = socket.socketpair()
+    with sending, receiving, _numbered_past_select_s_limit(receiving.fileno()) as high:
+        sending.sendall(b"x")
+
+        assert readable(high, WAIT_S)
 
 
 def test_a_polling_read_yields_the_output_until_the_pipe_ends() -> None:
