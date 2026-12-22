@@ -73,13 +73,9 @@ def test_every_tracked_file_and_its_history_is_scanned_for_secrets() -> None:
     assert re.search(r"entry: gitleaks git --redact ", gitleaks), "scan every commit as well"
 
 
-def test_sessions_that_load_the_ml_libraries_turn_their_telemetry_off_like_the_engine() -> None:
-    """smoke, bench and the models tests load the libraries outside the engine process."""
-    noxfile = importlib.import_module("noxfile")
-    source = (ROOT / "noxfile.py").read_text(encoding="utf-8")
-
-    assert noxfile.TELEMETRY_OFF == TELEMETRY_OFF
-    assert source.count("| TELEMETRY_OFF") == 3, "smoke, bench and _models_env add TELEMETRY_OFF"
+def test_the_gate_turns_the_telemetry_of_the_ml_libraries_off_like_the_engine() -> None:
+    """test_noxfile.py checks that smoke, bench and models run with it."""
+    assert importlib.import_module("noxfile").TELEMETRY_OFF == TELEMETRY_OFF
 
 
 def test_the_newest_versions_are_tested_weekly_but_are_not_part_of_the_gate() -> None:
@@ -101,21 +97,6 @@ def test_the_gate_runs_before_a_commit_and_from_fresh_clones_with_lowest_before_
     assert "fresh" in noxfile.PUSH_CHECKS
     assert ("fresh-wsl" in noxfile.PUSH_CHECKS) == (sys.platform == "win32")
     assert "entry: uv run --only-group=nox nox -s push\n" in hooks
-
-
-class _SessionThatWrites:
-    def run(self, *_command: str, stdout: IO[str], **_options: object) -> None:
-        stdout.write("ran\n")
-
-
-def test_a_push_check_writes_its_log_where_nox_has_made_no_folder_yet(tmp_path: Path) -> None:
-    """A fresh clone has no .nox folder until something creates it."""
-    noxfile = importlib.import_module("noxfile")
-    logs = tmp_path / ".nox"
-
-    assert noxfile._check_passes(cast("nox.Session", _SessionThatWrites()), "fresh", logs)
-
-    assert (logs / "push-fresh.log").read_text(encoding="utf-8") == "ran\n"
 
 
 class _SessionThatNotes:

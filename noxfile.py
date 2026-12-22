@@ -5,9 +5,9 @@ from fresh clones of HEAD.
 
 lint, types, tests and alone share one environment (.nox/gate) with the CPU build of PyTorch;
 lowest gets its own at the lowest versions the dependencies allow. highest, which CI runs weekly
-and not in the gate, does the same with the newest versions (what `uv tool install` picks up) and
-also runs the models session's tests, which exercise the real ML libraries; models runs them
-alone, at the locked versions.
+and before a release but not in the gate, does the same with the newest versions (what `uv tool
+install` picks up) and also runs the models session's tests, which exercise the real ML libraries;
+models runs them alone, at the locked versions.
 """
 
 import importlib
@@ -39,7 +39,6 @@ MODELS_TESTS = ("pytest", "-v", "-p", "no:cacheprovider", "tests/models")
 MODELS_DOWNLOAD = ("python", "tests/models/download.py")
 TELEMETRY_OFF = {"ORT_DISABLE_TELEMETRY": "1", "PYANNOTE_METRICS_ENABLED": "0"}
 """A test keeps them equal to pyscribe.engine.process.TELEMETRY_OFF."""
-DIST = ROOT / ".nox" / "dist"
 PLATFORMS = ("win32", "darwin", "linux")
 COMMANDS = ("pyscribe", "pyscribe-worker")
 TWINE = "twine==6.2.0"
@@ -55,9 +54,6 @@ PARALLEL = ("-n", str(WORKERS), "--dist=worksteal")
 """pytest-xdist's options; worksteal evens out files of very different lengths."""
 ALONE = ("pytest", "-q", "--no-header", "-p", "no:cacheprovider")
 """One test file's run; without the cache, runs side by side do not write the same files."""
-ALONE_TMP = ROOT / ".nox" / "alone"
-"""Each file's run gets a temporary folder of its own here: runs side by side that share
-pytest's default one delete each other's old folders and fail on Windows."""
 FRESH_SESSIONS = (*nox.options.sessions, "lowest")
 NON_TEST_CODE = (
     "src",
@@ -67,7 +63,8 @@ NON_TEST_CODE = (
     "noxfile.py",
     "tests/vulture_whitelist_framework.py",
 )
-PUSH_CHECKS = ("fresh", *(("fresh-wsl",) if platform.system() == "Windows" else ()))
+WINDOWS = platform.system() == "Windows"
+PUSH_CHECKS = ("fresh", *(("fresh-wsl",) if WINDOWS else ()))
 
 
 def _in(environment: Path) -> dict[str, str]:
@@ -89,14 +86,14 @@ def _gate(session: nox.Session, *command: str) -> None:
 
 
 def _remove(tree: Path) -> None:
-    """Git writes read-only files on Windows."""
-
-    def writable_then_retry(remove: Callable[[str], object], path: str, _error: object) -> None:
-        Path(path).chmod(stat.S_IWRITE)
-        remove(path)
-
     if tree.exists():
-        shutil.rmtree(tree, onexc=writable_then_retry)
+        shutil.rmtree(tree, onexc=_writable_then_retry)
+
+
+def _writable_then_retry(remove: Callable[[str], object], path: str, _error: object) -> None:
+    """Git writes read-only files on Windows."""
+    Path(path).chmod(stat.S_IWRITE)
+    remove(path)
 
 
 def _said(session: nox.Session, *command: str) -> str:
@@ -159,8 +156,10 @@ def properties(session: nox.Session) -> None:
 def alone(session: nox.Session) -> None:
     """Each test file in its own process, so none depends on another having run first."""
     paths = [str(path.relative_to(ROOT)) for path in sorted((ROOT / "tests").glob("test_*.py"))]
-    ALONE_TMP.mkdir(parents=True, exist_ok=True)  # pytest makes each run's folder, not its parent
-    runs = {path: (*ALONE, f"--basetemp={ALONE_TMP / Path(path).stem}", path) for path in paths}
+    # Runs side by side that share pytest's default temporary folder delete each other's old
+    # folders and fail on Windows: each file's run gets one of its own.
+    tmp = Path(session.create_tmp())
+    runs = {path: (*ALONE, f"--basetemp={tmp / Path(path).stem}", path) for path in paths}
     if failing := _side_by_side(session, runs):
         session.error(f"These test files fail on their own: {', '.join(failing)}")
 
@@ -186,8 +185,7 @@ def _side_by_side(session: nox.Session, commands: Mapping[str, Sequence[str]]) -
 def _test_resolved(
     session: nox.Session, environment: Path, resolution: str, *, models: bool = False
 ) -> None:
-    _remove(environment)
-    session.run("uv", "venv", "--quiet", str(environment), external=True)
+    session.run("uv", "venv", "--clear", "--quiet", str(environment), external=True)
     session.run(
         "uv",
         "pip",
@@ -236,10 +234,11 @@ def models(session: nox.Session) -> None:
 @nox.session
 def package(session: nox.Session) -> None:
     """Build what a release publishes, check it, and start both commands from the wheel."""
-    _remove(DIST)
-    session.run("uv", "build", "--no-sources", f"--out-dir={DIST}", external=True)
-    (wheel,) = DIST.glob("*.whl")
-    (sdist,) = DIST.glob("*.tar.gz")
+    dist = Path(session.create_tmp()) / "dist"
+    _remove(dist)
+    session.run("uv", "build", "--no-sources", f"--out-dir={dist}", external=True)
+    (wheel,) = dist.glob("*.whl")
+    (sdist,) = dist.glob("*.tar.gz")
     session.run("uvx", TWINE, "check", "--strict", str(wheel), str(sdist), external=True)
     # nox loads this file by path, so the repository's own package is imported from ROOT.
     sys.path.insert(0, str(ROOT))
@@ -297,31 +296,18 @@ def audio(session: nox.Session) -> None:
 @nox.session
 def smoke(session: nox.Session) -> None:
     """End to end with real devices, models, GPU and CPU; arguments go to hardware/smoke.py."""
-    session.run(
-        "uv",
-        "run",
-        "--locked",
-        "python",
-        "hardware/smoke.py",
-        *session.posargs,
-        env=_in(ROOT / ".nox" / "smoke") | TELEMETRY_OFF,
-        external=True,
-    )
+    _on_hardware(session, "hardware/smoke.py")
 
 
 @nox.session
 def bench(session: nox.Session) -> None:
     """Word error rate and speed of the model presets; arguments go to hardware/bench.py."""
-    session.run(
-        "uv",
-        "run",
-        "--locked",
-        "python",
-        "hardware/bench.py",
-        *session.posargs,
-        env=_in(ROOT / ".nox" / "smoke") | TELEMETRY_OFF,
-        external=True,
-    )
+    _on_hardware(session, "hardware/bench.py")
+
+
+def _on_hardware(session: nox.Session, script: str) -> None:
+    env = _in(ROOT / ".nox" / "smoke") | TELEMETRY_OFF
+    session.run("uv", "run", "--locked", "python", script, *session.posargs, env=env, external=True)
 
 
 @nox.session
@@ -339,7 +325,11 @@ def fresh(session: nox.Session) -> None:
 @nox.session(name="fresh-wsl")
 def fresh_wsl(session: nox.Session) -> None:
     """Run the gate and lowest from a fresh clone in WSL, for Linux on this machine."""
-    if platform.system() != "Windows":
+    _fresh_wsl(session, windows=WINDOWS)
+
+
+def _fresh_wsl(session: nox.Session, *, windows: bool) -> None:
+    if not windows:
         session.error("Run fresh-wsl on Windows; on Linux and macOS run fresh.")
     head = _said(session, "git", "rev-parse", "HEAD")
     # A worktree's .git file names a Windows path, which git in WSL cannot follow.
@@ -359,7 +349,11 @@ def _wsl_clone_script(source: str, head: str) -> str:
 @nox.session
 def mutants(session: nox.Session) -> None:
     """Mutation tests of the functions named, e.g. `-- "pyscribe.domain.search*"` (mutmut)."""
-    if platform.system() != "Windows":
+    _mutants(session, windows=WINDOWS)
+
+
+def _mutants(session: nox.Session, *, windows: bool) -> None:
+    if not windows:
         _gate(session, "mutmut", "run", *session.posargs)
         return
     source = _said(session, "wsl", "wslpath", "-a", ROOT.as_posix())  # mutmut needs POSIX
@@ -378,10 +372,11 @@ def _wsl_mutants_script(source: str) -> str:
 
 @nox.session
 def push(session: nox.Session) -> None:
-    """Run the push checks one after the other; each writes .nox/push-<name>.log."""
-    if failing := _failing_checks(session, PUSH_CHECKS, ROOT / ".nox"):
-        logs = ", ".join(f".nox/push-{name}.log" for name in failing)
-        session.error(f"{', '.join(failing)} failed; see {logs}")
+    """Run the push checks one after the other; each writes .nox/push/tmp/push-<name>.log."""
+    logs = Path(session.create_tmp())
+    if failing := _failing_checks(session, PUSH_CHECKS, logs):
+        named = ", ".join(str(logs / f"push-{name}.log") for name in failing)
+        session.error(f"{', '.join(failing)} failed; see {named}")
 
 
 def _failing_checks(session: nox.Session, names: Sequence[str], logs: Path) -> list[str]:
@@ -389,7 +384,6 @@ def _failing_checks(session: nox.Session, names: Sequence[str], logs: Path) -> l
 
 
 def _check_passes(session: nox.Session, name: str, logs: Path) -> bool:
-    logs.mkdir(parents=True, exist_ok=True)  # a fresh clone has none
     with (logs / f"push-{name}.log").open("w", encoding="utf-8") as log:
         try:
             session.run(sys.executable, "-m", "nox", "-s", name, stdout=log, external=True)

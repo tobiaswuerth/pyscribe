@@ -1,10 +1,7 @@
-import subprocess
-import sys
-import threading
 from pathlib import Path
 
 import httpx2
-from smoke_support import CPU, Smoke, fail, free_port, wait_done, wait_for
+from smoke_support import CPU, Smoke, fail, wait_done
 
 from pyscribe.domain.devices import DeviceKind
 from pyscribe.storage.settings import Settings, SettingsStore
@@ -112,7 +109,7 @@ def step_recorded(smoke: Smoke) -> None:
     for device in chosen:
         controller.devices.toggle(device.id)
     controller.recording.start()
-    threading.Event().wait(1.5)
+    smoke.outside.wait(1.5)
     lanes = {lane.device_id: lane for lane in controller.recording.lanes(width=240, span_s=60)}
     microphones = [device.id for device in chosen if device.kind is DeviceKind.INPUT]
     # A speaker's loopback delivers nothing while nothing plays: its silence comes seconds later.
@@ -122,7 +119,7 @@ def step_recorded(smoke: Smoke) -> None:
         fail(f"the recording shows no lane per device, or a microphone's is empty: {lanes}")
     controller.recording.pause_or_resume()
     controller.recording.pause_or_resume()
-    threading.Event().wait(1.5)
+    smoke.outside.wait(1.5)
     saved = controller.recording.stop()
     if saved.problem:
         fail(f"the recording was not queued for transcription: {saved.problem}")
@@ -130,30 +127,23 @@ def step_recorded(smoke: Smoke) -> None:
     controller.actions.delete_run(saved.info.id)
 
 
-def launch_app(argv: list[str]) -> subprocess.Popen[str]:
-    # A real process: NiceGUI's ui.run deliberately does nothing inside multiprocessing children.
-    return subprocess.Popen(  # noqa: S603
-        [sys.executable, "-m", "pyscribe", *argv], stderr=subprocess.PIPE, text=True
-    )
-
-
 def step_app(smoke: Smoke) -> None:
     settings = smoke.root / "settings.json"
     SettingsStore(settings).save(Settings(save_dir=smoke.root / "app-runs"))
-    port = free_port()
+    port = smoke.outside.port()
     argv = ["--mode", "server", "--port", str(port), "--settings", str(settings)]
-    apps = [launch_app(argv)]
+    apps = [smoke.outside.launch(argv)]
 
     def page_built() -> bool:
         try:
-            page = httpx2.get(f"http://127.0.0.1:{port}/", timeout=2)
+            page = smoke.outside.get(f"http://127.0.0.1:{port}/")
         except httpx2.HTTPError:
             return False
         return page.is_success and all(s in page.text for s in ("Microphones", "Recordings"))
 
     try:
-        wait_for(page_built, 60, "the app page with its device rows and recordings")
-        apps.append(second := launch_app(argv))
+        smoke.wait_for(page_built, 60, "the app page with its device rows and recordings")
+        apps.append(second := smoke.outside.launch(argv))
         _, error = second.communicate(timeout=60)
         if second.returncode != 1 or "already running" not in error:
             msg = f"a second app on the same settings was not refused: {second.returncode} {error}"
