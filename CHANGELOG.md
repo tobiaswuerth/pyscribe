@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.3.1 - 2026-12-22
+
+- PyScribe asks again after an hour when it could not find out whether there is a new version, as on
+  a computer that was offline when it started. It waited a whole day.
+- Without a connection, a model of which only a part was downloaded says that the rest needs one.
+  It showed a technical message, or a Whisper model was converted without its vocabulary and
+  kept that way.
+- A device whose audio system answers with an error while it records counts as lost and is opened
+  again. The error ended the whole recording ("Recording stopped unexpectedly").
+- On macOS two speakers with the same name are listed as two devices. They were one entry twice, and
+  ticking one ticked both. Recording one of them still needs a name of its own, and the message
+  says where to give it one (Audio MIDI Setup).
+
 ## 3.3.0 - 2026-12-22
 
 - The arrow beside **Transcribe** picks another model for this one recording, of any language: an
