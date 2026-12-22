@@ -6,13 +6,20 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import override
+from typing import IO, override
 
 import pytest
-from fakes import FakeJobs, LeavesBehind
-from hang_guards import WAIT_S, Watched, joined, threads_end, wait_released
+from fakes import FakeJobs, LeavesBehind, UnreadableJobs
+from hang_guards import (
+    WAIT_S,
+    Watched,
+    joined,
+    threads_end,
+    wait_released,
+    watched_once_written,
+)
 
-from pyscribe.summary.output import Stopper
+from pyscribe.summary.pipes import PollingStopper, Stopper
 from pyscribe.summary.process_tree import (
     Done,
     OutputTooLongError,
@@ -187,6 +194,9 @@ def test_a_program_whose_input_cannot_be_fed_is_ended(
 
 @dataclass
 class _UnendingJobs(FakeJobs):
+    """Ends the program, not the process it left holding its output."""
+
+    left_pid: Path = Path()
     watched: list[Watched] = field(default_factory=list[Watched])
 
     @override
@@ -196,6 +206,7 @@ class _UnendingJobs(FakeJobs):
 
     @override
     def end(self, job: int) -> None:
+        self.watched.append(watched_once_written(self.left_pid))
         self.watched[0].end()
         msg = "the job could not be ended"
         raise RuntimeError(msg)
@@ -206,7 +217,9 @@ def test_readers_are_stopped_even_when_the_job_cannot_be_ended(
 ) -> None:
     monkeypatch.setenv("FAKE_CLI_MODE", "hang")
     monkeypatch.setenv("FAKE_CLI_STARTED", str(tmp_path / "started"))
-    jobs = _UnendingJobs(output_wait_s=0.0)
+    monkeypatch.setenv("FAKE_CLI_LEAVE", "holding")
+    monkeypatch.setenv("FAKE_CLI_LEAVE_PID", str(tmp_path / "left.pid"))
+    jobs = _UnendingJobs(left_pid=tmp_path / "left.pid")
     tree = Tree(FAKE, cwd=str(tmp_path), env=None, jobs=jobs)
 
     try:
@@ -217,8 +230,10 @@ def test_readers_are_stopped_even_when_the_job_cannot_be_ended(
             tree.finish(b"", timeout_s=WAIT_S, limit=1 << 20)
         reading = [thread.name for thread in started[:2] if thread.is_alive()]
     finally:
-        [program] = jobs.watched
+        [program, left] = jobs.watched
+        left.end()
         assert program.ends()
+        assert left.ends()
 
     assert reading == []
 
@@ -248,19 +263,84 @@ def test_a_program_whose_output_cannot_be_read_is_ended_and_leaves_no_pipe_open(
 
 
 @pytest.mark.parametrize("held", ["holding", "holding-answer"])
-def test_output_held_open_past_the_wait_is_refused_not_taken_as_the_whole_answer(
+def test_output_a_process_outside_the_job_holds_open_is_read_whole_and_no_further(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: str
 ) -> None:
-    """A reader that has not reached the end may not have read the answer yet: it is not empty."""
+    whole = _tree(FakeJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20)
     pid_file = tmp_path / "left.pid"
     monkeypatch.setenv("FAKE_CLI_LEAVE", held)
     monkeypatch.setenv("FAKE_CLI_LEAVE_PID", str(pid_file))
-    jobs = FakeJobs(output_wait_s=0.0)  # ends nothing, as a job a process escaped from
+    jobs = FakeJobs()  # ends nothing, as a job a process escaped from
     left = LeavesBehind(pid_file)
 
     try:
-        with pytest.raises(OutputUnfinishedError):
-            _tree(jobs, tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20, wait=left)
+        with threads_end():
+            done = _tree(jobs, tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20, wait=left)
     finally:
         left.watched().end()
         assert left.watched().ends()
+
+    assert whole.stdout
+    assert done == whole
+
+
+def test_input_a_process_outside_the_job_holds_open_is_written_no_further(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pid_file = tmp_path / "left.pid"
+    monkeypatch.setenv("FAKE_CLI_DEAF", "1")
+    monkeypatch.setenv("FAKE_CLI_LEAVE", "detached")
+    monkeypatch.setenv("FAKE_CLI_LEAVE_PID", str(pid_file))
+    left = LeavesBehind(pid_file)
+    more_than_a_pipe_holds = b"x" * (1 << 20)
+
+    try:
+        with threads_end():
+            done = _tree(FakeJobs(), tmp_path).finish(
+                more_than_a_pipe_holds, timeout_s=WAIT_S, limit=1 << 20, wait=left
+            )
+    finally:
+        left.watched().end()
+        assert left.watched().ends()
+
+    assert (done.returncode, done.stdout) == (0, b"")
+
+
+class _FailsAfterAPart(PollingStopper):
+    @override
+    def chunks(self, stream: IO[bytes]) -> Iterator[bytes]:
+        yield b"# Plan"
+        msg = "the pipe broke"
+        raise OSError(msg)
+
+
+class _FailingJobs(FakeJobs):
+    @override
+    def stopper(self) -> Stopper:
+        return _FailsAfterAPart()
+
+
+def test_a_part_of_the_output_is_not_taken_for_all_of_it_when_reading_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    failed: list[str] = []
+    monkeypatch.setattr(threading, "excepthook", lambda hook: failed.append(str(hook.exc_value)))
+
+    with threads_end(), pytest.raises(OutputUnfinishedError):
+        _tree(_FailingJobs(), tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20)
+
+    assert failed == ["the pipe broke"] * 2
+
+
+@pytest.mark.parametrize("unread", [0, 1], ids=["the answer", "the errors"])
+def test_output_not_read_to_its_end_is_refused_not_taken_as_the_whole_answer(
+    tmp_path: Path, unread: int
+) -> None:
+    jobs = UnreadableJobs(unread=unread)
+
+    with threads_end():
+        try:
+            with pytest.raises(OutputUnfinishedError):
+                _tree(jobs, tmp_path).finish(b"", timeout_s=WAIT_S, limit=1 << 20)
+        finally:
+            jobs.readers_may_end.set()

@@ -1,11 +1,10 @@
 import subprocess
 import sys
-import threading
 from pathlib import Path
 
 import pytest
-from fakes import FakeJobs, LeavesBehind
-from hang_guards import WAIT_S
+from fakes import FakeJobs, LeavesBehind, UnreadableJobs
+from hang_guards import WAIT_S, threads_end
 
 from pyscribe.summary.prompt import Notes, SummaryError
 from pyscribe.summary.runner import OUTPUT_LIMIT, Runner
@@ -65,18 +64,33 @@ def test_a_command_that_cannot_start_says_so(missing: str, tmp_path: Path) -> No
         CustomCommand(Runner(timeout_s=WAIT_S), line).summarize(TRANSCRIPT, language="")
 
 
-def test_an_answer_held_open_past_the_wait_says_so_instead_of_being_empty(
+def test_a_process_the_job_cannot_end_costs_no_summary_and_leaves_no_thread_reading(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     left = LeavesBehind(_leaving(monkeypatch, tmp_path, "holding"))
-    runner = Runner(timeout_s=WAIT_S, jobs=FakeJobs(output_wait_s=0.0), wait=left)
+    runner = Runner(timeout_s=WAIT_S, jobs=FakeJobs(), wait=left)
 
     try:
-        with pytest.raises(SummaryError, match=r"^Pi ended, but something it started kept its"):
-            CommandTool(runner, PI, FAKE).summarize(TRANSCRIPT, "", language="")
+        with threads_end():
+            notes = CommandTool(runner, PI, FAKE).summarize(TRANSCRIPT, "", language="")
     finally:
         left.watched().end()
         assert left.watched().ends()
+
+    assert notes == NOTES
+
+
+def test_an_answer_not_read_to_its_end_says_so_instead_of_being_empty() -> None:
+    jobs = UnreadableJobs()
+
+    with threads_end():
+        try:
+            with pytest.raises(SummaryError, match=r"^The answer of Pi was not read to its end"):
+                CommandTool(Runner(timeout_s=WAIT_S, jobs=jobs), PI, FAKE).summarize(
+                    TRANSCRIPT, "", language=""
+                )
+        finally:
+            jobs.readers_may_end.set()
 
 
 def test_closing_the_app_says_so_also_while_something_holds_the_output_open(
@@ -89,7 +103,7 @@ def test_closing_the_app_says_so_also_while_something_holds_the_output_open(
         runner.shutdown()
         return returncode
 
-    runner = Runner(timeout_s=WAIT_S, jobs=FakeJobs(output_wait_s=0.0), wait=closes_meanwhile)
+    runner = Runner(timeout_s=WAIT_S, jobs=FakeJobs(), wait=closes_meanwhile)
 
     try:
         with pytest.raises(SummaryError, match=r"^PyScribe is closing"):
@@ -97,21 +111,3 @@ def test_closing_the_app_says_so_also_while_something_holds_the_output_open(
     finally:
         left.watched().end()
         assert left.watched().ends()
-
-
-def test_no_thread_reads_on_once_the_output_was_held_open_past_the_wait(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    left = LeavesBehind(_leaving(monkeypatch, tmp_path, "holding"))
-    runner = Runner(timeout_s=WAIT_S, jobs=FakeJobs(output_wait_s=0.0), wait=left)
-    before = set(threading.enumerate())
-
-    try:
-        with pytest.raises(SummaryError, match=r"kept its answer open"):
-            CommandTool(runner, PI, FAKE).summarize(TRANSCRIPT, "", language="")
-        reading = [t.name for t in set(threading.enumerate()) - before if t.is_alive()]
-    finally:
-        left.watched().end()
-        assert left.watched().ends()
-
-    assert reading == []

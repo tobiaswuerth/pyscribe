@@ -32,18 +32,14 @@ class _WindowsWords:
         return self._at < len(self._line)
 
     def _program(self) -> str:
-        """Quotes group it; its backslashes are only path separators."""
-        line = self._line
-        if line[self._at] == '"':
-            end = line.find('"', self._at + 1)
-            if end < 0:
-                raise ValueError(UNCLOSED)
-            name, self._at = line[self._at + 1 : end], end + 1
-            return name
-        start = self._at
-        while self._at < len(line) and line[self._at] not in _BLANKS:
+        """Quotes group blanks into it; its backslashes are only path separators."""
+        line, start, quoted = self._line, self._at, False
+        while self._at < len(line) and (quoted or line[self._at] not in _BLANKS):
+            quoted ^= line[self._at] == '"'
             self._at += 1
-        return line[start : self._at]
+        if quoted:
+            raise ValueError(UNCLOSED)
+        return line[start : self._at].replace('"', "")
 
     def _argument(self) -> str:
         """Quotes group blanks into it, and "" inside quotes is a quote."""

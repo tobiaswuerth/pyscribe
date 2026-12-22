@@ -14,12 +14,13 @@ from dataclasses import dataclass
 from functools import partial
 from typing import IO, TYPE_CHECKING, ClassVar, Protocol
 
-from pyscribe.summary.output import (
+from pyscribe.summary.pipes import (
     CancellingStopper,
+    InputWriter,
     OutputReader,
+    PipeThread,
     PollingStopper,
     Stopper,
-    drained,
 )
 
 if TYPE_CHECKING:
@@ -83,6 +84,7 @@ class Jobs(Protocol):
     """How the program is started, so that it starts nothing before it is in its job."""
     new_session: bool
     output_wait_s: float
+    """The longest that reading what a program left in its pipes may take once it has ended."""
 
     def start(self, pid: int) -> int:
         """Put the program into a new job, let it run, and return the job."""
@@ -221,6 +223,7 @@ def load_win32_jobs() -> Win32Jobs:
     kernel32.OpenThread.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
     kernel32.GetCurrentThreadId.restype = ctypes.c_uint32
     kernel32.CancelSynchronousIo.argtypes = (handle,)
+    kernel32.PeekNamedPipe.argtypes = (handle, handle, ctypes.c_uint32, handle, handle, handle)
     ntdll = ctypes.CDLL("ntdll")
     ntdll.NtResumeProcess.argtypes = (handle,)
     return Win32Jobs(kernel32, ntdll)
@@ -238,7 +241,7 @@ class OutputTooLongError(RuntimeError):
 
 
 class OutputUnfinishedError(RuntimeError):
-    """The program ended, but its output did not: what was read so far may not be all of it."""
+    """The program ended, but what it left in its pipes was not read in time."""
 
 
 type ExitWait = Callable[[subprocess.Popen[bytes], float], int]
@@ -281,33 +284,36 @@ class Tree:
             s or io.BytesIO() for s in (process.stdin, process.stdout, process.stderr)
         )
         untaken: list[IO[bytes]] = [stdin, stdout, stderr]  # each thread closes the pipe it takes
-        readers: list[OutputReader] = []
+        threads: list[PipeThread] = []
         try:
-            readers.append(OutputReader(stdout, limit, self.end, self._stopper()))
+            threads.append(out := OutputReader(stdout, limit, self.end, self._stopper()))
             untaken.remove(stdout)
-            readers.append(OutputReader(stderr, limit, self.end, self._stopper()))
+            threads.append(err := OutputReader(stderr, limit, self.end, self._stopper()))
             untaken.remove(stderr)
-            threading.Thread(target=_feed, args=(stdin, data), daemon=True).start()
+            threads.append(InputWriter(stdin, data, self._stopper()))
         except BaseException:
             try:
-                self.end()
+                self._end_with(threads)
             finally:
-                for reader in readers:
-                    reader.stop()
                 for pipe in untaken:
                     pipe.close()
             raise
-        out, err = readers
         try:
             returncode = wait(process, timeout_s)
         finally:
-            self.end()  # what it left behind would hold the output open
-            ended = drained(readers, self._output_wait_s)
+            self._end_with(threads)
         if out.too_long or err.too_long:
             raise OutputTooLongError
-        if not ended:
+        if not (out.whole and err.whole):
             raise OutputUnfinishedError
         return Done(returncode, bytes(out.data), bytes(err.data))
+
+    def _end_with(self, threads: Sequence[PipeThread]) -> None:
+        try:
+            self.end()  # first, so that all of its output is in the pipes
+        finally:
+            for thread in threads:
+                thread.stop(self._output_wait_s)
 
     def end(self) -> None:
         with self._lock:
@@ -321,13 +327,8 @@ class Tree:
                     self._process.wait(timeout=_REAP_S)
 
 
-def _feed(stdin: IO[bytes], data: bytes) -> None:
-    # A program that ends without reading all its input just gets less.
-    with suppress(OSError), stdin:
-        stdin.write(data)
-
-
 def kill_group(pid: int) -> None:
-    # The program has a session of its own, so its pid is the group id.
-    with suppress(ProcessLookupError):
+    # The program has a session of its own, so its pid is the group id. macOS refuses permission
+    # where a group holds only processes that ended and were not reaped yet.
+    with suppress(ProcessLookupError, PermissionError):
         os.kill(-pid, _SIGKILL)

@@ -27,7 +27,10 @@ from pyscribe.summary.command_line import split_command
         ("", True, []),
         ('"" x', True, ["", "x"]),
         ("tool %PATH% ^& |", True, ["tool", "%PATH%", "^&", "|"]),  # no shell runs it
-        ('"tool"x y', True, ["tool", "x", "y"]),
+        ('"tool"x y', True, ["toolx", "y"]),
+        (r'C:\"Program Files"\tool.exe -p', True, [r"C:\Program Files\tool.exe", "-p"]),
+        (r'"C:\a b"\c.exe -p', True, [r"C:\a b\c.exe", "-p"]),
+        (r'"C:\a b\"c.exe -p', True, [r"C:\a b\c.exe", "-p"]),
         ("  tool -a", True, ["tool", "-a"]),
         ("tool", True, ["tool"]),
         (r"tool a\\\\\"b", True, ["tool", r'a\\"b']),  # five before a quote: two and the quote
@@ -45,6 +48,7 @@ def test_a_command_line_with_an_unclosed_quote_is_refused(*, windows: bool) -> N
         split_command('tool "open', windows=windows)
 
 
-def test_a_quoted_program_that_is_not_closed_is_refused() -> None:
+@pytest.mark.parametrize("program", [r'"C:\Program Files\tool.exe', r"C:\"Program Files\tool.exe"])
+def test_a_quoted_program_that_is_not_closed_is_refused(program: str) -> None:
     with pytest.raises(ValueError, match="No closing quotation"):
-        split_command(r'"C:\Program Files\tool.exe -a', windows=True)
+        split_command(f"{program} -a", windows=True)
