@@ -106,6 +106,22 @@ async def test_summarizing_several_goes_past_one_deleted_meanwhile(env: Env) -> 
     assert env.store.load_notes(last).summary is not None
 
 
+async def test_summarizing_several_keeps_a_summary_written_meanwhile(env: Env) -> None:
+    first, written, last = (transcribed(env, day) for day in (3, 2, 1))
+    await select_all(env, [first, written, last])
+    env.summarizer.hold = threading.Event()
+    await press(env, "bulk-summarize")
+    await until(env, env.summarizer.started.is_set)
+
+    env.store.save_notes(written, RunNotes(summary=SUMMARY))
+    env.summarizer.hold.set()
+
+    await until(env, lambda: env.user.notify.contains("Summarized 2 recordings."))
+    assert len(env.summarizer.calls) == 2
+    assert env.store.load_notes(written).summary == SUMMARY
+    assert env.store.load_notes(last).summary is not None
+
+
 async def test_archive_and_unarchive_several(env: Env) -> None:
     first, second = add_run(env, 1).id, add_run(env, 2).id
     await select_all(env, [first, second])

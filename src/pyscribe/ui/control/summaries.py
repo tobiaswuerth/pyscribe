@@ -95,6 +95,9 @@ class Summaries:
             raise ValueError(msg) from None
         self._settings.update(summary_command=line)
 
+    def summarize_missing(self, run_id: str) -> RunNotes:
+        return self.summarize(run_id, lambda: self._reader.notes(run_id).summary is None)
+
     def summarize(self, run_id: str, wanted: Callable[[], bool] = _always) -> RunNotes:
         # Blocks for seconds to minutes; the UI calls it off its event loop.
         with self._guard.work(), self._guard.hold(run_id, "summary"):

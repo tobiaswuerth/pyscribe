@@ -1017,7 +1017,7 @@ why = [
 
 ["src/pyscribe/ui/view/bulk.py"]
 why = [
-    "its automatic summary is on the way",
+    "its automatic summary is written or on the way",
     "A failure such as a Claude that is not logged in would fail every one of them alike.",
 ]
 

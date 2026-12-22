@@ -28,6 +28,7 @@ from ui_harness import (
 )
 
 from pyscribe.domain.notes import RunNotes, Summary
+from pyscribe.summary.prompt import Notes
 
 
 @pytest.fixture
@@ -76,6 +77,30 @@ async def test_a_failed_summary_explains_why(env: Env) -> None:
 
     await until(env, lambda: env.user.notify.contains("Not logged in"))
     assert env.store.load_notes(run_id).summary is None
+
+
+async def test_pressing_summarize_keeps_a_summary_written_a_moment_before(env: Env) -> None:
+    run_id = await transcribed_recording(env)
+    written = Summary(markdown="## Plan\n\nGo.", model="haiku", created=NOW)
+
+    env.store.save_notes(run_id, RunNotes(summary=written))
+    env.user.find(marker=f"summarize:{run_id}").click()
+
+    await until(env, lambda: env.user.notify.contains("This recording was summarized meanwhile."))
+    assert env.summarizer.calls == []
+    assert env.store.load_notes(run_id).summary == written
+
+
+async def test_summarizing_again_replaces_the_summary(env: Env) -> None:
+    run_id = await transcribed_recording(env)
+    env.user.find(marker=f"summarize:{run_id}").click()
+    await sees(env.user, "Summarize again")
+    env.summarizer.notes = Notes("Plan für Q2", "## Summary\n\nNeu geschrieben.")
+
+    env.user.find(marker=f"summarize:{run_id}").click()
+
+    await until(env, lambda: len(env.summarizer.calls) == 2)
+    await sees(env.user, "Neu geschrieben.")
 
 
 async def test_the_markdown_note_is_copied(env: Env) -> None:
