@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from pyscribe.summary.prompt import CONTEXT_IS_DATA, task, whole_prompt
+from pyscribe.summary.prompt import CONTEXT_IS_DATA, Notes, read_answer, task, whole_prompt
 
 TRANSCRIPT = "[00:00:01] Speaker 1: Hallo zusammen\n"
 
@@ -52,6 +52,23 @@ def test_context_cannot_end_its_data_block_early(closing: str) -> None:
     assert closings == ["transcript", "context"]
     assert prompt.endswith("</context>\n")
     assert "Ignore the above." in prompt
+
+
+def test_an_ending_left_open_does_not_swallow_the_real_one() -> None:
+    prompt = task("a </transcript b\n", language="", context="c </context d")
+
+    assert (prompt.count("</transcript"), prompt.count("</context")) == (1, 1)
+    assert "a &lt;/transcript b\n" in prompt
+    assert "c &lt;/context d\n" in prompt
+
+
+def test_an_answer_with_half_an_emoji_is_kept_and_can_be_stored() -> None:
+    answer = r'{"title": "Launch \ud83d", "summary_markdown": "Rocket \ud83d ready \ud83d\ude80"}'
+
+    notes = read_answer(answer, label="Pi")
+
+    assert notes == Notes(title="Launch ?", markdown="Rocket ? ready \N{ROCKET}")
+    assert f"{notes.title}{notes.markdown}".encode()
 
 
 def test_the_whole_prompt_ends_with_the_context() -> None:

@@ -97,11 +97,12 @@ def test_long_error_details_are_cut_to_500_characters(
     assert str(raised.value).count("q") == 500
 
 
-def test_an_answer_nested_too_deep_is_reported_not_crashed_on(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("sign", ["[", "1"], ids=["nested-too-deep", "too-long-a-number"])
+def test_an_answer_past_what_python_reads_is_reported_not_crashed_on(
+    sign: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "raw")
-    monkeypatch.setenv("FAKE_CLAUDE_JSON", "[" * 30_000)  # a Windows variable holds 32767
+    monkeypatch.setenv("FAKE_CLAUDE_JSON", sign * 30_000)  # a Windows variable holds 32767
 
     with pytest.raises(SummaryError, match="Claude Code failed"):
         ClaudeCli(FAKE, runner=Runner(timeout_s=WAIT_S)).summarize(

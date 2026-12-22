@@ -5,7 +5,9 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile as sf
 from app_harness import Launch, launched, log_into
 from fake_core import ResumingRunner, ScriptedJob, stored_run
 from hang_guards import wait_until
@@ -224,7 +226,7 @@ def test_window_mode_asks_for_no_port(launch: Launch) -> None:
     assert launch.asked_ports == []
 
 
-@pytest.mark.parametrize("port", ["0", "70000", "-5", "http", "8080.5"])
+@pytest.mark.parametrize("port", ["0", "70000", "-5", "http", "8080.5", "\u00b2"])
 def test_a_port_out_of_range_is_an_argument_error(
     launch: Launch, capsys: pytest.CaptureFixture[str], port: str
 ) -> None:
@@ -274,13 +276,13 @@ def test_a_busy_default_port_says_how_to_choose_another(
     assert "Port 8080 is already in use. Choose another one with --port" in capsys.readouterr().err
 
 
-def test_a_port_is_free_until_something_listens_on_it() -> None:
+def test_a_port_is_free_unless_something_listens_on_it() -> None:
+    any_free_port = 0
     with socket.create_server(("127.0.0.1", 0)) as listening:
-        port = int(listening.getsockname()[1])
+        taken = int(listening.getsockname()[1])
 
-        assert not app_module.port_is_free(port)
-
-    assert app_module.port_is_free(port)
+        assert not app_module.port_is_free(taken)
+        assert app_module.port_is_free(any_free_port)
 
 
 def test_the_help_states_the_default_port_and_where_it_applies(
@@ -371,3 +373,15 @@ def test_old_audio_is_looked_at_only_once_the_job_states_are_read(tmp_path: Path
     [threads] = started_early
     assert "automation" in threads
     assert "audio-cleanup" not in threads
+
+
+def test_the_app_prepares_the_wave_of_a_file_it_was_given(tmp_path: Path) -> None:
+    source = tmp_path / "talk.flac"
+    sf.write(source, np.full(16_000, 0.5, dtype=np.float32), 16_000)
+    with launched(tmp_path) as started:
+        started.start()
+        controller = started.controller
+        controller.transcription.set_auto_transcribe(enabled=False)
+        run_id = controller.actions.import_file(source).info.id
+        wave = controller.runs.run_dir(run_id) / "waveform.json"
+        wait_until(wave.exists, what="the wave to be prepared")

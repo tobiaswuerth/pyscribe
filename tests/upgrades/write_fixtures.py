@@ -1,4 +1,4 @@
-# It runs against the release it writes for, from 3.1.0 on: the models and fields every release
+# It runs against the release it writes for, from 3.3.0 on: the models and fields every release
 # since 2.0 has, and the fields later releases added where the release has them. What it writes is
 # how that release serializes them. Everything in it is made up.
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 import pyscribe
-from pyscribe.domain.file_names import RECOGNITION_FILE
+from pyscribe.domain.file_names import RECOGNITION_FILE, WAVE_FILE
 from pyscribe.domain.jobs import JobState, JobStatus, TranscriptCounts
 from pyscribe.domain.notes import RunNotes, Summary
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
@@ -22,6 +22,7 @@ from pyscribe.domain.transcript import (
     format_transcript,
 )
 from pyscribe.domain.transcription import ComputeDevice, TranscriptionOptions
+from pyscribe.domain.wave import StoredWave
 from pyscribe.jobs.protocol import Manifest
 from pyscribe.storage.settings import Settings, TranscriptionSettings
 
@@ -104,6 +105,7 @@ def _run_files() -> dict[str, str]:
         audio=(stamp,),
         words=(Word(start=0.0, end=0.8, text="Grüezi"),),
     )
+    wave = StoredWave(audio=(stamp,), per_second=100, loudest=0.5, peaks=b"AID/")
     return {
         "recording.json": info.model_dump_json(indent=2),
         "transcription.json": status.model_dump_json(indent=2),
@@ -111,6 +113,7 @@ def _run_files() -> dict[str, str]:
         "transcript.txt": format_transcript(transcript),
         "notes.json": notes.model_dump_json(indent=2),
         RECOGNITION_FILE: kept.model_dump_json(),
+        WAVE_FILE: wave.model_dump_json(),
     }
 
 

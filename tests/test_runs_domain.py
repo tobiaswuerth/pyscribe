@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from pyscribe.domain import file_names
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, track_labels
 
 
@@ -81,11 +82,23 @@ def test_track_file_cannot_be_a_windows_device_or_stream(name: str) -> None:
         "notes.json",
         "transcription.json",
         "recognition.json",
+        "waveform.json",
     ],
 )
 def test_track_file_cannot_be_one_of_the_recordings_own_files(name: str) -> None:
     with pytest.raises(ValueError, match="reserved for the recording's own files"):
         TrackInfo(file=name, label="Mic", kind=TrackKind.INPUT, device_name="x", sample_rate=1)
+
+
+def test_every_file_a_recording_keeps_is_refused_as_the_name_of_a_track() -> None:
+    kept = [
+        value
+        for name, value in vars(file_names).items()
+        if name.isupper() and isinstance(value, str)
+    ]
+
+    assert {"recording.json", "waveform.json"} <= set(kept)
+    assert [name for name in kept if file_names.track_name_problem(name) is None] == []
 
 
 @pytest.mark.parametrize(

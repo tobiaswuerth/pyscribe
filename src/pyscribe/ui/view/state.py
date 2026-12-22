@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 
 from pyscribe.domain.search import Hit
+from pyscribe.ui.control.automation import BeingSummarized
 from pyscribe.ui.control.views import RunView
 
 
@@ -16,6 +17,7 @@ class Browsing:
     anchor: str | None = None
     shown: RunView | None = None
     summarizing: set[str] = field(default_factory=set[str])
+    automatic: BeingSummarized | None = None
 
     def matches(self) -> list[RunView]:
         if self.hits is None:
@@ -35,4 +37,5 @@ class Browsing:
         return len(self.marked) > 1
 
     def marked_views(self) -> list[RunView]:
-        return [view for view in self.listed() if view.id in self.marked]
+        marked = frozenset(self.marked)
+        return [view for view in self.listed() if view.id in marked]

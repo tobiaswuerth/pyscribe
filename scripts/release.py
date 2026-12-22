@@ -191,7 +191,7 @@ def run(
     print(f"version={result.version}")
     print(f"publish={str(result.publish).lower()}")
     print(f"github_release={str(result.github_release).lower()}")
-    print(f"{result.reason}", file=sys.stderr)
+    print(result.reason, file=sys.stderr)
 
 
 def main(

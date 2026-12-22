@@ -13,7 +13,7 @@ import soundfile as sf
 
 from pyscribe.domain.cuts import Cut
 from pyscribe.domain.runs import TrackInfo
-from pyscribe.engine.audio_io import Audio, AudioDecodeError, decoded_chunks
+from pyscribe.engine.audio_io import Audio, AudioDecodeError, decoded_chunks, finite
 
 BLOCK_S = 10
 MP3_RATES = (8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000)
@@ -66,7 +66,7 @@ def mixed_blocks(paths: Sequence[Path], *, rate: int, skipped: Skipped) -> Itera
         mixed = np.zeros(max(len(part) for part in parts), dtype=np.float32)
         for part in parts:
             mixed[: len(part)] += part
-        yield np.clip(mixed, -1.0, 1.0, out=mixed)
+        yield np.clip(finite(mixed), -1.0, 1.0, out=mixed)
     errors = [track.error for track in tracks]
     if errors and errors[0] is not None and all(errors):
         raise errors[0]

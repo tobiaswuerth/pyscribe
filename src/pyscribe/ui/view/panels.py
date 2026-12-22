@@ -88,6 +88,6 @@ class Panels:
 
     def _dragged(self, panel: Panel, event: ValueChangeEventArguments[float]) -> None:
         layout = self._w.c.layout
-        if layout.panel(panel).open and event.value != RAIL_PX:
+        if event.value not in {RAIL_PX, layout.panel(panel).width}:
             self._w.feedback.guard(lambda: layout.set_width(panel, float(event.value)))
             self._fit()  # a wider panel can leave too little room for the other

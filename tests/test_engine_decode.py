@@ -89,6 +89,16 @@ def test_mix_of_one_track_is_that_track(tracks: list[Audio]) -> None:
     np.testing.assert_array_equal(mix_down(tracks), tracks[0])
 
 
+def test_samples_that_are_no_number_spoil_only_themselves() -> None:
+    long = np.full(60 * SAMPLE_RATE + 4, 0.5, dtype=np.float32)
+    long[:3] = long[-3:] = [np.nan, np.inf, -np.inf]
+
+    mixed = mix_down([long])
+
+    assert mixed[:4].tolist() == [0.0, 1.0, -1.0, 0.5]
+    assert mixed[-4:].tolist() == [0.5, 0.0, 1.0, -1.0]
+
+
 def test_mix_adds_quiet_tracks_without_scaling() -> None:
     a = np.full(4, 0.25, dtype=np.float32)
     b = np.full(2, 0.5, dtype=np.float32)

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import override
 
 import pytest
+from hang_guards import WAIT_S
 
 from pyscribe.summary.claude_cli import ClaudeCli
 from pyscribe.summary.process_tree import Done
@@ -48,7 +49,7 @@ def test_a_scratch_folder_that_cannot_be_removed_does_not_lose_the_summary(
     monkeypatch.setattr(shutil, "rmtree", held_by_a_scanner)
 
     with caplog.at_level(logging.WARNING):
-        notes = summarize(Runner(timeout_s=30))
+        notes = summarize(Runner(timeout_s=WAIT_S))
 
     assert notes == NOTES
     assert "Could not remove" in caplog.text

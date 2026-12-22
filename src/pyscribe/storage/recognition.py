@@ -9,16 +9,13 @@ from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import AudioStamp, Recognition, Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.storage.runs import RunFolders
+from pyscribe.storage.stamps import audio_stamps
 
 logger = logging.getLogger(__name__)
 
 
 def _stamps(run_dir: Path, info: RunInfo) -> tuple[AudioStamp, ...]:
-    stamps: list[AudioStamp] = []
-    for track in info.tracks:
-        stat = (run_dir / track.file).stat()
-        stamps.append(AudioStamp(file=track.file, size=stat.st_size, modified_ns=stat.st_mtime_ns))
-    return tuple(stamps)
+    return audio_stamps(run_dir / track.file for track in info.tracks)
 
 
 def _read(run_dir: Path) -> Recognition | None:
@@ -64,7 +61,7 @@ class Recognitions:
             words=tuple(words),
             cuts=info.cuts,
         )
-        self._folders.write(run_id, RECOGNITION_FILE, recognition.model_dump_json())
+        self._folders.write(run_id, {RECOGNITION_FILE: recognition.model_dump_json()})
 
     def forget(self, run_id: str) -> None:
         (self._folders.run_dir(run_id) / RECOGNITION_FILE).unlink(missing_ok=True)

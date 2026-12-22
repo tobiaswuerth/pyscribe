@@ -21,6 +21,10 @@ def _log_into_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Itera
         yield
 
 
+def _file_handlers() -> list[logging.Handler]:
+    return [h for h in logging.getLogger().handlers if h.get_name() == app_module.LOG_HANDLER]
+
+
 def test_the_messages_are_also_written_to_a_log_file_in_the_log_folder(tmp_path: Path) -> None:
     log_file = tmp_path / "logs" / "pyscribe.log"
 
@@ -28,6 +32,18 @@ def test_the_messages_are_also_written_to_a_log_file_in_the_log_folder(tmp_path:
     logging.getLogger("pyscribe.test").warning("Something went wrong for Anna")
 
     assert "WARNING pyscribe.test: Something went wrong for Anna" in log_file.read_text("utf-8")
+
+
+def test_a_message_about_a_name_no_codec_reads_is_written_with_its_bytes_shown(
+    tmp_path: Path,
+) -> None:
+    log_file = tmp_path / "pyscribe.log"
+    app_module.configure_logging(log_file)
+    [handler] = _file_handlers()
+
+    handler.handle(logging.makeLogRecord({"msg": "Cannot open M\udcfcller.wav"}))
+
+    assert r"Cannot open M\udcfcller.wav" in log_file.read_text("utf-8")
 
 
 def test_a_library_warning_is_written_with_its_time_process_and_place(tmp_path: Path) -> None:
@@ -49,7 +65,7 @@ def test_a_library_warning_is_written_with_its_time_process_and_place(tmp_path: 
 def test_the_log_file_has_a_size_limit_and_a_place_in_the_platform_log_folder() -> None:
     app_module.configure_logging(app_module.default_log_path())
 
-    [handler] = [h for h in logging.getLogger().handlers if h.get_name() == app_module.LOG_HANDLER]
+    [handler] = _file_handlers()
     assert isinstance(handler, RotatingFileHandler)
     assert (handler.maxBytes, handler.backupCount) == (1_000_000, 3)
     assert REAL_LOG_PATH() == (
@@ -77,7 +93,7 @@ def test_a_log_folder_that_cannot_be_created_does_not_stop_the_app(
         app_module.configure_logging(blocker / "pyscribe.log")
 
     assert "Messages are not written to" in caplog.text
-    assert not [h for h in logging.getLogger().handlers if h.get_name() == app_module.LOG_HANDLER]
+    assert _file_handlers() == []
 
 
 def test_the_chatter_of_worker_polling_stays_out_of_the_log(tmp_path: Path) -> None:

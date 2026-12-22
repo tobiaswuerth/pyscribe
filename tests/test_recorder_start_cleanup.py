@@ -49,6 +49,7 @@ def test_a_start_that_fails_at_any_step_leaves_no_run_behind(tmp_path: Path) -> 
     counted.start(_devices())
     reads = counting.reads
     counted.stop()
+    assert reads > 0
 
     for failing_read in range(1, reads + 1):
         backend = FakeBackend(devices=_devices())

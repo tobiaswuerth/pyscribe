@@ -1,3 +1,4 @@
+import ast
 import tomllib
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -90,3 +91,13 @@ def read_pyproject() -> Pyproject:
 
 def read_text(*parts: str) -> str:
     return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+
+def module_constants(tree: ast.Module) -> dict[str, object]:
+    return {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Constant)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
+    }

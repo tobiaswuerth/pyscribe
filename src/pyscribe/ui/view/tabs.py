@@ -31,6 +31,13 @@ def _present(view: RunView, details: RunDetails | None) -> list[str]:
     return [key for key in TABS if present[key]]
 
 
+def _formatted(markdown: str) -> ui.element:
+    try:
+        return ui.markdown(markdown).classes("summary w-full pt-2")
+    except RecursionError:  # lists or quotes nested over a hundred deep
+        return ui.label(markdown).classes("whitespace-pre-wrap break-words w-full pt-2")
+
+
 class NoteTabs:
     """Summary, transcript and notes one at a time; the tab chosen stays for the next recording."""
 
@@ -55,7 +62,7 @@ class NoteTabs:
             return
         self._user_notes.not_shown()
         if shown == "summary" and summary is not None:
-            ui.markdown(summary.markdown).classes("summary w-full pt-2").mark(f"summary:{view.id}")
+            _formatted(summary.markdown).mark(f"summary:{view.id}")
         elif details is None or details.transcript is None:
             ui.label(MISSING_TRANSCRIPT).classes("text-xs ps-error pt-3")
         elif not details.transcript.utterances:

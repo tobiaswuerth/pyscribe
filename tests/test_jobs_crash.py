@@ -20,6 +20,7 @@ from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Progress
 from pyscribe.jobs.manager import JobManager
+from pyscribe.jobs.remote_job import RemoteError
 from pyscribe.storage.runs import RunStore
 
 if TYPE_CHECKING:
@@ -190,8 +191,11 @@ def test_a_worker_job_left_by_a_crashed_app_is_released_before_the_next_job_star
     assert RunStore(tmp_path).load_status(crashed) == manager.watch.status(crashed)
 
 
+@pytest.mark.parametrize(
+    ("error", "traced"), [(RemoteError("worker offline"), False), (ValueError("a bug"), True)]
+)
 def test_an_orphan_that_could_not_be_released_is_kept_for_the_next_time(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, error: Exception, *, traced: bool
 ) -> None:
     broken = "http://worker.example/v1/jobs/run-1"
     foreign = "http://other-worker.example/v1/jobs/run-9"
@@ -201,7 +205,7 @@ def test_an_orphan_that_could_not_be_released_is_kept_for_the_next_time(
     _, third = stored_run(tmp_path, NOW + timedelta(seconds=10))
     runner = _Releasing(
         ScriptedJob([Done(TRANSCRIPT)]),
-        {broken: ConnectionError("worker offline"), foreign: False},
+        {broken: error, foreign: False},
     )
     manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
     manager.load_existing()
@@ -214,7 +218,9 @@ def test_an_orphan_that_could_not_be_released_is_kept_for_the_next_time(
         manager.shutdown()
 
     assert sorted(runner.asked) == sorted([broken, foreign])
-    assert "Could not release the job " + broken in caplog.text
+    [record] = [r for r in caplog.records if f"Could not release the job {broken}" in r.message]
+    assert (record.exc_info is not None) is traced
+    assert str(error) in caplog.text
     statuses = RunStore(tmp_path)
     for run_id, reference in ((first, broken), (second, foreign)):
         stored = statuses.load_status(run_id)

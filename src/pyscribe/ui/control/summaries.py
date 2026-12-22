@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.notes import TITLE_MAX, RunNotes, Summary, clean_title
@@ -15,7 +16,7 @@ from pyscribe.storage.settings import Settings
 from pyscribe.summary.command_line import split_command
 from pyscribe.ui.control.runs import RunReader
 from pyscribe.ui.control.services import Services
-from pyscribe.ui.control.state import SettingsKeeper, WorkGuard
+from pyscribe.ui.control.state import AlreadySummarizingError, SettingsKeeper, WorkGuard
 
 _SPACE = 0x20
 WORD_SLACK = 40
@@ -44,6 +45,10 @@ def _model_update(settings: Settings, model: str) -> dict[str, object]:
 _LANGUAGE_CODE = re.compile(r"[a-z]{2,3}")
 
 
+def _always() -> bool:
+    return True
+
+
 class Summaries:
     def __init__(
         self, services: Services, reader: RunReader, guard: WorkGuard, settings: SettingsKeeper
@@ -52,6 +57,10 @@ class Summaries:
         self._reader = reader
         self._guard = guard
         self._settings = settings
+        self._told: list[Callable[[str], None]] = []
+
+    def when_written(self, listener: Callable[[str], None]) -> None:
+        self._told.append(listener)
 
     @property
     def choice(self) -> SummaryChoice:
@@ -86,9 +95,12 @@ class Summaries:
             raise ValueError(msg) from None
         self._settings.update(summary_command=line)
 
-    def summarize(self, run_id: str) -> RunNotes:
+    def summarize(self, run_id: str, wanted: Callable[[], bool] = _always) -> RunNotes:
         # Blocks for seconds to minutes; the UI calls it off its event loop.
         with self._guard.work(), self._guard.hold(run_id, "summary"):
+            if not wanted():
+                msg = "This recording was summarized meanwhile."
+                raise AlreadySummarizingError(msg)
             # Read once no transcription can change it.
             transcript = self._reader.transcript(run_id)
             if transcript is None:
@@ -117,6 +129,8 @@ class Summaries:
                     update={"summary": summary, "title": notes.title or fitted}
                 ),
             )
+            for listener in self._told:
+                listener(run_id)
         self._guard.changed()
         return updated
 

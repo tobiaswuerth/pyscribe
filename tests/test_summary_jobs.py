@@ -5,7 +5,7 @@ from typing import Protocol
 import pytest
 from fakes import FakeClock
 
-from pyscribe.summary.output import CancellingStopper, PollingStopper
+from pyscribe.summary.pipes import CancellingStopper, PollingStopper
 from pyscribe.summary.process_tree import (
     CREATE_SUSPENDED,
     ProcessGroups,
@@ -25,6 +25,7 @@ _TAKING = (
     "CloseHandle",
     "OpenThread",
     "CancelSynchronousIo",
+    "PeekNamedPipe",
 )
 
 
@@ -80,6 +81,7 @@ def _kernel32(**answers: list[object]) -> FakeLibrary:
         "OpenThread": [77],
         "GetCurrentThreadId": [4242],
         "CancelSynchronousIo": [1],
+        "PeekNamedPipe": [1],
     }
     return FakeLibrary(defaults | answers)
 
@@ -248,6 +250,7 @@ def test_the_libraries_are_loaded_with_handles_as_wide_as_pointers(
         "CloseHandle": (handle,),
         "OpenThread": (word, number, word),
         "CancelSynchronousIo": (handle,),
+        "PeekNamedPipe": (handle, handle, word, handle, handle, handle),
     }
     assert loaded["ntdll"].NtResumeProcess.argtypes == (handle,)
     assert jobs.start(4242) == JOB
@@ -262,11 +265,16 @@ def test_posix_ends_the_whole_process_group(monkeypatch: pytest.MonkeyPatch) -> 
     assert killed == [(-4242, 9)]
 
 
-def test_posix_ignores_a_group_that_is_already_gone(monkeypatch: pytest.MonkeyPatch) -> None:
-    def gone(_pid: int, _sig: int) -> None:
-        raise ProcessLookupError
+@pytest.mark.parametrize(
+    "answer", [ProcessLookupError, PermissionError], ids=["gone", "macOS: ended, not yet reaped"]
+)
+def test_posix_ignores_a_group_that_has_ended(
+    monkeypatch: pytest.MonkeyPatch, answer: type[OSError]
+) -> None:
+    def refuse(_pid: int, _sig: int) -> None:
+        raise answer
 
-    monkeypatch.setattr(os, "kill", gone)
+    monkeypatch.setattr(os, "kill", refuse)
 
     kill_group(4242)
 

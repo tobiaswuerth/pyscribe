@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pyscribe.audio.importer import import_audio
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.formats import storable
 from pyscribe.domain.jobs import FINISHED
 from pyscribe.domain.notes import TITLE_MAX, USER_NOTES_MAX, RunNotes, clean_title
 from pyscribe.domain.runs import RunInfo
@@ -23,6 +24,15 @@ logger = logging.getLogger(__name__)
 STOP_FIRST = "Stop the recording first."
 
 
+def _ensure_idle(services: Services, run_id: str) -> None:
+    if services.recorder.status().run_id == run_id:
+        raise InvalidTransitionError(STOP_FIRST)
+    status = services.jobs.watch.status(run_id)
+    if status is not None and status.state not in FINISHED:
+        msg = "Abort the transcription of this recording first."
+        raise InvalidTransitionError(msg)
+
+
 class RunActions:
     def __init__(
         self,
@@ -37,8 +47,14 @@ class RunActions:
         self._guard = guard
         self._settings = settings
         self._speakers = speakers
+        self._told: list[Callable[[str], None]] = []
 
-    def transcribe(self, run_id: str, model: str | None = None) -> None:
+    def when_saved(self, listener: Callable[[str], None]) -> None:
+        self._told.append(listener)
+
+    def transcribe(
+        self, run_id: str, model: str | None = None, language: str | None = None
+    ) -> None:
         # The queue counts the job only once its first status is written.
         with self._guard.work(), self._guard.hold(run_id, "audio"):
             if self._s.recorder.status().run_id == run_id:
@@ -54,10 +70,10 @@ class RunActions:
                 raise InvalidTransitionError(msg)
             transcription = self._settings.current.transcription
             options = transcription.options
-            if model is not None:
-                options = TranscriptionOptions.model_validate(
-                    options.model_dump() | {"model": model}
-                )
+            chosen = {"model": model, "language": language}
+            options = TranscriptionOptions.model_validate(
+                options.model_dump() | {k: v for k, v in chosen.items() if v is not None}
+            )
             gpu = AppleGpu(self._settings) if self._s.apple_silicon else None
             runner = runner_for(
                 transcription, lambda: self._s.local_runner(self._s.engine, gpu=gpu)
@@ -66,6 +82,8 @@ class RunActions:
                 self._s.jobs.enqueue(run_id, options, runner)
 
     def queued(self, info: RunInfo) -> Saved:
+        for listener in self._told:
+            listener(info.id)
         if not self._settings.current.transcription.auto_transcribe:
             return Saved(info)
         try:
@@ -90,8 +108,7 @@ class RunActions:
         self._guard.changed()
 
     def set_user_notes(self, run_id: str, text: str) -> str:
-        # A character no file can hold (a lone surrogate) cannot be saved; the rest is kept.
-        text = text.encode("utf-8", "replace").decode("utf-8").strip()
+        text = storable(text).strip()
         if len(text) > USER_NOTES_MAX:
             msg = (
                 f"Keep your notes to at most {USER_NOTES_MAX:,} characters: leave out what the "
@@ -107,7 +124,7 @@ class RunActions:
 
     def delete_audio(self, run_id: str) -> None:
         with self._guard.work(), self._guard.hold(run_id, "audio"):
-            self._ensure_idle(run_id)
+            _ensure_idle(self._s, run_id)
             if self._reader.transcript(run_id) is None:  # read: a damaged one must keep its audio
                 msg = "Delete the audio only after the recording was transcribed."
                 raise InvalidTransitionError(msg)
@@ -119,19 +136,11 @@ class RunActions:
 
     def delete_run(self, run_id: str) -> None:
         with self._guard.work(), self._guard.hold(run_id, "removal"):
-            self._ensure_idle(run_id)
+            _ensure_idle(self._s, run_id)
             with self._s.store.audio.released(run_id):
                 self._s.store.folders.delete(run_id)
             self._s.jobs.forget(run_id)
         self._guard.changed()
-
-    def _ensure_idle(self, run_id: str) -> None:
-        if self._s.recorder.status().run_id == run_id:
-            raise InvalidTransitionError(STOP_FIRST)
-        status = self._s.jobs.watch.status(run_id)
-        if status is not None and status.state not in FINISHED:
-            msg = "Abort the transcription of this recording first."
-            raise InvalidTransitionError(msg)
 
     def import_file(self, source: Path) -> Saved:
         if not source.is_absolute():

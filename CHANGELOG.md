@@ -1,5 +1,110 @@
 # Changelog
 
+## 3.3.0 - 2026-12-22
+
+- The arrow beside **Transcribe** picks another model for this one recording, of any language: an
+  English meeting is transcribed (and summarized) in English while German stays the default.
+  **Transcribe again** lists the models of every language too, not only of the one set (#126).
+- The audio editor shows its wave at once, also for a long recording on a slow computer. The wave
+  is read in the background as soon as a recording stops or a file is added, once for the player
+  and the editor, and kept in the recording's folder (`waveform.json`) until the audio is deleted.
+  A recording made before gets its wave the first time it is opened (#127). Closing the editor
+  while the wave is still being read no longer writes a warning to the log.
+- Parakeet works again in a fresh install: onnx-asr 0.13 takes the batch size elsewhere, and every
+  Parakeet transcription failed with it. PyScribe now needs 0.13 and stays below 0.14 (#130).
+- Aborting a transcription on a remote worker writes one line to the log instead of two
+  tracebacks, and an upload that fails is logged once (#128).
+- A status request that meets a connection the worker has just closed is sent again at once: it
+  no longer counts as an outage, and a request that fails (for the status, to abort a job or to
+  delete one) is one line in the log, not sixty (#129).
+- Deleting a recording no longer waits while its audio is being read for the player; the reading
+  stops instead. Closing PyScribe stops it too.
+- An added file whose audio holds samples that are no number (a damaged float WAV) is transcribed
+  and played with silence there, a video with such samples can be added, and a file in an unknown
+  audio format is refused with a message.
+- Notes that could not be saved (too long, or a full disk) stay in their field until they are:
+  looking at another tab or recording dropped them. A chat pasted there that is too long is refused
+  with a message; the field silently cut off its end.
+- A finished summary is not lost any more when a program that PyScribe did not start holds the
+  summarizer's output open: PyScribe waited 10 s for the output to end, then refused the answer
+  ("something it started kept its answer open"). It now takes all there is once the tool ended.
+- On macOS a finished summary is not lost when what the summarizer started ends in the same moment:
+  the system refuses to end what has ended already, and PyScribe took that for a failure.
+- Leaving out a part of a recording while another program holds its `transcript.txt` changes
+  nothing: PyScribe said that it had failed, but the part was gone from the transcript and still
+  stood in that file.
+- A summary that holds a very long line of unpaired `*` or `_` no longer freezes PyScribe when its
+  text is copied or saved as a text file, and one nested too deep to format is shown as written
+  instead of as an empty tab.
+- Half an emoji in a title or in a summarizer's answer no longer loses the title or the finished
+  summary with a technical message: it is saved as "?", as in the notes of a recording.
+- On Linux an audio file whose name is not UTF-8, such as one from an old archive, can be added,
+  and what is said about such a file reaches the window and the log.
+- A notes folder that is a link, such as one left behind when a vault moved, can be taken off the
+  list in the settings, and saving a note in it no longer lists the folder twice.
+- A Markdown note whose properties were edited in Obsidian, which drops the quotes PyScribe writes,
+  is still known as its recording's: saving it again offers to replace it instead of adding "(2)".
+- Choosing the recordings folder already in use through a link is no longer refused as used by
+  another PyScribe.
+- A recording cut off by a crash whose files cannot be written, for example read-only ones, no
+  longer keeps PyScribe from starting: the others are recovered, and the next start tries it again.
+- One recording whose stored date is damaged (a year before 1970 or after 2999) is listed as
+  unreadable, with the reason; on Windows it kept the whole window from drawing.
+- With an `SSL_CERT_FILE` that names a missing file, the look for updates says nothing instead of
+  logging a traceback, and a remote worker's error names the setting to correct.
+- The lists in the settings have names for screen readers, as the other fields do, whatever opens
+  a menu says so, and *Replace* beside the stored Hugging Face token can be pressed with the space
+  bar too.
+- A summary written automatically in place of an earlier one is shown while it is being written; only
+  a recording's first one was, and the list of recordings missed that one at times.
+- Selecting thousands of recordings at once no longer freezes the window for a moment.
+- A summary written by hand while the automatic one of the same recording waits for its turn is
+  kept: the automatic one replaced it. And one whose turn comes while its recording is transcribed
+  again no longer leaves a message about a transcription to wait for.
+- **Summarize** for several recordings says so when their summaries are being written already; it
+  reported "Summarized 0 recordings". It goes past a recording that was deleted meanwhile, where it
+  stopped, and whatever is asked of a deleted recording says that it was deleted.
+- Opening a window, or folding a panel, no longer writes the settings again for each panel it
+  shows: with a slow disk the window waited for them.
+- A search for a pasted paragraph takes a moment, not seconds, over hundreds of recordings.
+- An audio file that nothing can be decoded of (all of it damaged, or with more channels than can
+  be mixed) is refused when it is added, not when it is transcribed.
+- `pyscribe-worker --host` takes IPv6 addresses such as `::1`; it called their port not available.
+  On Linux and macOS a worker restarted at once gets its port back. A `--port` that is no number,
+  such as `²`, is answered with what to type.
+- A worker URL that cannot be one (`http://`, a port that is no number, a user name in it, `..`) is
+  refused in the settings; it was saved, and the next transcription failed with a traceback.
+- "Keep editing" in the audio editor brings its Save button back; the question whether to discard
+  the changes stayed, so they could no longer be saved.
+- "Check for updates" shows what is saved again when the settings file cannot be written, as the
+  other switches do.
+- A drag in the audio editor that the system cancels, as with a pen or a touch, ends there; the
+  selection went on following the pointer.
+- Your own summary command may quote just a part of its program's path on Windows, as in
+  `C:\"Program Files"\tool.exe`; it was refused, or not found.
+- Notes that a model wraps in a code fence, or gives as JSON, are read also when it writes a
+  sentence before or after them; the fence and the last sentence used to end up in the note.
+- A worker started with blanks around its token, as `set PYSCRIBE_WORKER_TOKEN=… && pyscribe-worker`
+  leaves one, no longer refuses every app, and a token that no app can send (umlauts, line breaks)
+  is refused at its start.
+- A misspelled word also finds a recording by its title while its transcript cannot be read.
+- Adding audio and video files works without warnings on PyAV 19.1, which renamed what PyScribe
+  read of a stream.
+
+### Project
+
+- A version is published only once the tests and the real models passed at the newest versions of
+  all dependencies, which is what a fresh install gets: 3.2.1 went out while that weekly run was
+  red.
+- The coverage floor of 100 % holds for `noxfile.py` and the scripts in `hardware/` too (#82).
+- A setting of a check that the gate does not know, and a configuration file its tools read before
+  `pyproject.toml`, fail the gate: an `exclude` or a `complexipy.toml` could switch a check off.
+  A skipped test and a warning filter on a test count as suppressions now, which need a reason,
+  and a list that a function fills but never reads fails too.
+- PyScribe needs transformers 5.25: older 5.x versions have a flaw in `transformers serve`
+  (GHSA-p9cj-vqc4-6qf6), which PyScribe does not use.
+- Dependency updates: av 19.1.0, onnx-asr 0.13.0, docutils 0.23.1, hypothesis 6.170.37.
+
 ## 3.2.1 - 2026-12-18
 
 - Closing PyScribe while a summary runs says so (*PyScribe is closing*), also when the summarizer

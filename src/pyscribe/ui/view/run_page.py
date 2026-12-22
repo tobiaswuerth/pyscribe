@@ -6,7 +6,6 @@ from nicegui import ui
 from pyscribe.domain.cuts import Cut
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.transcription import PRESETS
-from pyscribe.ui.control.automation import Automation
 from pyscribe.ui.control.stages import RECORD, TRANSCRIBE, StageState, stage_states
 from pyscribe.ui.control.views import RunDetails, RunView
 from pyscribe.ui.formatting import format_bytes, stage_text
@@ -37,10 +36,9 @@ class AutomaticSummary:
     summarizing: bool
 
 
-def automatic_summary(automatic: Automation, view: RunView) -> AutomaticSummary:
-    return AutomaticSummary(
-        automatic.problem(view.id, view.notes.summary), automatic.summarizing == view.id
-    )
+def automatic_summary(w: Window, view: RunView) -> AutomaticSummary:
+    problem = w.c.automatic.problem(view.id, view.notes.summary)
+    return AutomaticSummary(problem, w.summarizing(view))
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +46,6 @@ class Shown:
     view: RunView
     details: RunDetails | None
     automatic: AutomaticSummary
-    summarizing: bool
 
 
 def meta(view: RunView, details: RunDetails | None, *, year: int) -> None:
@@ -166,7 +163,7 @@ class RunPage:
         self._progress = None
         self.lanes.clear()
         view = self._shown.view
-        states = stage_states(view, summarizing=self._shown.summarizing)
+        states = stage_states(view, summarizing=self._shown.automatic.summarizing)
         recording = view.recording is not None
         recorded = self._w.c.recording.status().elapsed_s if recording else 0.0
         texts = _step_texts(self._w, self._shown, states, recorded)

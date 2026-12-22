@@ -91,8 +91,8 @@ class JobLoop:
             self._follow(run_id, job, cancel, keep)
         except Exception as error:
             aborted = cancel.is_set()
-            level = logging.INFO if aborted else logging.ERROR
-            logger.log(level, "Transcription of %s ended early", run_id, exc_info=True)
+            if not aborted:
+                logger.exception("Transcription of %s ended early", run_id)
             if job is not None and not job.finished:
                 try:
                     job.cancel()
@@ -100,9 +100,13 @@ class JobLoop:
                     # The job's own failure is what the user needs to see, not this one.
                     logger.exception("Could not stop the failed job of %s", run_id)
             if aborted:
-                self._finish(run_id, JobState.CANCELLED, job=job)
+                self._aborted(run_id, job)
             else:
                 self._finish(run_id, JobState.FAILED, describe(error), job)
+
+    def _aborted(self, run_id: str, job: RunningJob | None) -> None:
+        logger.info("Transcription of %s aborted", run_id)
+        self._finish(run_id, JobState.CANCELLED, job=job)
 
     def _started(self, run_id: str, task: Task, cancel: CancelSignal) -> tuple[RunningJob, Keep]:
         if not isinstance(task, Fresh):
@@ -117,7 +121,7 @@ class JobLoop:
         while True:
             if cancel.is_set():
                 job.cancel()
-                self._finish(run_id, JobState.CANCELLED, job=job)
+                self._aborted(run_id, job)
                 return
             event = job.poll(POLL_S)
             if isinstance(event, Progress):

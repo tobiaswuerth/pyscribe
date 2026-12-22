@@ -10,10 +10,18 @@ from typing import override
 import httpx2
 from pydantic import ValidationError
 
+from pyscribe.arguments import MAX_PORT
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.jobs.compatibility import update_hint
-from pyscribe.jobs.protocol import API, Created, Health, Manifest
+from pyscribe.jobs.protocol import (
+    API,
+    DEFAULT_PORT,
+    Created,
+    Health,
+    Manifest,
+    fits_a_header,
+)
 from pyscribe.jobs.remote_job import (
     DEFAULT_TIMING,
     RemoteError,
@@ -55,6 +63,29 @@ def check_worker_url(url: str) -> None:
     if not url.startswith(("http://", "https://")):
         msg = f"Remote worker URL must start with http:// or https://, got {url!r}."
         raise ValueError(msg)
+    if not _names_a_server(url):
+        msg = (
+            "Enter the remote worker's URL as its address and port alone, "
+            f"like http://gpu-box:{DEFAULT_PORT}."
+        )
+        raise ValueError(msg)
+
+
+def _names_a_server(url: str) -> bool:
+    try:
+        address = httpx2.URL(url)
+    except httpx2.InvalidURL:
+        return False
+    port_exists = address.port is None or 1 <= address.port <= MAX_PORT
+    alone = not address.userinfo and not {"?", "#"} & set(url)
+    return _can_be_looked_up(address.host) and port_exists and alone
+
+
+def _can_be_looked_up(host: str) -> bool:
+    try:
+        return bool(host.encode("idna"))
+    except UnicodeError:
+        return False
 
 
 class RemoteRunner:
@@ -97,8 +128,7 @@ class RemoteRunner:
                 created = upload.created()
         except httpx2.HTTPError as error:
             client.close()
-            msg = f"Cannot reach the remote worker at {self._url}: {error}"
-            raise RemoteError(msg) from error
+            raise self._unreachable(error) from error
         except ValidationError as error:
             client.close()
             msg = f"The server at {self._url} is not a PyScribe worker. {transfer.hint}"
@@ -129,20 +159,33 @@ class RemoteRunner:
         try:
             with use_timeout(client, CANCEL_TIMEOUT):
                 response = client.delete(reference)
+        except httpx2.HTTPError as error:
+            raise self._unreachable(error) from error
         finally:
             client.close()
         if response.status_code != httpx2.codes.NOT_FOUND:
             checked(response, "delete the old job")
         return True
 
+    def _unreachable(self, error: httpx2.HTTPError) -> RemoteError:
+        return RemoteError(f"Cannot reach the remote worker at {self._url}: {error}")
+
     def _open_client(self) -> httpx2.Client:
-        if not (self._token.isascii() and self._token.isprintable()):
+        if not fits_a_header(self._token):
             msg = (
                 "The worker token contains line breaks, control or non-ASCII characters; "
                 "paste the token again in the settings."
             )
             raise RemoteError(msg)
-        client = self._client()
+        try:
+            client = self._client()
+        except OSError as error:
+            msg = (
+                f"The certificates for the connection to the worker cannot be read ({error}). If "
+                "SSL_CERT_FILE or SSL_CERT_DIR is set, correct or remove it, then start PyScribe "
+                "again."
+            )
+            raise RemoteError(msg) from error
         client.headers["Authorization"] = f"Bearer {self._token}"
         return client
 
@@ -163,8 +206,8 @@ class RemoteRunner:
         try:
             if isinstance(outcome, Created):
                 self.release(f"{self._url}/jobs/{outcome.id}")
-        except Exception:
-            logger.warning("Could not delete the aborted job on the worker", exc_info=True)
+        except RemoteError as error:
+            logger.warning("Could not delete the aborted job on the worker: %s", error)
         finally:
             client.close()
 

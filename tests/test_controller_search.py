@@ -2,7 +2,13 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 
-from controller_harness import corrupt, recorded_run, running_controller, transcribed_run
+from controller_harness import (
+    corrupt,
+    fakes_of,
+    recorded_run,
+    running_controller,
+    transcribed_run,
+)
 from fakes import FakeClock
 
 from pyscribe.domain.file_names import TRANSCRIPT_TXT
@@ -147,6 +153,35 @@ def test_a_recording_without_a_readable_transcript_has_no_text_in_its_place(
         path.mkdir()
 
         assert _found(controller, "xx") == []
+
+
+def test_a_misspelled_title_finds_a_recording_whose_transcript_is_no_text(tmp_path: Path) -> None:
+    with running_controller(tmp_path, FakeClock()) as controller:
+        run_id = transcribed_run(controller)
+        controller.actions.set_title(run_id, "Haushaltsplanung")
+        (controller.runs.run_dir(run_id) / TRANSCRIPT_TXT).write_bytes(b"\xff\xfe broken \x81")
+
+        assert _found(controller, "haushaltsplanunk") == [run_id]
+        assert _found(controller, "haushaltsplanunk") == [run_id]
+
+        read = fakes_of(controller).store.switches.read
+        assert read.count((run_id, TRANSCRIPT_TXT)) == 1
+
+
+def test_a_transcript_that_cannot_be_read_now_is_read_at_the_next_search(tmp_path: Path) -> None:
+    with running_controller(tmp_path, FakeClock()) as controller:
+        run_id = transcribed_run(controller)
+        controller.actions.set_title(run_id, "Haushaltsplanung")
+        views = controller.runs.views()
+        switches = fakes_of(controller).store.switches
+
+        switches.read_error = PermissionError("another program holds it")
+        titled = controller.search.find("haushaltsplanunk", views)
+        spoken = controller.search.find("zusamen", views)
+        switches.read_error = None
+
+        assert ([hit.id for hit in titled], spoken) == ([run_id], [])
+        assert [hit.id for hit in controller.search.find("zusamen", views)] == [run_id]
 
 
 def test_a_recording_whose_details_cannot_be_read_is_found_by_its_name(tmp_path: Path) -> None:

@@ -1,7 +1,6 @@
 import math
 from collections import Counter
 from collections.abc import Sequence
-from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -9,7 +8,7 @@ from pydantic import BaseModel, field_validator
 
 from pyscribe.domain.cuts import Cuts
 from pyscribe.domain.file_names import track_name_problem
-from pyscribe.domain.formats import STORED
+from pyscribe.domain.formats import STORED, StoredText, StoredTime
 
 
 class TrackKind(StrEnum):
@@ -30,7 +29,7 @@ class TrackInfo(BaseModel):
     file: str
     label: str
     kind: TrackKind
-    device_name: str
+    device_name: StoredText
     sample_rate: int
 
     @field_validator("file")
@@ -46,7 +45,7 @@ class RunInfo(BaseModel):
 
     version: Literal[1] = 1
     id: str
-    created: datetime
+    created: StoredTime
     duration_s: float
     state: RecordingState
     tracks: tuple[TrackInfo, ...]

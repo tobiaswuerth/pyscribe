@@ -28,6 +28,16 @@ def test_failure_keeps_the_error() -> None:
     assert failed.error == "CUDA out of memory"
 
 
+def test_an_error_that_names_a_path_no_codec_reads_can_be_stored() -> None:
+    running = JobStatus(state=JobState.RUNNING)
+
+    failed = transition(running, JobState.FAILED, at=NOW, error="Cannot open M\udcfcller.wav")
+
+    assert JobStatus.model_validate_json(failed.model_dump_json()).error == (
+        "Cannot open M?ller.wav"
+    )
+
+
 def test_queued_job_can_be_cancelled() -> None:
     cancelled = transition(JobStatus(state=JobState.QUEUED), JobState.CANCELLED, at=NOW)
 

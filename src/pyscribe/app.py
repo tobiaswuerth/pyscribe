@@ -15,6 +15,7 @@ from nicegui import app, ui
 from nicegui.events import NativeEventArguments
 
 from pyscribe import __version__
+from pyscribe.arguments import port_number
 from pyscribe.audio.backend import AudioBackend, Clock, MonotonicClock
 from pyscribe.audio.importer import recover_interrupted
 from pyscribe.audio.monitor import LevelMonitor
@@ -45,7 +46,6 @@ from pyscribe.ui.view.page import Page
 
 logger = logging.getLogger(__name__)
 DEFAULT_PORT = 8080
-MAX_PORT = 65535
 HOST = "127.0.0.1"
 ICON = Path(__file__).parent / "ui" / "assets" / "pyscribe.ico"
 WINDOW_ICON = ICON.with_suffix(".png")
@@ -73,7 +73,11 @@ def configure_logging(log_file: Path) -> None:
     try:
         log_file.parent.mkdir(parents=True, exist_ok=True)
         handler = RotatingFileHandler(
-            log_file, maxBytes=LOG_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
+            log_file,
+            maxBytes=LOG_BYTES,
+            backupCount=LOG_BACKUPS,
+            encoding="utf-8",
+            errors="backslashreplace",
         )
     except OSError as error:
         logger.warning("Messages are not written to %s: %s", log_file, error)
@@ -85,17 +89,6 @@ def configure_logging(log_file: Path) -> None:
 
 def local_now() -> datetime:
     return datetime.now().astimezone()
-
-
-def port_number(text: str) -> int:
-    try:
-        port = int(text)
-    except ValueError:
-        port = 0
-    if not 1 <= port <= MAX_PORT:
-        msg = f"must be a number from 1 to {MAX_PORT}"
-        raise argparse.ArgumentTypeError(msg)
-    return port
 
 
 def settings_file(text: str) -> Path:
@@ -217,6 +210,7 @@ def create_controller(settings_path: Path, outside: Outside) -> AppController:
     for run_id in recover_interrupted(store):
         logger.warning("Recording %s was interrupted; its audio up to the crash was kept.", run_id)
     controller.automatic.start()
+    controller.playback.start()
     services.jobs.load_existing(services.worker_runner(settings.transcription))
     controller.cleanup.start()  # after the job states: they tell which audio a job may need
     services.jobs.start()

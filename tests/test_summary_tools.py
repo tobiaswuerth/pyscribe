@@ -130,21 +130,19 @@ def test_the_transcript_and_instructions_go_in_on_stdin_alone(
     assert not any("Grüezi" in part for part in _argv(seen))
 
 
-@pytest.mark.parametrize(
-    ("preset", "flag"), [(CODEX, "--model"), (PI, "--model"), (OPENCLAW, "--model")]
-)
+@pytest.mark.parametrize("preset", [CODEX, PI, OPENCLAW], ids=lambda p: p.program)
 def test_a_model_is_passed_on(
-    preset: Preset, flag: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    preset: Preset, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     seen = _seen(monkeypatch, tmp_path)
     monkeypatch.setenv("FAKE_CLI_MODE", "json")
 
     CommandTool(Runner(timeout_s=WAIT_S), preset, FAKE).summarize(
-        TRANSCRIPT, "provider/model-1.5:high", language="German"
+        TRANSCRIPT, "provider/model_1.5:high", language="German"
     )
 
     argv = _argv(seen)
-    assert argv[argv.index(flag) + 1] == "provider/model-1.5:high"
+    assert argv[argv.index("--model") + 1] == "provider/model_1.5:high"
 
 
 @pytest.mark.parametrize("model", ["gpt & calc", "a b", "x;y", "m|n", "%PATH%", "é"])
@@ -352,7 +350,7 @@ def test_a_codex_answer_without_notes_is_named_as_codex(monkeypatch: pytest.Monk
 def test_a_model_name_refused_says_why_in_full() -> None:
     with pytest.raises(
         SummaryError,
-        match=r"^The model name 'a b' is not a plain name: use letters, digits and \. : / @ \+ - "
+        match=r"^The model name 'a b' is not a plain name: use letters, digits and \. _ : / @ \+ - "
         r"only, and do not start it with '-'\.$",
     ):
         CommandTool(Runner(timeout_s=WAIT_S), PI, FAKE).summarize(TRANSCRIPT, "a b", language="")

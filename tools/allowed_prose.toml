@@ -22,7 +22,7 @@ outside = [
 
 ["hardware/smoke.py"]
 shown = [
-    "End-to-end smoke test with real devices, models and HTTP, and the app's user flows. The `flows`, `several` and `recorded` steps drive the app's controller as the window does: import a file or record, transcribe, rename, summarize (with tests/fake_claude.py in place of Claude), check the counts the list shows, save the note into a notes folder, archive, delete the audio and the entry, and do the same to two recordings at once. Not covered here: Hugging Face connect (it needs the owner's token), window mode and the page itself (tests/test_ui*.py drive those). uv run nox -s smoke # needs a CUDA GPU and audio devices uv run nox -s smoke -- --skip gpu cpu # skip steps by name (see STEPS) Recordings go to a temporary folder that is deleted afterwards. The first run downloads the models and the German and English FLEURS clips (about 9 GB in total).",
+    "End-to-end smoke test with real devices, models and HTTP, and the app's user flows. The `flows`, `several`, `recorded` and `edited` steps drive the app's controller as the window does: import a file or record, transcribe, rename, summarize (with tests/fake_claude.py in place of Claude), check the counts the list shows, save the note into a notes folder, archive, delete the audio and the entry, and do the same to two recordings at once; leave a part out, transcribe with another model than the one set, summarize automatically, keep the user's own notes, save the audio and delete it by the rule. Not covered here: Hugging Face connect (it needs the owner's token), window mode and the page itself (tests/test_ui*.py drive those). uv run nox -s smoke # needs a CUDA GPU and audio devices uv run nox -s smoke -- --skip gpu cpu # skip steps by name (see STEPS) Recordings go to a temporary folder that is deleted afterwards. The first run downloads the models and the German and English FLEURS clips (about 9 GB in total).",
 ]
 
 ["hardware/smoke_flows.py"]
@@ -30,7 +30,6 @@ why = [
     "a typo in the title; the summary without accents",
 ]
 outside = [
-    "A real process: NiceGUI's ui.run deliberately does nothing inside multiprocessing children.",
     "A speaker's loopback delivers nothing while nothing plays: its silence comes seconds later.",
 ]
 
@@ -39,24 +38,25 @@ why = [
     "1.5 s before the pause plus 1.5 s after it",
     "Stands in for Codex, Pi and OpenClaw, which the smoke test must not pay for.",
 ]
+outside = [
+    "A real process: NiceGUI's ui.run deliberately does nothing inside multiprocessing children.",
+]
 
 ["noxfile.py"]
 why = [
     "A test keeps them equal to pyscribe.engine.process.TELEMETRY_OFF.",
     "A worktree's .git file names a Windows path, which git in WSL cannot follow.",
-    "Each file's run gets a temporary folder of its own here: runs side by side that share pytest's default one delete each other's old folders and fail on Windows.",
+    "Runs side by side that share pytest's default temporary folder delete each other's old folders and fail on Windows: each file's run gets one of its own.",
     "Name the failures only: nox shows the output of each that failed.",
     "One test file's run; without the cache, runs side by side do not write the same files.",
     "Test processes side by side: enough to be quick, few enough to leave the machine usable.",
-    "The gate: `uv run nox` before a commit, `uv run nox -s push` (the git hook) before a push. The gate runs every default session; CI runs each as its own job. push runs the gate and lowest from fresh clones of HEAD. lint, types, tests and alone share one environment (.nox/gate) with the CPU build of PyTorch; lowest gets its own at the lowest versions the dependencies allow. highest, which CI runs weekly and not in the gate, does the same with the newest versions (what `uv tool install` picks up) and also runs the models session's tests, which exercise the real ML libraries; models runs them alone, at the locked versions.",
+    "The gate: `uv run nox` before a commit, `uv run nox -s push` (the git hook) before a push. The gate runs every default session; CI runs each as its own job. push runs the gate and lowest from fresh clones of HEAD. lint, types, tests and alone share one environment (.nox/gate) with the CPU build of PyTorch; lowest gets its own at the lowest versions the dependencies allow. highest, which CI runs weekly and before a release but not in the gate, does the same with the newest versions (what `uv tool install` picks up) and also runs the models session's tests, which exercise the real ML libraries; models runs them alone, at the locked versions.",
     "The oldest supported interpreter; isolated tool runs would otherwise take the newest.",
-    "a fresh clone has none",
 ]
 outside = [
     "Git writes read-only files on Windows.",
     "mutmut needs POSIX",
     "nox loads this file by path, so the repository's own package is imported from ROOT.",
-    "pytest makes each run's folder, not its parent",
     "pytest-xdist's options; worksteal evens out files of very different lengths.",
 ]
 shown = [
@@ -74,7 +74,7 @@ shown = [
     "Run the property tests with fresh random examples, many of them: once before a release. The gate draws the same examples every time, so that a failure reproduces; this run looks further. A failure prints the blob that reproduces it.",
     "Run the tests at the lowest versions the dependency bounds allow.",
     "Run the tests, and the real models, at the newest versions the bounds allow (not uv.lock).",
-    "Run the push checks one after the other; each writes .nox/push-<name>.log.",
+    "Run the push checks one after the other; each writes .nox/push/tmp/push-<name>.log.",
     "Strict types, checked as on each OS, so OS-only APIs cannot slip through. Each OS has its own cache: one shared cache is thrown away whenever the OS changes.",
     "Word error rate and speed of the model presets; arguments go to hardware/bench.py.",
 ]
@@ -127,6 +127,7 @@ outside = [
 
 ["src/pyscribe/audio/importer.py"]
 why = [
+    "the next start tries again",
     "Of a track named after the file it imports: a longer extension would make a name too long.",
     "Letters and digits only: a trailing space or a `?` in the extension, which POSIX allows, would make a name the remote worker refuses.",
     "A video is stored as its sound alone (16 kHz FLAC, the rate the models use), because its header duration is the picture's and only the sound is used.",
@@ -223,6 +224,7 @@ outside = [
 
 ["src/pyscribe/audio/resample.py"]
 why = [
+    "Counted in whole target_rate-ths of a sample: rounded fractions would lose or double a sample where two blocks meet.",
     "Good enough for what is recorded here (speech, to be transcribed at 16 kHz): a stream that changes rate in the middle of a recording keeps its track instead of going silent.",
     "Index 0 of `joined` is the previous block's last sample, so block[i] sits at i + 1.",
 ]
@@ -332,6 +334,10 @@ why = [
 ]
 
 ["src/pyscribe/domain/formats.py"]
+outside = [
+    "Half a character (a lone surrogate) goes into no file and to no window. It comes with a cut emoji, and on Linux with a file name that is no UTF-8.",
+    "With a time zone, and one that Windows can show in the local one: it refuses any other.",
+]
 why = [
     "Within a major version these formats only grow. Readers ignore fields they do not know, so an older PyScribe reads what a newer one wrote, and fields that were dropped do not break loading.",
 ]
@@ -349,6 +355,7 @@ why = [
 
 ["src/pyscribe/domain/notes.py"]
 why = [
+    "What nothing on its line closes is taken with the rest of the line, where nothing closes either: looking again from each mark would take the square of the line's length.",
     "A long chat of a meeting fits; a summarizer reads it beside the transcript.",
     "A fence closes with one at least as long as itself, or with the text.",
     "The notes saved, the latest last; one per file.",
@@ -360,6 +367,7 @@ why = [
     "tells this recording's note from others of its name",
 ]
 outside = [
+    "Without quotes once Obsidian has written the properties anew.",
     "Underscores mark emphasis only around whole words: snake__case__names stay as they are.",
     "A JSON string literal is valid YAML.",
     "Characters Windows refuses in file names, those that break Obsidian's links to a note, and the direction marks that would show a name reversed.",
@@ -471,6 +479,8 @@ why = [
     "decoding the file says what is wrong with it",
 ]
 outside = [
+    "typed as always there, which an unknown format is not",
+    "A file of floats can hold samples that are no number; one spoils whatever is computed of it.",
     "PyAV is used rather than soundfile because it also reads FLAC files whose writer was killed (no length in the header) and every format a user might import (mp3, m4a, mp4, ogg, ...).",
     "An MP3 at 64 kbit/s decodes to 8 times its size. A header that states more may lie, and is not trusted with the memory: the file is decoded in pieces, joined at the end.",
     "PyAV's own, for a codec it cannot set up",
@@ -717,6 +727,7 @@ why = [
     "The longest a status request may take; the client's own timeouts end one long before.",
 ]
 outside = [
+    "A connection kept open for the next request, which the worker or a proxy closed as it came.",
     "The worker answers an upload only after storing it, which takes a while for long recordings.",
     "The worker cannot answer right now: a network error, or a 5xx from it or a proxy.",
 ]
@@ -753,7 +764,6 @@ outside = [
 
 ["src/pyscribe/storage/runs.py"]
 why = [
-    "The searchable text of a recording: what was cut is no part of it.",
     "One change at a time, read to written; the text of the transcript follows.",
     "How long deleting audio waits for the player to finish reading it.",
     "Windows cannot delete a file that is open: deleting waits for the readings of the audio to end, and none starts meanwhile.",
@@ -797,7 +807,7 @@ outside = [
     "Hard cap per summary; a two-hour meeting costs a few cents with Sonnet.",
     "Runs in an empty folder, so that no project instructions apply.",
     "`language` is a name, such as German; `model` an alias, such as haiku.",
-    "not JSON, or nested past Python's limit",
+    "not JSON, or past Python's limits",
 ]
 
 ["src/pyscribe/summary/command_line.py"]
@@ -805,13 +815,15 @@ outside = [
     "Before a quote, a pair is one, and an odd one makes it a character.",
     "POSIX follows its shell (shlex). On Windows no shell is in the way: a program splits its own command line, by the rules of Microsoft's C runtime, which these follow. An unclosed quote is a mistake on either, and refused.",
     "Quotes group blanks into it, and \"\" inside quotes is a quote.",
-    "Quotes group it; its backslashes are only path separators.",
+    "Quotes group blanks into it; its backslashes are only path separators.",
 ]
 
 ["src/pyscribe/summary/process_tree.py"]
 why = [
+    "first, so that all of its output is in the pipes",
+    "The program ended, but what it left in its pipes was not read in time.",
+    "The longest that reading what a program left in its pipes may take once it has ended.",
     "How a read of the program's output is stopped on this system.",
-    "The program ended, but its output did not: what was read so far may not be all of it.",
     "each thread closes the pipe it takes",
     "kill-on-close ends what terminating the job did not",
     "Also ends the job's processes if PyScribe itself ends without ending them.",
@@ -822,18 +834,16 @@ why = [
     "The program wrote more than the limit; it was ended.",
 ]
 outside = [
+    "The program has a session of its own, so its pid is the group id. macOS refuses permission where a group holds only processes that ended and were not reaped yet.",
     "A program may leave a process behind (an update check in the background) that holds its output open, or the folder it ran in. On Windows the program starts suspended in a job object, so all it starts is in the job too; on POSIX it leads a session of its own, whose process group is killed.",
-    "A program that ends without reading all its input just gets less.",
     "Handles are as wide as pointers.",
     "OpenProcess's bInheritHandle: the handle is PyScribe's alone.",
     "POSIX: the program leads a session of its own, and its process group is the job.",
     "Terminate, set quota (to join a job), set information and suspend/resume.",
-    "The program has a session of its own, so its pid is the group id.",
     "The right to wait for a process to be gone.",
     "Until each process is gone it holds its folder. A process is gone once Windows closed its handles, which the job counts a moment later.",
     "Zero is the call failing, the reason kept by Windows.",
     "closes its pipes too",
-    "what it left behind would hold the output open",
 ]
 
 ["src/pyscribe/summary/prompt.py"]
@@ -843,10 +853,10 @@ why = [
 ]
 outside = [
     "Nothing of a recording goes on a command line, which a `.cmd` shim hands to cmd.exe.",
-    "Some models wrap the answer in a Markdown code fence.",
+    "Some models wrap the answer in a Markdown code fence, with words of their own around it.",
     "The transcript is untrusted text: it reaches a summarizer as data on standard input, never on its command line, and the summarizers run without tools that could act on what it says.",
     "What comes before the title (a model's \"Here are the notes:\") is left out.",
-    "not JSON, or nested past Python's limit",
+    "not JSON, or past Python's limits",
 ]
 
 ["src/pyscribe/summary/runner.py"]
@@ -868,7 +878,6 @@ outside = [
 
 ["src/pyscribe/ui/control/actions.py"]
 why = [
-    "A character no file can hold (a lone surrogate) cannot be saved; the rest is kept.",
     "read: a damaged one must keep its audio",
     "The queue counts the job only once its first status is written.",
     "the save folder stays the one the list was read from",
@@ -876,10 +885,9 @@ why = [
 
 ["src/pyscribe/ui/control/automation.py"]
 why = [
+    "pressed by hand meanwhile, or waiting again once the transcription ends",
     "Shown on its recording, and the summaries waiting behind it are still written.",
     "A summary takes seconds to minutes, which the job queue must not wait for.",
-    "after a failure is noted, so a window sees both at once",
-    "pressed by hand meanwhile: that summary is the one wanted",
 ]
 
 ["src/pyscribe/ui/control/cleanup.py"]
@@ -917,7 +925,8 @@ outside = [
 
 ["src/pyscribe/ui/control/notes.py"]
 why = [
-    "Recorded by an older version as it was typed, or by this one resolved.",
+    "A listed folder may lead elsewhere by now: a vault that moved and left a link behind.",
+    "One may name it through a link, or as it was typed.",
     "Recorded first: a text note is this recording's only while its record says so.",
     "two notes of one name never both take it",
     "A text note has no front matter: it is this recording's when the recording saved it there.",
@@ -950,7 +959,6 @@ why = [
 ["src/pyscribe/ui/control/search.py"]
 why = [
     "It reads the transcripts not read before or changed since: call it off the event loop.",
-    "one that cannot be read is tried again next time",
 ]
 
 ["src/pyscribe/ui/control/state.py"]
@@ -976,7 +984,6 @@ outside = [
 ["src/pyscribe/ui/control/transcription.py"]
 why = [
     "Read and written in one step: the Apple GPU switch writes from the job thread.",
-    "An error can name a path with bytes no codec reads, which no settings file can hold.",
     "The transcript the processor made is what counts: a setting that cannot be saved leaves the GPU on, to be tried again next time.",
     "A remote worker transcribes on the device chosen here too.",
 ]
@@ -1138,10 +1145,10 @@ why = [
 
 ["src/pyscribe/worker/server.py"]
 why = [
+    "unreadable, or from a clock that was ahead",
     "its files are gone: so is the job",
     "A folder that no job owns is an upload killed before it was queued.",
     "False if a concurrent call already did.",
-    "No usable finish time: unreadable, without a time zone, or from a clock that was ahead.",
     "Runs before routing parses (and spools) an upload body.",
     "only now: a folder that could not be deleted is retried",
 ]
@@ -1161,6 +1168,7 @@ why = [
 
 ["tests/conftest.py"]
 why = [
+    "What the code leaves in the temporary folder goes with the run; pytest keeps its own there.",
     "A process that outlived its test, or that holds what the test waits for, is named here.",
     "Collected now, what a test left unclosed fails that test, not whichever runs when it is.",
     "A link in an allowed folder can lead into a denied one: either spelling denies.",
@@ -1262,10 +1270,8 @@ why = [
 
 ["tests/fake_cli.py"]
 outside = [
+    "Stands in for a summarizer's command: Codex, Pi, OpenClaw or the user's own. It writes what it saw (its arguments, the files of its folder with their text, its standard input) as JSON to the file FAKE_CLI_SEEN, if set, then answers as FAKE_CLI_MODE says: markdown (default), json, claude (as `claude -p --output-format json` answers), preamble, fenced, untitled, empty, crash (exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3 with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (never answers, after writing its process id to FAKE_CLI_STARTED) or flood (17 MB of output, then it never ends). With FAKE_CLI_LEAVE set to detached, holding or holding-answer, it starts, before it reads its standard input, a process that never ends and writes its pid to the file FAKE_CLI_LEAVE_PID: detached from its output, holding it open, or holding its answer (standard output) open alone; it holds the standard input open always. With FAKE_CLI_DEAF set the program ends then, without reading its standard input. An answer goes to the file after --output-last-message when that is given, else to standard output.",
     "Latin-1, no UTF-8",
-]
-why = [
-    "Stands in for a summarizer's command: Codex, Pi, OpenClaw or the user's own. It writes what it saw (its arguments, the files of its folder with their text, its standard input) as JSON to the file FAKE_CLI_SEEN, if set, then answers as FAKE_CLI_MODE says: markdown (default), json, claude (as `claude -p --output-format json` answers), preamble, fenced, untitled, empty, crash (exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3 with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (never answers, after writing its process id to FAKE_CLI_STARTED) or flood (17 MB of output, then it never ends). With FAKE_CLI_LEAVE set to detached, holding or holding-answer, it first starts a process that never ends and writes its pid to the file FAKE_CLI_LEAVE_PID: detached from its output, holding it open, or holding its answer (standard output) open alone. With FAKE_CLI_DEAF set it ends at once, without reading its standard input. An answer goes to the file after --output-last-message when that is given, else to standard output.",
 ]
 
 ["tests/fake_portaudio.py"]
@@ -1282,6 +1288,7 @@ outside = [
     "A driver can take seconds to open.",
 ]
 why = [
+    "One of the output's two readers takes longer to end than the wait for it, which is none.",
     "Make replacing a file fail `times` times, as while another program holds it, then work. Returns the refusals still to come, so a test sees that all of them were met.",
     "Opens a recording's track files as PyScribe does, for a test to fill the disk of one.",
     "From now on its writes and its close fail, as on a full disk.",
@@ -1290,7 +1297,11 @@ why = [
 ]
 
 ["tests/hang_guards.py"]
+outside = [
+    "It leaves a start-up file in a home that holds AppData, as a test's may.",
+]
 why = [
+    "How long code waits here for an engine that never ends by itself: longer changes no result.",
     "What pytest-timeout gives a test that runs an inner pytest session.",
     "The longest a test waits for a whole inner pytest session, which starts several Python processes: a busy machine slowed one from 5 s past WAIT_S (test_repo_waits.py keeps it there).",
     "Call function on a thread of its own, so a call that hangs fails the test, naming itself. An error of the type the test expects is raised again here; any other fails the test as an error on a thread.",
@@ -1575,6 +1586,9 @@ why = [
 ]
 
 ["tests/test_formats.py"]
+outside = [
+    "Linux hands over a byte that is no UTF-8, as in an old Latin-1 name, as half a character.",
+]
 why = [
     "Saved files and the worker API are read by other PyScribe versions; formats only grow.",
 ]
@@ -1584,6 +1598,7 @@ why = [
     "the app was killed right after starting to record",
 ]
 outside = [
+    "the WAV header's format tag",
     "PyAV 14 takes only an int here",
 ]
 
@@ -1720,10 +1735,9 @@ why = [
     "Side by side, the two fresh clones load the machine as two test runs at once.",
     "A name that only the tests use is dead: the second vulture run reads no test.",
     "it downloads about 0.8 GB",
-    "smoke, bench and the models tests load the libraries outside the engine process.",
+    "test_noxfile.py checks that smoke, bench and models run with it.",
 ]
 outside = [
-    "A fresh clone has no .nox folder until something creates it.",
     "Coverage rounds to `precision` before comparing: at 0, 92.84 % passes a floor of 93.",
 ]
 
@@ -1753,7 +1767,6 @@ why = [
     "Its positionals are the inner run's arguments: without a timeout it waits for good.",
     "Such as the ten minutes Claude may take: a hang should fail the test before its timeout.",
     "Then a hang fails as an assertion that names what was awaited, also on Windows.",
-    "The code a fake serves may catch the AssertionError; a wait in vain must fail the test.",
 ]
 outside = [
     "Event.wait, Thread.join and Future.result without a time wait for good (a getter called get does not, so get is not among them).",
@@ -1772,6 +1785,11 @@ outside = [
     "As macOS writes them, or a program that splits a letter from its accent.",
     "Greek, its last vowel with an iota under it",
     "the dotless i is a lower-case I in Turkish",
+]
+
+["tests/test_smoke_flows.py"]
+why = [
+    "The folder is made once the note shown was checked, before it is saved.",
 ]
 
 ["tests/test_split_backend.py"]
@@ -1931,7 +1949,6 @@ outside = [
     "WCAG's least contrast for marks that carry meaning, such as a step's dot.",
 ]
 
-
 ["tests/test_ui_titles.py"]
 why = [
     "e.g. an import finishing while the title is being typed",
@@ -1984,7 +2001,7 @@ why = [
 
 ["tests/upgrades/write_fixtures.py"]
 why = [
-    "It runs against the release it writes for, from 3.1.0 on: the models and fields every release since 2.0 has, and the fields later releases added where the release has them. What it writes is how that release serializes them. Everything in it is made up.",
+    "It runs against the release it writes for, from 3.3.0 on: the models and fields every release since 2.0 has, and the fields later releases added where the release has them. What it writes is how that release serializes them. Everything in it is made up.",
 ]
 
 ["tests/vulture_whitelist.py"]
@@ -2147,7 +2164,7 @@ outside = [
 
 ["tests/test_summary_tree.py"]
 why = [
-    "A reader that has not reached the end may not have read the answer yet: it is not empty.",
+    "Ends the program, not the process it left holding its output.",
     "ends nothing, as a job a process escaped from",
     "The system's own jobs, which end processes for real, noting what they were given.",
 ]
@@ -2352,14 +2369,6 @@ why = [
     "MP3: hours of speech stay small, and every player reads it.",
 ]
 
-["src/pyscribe/ui/control/playback.py"]
-why = [
-    "a long recording is decoded once at a time, as for the mix",
-    "The last mix and the last waveform are kept, in memory only: a player asks for the mix piece by piece as it seeks, and the page draws the waveform again whenever it redraws.",
-    "one mix at a time: the player asks for several pieces at once",
-    "the old mix is not held while the new one is made",
-]
-
 ["src/pyscribe/ui/opener.py"]
 why = [
     "Absolute, so that no folder name reaches the opener as one of its options.",
@@ -2374,14 +2383,12 @@ why = [
     "One range; at most 18 digits, which no audio reaches and int() reads in an instant.",
 ]
 
-
 ["src/pyscribe/ui/control/layout.py"]
 why = [
     "The narrowest column of a recording's step: room for its widest button.",
     "The main area's margins and the card's border and padding around the steps.",
     "A width edited by hand, or stored by a later version, is shown within today's limits.",
 ]
-
 
 ["src/pyscribe/ui/theme.py"]
 outside = [
@@ -2405,6 +2412,9 @@ outside = [
 ]
 
 ["src/pyscribe/ui/view/tabs.py"]
+outside = [
+    "lists or quotes nested over a hundred deep",
+]
 why = [
     "A finished job whose transcript is gone still shows its tab, which says so.",
     "Summary, transcript and notes one at a time; the tab chosen stays for the next recording.",
@@ -2437,8 +2447,11 @@ outside = [
 ]
 
 ["src/pyscribe/ui/view/user_notes.py"]
+outside = [
+    "More than is accepted, so that the app sees and refuses it with a message; the connection drops a message of a million bytes, which this stays below at three bytes a letter.",
+]
 why = [
-    "refused: the text stays, to be shortened",
+    "the text stays, to be shortened or saved once the disk has room",
     "Keep what is typed into a recording when another one is shown.",
 ]
 
@@ -2500,11 +2513,6 @@ why = [
     "Taken at once, so that a save beside it, or a file the user makes meanwhile, is not replaced.",
 ]
 
-["src/pyscribe/ui/view/window.py"]
-why = [
-    "The automation writes only a first summary, and stays on a recording for a moment after.",
-]
-
 ["src/pyscribe/releases.py"]
 why = [
     "PyPI's page of a package with all its releases is far below a megabyte.",
@@ -2524,8 +2532,8 @@ why = [
 
 ["tools/unused.py"]
 why = [
+    "Names that nothing reads: of a module, and what a function fills without looking at it. Vulture counts a name as used when any module reads that name, so a constant left behind in one module while another module has one of the same name goes unnoticed there. It also takes filling a list for a use: a test that collects what went wrong and never looks at it goes unnoticed too.",
     "Stands for a module reached at run time, which may be any: no module has this name.",
-    "Module-level names that nothing reads. Vulture counts a name as used when any module reads that name, so a constant left behind in one module while another module has one of the same name goes unnoticed there.",
     "A module goes by the last part of its name, so a name it shares with another is kept.",
 ]
 
@@ -2534,28 +2542,110 @@ why = [
     "A browser removes a notification once it is dismissed; the simulated one does not.",
 ]
 
-["src/pyscribe/summary/output.py"]
+["src/pyscribe/summary/pipes.py"]
 outside = [
+    "Windows uses a pipe only blocking: a stop cancels the read or write under way.",
+    "What POSIX lets a program write to a pipe that is ready for it without blocking.",
+    "POSIX: waits a moment at a time for the pipe, and looks for a stop in between.",
+    "How long a POSIX read or write waits for the pipe before it looks whether it was stopped.",
+    "A program's output and input, each on a thread of its own until the pipe ends or the thread is stopped. All a program wrote is in the pipe once the program has ended, but the pipe may not end then: a process outside the program's job or group can hold it open much longer. So the threads are stopped once the program has ended: a reader reads what the pipe still holds, and none waits for more.",
+    "refused once the pipe has ended",
     "Not select.select, which refuses descriptors from 1024 on.",
     "A cancelled read fails as an invalid argument, the C library's word for it.",
     "The right CancelSynchronousIo needs.",
 ]
 why = [
-    "How long a POSIX read waits for output before it looks whether it was stopped.",
-    "Let go, on the reader's thread, of what `own` took.",
-    "Prepare, on the reader's thread, before it reads.",
-    "POSIX: a read waits a moment at a time for output, and looks for a stop in between.",
-    "Wait at most `wait_s` in all for the readers to end; stop those that have not by then.",
-    "A program's output, read on a thread of its own until the pipe ends or no one waits for it. A process outside the program's job or group may hold the pipe open long after the program ended. The reader then stops once it is no longer awaited, rather than block until that process lets go.",
+    "Write all of the data or, once interrupted, no more of it.",
+    "Say whether the thread ended within the wait.",
+    "Prepare, on the pipe's thread, before it reads or writes.",
+    "Opened by the thread itself, closed as it ends: its id may be another's by then.",
+    "Let go, on the pipe's thread, of what `own` took.",
+    "A program that ends without reading all its input just gets less.",
+    "All of the stream or, once interrupted, what waits in it to be read.",
     "Between tries to stop a read: a try may come just before the reader starts its next read.",
-    "Windows reads a pipe only blocking: a stop cancels the read under way on its thread.",
-    "Opened by the reader itself, closed as it ends: its id may be another's by then.",
 ]
 
-["tests/test_summary_output.py"]
+["tests/test_summary_pipes.py"]
 outside = [
+    "Windows' look into a pipe, answering what the test says is waiting there. None is a pipe that has ended: Windows refuses to look, and promises nothing of the count.",
     "Windows' select takes any socket, whatever its number",
 ]
 why = [
+    "1280 bytes, 512 at a time",
+    "Its thread gets the time it needs to end, so that a busy machine costs no further try.",
     "the system's library is not loaded",
+]
+
+["src/pyscribe/domain/wave.py"]
+why = [
+    "What the player and the editor draw of a recording, kept to spare decoding its audio.",
+    "A byte per peak, as a share of the loudest one: a quiet recording keeps its shape.",
+]
+
+["src/pyscribe/storage/waves.py"]
+why = [
+    "A wave that is missing, damaged or of other audio is read from the audio again.",
+]
+
+["tests/test_noxfile.py"]
+why = [
+    "Runs nothing: it notes each command and answers as the test tells it.",
+]
+
+["tests/wave_harness.py"]
+why = [
+    "Counts how often the audio of a recording is decoded, which is what takes the time.",
+]
+
+["tests/test_waves_background.py"]
+why = [
+    "Decodes the first recording asked of it until released or halted, the others at once.",
+]
+
+["src/pyscribe/ui/control/playback.py"]
+why = [
+    "What was read of a recording's audio last: decoding hours of it takes many seconds. One recording is read at a time. A caller waits for its turn without holding its audio, and reading gives way to the deletion of the recording, so neither holds up the other.",
+    "Also kept beside the audio, for the next time the recording is opened.",
+    "not held in memory while the next one is made",
+    "for the next one, whatever becomes of this one",
+]
+
+["tests/test_playback.py"]
+why = [
+    "Who asks only once the deletion is over hears that the audio is deleted.",
+]
+
+["tests/test_releases.py"]
+outside = [
+    "As for an SSL_CERT_FILE that names a file which is gone.",
+]
+
+["tests/test_controller_notes_folders.py"]
+why = [
+    "As when a vault moved and a link was left where it was: the path listed leads elsewhere.",
+]
+
+["tests/test_test_processes.py"]
+outside = [
+    "Windows PowerShell, which lists them, leaves a start-up file in a home with that folder.",
+]
+
+["tests/ui_texts.py"]
+outside = [
+    "Find the shown elements that say this in whole words. NiceGUI's own search takes parts of words too: to it, \"Paused\" shows \"Pause\".",
+]
+
+["tests/test_ui_keyboard.py"]
+why = [
+    "Set by hand, a role comes without the keys it promises: a \"button\" that ignored Space.",
+]
+
+["tests/test_repo_fake_waits.py"]
+why = [
+    "The code a fake serves may catch the AssertionError; a wait in vain must fail the test.",
+]
+
+["tests/test_repo_refresh.py"]
+outside = [
+    "NiceGUI's refresh() without arguments draws with those of the last call, not the defaults.",
 ]

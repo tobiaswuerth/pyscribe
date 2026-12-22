@@ -59,12 +59,12 @@ def _owner(
 
 
 def _same_folder(recorded: Path, folder: Path) -> bool:
-    # Recorded by an older version as it was typed, or by this one resolved.
+    # One may name it through a link, or as it was typed.
     return os.path.normcase(recorded.resolve()) == os.path.normcase(folder.resolve())
 
 
-def _list_first(settings: SettingsKeeper, folder: Path) -> None:
-    settings.edit(lambda now: _listed(folder, *_offered(now)))
+def _list_first(settings: SettingsKeeper, folder: Path, resolved: Path) -> None:
+    settings.edit(lambda now: _listed(resolved, *_others(now, folder, resolved)))
 
 
 def _recording_of(path: Path) -> str | None:
@@ -85,10 +85,14 @@ def _offered(settings: Settings) -> tuple[Path, ...]:
     return tuple(seen.values())[:NOTES_FOLDERS_KEPT]
 
 
+def _others(settings: Settings, folder: Path, resolved: Path) -> tuple[Path, ...]:
+    # A listed folder may lead elsewhere by now: a vault that moved and left a link behind.
+    return tuple(kept for kept in _offered(settings) if kept not in (folder, resolved))
+
+
 def _listed(*folders: Path) -> dict[str, object]:
     # Name the first folder in `notes_dir` too, for PyScribe 2.2.
-    kept = tuple(dict.fromkeys(folders))[:NOTES_FOLDERS_KEPT]
-    return {"notes_dirs": kept, "notes_dir": next(iter(kept), None)}
+    return {"notes_dirs": folders, "notes_dir": next(iter(folders), None)}
 
 
 class NoteFiles:
@@ -128,11 +132,11 @@ class NoteFiles:
         return next(iter(self.folders), None)
 
     def set_folder(self, path: Path) -> None:
-        _list_first(self._settings, existing_folder(path))
+        _list_first(self._settings, path, existing_folder(path))
 
     def forget_folder(self, folder: Path) -> None:
-        gone = folder.expanduser().resolve()
-        self._settings.edit(lambda now: _listed(*(kept for kept in _offered(now) if kept != gone)))
+        resolved = folder.resolve()
+        self._settings.edit(lambda now: _listed(*_others(now, folder, resolved)))
 
     def save(
         self,
@@ -173,7 +177,7 @@ class NoteFiles:
                 )
                 raise InvalidTransitionError(msg) from error
         if note_format == "markdown":
-            _list_first(self._settings, folder.expanduser().resolve())
+            _list_first(self._settings, folder, folder.resolve())
         self._guard.changed()
         return path
 

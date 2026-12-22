@@ -82,7 +82,7 @@ def _notes(done: Done, *, api_key_ignored: bool) -> Notes:
     out = done.stdout.decode("utf-8", "replace")
     try:
         reply = json.loads(out)
-    except (json.JSONDecodeError, RecursionError):  # not JSON, or nested past Python's limit
+    except (ValueError, RecursionError):  # not JSON, or past Python's limits
         stated = detail(done.stderr.decode("utf-8", "replace") or out)
         msg = f"Claude Code failed (exit code {done.returncode}): {stated}"
         raise SummaryError(msg) from None

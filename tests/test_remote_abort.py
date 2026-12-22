@@ -2,6 +2,7 @@ import logging
 import socket
 import threading
 from pathlib import Path
+from typing import override
 
 import httpx2
 import pytest
@@ -125,7 +126,10 @@ def test_a_job_the_worker_accepted_after_abort_that_cannot_be_deleted_is_logged_
             what="every client to be closed",
         )
 
-    assert "Could not delete the aborted job on the worker" in caplog.text
+    [record] = [r for r in caplog.records if r.name.startswith("pyscribe")]
+    assert record.getMessage().startswith("Could not delete the aborted job on the worker: ")
+    assert "HTTP 500 boom" in record.getMessage()
+    assert record.exc_info is None
 
 
 def test_abort_does_not_wait_for_a_worker_that_accepts_the_connection_and_never_answers(
@@ -230,18 +234,29 @@ def test_abort_does_not_wait_for_a_status_request_the_worker_is_slow_to_answer()
     assert not job.finished
 
 
+class _TellsWhenWaitedFor(CancelSignal):
+    def __init__(self) -> None:
+        super().__init__()
+        self.waited_for = threading.Event()
+
+    @override
+    def wait(self, timeout: float) -> bool:
+        self.waited_for.set()
+        return super().wait(timeout)
+
+
 def test_abort_ends_the_wait_between_two_status_requests() -> None:
-    cancel = CancelSignal()
+    cancel = _TellsWhenWaitedFor()
     wire = Wire(lambda _request: httpx2.Response(202))
     job = RemoteJob(wire.client, JOB_URL, cancel, timing=FAST)
     polled: list[object] = []
-    with threads_end():
-        poller = threading.Thread(target=lambda: polled.append(job.poll(WAIT_S / 2)))
-        poller.start()
+    poller = threading.Thread(target=lambda: polled.append(job.poll(2 * WAIT_S)), daemon=True)
+    poller.start()
+    assert cancel.waited_for.wait(WAIT_S)
 
-        cancel.set()
-        joined(poller, within=WAIT_S / 4)
+    cancel.set()
 
+    joined(poller)
     assert polled == [None]
     assert wire.sent == []
 

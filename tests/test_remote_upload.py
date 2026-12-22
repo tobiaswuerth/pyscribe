@@ -54,6 +54,18 @@ def test_a_worker_that_cannot_take_the_job_is_reported_and_the_client_closed(
     assert wire.requests[0].headers["authorization"] == "Bearer fixture-token"
 
 
+def test_certificates_that_cannot_be_read_are_named_as_the_reason(
+    run: tuple[Path, RunInfo],
+) -> None:
+    def no_certificates() -> httpx2.Client:
+        raise FileNotFoundError(2, "No such file or directory")
+
+    runner = RemoteRunner(URL, "fixture-token", client=no_certificates, timing=FAST)
+
+    with pytest.raises(RemoteError, match=r"certificates .*No such file.*SSL_CERT_FILE"):
+        runner.start(*run, TranscriptionOptions(), CancelSignal())
+
+
 def test_an_upload_that_fails_on_the_network_is_tried_again_with_the_files(
     run: tuple[Path, RunInfo], caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -249,11 +261,7 @@ def test_the_upload_goes_ahead_unless_the_worker_says_it_lacks_a_token(
     [
         ("2.0.0", "2.0.0", ""),
         ("2.0.0", "2.1.0", "The worker runs PyScribe 2.0.0, this app 2.1.0: update the worker."),
-        (
-            "",
-            "2.1.0",
-            "The worker runs PyScribe an older version, this app 2.1.0: update the worker.",
-        ),
+        ("", "2.1.0", "The worker runs an older PyScribe, this app 2.1.0: update the worker."),
         ("2.2.0", "2.1.0", "The worker runs PyScribe 2.2.0, this app 2.1.0: update this app."),
         (
             "2.2.0rc1",

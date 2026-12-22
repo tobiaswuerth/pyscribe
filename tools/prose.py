@@ -78,6 +78,9 @@ def _texts(path: str, kinds: object) -> Iterator[str]:
     if not isinstance(kinds, Mapping):
         msg = f"{ACCEPTED}: {path} must be a table of kinds."
         raise TypeError(msg)
+    if not kinds:
+        msg = f"{ACCEPTED}: {path} lists no text; delete it."
+        raise ValueError(msg)
     for kind, texts in kinds.items():
         if kind not in KINDS:
             msg = f"{ACCEPTED}: {path}: '{kind}' is not a kind of prose; use {_KIND_NAMES}."
@@ -85,6 +88,9 @@ def _texts(path: str, kinds: object) -> Iterator[str]:
         if not isinstance(texts, list) or not all(isinstance(text, str) for text in texts):
             msg = f"{ACCEPTED}: {path}: {kind} must be a list of texts."
             raise TypeError(msg)
+        if not texts:
+            msg = f"{ACCEPTED}: {path}: {kind} lists no text; delete it."
+            raise ValueError(msg)
         yield from texts
 
 

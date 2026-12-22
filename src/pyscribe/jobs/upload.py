@@ -76,7 +76,7 @@ class Upload:
         try:
             outcome = self._send()
         except Exception as error:
-            logger.info("The upload ended with an error", exc_info=True)
+            logger.debug("The upload ended with an error", exc_info=True)
             outcome = error
         with self._lock:
             self._outcome = outcome

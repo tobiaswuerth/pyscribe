@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from pyscribe.ui.control.automation import BeingSummarized
 from pyscribe.ui.control.controller import AppController
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.ports import Clipboard, Dialogs, WindowPlacing
@@ -20,6 +21,6 @@ class Window:
     placing: WindowPlacing | None
 
     def summarizing(self, view: RunView) -> bool:
-        # The automation writes only a first summary, and stays on a recording for a moment after.
-        automatic = self.c.automatic.summarizing == view.id and view.notes.summary is None
-        return view.id in self.state.summarizing or automatic
+        return view.id in self.state.summarizing or self.state.automatic == BeingSummarized(
+            view.id, view.notes.summary
+        )

@@ -1,11 +1,12 @@
 from collections import Counter
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
 from nicegui import run, ui
 
+from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.storage.runs import RunStoreError
 from pyscribe.ui.control.outcome import Outcome
 from pyscribe.ui.control.state import AlreadySummarizingError
 from pyscribe.ui.control.views import RunView
@@ -14,6 +15,8 @@ from pyscribe.ui.view.commands import NoteSaving
 from pyscribe.ui.view.elements import folder_items, menu, menu_label, text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.window import Window
+
+CHANGED_MEANWHILE = "Nothing to do: the selected recordings changed meanwhile."
 
 
 class BulkCommands:
@@ -78,21 +81,28 @@ class BulkCommands:
         waiting = [run_id for run_id in run_ids if run_id not in summarizing]
         summarizing.update(waiting)
         self._redraw()
-        done = 0
+        done: list[str] = []
+        skipped: list[tuple[str, str]] = []
         try:
             for run_id in waiting:
-                with suppress(AlreadySummarizingError):  # its automatic summary is on the way
+                try:
                     await run.io_bound(self._w.c.summaries.summarize, run_id)
-                    done += 1
+                    done.append(run_id)
+                except AlreadySummarizingError:
+                    pass  # its automatic summary is on the way
+                except (InvalidTransitionError, RunStoreError) as error:
+                    skipped.append((run_id, str(error)))
                 summarizing.discard(run_id)
                 await self._reload()
         except USER_ERRORS as error:
             self._w.feedback.fail(
-                error, persistent=True, before=f"Summarized {done} of {len(waiting)}: "
+                error, persistent=True, before=f"Summarized {len(done)} of {len(waiting)}: "
             )
         else:
-            self._w.feedback.notify(
-                f"Summarized {count_label(done, 'recording')}.", kind="positive"
+            self.report(
+                Outcome((*done,), (*skipped,)),
+                lambda counted: f"Summarized {counted}.",
+                nothing="Nothing to do: the summary is being written already.",
             )
         finally:
             summarizing.difference_update(waiting)
@@ -105,11 +115,13 @@ class BulkCommands:
             self.report(outcome, done)
         await self._reload()
 
-    def report(self, outcome: Outcome, done: Callable[[str], str]) -> None:
+    def report(
+        self, outcome: Outcome, done: Callable[[str], str], *, nothing: str = CHANGED_MEANWHILE
+    ) -> None:
         parts = [done(count_label(len(outcome.done), "recording"))] if outcome.done else []
         reasons = Counter(reason for _, reason in outcome.skipped)
         parts += [f"{count_label(n, 'recording')} skipped: {why}" for why, n in reasons.items()]
-        text = " ".join(parts) or "Nothing to do: the selected recordings changed meanwhile."
+        text = " ".join(parts) or nothing
         if outcome.skipped:
             self._w.feedback.notify(text, kind="warning", timeout=0, close_button="OK")
         else:
@@ -154,7 +166,7 @@ class BulkView:
         notable = [v.id for v in self._w.state.marked_views() if _notable(v)]
         button = text_button(f"Save notes ({len(notable)})").props("icon-right=expand_more")
         button.mark("bulk-save-notes").set_enabled(bool(notable))
-        with button, menu():
+        with menu(button):
             menu_label("Save the notes as Markdown in")
             folder_items(
                 self._w.c.notes.folders,

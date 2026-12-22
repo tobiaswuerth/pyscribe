@@ -25,20 +25,22 @@ class FakeSegment:
 class FakeAsr:
     def __init__(self, segments: list[FakeSegment]) -> None:
         self.segments = segments
-        self.calls: list[tuple[object, int]] = []
+        self.calls: list[tuple[object, int, int]] = []
 
-    def recognize(self, audio: object, *, sample_rate: int) -> Iterator[FakeSegment]:
-        self.calls.append((audio, sample_rate))
+    def recognize(
+        self, audio: object, *, sample_rate: int, batch_size: int
+    ) -> Iterator[FakeSegment]:
+        self.calls.append((audio, sample_rate, batch_size))
         return iter(self.segments)
 
 
 class FakeOnnxModel:
     def __init__(self, asr: FakeAsr) -> None:
         self.asr = asr
-        self.vad_calls: list[tuple[object, int]] = []
+        self.vad_calls: list[object] = []
 
-    def with_vad(self, vad: object, *, batch_size: int) -> Self:
-        self.vad_calls.append((vad, batch_size))
+    def with_vad(self, vad: object) -> Self:
+        self.vad_calls.append(vad)
         return self
 
     def with_timestamps(self) -> FakeAsr:
@@ -106,7 +108,7 @@ class FakeWhisperPipeline:
 
 class FakeStreams:
     def __init__(self, rates: list[int | None]) -> None:
-        self.audio = [SimpleNamespace(rate=rate) for rate in rates]
+        self.audio = [SimpleNamespace(codec_context=SimpleNamespace(rate=rate)) for rate in rates]
 
 
 class FakePacket:

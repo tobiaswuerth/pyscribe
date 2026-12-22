@@ -24,7 +24,9 @@ class AudioDeletion:
                 dict(AUDIO_RULES),
                 value=self._w.c.cleanup.rule,
                 on_change=lambda e: self._chosen(e.value),
-            ).props("dense outlined").classes("ps-field w-44").mark("delete-audio-after")
+            ).props('dense outlined aria-label="Delete audio automatically"').classes(
+                "ps-field w-44"
+            ).mark("delete-audio-after")
 
     async def _chosen(self, rule: AudioRule) -> None:
         cleanup = self._w.c.cleanup

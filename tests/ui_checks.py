@@ -2,9 +2,10 @@ from collections.abc import Callable
 
 from nicegui import ui
 from nicegui.testing.user import User
-from samples import NOW
-from ui_harness import Env, add_run, element_of, marked, select_run, settle
+from samples import MIC, NOW
+from ui_harness import Env, add_run, element_of, marked, select_run, settle, until
 
+from pyscribe.domain.jobs import JobState
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RecordingState, RunInfo
 
@@ -62,6 +63,20 @@ def hint(user: User, marker: str) -> str:
 def list_dots(env: Env, run_id: str) -> list[str]:
     [mini] = [e for e in env.page.run_list.items[run_id].descendants() if "ps-mini" in e.classes]
     return [" ".join(e.classes) for e in mini.descendants() if e.tag == "i"]
+
+
+async def recorded_again(env: Env) -> str:
+    env.user.find(marker="start").click()
+    await settle(env)
+    run_id = env.controller.recording.status().run_id
+    assert run_id is not None
+    env.clock.advance(1.0)
+    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
+    env.user.find(marker="stop").click()
+    await until(
+        env, lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
+    )
+    return run_id
 
 
 def record_dismissal(dismissed: list[ui.element]) -> Callable[[ui.element], None]:

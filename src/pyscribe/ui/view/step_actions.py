@@ -2,8 +2,9 @@ from functools import partial
 
 from nicegui import ui
 
+from pyscribe.domain.transcription import LANGUAGES
 from pyscribe.ui.control.stages import StageState
-from pyscribe.ui.control.transcription import presets_for
+from pyscribe.ui.control.transcription import models_by_language
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.commands import Copying, NoteSaving, RunCommands
 from pyscribe.ui.view.describe import shown_title, summarizer_name
@@ -37,42 +38,54 @@ class StepActions:
             copy = partial(self._copying.transcript, run_id)
             text_button("Copy transcript", copy).mark(f"copy:{run_id}")
         elif state == "done":
-            with self._menu_button("Transcript", f"transcript-menu:{run_id}"), menu() as outer:
+            with menu(self._menu_button("Transcript", f"transcript-menu:{run_id}")) as outer:
                 copy_item = menu_entry(
                     "Copy transcript", partial(self._copying.transcript, run_id), f"copy:{run_id}"
                 )
                 copy_item.on("mouseenter", self._again(run_id, outer).close)
         elif view.has_audio and view.recording is None:
-            text_button(
-                "Transcribe", partial(self._commands.transcribe, run_id), look="filled"
-            ).mark(f"transcribe:{run_id}")
+            with ui.element("div").classes("ps-split"):
+                text_button(
+                    "Transcribe", partial(self._commands.transcribe, run_id), look="filled"
+                ).mark(f"transcribe:{run_id}")
+                other = self._menu_button("", f"transcribe-menu:{run_id}", look="filled")
+                other.props('aria-label="Transcribe with another model"')
+                with menu(other) as models:
+                    self._models(models, run_id)
 
     def _again(self, run_id: str, outer: ui.menu) -> ui.menu:
         again = ui.menu_item("Transcribe again", auto_close=False)
-        with again.mark(f"transcribe-again:{run_id}"):
-            with ui.item_section().props("side"):
-                ui.icon("chevron_right")
-            models = menu().props('anchor="top end" self="top start"')
-            with models.mark(f"transcribe-models:{run_id}"):
-                options = self._w.c.settings.transcription.options
-                for model in presets_for(options.language):
-                    menu_entry(
-                        model.name,
-                        partial(self._transcribe_with, outer, run_id, model.id),
-                        f"transcribe-with:{run_id}:{model.id}",
-                        "default" if model.id == options.model else "",
-                    )
+        with again.mark(f"transcribe-again:{run_id}"), ui.item_section().props("side"):
+            ui.icon("chevron_right")
+        models = menu(again).props('anchor="top end" self="top start"')
+        with models.mark(f"transcribe-models:{run_id}"):
+            self._models(outer, run_id)
         again.on("mouseenter", models.open)
         return models
 
-    async def _transcribe_with(self, outer: ui.menu, run_id: str, model: str) -> None:
+    def _models(self, outer: ui.menu, run_id: str) -> None:
+        options = self._w.c.settings.transcription.options
+        for language, models in models_by_language(options.language):
+            menu_label(LANGUAGES[language])
+            for model in models:
+                default = (language, model.id) == (options.language, options.model)
+                menu_entry(
+                    model.name,
+                    partial(self._transcribe_with, outer, run_id, model.id, language),
+                    f"transcribe-with:{run_id}:{language}:{model.id}",
+                    "default" if default else "",
+                )
+
+    async def _transcribe_with(
+        self, outer: ui.menu, run_id: str, model: str, language: str
+    ) -> None:
         outer.close()  # the submenu closes itself
-        await self._commands.transcribe(run_id, model)
+        await self._commands.transcribe(run_id, model, language)
 
     def summary(self, view: RunView, state: StageState) -> None:
         run_id = view.id
         if state == "done":
-            with self._menu_button("Summary", f"summary-menu:{run_id}"), menu():
+            with menu(self._menu_button("Summary", f"summary-menu:{run_id}")):
                 summary = view.notes.summary
                 text = summary.markdown if summary is not None else ""
                 menu_entry(
@@ -100,7 +113,7 @@ class StepActions:
     def export(self, view: RunView, state: StageState) -> None:
         run_id = view.id
         look: Look = "filled" if state == "next" else "quiet"
-        with self._menu_button("Export", f"export:{run_id}", look=look), menu():
+        with menu(self._menu_button("Export", f"export:{run_id}", look=look)):
             menu_entry(
                 "Copy note as Markdown",
                 partial(self._copying.markdown, run_id),
@@ -149,6 +162,4 @@ class StepActions:
 
     @staticmethod
     def _menu_button(text: str, marker: str, *, look: Look = "quiet") -> ui.button:
-        button = text_button(text, look=look).props("icon-right=expand_more").mark(marker)
-        button.props('aria-haspopup="menu"')
-        return button
+        return text_button(text, look=look).props("icon-right=expand_more").mark(marker)

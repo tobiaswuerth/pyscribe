@@ -15,6 +15,8 @@ ANSWER_WITHIN_S = 120.0
 """The longest a status request may take; the client's own timeouts end one long before."""
 CANCEL_TIMEOUT = httpx2.Timeout(5.0)
 """For the requests that abort a job: an unreachable worker must not make Abort wait."""
+CLOSED_MEANWHILE = (httpx2.RemoteProtocolError, httpx2.ReadError, httpx2.WriteError)
+"""A connection kept open for the next request, which the worker or a proxy closed as it came."""
 _BODY_LIMIT = 200
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,15 @@ def use_timeout(client: httpx2.Client, timeout: httpx2.Timeout) -> Iterator[None
         client.timeout = normal
 
 
+def _get_once_more(client: httpx2.Client, url: str, cancel: CancelSignal) -> httpx2.Response:
+    try:
+        return client.get(url)
+    except CLOSED_MEANWHILE:
+        if cancel.is_set():
+            raise
+        return client.get(url)
+
+
 def get_unless_aborted(
     client: httpx2.Client, url: str, cancel: CancelSignal, timeout_s: float = ANSWER_WITHIN_S
 ) -> httpx2.Response:
@@ -59,9 +70,9 @@ def get_unless_aborted(
 
     def get() -> None:
         try:
-            outcome.put(client.get(url))
+            outcome.put(_get_once_more(client, url, cancel))
         except Exception as error:
-            logger.info("The status request ended with an error", exc_info=True)
+            logger.debug("The status request ended with an error", exc_info=True)
             outcome.put(error)
 
     threading.Thread(target=get, name="remote-poll", daemon=True).start()

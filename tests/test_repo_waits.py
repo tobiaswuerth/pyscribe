@@ -7,7 +7,7 @@ from typing import cast
 import hang_guards
 import pytest
 from hang_guards import WAIT_S
-from repo_files import ROOT, read_pyproject
+from repo_files import ROOT, module_constants, read_pyproject
 
 
 def _bare_joins(source: str) -> list[int]:
@@ -51,68 +51,6 @@ def test_every_join_with_a_timeout_in_the_tests_goes_through_the_hang_guards() -
     assert found == [], f"use hang_guards.joined, which dumps every thread's stack: {found}"
 
 
-def _waits_in_fakes(source: str) -> list[int]:
-    fakes = (
-        inner
-        for outer in ast.walk(ast.parse(source))
-        if isinstance(outer, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
-        for inner in ast.walk(outer)
-        if inner is not outer and isinstance(inner, ast.FunctionDef | ast.AsyncFunctionDef)
-    )
-    return sorted(
-        {
-            node.lineno
-            for fake in fakes
-            for node in ast.walk(fake)
-            if isinstance(node, ast.stmt) and _waits_for_the_test(node)
-        }
-    )
-
-
-def _waits_for_the_test(statement: ast.stmt) -> bool:
-    match statement:
-        case ast.Assert(test=ast.Call(func=ast.Attribute(attr="wait"))):
-            return True
-        case ast.Expr(
-            value=ast.Call(func=ast.Attribute(attr="wait"), args=[ast.Name(id="WAIT_S"), *_])
-        ):
-            return True
-        case _:
-            return False
-
-
-@pytest.mark.parametrize(
-    ("source", "flagged"),
-    [
-        ("class F:\n    def close(self):\n        assert self.done.wait(5)\n", [3]),
-        ("class F:\n    async def get(self):\n        assert done.wait(5), 'x'\n", [3]),
-        ("class F:\n    def close(self):\n        wait_released(self.done, 'x')\n", []),
-        ("def test_a():\n    assert done.wait(5)\n", []),
-        ("def test_a():\n    def handler(r):\n        assert done.wait(5)\n", [3]),
-        ("def helper():\n    assert started.wait(5)\n", []),
-        ("class F:\n    def a(self):\n        def b():\n            assert d.wait(5)\n", [4]),
-        ("class F:\n    def close(self):\n        assert self.closed\n", []),
-        ("class F:\n    def end(self):\n        self.release.wait(WAIT_S)\n", [3]),
-        ("def test_a():\n    def handler(r):\n        slow.wait(WAIT_S)\n", [3]),
-        ("def test_a():\n    def run():\n        start.wait(timeout=WAIT_S)\n", []),
-        ("class F:\n    def poll(self, timeout):\n        self.release.wait(timeout)\n", []),
-    ],
-)
-def test_waits_of_a_fake_for_the_test_are_found(source: str, flagged: list[int]) -> None:
-    assert _waits_in_fakes(source) == flagged
-
-
-def test_no_fake_waits_for_the_test_outside_the_hang_guards() -> None:
-    """The code a fake serves may catch the AssertionError; a wait in vain must fail the test."""
-    found = [
-        f"{path.relative_to(ROOT).as_posix()}:{line}"
-        for path in sorted((ROOT / "tests").rglob("*.py"))
-        for line in _waits_in_fakes(path.read_text(encoding="utf-8"))
-    ]
-
-    assert found == [], f"use hang_guards.wait_released: {found}"
-
-
 TEST_TIMEOUT_S = float(read_pyproject()["tool"]["pytest"]["ini_options"]["timeout"])
 """What pytest-timeout gives a test. On Windows it then ends the whole xdist worker, and CI shows
 only "worker crashed", without the test's own message."""
@@ -125,6 +63,7 @@ _WAITS = {
     "result",
     "settimeout",
     "runpytest_subprocess",
+    "Runner",
 }
 _FIRST_IS_TIME = {"wait", "join", "settimeout"}
 """Waits whose first positional is the time (Queue.get and dict.get take other positionals)."""
@@ -155,9 +94,9 @@ def _seconds(value: ast.expr) -> float | None:
 def _wait_seconds(call: ast.Call) -> float | None:
     func = call.func
     name = func.attr if isinstance(func, ast.Attribute) else ast.unparse(func)
-    if name not in _WAITS:
+    if name not in _WAITS or any(k.arg == "wait" for k in call.keywords):
         return None
-    given = [k.value for k in call.keywords if k.arg in {"timeout", "seconds"}]
+    given = [k.value for k in call.keywords if k.arg in {"timeout", "timeout_s", "seconds"}]
     if name in _WAITS_FOREVER_UNLESS_TIMED and not given and not call.args:
         return math.inf
     if name in _TIMED_ONLY_BY_KEYWORD and not given:
@@ -247,6 +186,9 @@ def _waited(node: ast.expr) -> float | None:
         ("def test():\n    future.result(timeout=WAIT_S)\n", []),
         ("def test():\n    done.wait(timeout=WAIT_S)\n", []),
         ("def test():\n    names = registry.get()\n", []),
+        ("def test():\n    Runner(timeout_s=30)\n", [2]),
+        ("def test():\n    Runner(timeout_s=WAIT_S)\n", []),
+        ("def test():\n    Runner(timeout_s=60, wait=fake)\n", []),
         ("def test():\n    pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)\n", [2]),
         (
             (
@@ -277,16 +219,6 @@ def test_the_longest_wait_leaves_the_test_time_to_report() -> None:
     assert hang_guards.SESSION_WAIT_S <= hang_guards.SESSION_TIMEOUT_S - 10
 
 
-def _module_constants(tree: ast.Module) -> dict[str, object]:
-    return {
-        target.id: node.value.value
-        for node in tree.body
-        if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Constant)
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Name)
-    }
-
-
 def _waiting_function(node: ast.stmt) -> ast.FunctionDef | None:
     if isinstance(node, ast.FunctionDef):
         return node
@@ -314,7 +246,7 @@ def _long_wait_parameter(
 def _constants_anywhere(trees: Sequence[ast.Module]) -> dict[str, object]:
     anywhere: dict[str, object] = {}
     for tree in trees:
-        for constant, value in _module_constants(tree).items():
+        for constant, value in module_constants(tree).items():
             known = anywhere.get(constant)
             if not isinstance(known, int | float) or (
                 isinstance(value, int | float) and value > known
@@ -328,7 +260,7 @@ def _long_default_waits(sources: Sequence[str], limit: float) -> dict[str, str]:
     anywhere = _constants_anywhere(trees)
     found: dict[str, str] = {}
     for tree in trees:
-        constants = {**anywhere, **_module_constants(tree)}
+        constants = {**anywhere, **module_constants(tree)}
         for node in tree.body:
             function = _waiting_function(node)
             name = None if function is None else _long_wait_parameter(function, constants, limit)

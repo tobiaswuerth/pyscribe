@@ -6,11 +6,12 @@ json, claude (as `claude -p --output-format json` answers), preamble, fenced, un
 (exit 3, FAKE_CLI_STDERR on stderr), garbled (an answer that is no UTF-8), garbled_crash (exit 3
 with an error that is no UTF-8, on FAKE_CLI_STREAM: stderr or stdout), hang (never answers,
 after writing its process id to FAKE_CLI_STARTED) or flood (17 MB of output, then it never ends).
-With FAKE_CLI_LEAVE set to detached, holding or holding-answer, it first starts a process that
-never ends and writes its pid to the file FAKE_CLI_LEAVE_PID: detached from its output, holding
-it open, or holding its answer (standard output) open alone. With FAKE_CLI_DEAF set it ends at
-once, without reading its standard input. An answer goes to the file after --output-last-message
-when that is given, else to standard output.
+With FAKE_CLI_LEAVE set to detached, holding or holding-answer, it starts, before it reads its
+standard input, a process that never ends and writes its pid to the file FAKE_CLI_LEAVE_PID:
+detached from its output, holding it open, or holding its answer (standard output) open alone; it
+holds the standard input open always. With FAKE_CLI_DEAF set the program ends then, without
+reading its standard input. An answer goes to the file after --output-last-message when that is
+given, else to standard output.
 """
 
 import json
@@ -42,6 +43,14 @@ ANSWERS = {
 }
 
 mode = os.environ.get("FAKE_CLI_MODE", "markdown")
+if leave := os.environ.get("FAKE_CLI_LEAVE"):
+    child = subprocess.Popen(
+        [sys.executable, "-c", "from hang_guards import hang; hang()"],
+        stdout=None if leave in {"holding", "holding-answer"} else subprocess.DEVNULL,
+        stderr=None if leave == "holding" else subprocess.DEVNULL,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parent)},
+    )
+    write_text_atomic(Path(os.environ["FAKE_CLI_LEAVE_PID"]), str(child.pid))
 if "FAKE_CLI_DEAF" in os.environ:
     sys.exit(0)
 stdin = sys.stdin.buffer.read().decode("utf-8")
@@ -52,14 +61,6 @@ if "FAKE_CLI_SEEN" in os.environ:
         "stdin": stdin,
     }
     Path(os.environ["FAKE_CLI_SEEN"]).write_text(json.dumps(seen), encoding="utf-8")
-if leave := os.environ.get("FAKE_CLI_LEAVE"):
-    child = subprocess.Popen(
-        [sys.executable, "-c", "from hang_guards import hang; hang()"],
-        stdout=None if leave in {"holding", "holding-answer"} else subprocess.DEVNULL,
-        stderr=None if leave == "holding" else subprocess.DEVNULL,
-        env={**os.environ, "PYTHONPATH": str(Path(__file__).parent)},
-    )
-    write_text_atomic(Path(os.environ["FAKE_CLI_LEAVE_PID"]), str(child.pid))
 if mode == "flood":
     sys.stdout.buffer.write(b"x" * (17 << 20))
     sys.stdout.flush()

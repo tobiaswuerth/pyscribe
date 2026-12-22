@@ -71,6 +71,12 @@ async def test_a_file_that_cannot_be_read_is_explained(env: Env, tmp_path: Path)
     assert env.store.listing.runs() == []
 
 
+async def test_a_message_about_a_name_no_codec_reads_is_shown(env: Env) -> None:
+    env.page.w.feedback.notify("No audio in M\udcfcller.wav.", kind="negative")
+
+    assert env.user.notify.contains("No audio in M?ller.wav.")
+
+
 async def test_an_imported_file_is_listed_and_selected_at_once(env: Env, tmp_path: Path) -> None:
     user = env.user
     old = add_run(env, 1)

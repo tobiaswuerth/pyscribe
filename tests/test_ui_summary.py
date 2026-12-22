@@ -52,6 +52,22 @@ async def test_a_summary_names_the_entry_and_can_be_copied(env: Env) -> None:
     assert env.clipboard.texts[-1] == "## Summary\n\nÜbersicht."
 
 
+async def test_a_summary_nested_too_deep_to_format_is_shown_as_written(env: Env) -> None:
+    markdown = "> " * 400 + "Budget"
+    summary = Summary(markdown=markdown, model="haiku", created=NOW)
+    info = add_run(
+        env,
+        1,
+        transcript=long_transcript(),
+        status=done_status(),
+        notes=RunNotes(summary=summary),
+    )
+
+    await select_run(env, info.id)
+
+    assert element_of(env.user, f"summary:{info.id}", ui.label).text == markdown
+
+
 async def test_a_failed_summary_explains_why(env: Env) -> None:
     run_id = await transcribed_recording(env)
     env.summarizer.error = "Not logged in · Please run /login"

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import threading
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -64,6 +65,24 @@ async def test_an_unreadable_entry_is_listed_with_its_problem(env: Env) -> None:
     labels = [e for e in user.find(run_id).elements if type(e) is ui.label and e.text == run_id]
     assert len(labels) == 2
     assert element_of(user, f"title:{run_id}", ui.input).props["placeholder"] == run_id
+
+
+@pytest.mark.parametrize("created", ["0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"])
+async def test_a_recording_dated_when_no_computer_ran_leaves_the_others_shown(
+    env: Env, created: str
+) -> None:
+    fine, odd = add_run(env, 1), add_run(env, 2)
+    file = env.store.folders.run_dir(odd.id) / INFO_FILE
+    stored = json.loads(file.read_text(encoding="utf-8")) | {"created": created}
+    file.write_text(json.dumps(stored), encoding="utf-8")
+    reload_folder(env.user)
+    await settle(env)
+
+    env.user.find(marker=f"run:{odd.id}").click()
+    await settle(env)
+
+    await sees(env.user, "A date lies between the years 1970 and 3000.")
+    assert has_marker(env.user, f"run:{fine.id}")
 
 
 async def test_a_folder_that_cannot_be_listed_is_explained(env: Env) -> None:

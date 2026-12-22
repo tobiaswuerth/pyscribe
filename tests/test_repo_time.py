@@ -1,10 +1,11 @@
 import ast
+import operator
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 
 import pytest
 from hang_guards import WAIT_S
-from repo_files import ROOT
+from repo_files import ROOT, module_constants
 
 HANG_GUARDS = "hang_guards.py"
 REAL_TIME = frozenset(
@@ -23,8 +24,12 @@ REAL_TIME = frozenset(
         "date.today",
     }
 )
-_TIMEOUT_NAME = re.compile(r"timeout|deadline|join_s|reap_s|wait")
+_TIMEOUT_NAME = re.compile(r"timeout|deadline|join_s|reap_s|wait|within")
 _TIMED_WAITS = frozenset({"wait", "join", "get", "result", "acquire", "poll"})
+_SCALED: dict[type[ast.operator], Callable[[float, float], float]] = {
+    ast.Div: operator.truediv,
+    ast.Mult: operator.mul,
+}
 
 
 def _imported(tree: ast.AST) -> dict[str, str]:
@@ -72,27 +77,32 @@ def real_time(source: str) -> list[str]:
     ]
 
 
-def _seconds(node: ast.expr) -> float | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
-        return float(node.value)
-    return None
-
-
-def _timeouts(call: ast.Call) -> Iterator[float | None]:
+def _timeouts(call: ast.Call) -> Iterator[ast.expr]:
     for keyword in call.keywords:
         if keyword.arg and _TIMEOUT_NAME.search(keyword.arg):
-            yield _seconds(keyword.value)
+            yield keyword.value
     function = call.func
     if isinstance(function, ast.Attribute) and function.attr in _TIMED_WAITS and call.args:
-        yield _seconds(call.args[0])
+        yield call.args[0]
+
+
+def _seconds(node: ast.expr, constants: Mapping[str, object]) -> float | None:
+    if isinstance(node, ast.BinOp) and type(node.op) in _SCALED:
+        left, right = _seconds(node.left, constants), _seconds(node.right, constants)
+        return None if left is None or right is None else _SCALED[type(node.op)](left, right)
+    known = constants.get(node.id) if isinstance(node, ast.Name) else None
+    value = node.value if isinstance(node, ast.Constant) else known
+    return float(value) if isinstance(value, int | float) else None
 
 
 def short_timeouts(source: str) -> list[str]:
+    tree = ast.parse(source)
+    constants = {"WAIT_S": WAIT_S, **module_constants(tree)}
     return [
         f"{node.lineno}: {ast.unparse(node)}"
-        for node in ast.walk(ast.parse(source))
+        for node in ast.walk(tree)
         if isinstance(node, ast.Call)
-        and any(0 < seconds < WAIT_S for seconds in _timeouts(node) if seconds is not None)
+        and any(0 < (_seconds(wait, constants) or 0) < WAIT_S for wait in _timeouts(node))
     ]
 
 
@@ -146,6 +156,14 @@ def test_reading_the_real_clock_or_sleeping_is_found(source: str, found: list[st
         ("t.join(timeout=10)\n", ["1: t.join(timeout=10)"]),
         ("PumpTiming(join_s=0.05)\n", ["1: PumpTiming(join_s=0.05)"]),
         ("until(ready, deadline_s=5)\n", ["1: until(ready, deadline_s=5)"]),
+        ("SOON_S = 0.5\nt.join(timeout=SOON_S)\n", ["2: t.join(timeout=SOON_S)"]),
+        ("SOON_S: float = 0.5\ndone.wait(SOON_S)\n", ["2: done.wait(SOON_S)"]),
+        ("LONG_S = 60\ndone.wait(LONG_S)\n", []),
+        ("joined(t, within=WAIT_S / 4)\n", ["1: joined(t, within=WAIT_S / 4)"]),
+        ("job.poll(0.5 * WAIT_S)\n", ["1: job.poll(0.5 * WAIT_S)"]),
+        ("Runner(timeout_s=2 * WAIT_S)\n", []),
+        ("joined(t, within=0.0)\n", []),
+        ("t.join(max(0.0, left))\n", []),
         ("t.join(timeout=WAIT_S)\n", []),
         ("queue.get(timeout=0)\n", []),
         ("RemoteTiming(status_every_s=3600.0)\n", []),

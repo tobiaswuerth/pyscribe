@@ -25,7 +25,7 @@ from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.protocol import AUTH_ENV_VAR, DEFAULT_PORT
 from pyscribe.jobs.watch import JobWatch
 from pyscribe.storage.runs import RunStore
-from pyscribe.worker.server import Outside, create_app, main
+from pyscribe.worker.server import Outside, create_app, ensure_port_is_free, main
 
 NOW = datetime(2026, 11, 26, 12, tzinfo=UTC)
 AUTH = "fixture-credential"
@@ -274,7 +274,33 @@ def test_starting_the_worker_with_a_short_token_exits_and_says_what_to_do(
     assert not (tmp_path / "worker.lock").exists()
 
 
-@pytest.mark.parametrize("port", ["0", "65536", "99999", "-1", "http", ""])
+@pytest.mark.parametrize("sign", ["ü", "\n", "\x7f"], ids=["umlaut", "line break", "control"])
+def test_a_token_that_no_app_can_send_is_refused_with_a_way_to_make_one(
+    tmp_path: Path, sign: str
+) -> None:
+    store = RunStore(tmp_path)
+    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
+    token = f"0123456789{sign}0123456789"
+
+    with pytest.raises(ValueError, match=r"non-ASCII characters.*secrets\.token_urlsafe"):
+        create_app(store, manager, token, engine=EngineHost(), outside=Outside(now=lambda: NOW))
+
+
+def test_blanks_around_the_token_of_the_worker_are_not_part_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(AUTH_ENV_VAR, f" {AUTH} ")
+    answers: list[int] = []
+
+    def serve(app: FastAPI, **_options: object) -> None:
+        answers.append(TestClient(app).get("/v1/jobs/none", headers=HEADERS).status_code)
+
+    main_without_port_check(["--data-dir", str(tmp_path)], serve, Outside(now=lambda: NOW))
+
+    assert answers == [404]
+
+
+@pytest.mark.parametrize("port", ["0", "65536", "99999", "-1", "http", "", "\u00b2"])
 def test_a_port_that_is_not_one_is_refused_by_the_parser(
     port: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -284,7 +310,7 @@ def test_a_port_that_is_not_one_is_refused_by_the_parser(
         main(["--data-dir", str(tmp_path), "--port", port])
 
     assert stopped.value.code == 2
-    assert "from 1 to 65535" in capsys.readouterr().err
+    assert "--port: must be a number from 1 to 65535" in capsys.readouterr().err
 
 
 def test_a_port_in_use_is_reported_with_the_option_to_change_it(
@@ -303,6 +329,29 @@ def test_a_port_in_use_is_reported_with_the_option_to_change_it(
     assert stopped.value.code == 2
     assert f"Port {port} on 127.0.0.1 is not available" in message
     assert "Choose another with --port" in message
+
+
+@pytest.mark.parametrize(
+    ("host", "family"),
+    [
+        ("127.0.0.1", socket.AF_INET),
+        ("192.0.2.7", socket.AF_INET),
+        ("::1", socket.AF_INET6),
+        ("2001:db8::7", socket.AF_INET6),
+    ],
+)
+def test_the_port_is_tried_on_the_kind_of_address_the_worker_listens_on(
+    host: str, family: socket.AddressFamily
+) -> None:
+    tried: list[tuple[tuple[str, int], socket.AddressFamily]] = []
+
+    def listen(address: tuple[str, int], *, family: socket.AddressFamily) -> socket.socket:
+        tried.append((address, family))
+        return socket.socket()
+
+    ensure_port_is_free(host, 41738, listen=listen)
+
+    assert tried == [((host, 41738), family)]
 
 
 def test_the_worker_version_and_help_name_the_worker_and_its_defaults(

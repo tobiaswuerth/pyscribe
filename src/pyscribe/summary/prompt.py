@@ -5,6 +5,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from pyscribe.domain.formats import storable
 from pyscribe.domain.notes import clean_title
 
 SYSTEM_PROMPT = (
@@ -42,8 +43,11 @@ SCHEMA = {
     "additionalProperties": False,
 }
 _DETAIL_CHARS = 500
-_CLOSING_TAG = re.compile(r"<\s*/\s*(transcript|context)\b[^>]*>", re.IGNORECASE)
+_CLOSING_TAG = re.compile(r"<\s*/\s*(transcript|context)\b", re.IGNORECASE)
 """Also as a model might read it with spaces in it."""
+_ANSWER = re.compile(r"^(?:# |\{)", re.MULTILINE)
+_FENCE = "```"
+_KEYS = frozenset({"title", "summary_markdown"})
 
 
 class SummaryError(RuntimeError):
@@ -64,7 +68,7 @@ def instruction(language: str) -> str:
 
 
 def _data(text: str) -> str:
-    return _CLOSING_TAG.sub(r"&lt;/\1>", text)
+    return _CLOSING_TAG.sub(r"&lt;/\1", text)
 
 
 def task(transcript: str, *, language: str, context: str = "") -> str:
@@ -91,7 +95,7 @@ def notes_from(title: object, markdown: object, *, label: str) -> Notes:
     if not isinstance(title, str) or not isinstance(markdown, str):
         msg = f"{label} returned an unexpected answer; try again."
         raise SummaryError(msg)
-    title, markdown = clean_title(title), markdown.strip()
+    title, markdown = clean_title(title), storable(markdown).strip()
     if not title or not markdown:
         msg = f"{label} returned an empty summary; try again."
         raise SummaryError(msg)
@@ -101,13 +105,9 @@ def notes_from(title: object, markdown: object, *, label: str) -> Notes:
 def read_answer(text: str, *, label: str) -> Notes:
     # What comes before the title (a model's "Here are the notes:") is left out.
     body = _unfenced(text.strip())
-    if body.startswith("{"):
-        try:
-            reply = json.loads(body)
-        except (json.JSONDecodeError, RecursionError):  # not JSON, or nested past Python's limit
-            reply = None
-        if isinstance(reply, dict):
-            return notes_from(reply.get("title"), reply.get("summary_markdown"), label=label)
+    reply = _object(body)
+    if _KEYS & reply.keys():
+        return notes_from(reply.get("title"), reply.get("summary_markdown"), label=label)
     lines = body.splitlines()
     heading = next((n for n, line in enumerate(lines) if line.startswith("# ")), None)
     if heading is None:
@@ -122,9 +122,25 @@ def read_answer(text: str, *, label: str) -> Notes:
     return notes_from(title, "\n".join(lines[heading + 1 :]), label=label)
 
 
+def _object(text: str) -> dict[str, object]:
+    start = _ANSWER.search(text)
+    if start is None:
+        return {}
+    reply: dict[str, object]
+    try:
+        reply, _ = json.JSONDecoder().raw_decode(text, start.start())
+    except (ValueError, RecursionError):  # not JSON, or past Python's limits
+        return {}
+    return reply
+
+
 def _unfenced(text: str) -> str:
-    # Some models wrap the answer in a Markdown code fence.
+    # Some models wrap the answer in a Markdown code fence, with words of their own around it.
     lines = text.splitlines()
-    if len(lines) > 1 and lines[0].startswith("```") and lines[-1].strip() == "```":
-        return "\n".join(lines[1:-1]).strip()
-    return text
+    opening = next((n for n, line in enumerate(lines) if line.startswith(_FENCE)), len(lines))
+    closing = [n for n, line in enumerate(lines) if n > opening and line.strip() == _FENCE]
+    if not closing or _ANSWER.search("\n".join(lines[:opening])):
+        return text
+    inside = "\n".join(lines[opening + 1 : closing[-1]]).strip()
+    answers = _ANSWER.search("\n".join(lines[opening + 1 : closing[0]])) is not None
+    return inside if answers or not inside else text

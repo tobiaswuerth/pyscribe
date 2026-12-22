@@ -10,6 +10,7 @@ from pyscribe.engine import models
 from pyscribe.engine.models import ensure_converted, models_dir, whisper_model_path
 
 NOW_S = 1_800_000_000.0
+OTHER_PID, THIRD_PID = os.getpid() + 1, os.getpid() + 2
 
 
 def _now() -> float:
@@ -76,7 +77,7 @@ def _convert(repo: str, out: Path) -> None:
 def test_conversion_left_behind_by_an_aborted_job_is_cleaned_up(tmp_path: Path) -> None:
     german = preset("german-turbo")
     target = Path(whisper_model_path(german, root=tmp_path))
-    _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)
+    _partial(tmp_path, OTHER_PID, age_s=models.STALE_PARTIAL_S + 60)
 
     ensure_converted(german, _convert, root=tmp_path, now=_now)
 
@@ -85,7 +86,7 @@ def test_conversion_left_behind_by_an_aborted_job_is_cleaned_up(tmp_path: Path) 
 
 def test_a_conversion_another_engine_is_still_writing_is_left_alone(tmp_path: Path) -> None:
     german = preset("german-turbo")
-    other = _partial(tmp_path, 99999, age_s=60)  # the worker and the app share this folder
+    other = _partial(tmp_path, OTHER_PID, age_s=60)  # the worker and the app share this folder
 
     ensure_converted(german, _convert, root=tmp_path, now=_now)
 
@@ -219,6 +220,7 @@ def test_a_model_folder_left_without_its_model_is_replaced(tmp_path: Path) -> No
     assert (Path(path) / "model.bin").read_bytes() == b"x"
     assert not (Path(path) / "config.json").exists()
     assert sorted(p.name for p in target.parent.iterdir()) == [target.name]
+    assert waits == []
 
 
 def test_ready_ctranslate2_repos_are_used_directly(tmp_path: Path) -> None:
@@ -233,7 +235,7 @@ def test_a_staging_folder_that_cannot_be_inspected_is_left_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     german = preset("german-turbo")
-    other = _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)
+    other = _partial(tmp_path, OTHER_PID, age_s=models.STALE_PARTIAL_S + 60)
     real_stat = Path.stat
 
     def stat(self: Path, **options: bool) -> os.stat_result:
@@ -257,7 +259,7 @@ def test_a_staging_folder_that_cannot_be_inspected_is_left_alone(
 def test_a_staging_folder_counts_as_old_by_its_newest_file_or_folder(
     tmp_path: Path, folder_age_s: float, file_age_s: float
 ) -> None:
-    other = _partial(tmp_path, 99999, age_s=60)
+    other = _partial(tmp_path, OTHER_PID, age_s=60)
     for path, age in ((other / "model.bin.tmp", file_age_s), (other, folder_age_s)):
         then = NOW_S - age
         os.utime(path, (then, then))
@@ -271,7 +273,7 @@ def test_a_staging_folder_counts_as_old_by_its_newest_file_or_folder(
 def test_a_staging_folder_is_stale_after_six_hours(
     tmp_path: Path, age_h: float, *, kept: bool
 ) -> None:
-    other = _partial(tmp_path, 99999, age_s=age_h * 3600)
+    other = _partial(tmp_path, OTHER_PID, age_s=age_h * 3600)
 
     ensure_converted(preset("german-turbo"), _convert, root=tmp_path, now=_now)
 
@@ -282,7 +284,7 @@ def test_a_stale_staging_folder_that_cannot_be_deleted_does_not_stop_the_convers
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     german = preset("german-turbo")
-    other = _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)
+    other = _partial(tmp_path, OTHER_PID, age_s=models.STALE_PARTIAL_S + 60)
     real_unlink = os.unlink
 
     def unlink(path: str, *, dir_fd: int | None = None) -> None:
@@ -305,8 +307,8 @@ def test_a_staging_folder_left_by_an_aborted_conversion_goes_once_the_model_exis
 ) -> None:
     german = preset("german-turbo")
     ensure_converted(german, _convert, root=tmp_path, now=_now)
-    stale = _partial(tmp_path, 99999, age_s=models.STALE_PARTIAL_S + 60)
-    fresh = _partial(tmp_path, 88888, age_s=60)
+    stale = _partial(tmp_path, OTHER_PID, age_s=models.STALE_PARTIAL_S + 60)
+    fresh = _partial(tmp_path, THIRD_PID, age_s=60)
 
     ensure_converted(german, _convert, root=tmp_path, now=_now)
 

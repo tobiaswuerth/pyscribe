@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
+from functools import partial
 
 import httpx2
 
@@ -13,6 +14,7 @@ ANSWER_WITHIN_S = 15.0
 """The whole answer, however slowly it trickles in; the timeout bounds each read only."""
 ANSWER_LIMIT = 1 << 20
 """PyPI's page of a package with all its releases is far below a megabyte."""
+_connect = partial(httpx2.Client, timeout=TIMEOUT)
 logger = logging.getLogger(__name__)
 
 
@@ -34,12 +36,13 @@ def _body(asking: httpx2.Client, clock: Callable[[], float]) -> bytes:
 
 
 def newest_version(
-    client: httpx2.Client | None = None, clock: Callable[[], float] = time.monotonic
+    connect: Callable[[], httpx2.Client] = _connect,
+    clock: Callable[[], float] = time.monotonic,
 ) -> str | None:
     try:
-        with client or httpx2.Client(timeout=TIMEOUT) as asking:
+        with connect() as asking:
             answer: object = json.loads(_body(asking, clock))
-    except (httpx2.HTTPError, _UnansweredError, ValueError, RecursionError) as error:
+    except (httpx2.HTTPError, OSError, _UnansweredError, ValueError, RecursionError) as error:
         logger.info("PyPI did not say which version is newest: %s", error)
         return None
     info = answer.get("info") if isinstance(answer, dict) else None

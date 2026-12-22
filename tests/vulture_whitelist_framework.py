@@ -33,6 +33,8 @@ _ = (
     mock.json_file_path,
     mock.allow_patterns,
     mock.repo_id,
+    mock.repo_type,
+    mock.local_dir,
     mock.tqdm_class,
     # tqdm reads it from the bar class PyScribe hands to huggingface_hub.
     mock.monitor_interval,

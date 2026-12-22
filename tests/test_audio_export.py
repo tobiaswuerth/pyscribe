@@ -27,6 +27,7 @@ def _mixed(paths: list[Path], cuts: tuple[Cut, ...] = (), rate: int = 48_000) ->
     out = io.BytesIO()
     skipped: list[Path] = []
     write_mix(paths, cuts, out, rate=rate, skipped=lambda path, _: skipped.append(path))
+    assert skipped == []
     out.seek(0)
     audio, read_rate = sf.read(out, dtype="float32")
     assert read_rate == rate

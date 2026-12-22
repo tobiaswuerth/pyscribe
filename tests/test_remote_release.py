@@ -61,7 +61,7 @@ def test_a_reference_to_somewhere_else_is_left_alone_and_never_gets_the_token(
     ids=["unreachable", "still stopping", "token rejected"],
 )
 def test_an_orphan_that_cannot_be_deleted_now_raises_so_it_is_kept(handler: Handler) -> None:
-    with pytest.raises((httpx2.HTTPError, RemoteError)):
+    with pytest.raises(RemoteError):
         _release(handler, JOB_URL)
 
 

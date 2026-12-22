@@ -59,6 +59,7 @@ class AppController:
         self.window: Final = WindowKeeper(self._settings)
         self.guard.when_changed(self.cleanup.soon)
         services.jobs.when_transcribed(lambda _run_id: self.cleanup.soon())
+        self.actions.when_saved(self.playback.soon)
 
     @property
     def settings(self) -> Settings:
@@ -78,6 +79,7 @@ class AppController:
                 cleanup.callback(self._s.jobs.shutdown)
                 cleanup.callback(self.automatic.stop)
                 cleanup.callback(self.cleanup.stop)
+                cleanup.callback(self.playback.stop)
                 cleanup.callback(self._s.monitor.close)
                 cleanup.callback(self.window.keep)
                 if self._s.recorder.status().state is not RecorderState.IDLE:

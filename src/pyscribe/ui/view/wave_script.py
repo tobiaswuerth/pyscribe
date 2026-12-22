@@ -36,13 +36,14 @@ _SCRIPT = """<script>
       if (queued === null) requestAnimationFrame(() => { moved(queued); queued = null; });
       queued = at(element, e.clientX);
     };
-    const up = (e) => {
+    const ends = ['pointerup', 'pointercancel'];
+    const end = (e) => {
       document.removeEventListener('pointermove', move);
-      document.removeEventListener('pointerup', up);
+      ends.forEach((name) => document.removeEventListener(name, end));
       released(at(element, e.clientX));
     };
     document.addEventListener('pointermove', move);
-    document.addEventListener('pointerup', up);
+    ends.forEach((name) => document.addEventListener(name, end));
   };
   document.addEventListener('pointerdown', (e) => {
     const lane = e.target.closest && e.target.closest('.ps-edit-lane');

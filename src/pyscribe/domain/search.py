@@ -162,6 +162,15 @@ class _Query:
                     best = _Found(typos, where, word)
         return best
 
+    def find_all(self, fields: Mapping[Where, Text]) -> list[_Found] | None:
+        found: list[_Found] = []
+        for term, part in self.term_parts:
+            place = self.find(term, part, fields)
+            if place is None:
+                return None
+            found.append(place)
+        return found
+
     def matches(self, word: str) -> bool:
         spaced = f" {word} "
         return any(
@@ -181,9 +190,8 @@ def search(
     parsed = _Query(query, similar)
     hits: list[Hit] = []
     for run_id, fields in documents:
-        found = [parsed.find(term, part, fields) for term, part in parsed.term_parts]
-        if all(f is not None for f in found):
-            places = [f for f in found if f is not None]
+        places = parsed.find_all(fields)
+        if places is not None:
             hits.append(
                 Hit(
                     run_id,

@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 from editor_checks import SLOP, clicked, dragged, editing, lane, parts, pressed, readout
-from nicegui import ui
+from fake_services import Hold
+from hang_guards import poll
+from nicegui import run, ui
 from ui_harness import (
     Env,
     add_run,
@@ -19,6 +21,7 @@ from ui_harness import (
     sees,
     select_run,
     settle,
+    shows,
     until,
 )
 
@@ -103,7 +106,8 @@ async def test_cancel_keeps_what_was_saved_and_asks_before_dropping_changes(env:
     await pressed(env, f"cancel-edit:{run_id}")
     await sees(env.user, "Discard your changes to the audio?")
     await pressed(env, f"keep-editing:{run_id}")
-    assert has_marker(env.user, f"editor:{run_id}")
+    assert not shows(env.user, "Discard your changes to the audio?")
+    assert has_marker(env.user, f"save-edit:{run_id}")
     await pressed(env, f"close-editor:{run_id}")
     await pressed(env, f"discard:{run_id}")
 
@@ -223,21 +227,47 @@ async def test_the_editor_stays_open_with_its_changes_while_the_page_redraws(env
     assert parts(env, f"lane:{run_id}") == [("excluded", "20.000%")]
 
 
-async def test_the_wave_of_the_audio_is_drawn_in_the_editor(env: Env) -> None:
+async def _with_sound(env: Env) -> str:
     info = add_run(env, 1, audio=10)
     track = env.store.folders.run_dir(info.id) / info.tracks[0].file
     rate = 16_000
     sf.write(track, np.full(rate * 2, 0.5, dtype=np.float32), rate, format="WAV")
     env.store.save_info(info.model_copy(update={"duration_s": 2.0}))
     await select_run(env, info.id)
+    return info.id
 
-    await pressed(env, f"edit-audio:{info.id}")
 
-    lane = element_of(env.user, f"lane:{info.id}", ui.element)
-    paths = [e for e in lane.descendants() if e.tag == "path"]
+def _wave(env: Env, marker: str) -> list[ui.element]:
+    box = element_of(env.user, marker, ui.element)
+    return [e for e in box.descendants() if e.tag == "path"]
+
+
+async def test_the_wave_of_the_audio_is_drawn_in_the_editor(env: Env) -> None:
+    run_id = await _with_sound(env)
+
+    await pressed(env, f"edit-audio:{run_id}")
+
+    paths = _wave(env, f"lane:{run_id}")
     await until(env, lambda: all(path.props.get("d") for path in paths))
     assert len(paths) == 4
     assert all(str(path.props["d"]).count("M") == 1600 for path in paths)
+
+
+async def test_an_editor_closed_while_the_audio_is_read_draws_no_wave(env: Env) -> None:
+    run_id = await _with_sound(env)
+    await until(env, lambda: all(path.props.get("d") for path in _wave(env, f"wave:{run_id}")))
+    reading = Hold()
+    env.store.switches.before_reading_audio = reading.block
+    await pressed(env, f"edit-audio:{run_id}")
+    await poll(reading.started.is_set)
+    paths = _wave(env, f"lane:{run_id}")
+
+    await pressed(env, f"cancel-edit:{run_id}")
+    reading.release.set()
+    await run.io_bound(env.controller.playback.envelope, run_id)
+    await settle(env)
+
+    assert [path.props.get("d") for path in paths] == ["", "", "", ""]
 
 
 async def test_audio_that_cannot_be_read_leaves_the_editor_working_without_a_wave(

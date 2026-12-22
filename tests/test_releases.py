@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import httpx2
 import pytest
@@ -36,8 +36,8 @@ def test_a_version_is_read_as_its_numbers_or_not_at_all() -> None:
     assert version_numbers("3.12.4b1") is None
 
 
-def _client(handler: httpx2.MockTransport) -> httpx2.Client:
-    return httpx2.Client(transport=handler)
+def _client(handler: httpx2.MockTransport) -> Callable[[], httpx2.Client]:
+    return lambda: httpx2.Client(transport=handler)
 
 
 def test_the_newest_version_is_read_from_pypi() -> None:
@@ -120,3 +120,11 @@ def test_an_answer_that_trickles_past_its_time_is_given_up() -> None:
     answer = httpx2.MockTransport(lambda _: httpx2.Response(200, content=trickle()))
 
     assert newest_version(_client(answer), clock=lambda: float(next(ticks))) is None
+
+
+def test_certificates_that_cannot_be_read_name_no_version() -> None:
+    def no_certificates() -> httpx2.Client:
+        """As for an SSL_CERT_FILE that names a file which is gone."""
+        raise FileNotFoundError(2, "No such file or directory")
+
+    assert newest_version(no_certificates) is None

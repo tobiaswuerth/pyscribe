@@ -75,9 +75,13 @@ def test_a_stub_of_a_library_that_installs_on_one_os_is_checked_on_that_os_only(
     assert sorted(asked[0]) == checked
 
 
-def _demo_library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+_ADDS = "def add(first, second):\n    return first + second\n"
+_NEVER_LOADS = "import threading\n\nwhile True:\n    threading.Event().wait(1)\n"
+
+
+def _demo_library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str = _ADDS) -> Path:
     library = tmp_path / "lib"
-    write_repo(library, {"stubbed_demo.py": "def add(first, second):\n    return first + second\n"})
+    write_repo(library, {"stubbed_demo.py": source})
     monkeypatch.syspath_prepend(str(library))
     stub = {"stubbed_demo.pyi": "def add(first: int, other: int) -> int: ...\n"}
     return write_repo(tmp_path / "typings", stub)
@@ -127,7 +131,7 @@ def test_comparing_stubs_leaves_mypys_model_of_the_libraries_out_of_the_asking_p
 def test_a_stubtest_that_does_not_answer_in_time_is_stopped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    typings = _demo_library(tmp_path, monkeypatch)
+    typings = _demo_library(tmp_path, monkeypatch, _NEVER_LOADS)
 
     with pytest.raises(TimeoutError, match=r"stubtest gave no report within 0 s"):
         stubtest_output(["stubbed_demo"], typings, timeout_s=0)

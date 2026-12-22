@@ -179,9 +179,11 @@ def test_a_failed_change_inside_the_move_keeps_the_old_lock(tmp_path: Path) -> N
     lock.close()
 
 
-def test_moving_to_the_folder_already_locked_keeps_its_lock(tmp_path: Path) -> None:
+@pytest.mark.parametrize("spelled", ["runs", "runs/../runs"], ids=["same", "another spelling"])
+def test_moving_to_the_folder_already_locked_keeps_its_lock(tmp_path: Path, spelled: str) -> None:
     folder = tmp_path / "runs"
-    lock = FolderLock(folder)
+    folder.mkdir()
+    lock = FolderLock(tmp_path / spelled)
 
     with lock.moving(folder):
         pass

@@ -42,6 +42,20 @@ def test_an_entry_can_be_transcribed_with_another_model(controller: AppControlle
         controller.actions.transcribe(run_id, model="german-turbo")
 
 
+def test_one_recording_can_be_transcribed_in_another_language(controller: AppController) -> None:
+    controller.transcription.set_auto_transcribe(enabled=False)
+    run_id = controller.recording.start()
+    controller.recording.stop()
+    before = controller.settings
+
+    with pytest.raises(ValueError, match="does not transcribe German"):
+        controller.actions.transcribe(run_id, model="english-distil")
+    controller.actions.transcribe(run_id, model="english-distil", language="en")
+
+    assert controller.runs.statuses()[run_id].model == "english-distil"
+    assert controller.settings == before
+
+
 def test_details_count_words_speakers_and_audio(controller: AppController) -> None:
     run_id = transcribed_run(controller)
     [track] = controller._s.store.load_info(run_id).tracks

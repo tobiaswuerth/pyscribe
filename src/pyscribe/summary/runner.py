@@ -78,7 +78,7 @@ class Runner:
             raise SummaryError(msg) from None
         except OutputUnfinishedError:
             self._check_not_closing()
-            msg = f"{label} ended, but something it started kept its answer open; try again."
+            msg = f"The answer of {label} was not read to its end in time; try again."
             raise SummaryError(msg) from None
         finally:
             with self._lock:

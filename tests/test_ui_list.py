@@ -113,7 +113,9 @@ async def test_an_archived_recording_leaves_the_list_until_the_archived_are_show
     env.user.find(marker="show-archived").click()
     await settle(env)
     assert is_listed(env.user, older)
-    await sees(env.user, "Archived")
+    assert [e.text for e in env.user.find(kind=ui.label, content="Archived").elements] == [
+        "Archived"
+    ]
 
     env.user.find(marker=f"more:{older}").click()
     env.user.find(marker=f"archive:{older}").click()

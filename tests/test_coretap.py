@@ -14,7 +14,7 @@ from fake_audio_libs import (
 )
 from fake_portaudio import sd_device
 from fakes import FakeClock, make_device
-from hang_guards import wait_until
+from hang_guards import threads_end, wait_until
 
 from pyscribe.audio.backend import AudioBackend
 from pyscribe.domain.devices import DeviceKind
@@ -216,12 +216,11 @@ def test_a_tap_denied_after_pyscribe_gave_up_is_only_logged(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     tap = FakeCatapWorld()
-    _waiting_for_permission(monkeypatch, tap)
 
-    with caplog.at_level(logging.ERROR):
+    with caplog.at_level(logging.ERROR), threads_end():
+        _waiting_for_permission(monkeypatch, tap)
         tap.fail_start = True
         tap.start_gate.set()
-        wait_until(lambda: bool(caplog.records), what="a log record")
 
     assert [r.getMessage() for r in caplog.records] == [
         "The Core Audio tap for Fixture Speaker did not start"

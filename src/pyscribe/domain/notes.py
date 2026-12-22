@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from pyscribe.domain.formats import STORED
+from pyscribe.domain.formats import STORED, StoredTime, storable
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import (
     Transcript,
@@ -35,11 +35,13 @@ _FENCED = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 """A fence closes with one at least as long as itself, or with the text."""
-_KEPT = re.compile(r"(`+)(?:(?!\n[ \t]*\n).)+?\1|https?://\S+?(?=[*_]*(?:\s|\Z))", re.DOTALL)
+_KEPT = re.compile(r"(`+)(?:(?!\n[ \t]*\n).)+?\1|https?://(?:\S*[^\s*_]|\S)", re.DOTALL)
 """Code spans and web addresses; a code span ends with its paragraph, so a lone backtick quotes
 nothing after it."""
-_STRONG = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
-_STRONG_WORDS = re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)")
+_STRONG = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*|(\*\*(?=\S).*)")
+"""What nothing on its line closes is taken with the rest of the line, where nothing closes either:
+looking again from each mark would take the square of the line's length."""
+_STRONG_WORDS = re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)|((?<!\w)__(?=\S).*)")
 """Underscores mark emphasis only around whole words: snake__case__names stay as they are."""
 _EMPHASIS = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])")
 """Not between digits or before a space, so that 2*3*4 and a '* ' list stay as they are."""
@@ -48,7 +50,8 @@ _NOT_IN_NAMES = re.compile(r'[<>:"/\\|?*#^\[\]\u200e\u200f\u202a-\u202e\u2066-\u
 """Characters Windows refuses in file names, those that break Obsidian's links to a note, and the
 direction marks that would show a name reversed."""
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
-_RECORDING = re.compile(r'^recording: (".*")$', re.MULTILINE)
+_RECORDING = re.compile(r'^recording: (?:(".*")|([\w-]+))$', re.MULTILINE)
+"""Without quotes once Obsidian has written the properties anew."""
 
 
 def format_created(created: datetime) -> str:
@@ -56,7 +59,7 @@ def format_created(created: datetime) -> str:
 
 
 def clean_title(title: str) -> str:
-    one_line = " ".join(title.split())
+    one_line = " ".join(storable(title).split())
     return "".join(c for c in one_line if unicodedata.category(c) != "Cc")
 
 
@@ -65,7 +68,7 @@ class Summary(BaseModel):
 
     markdown: str
     model: str
-    created: datetime
+    created: StoredTime
 
 
 class Export(BaseModel):
@@ -74,7 +77,7 @@ class Export(BaseModel):
     folder: str
     format: NoteFormat = "markdown"
     file: str
-    at: datetime
+    at: StoredTime
 
 
 EXPORTS_KEPT = 16
@@ -116,7 +119,7 @@ def audio_file_name(title: str, created: datetime) -> str:
 
 def _file_name(title: str, created: datetime, suffix: str) -> str:
     words = _NOT_IN_NAMES.sub(" ", clean_title(title)).split()
-    cut = " ".join(words)[:NAME_TITLE_MAX].encode("utf-8", "surrogatepass")[:NAME_TITLE_BYTES]
+    cut = " ".join(words)[:NAME_TITLE_MAX].encode()[:NAME_TITLE_BYTES]
     name = cut.decode("utf-8", "ignore").rstrip(" .")  # a character cut in two is dropped
     stamp = created.astimezone().strftime("%Y%m%d")
     return f"{stamp} - {name}{suffix}" if name else f"{stamp}{suffix}"
@@ -132,6 +135,8 @@ def note_recording(text: str) -> str | None:
     found = _RECORDING.search(front[1]) if front else None
     if found is None:
         return None
+    if found[2] is not None:
+        return found[2]
     try:
         return str(json.loads(found[1]))
     except json.JSONDecodeError:
@@ -181,7 +186,9 @@ def markdown_note(
 
 
 def _plain_words(text: str) -> str:
-    for marks in (_STRONG, _STRONG_WORDS, _EMPHASIS, _EMPHASIS_WORDS):
+    for marks in (_STRONG, _STRONG_WORDS):
+        text = marks.sub(r"\1\2", text)
+    for marks in (_EMPHASIS, _EMPHASIS_WORDS):
         text = marks.sub(r"\1", text)
     return text
 

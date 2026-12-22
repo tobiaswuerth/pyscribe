@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import override
 
@@ -39,12 +40,32 @@ async def env(tmp_path: Path) -> AsyncIterator[Env]:
         yield e
 
 
-async def test_rebuilding_a_list_where_all_rows_are_found_and_marked_compares_ids_in_linear_time(
-    env: Env,
-) -> None:
+async def _listed(env: Env) -> list[str]:
     ids = [add_run(env, 1 + number % 28).id for number in range(ROWS)]
     reload_folder(env.user)
     await settle(env)
+    return ids
+
+
+async def test_marking_every_recording_compares_ids_in_linear_time(env: Env) -> None:
+    await _listed(env)
+    state, selection = env.page.w.state, env.page.selection
+    state.views = [replace(view, id=_Counted(view.id)) for view in state.views]
+    newest, *_, oldest = state.listed()
+    selection.select(newest.id)
+    _Counted.comparisons = 0
+
+    selection.mark_range(oldest.id)
+    await settle(env)
+
+    assert len(state.marked_views()) == ROWS
+    assert _Counted.comparisons <= COMPARISONS_PER_ROW * ROWS
+
+
+async def test_rebuilding_a_list_where_all_rows_are_found_and_marked_compares_ids_in_linear_time(
+    env: Env,
+) -> None:
+    ids = await _listed(env)
     await env.page.listing.search("meeting")
     state = env.page.w.state
     state.marked = [_Counted(run_id) for run_id in ids]

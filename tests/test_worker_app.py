@@ -218,41 +218,32 @@ def _finished_job_on_disk(root: Path) -> str:
     return run_id
 
 
+def _started_worker(root: Path, now: datetime) -> tuple[TestClient, JobManager]:
+    store = RunStore(root)
+    manager = JobManager(store, now=lambda: now, clock=FakeClock().now)
+    manager.load_existing()
+    outside = Outside(now=lambda: now, runner=LocalRunner)
+    app = create_app(store, manager, AUTH, engine=EngineHost(), outside=outside)
+    return TestClient(app), manager
+
+
 def test_the_worker_deletes_jobs_that_finished_long_ago_when_it_starts(tmp_path: Path) -> None:
     root = tmp_path / "worker"
     old = _finished_job_on_disk(root)
-    store = RunStore(root)
-    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
-    manager.load_existing()
 
-    create_app(
-        store,
-        manager,
-        AUTH,
-        engine=EngineHost(),
-        outside=Outside(now=lambda: NOW + timedelta(days=2), runner=LocalRunner),
-    )
+    _, manager = _started_worker(root, NOW + timedelta(days=2))
 
-    assert not store.folders.run_dir(old).exists()
+    assert not (root / old).exists()
     assert manager.watch.status(old) is None
 
 
 def test_the_worker_keeps_recently_finished_jobs_when_it_starts(tmp_path: Path) -> None:
     root = tmp_path / "worker"
     recent = _finished_job_on_disk(root)
-    store = RunStore(root)
-    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
-    manager.load_existing()
 
-    create_app(
-        store,
-        manager,
-        AUTH,
-        engine=EngineHost(),
-        outside=Outside(now=lambda: NOW, runner=LocalRunner),
-    )
+    _started_worker(root, NOW)
 
-    assert store.folders.run_dir(recent).exists()
+    assert (root / recent).exists()
 
 
 @pytest.mark.parametrize(
@@ -263,39 +254,16 @@ def test_a_finished_job_without_a_readable_transcript_says_it_is_gone(
 ) -> None:
     root = tmp_path / "worker"
     run_id = _finished_job_on_disk(root)
-    store = RunStore(root)
     if transcript is not None:
-        (store.folders.run_dir(run_id) / "transcript.json").write_bytes(transcript)
-    manager = JobManager(store, now=lambda: NOW, clock=FakeClock().now)
-    manager.load_existing()
-    app = create_app(
-        store,
-        manager,
-        AUTH,
-        engine=EngineHost(),
-        outside=Outside(now=lambda: NOW, runner=LocalRunner),
-    )
+        (root / run_id / "transcript.json").write_bytes(transcript)
+    client, _ = _started_worker(root, NOW)
 
-    response = TestClient(app).get(f"/v1/jobs/{run_id}/transcript", headers=HEADERS)
+    response = client.get(f"/v1/jobs/{run_id}/transcript", headers=HEADERS)
 
     assert response.status_code == 410
     assert response.json() == {
         "detail": "This job's transcript is missing or damaged on the worker; transcribe again."
     }
-
-
-def _worker_app(root: Path, now: datetime) -> tuple[RunStore, JobManager]:
-    store = RunStore(root)
-    manager = JobManager(store, now=lambda: now, clock=FakeClock().now)
-    manager.load_existing()
-    create_app(
-        store,
-        manager,
-        AUTH,
-        engine=EngineHost(),
-        outside=Outside(now=lambda: now, runner=LocalRunner),
-    )
-    return store, manager
 
 
 @pytest.mark.parametrize(
@@ -318,7 +286,7 @@ def test_a_finished_job_without_a_usable_finish_time_goes_once_its_folder_is_old
         (store.folders.run_dir(run_id) / "transcription.json").write_text(status, encoding="utf-8")
     make_old(store.folders.run_dir(run_id))
 
-    store, manager = _worker_app(root, NOW + timedelta(days=2))
+    _, manager = _started_worker(root, NOW + timedelta(days=2))
 
     assert not store.folders.run_dir(run_id).exists()
     assert manager.watch.status(run_id) is None
@@ -331,7 +299,7 @@ def test_a_job_whose_status_cannot_be_read_is_kept_while_its_folder_is_new(tmp_p
     an_hour_ago = (NOW - timedelta(hours=1)).timestamp()
     os.utime(store.folders.run_dir(run_id), (an_hour_ago, an_hour_ago))
 
-    store, _ = _worker_app(root, NOW)
+    _started_worker(root, NOW)
 
     assert store.folders.run_dir(run_id).exists()
 
@@ -368,7 +336,7 @@ def test_a_finish_time_without_a_time_zone_does_not_keep_the_worker_from_startin
     )
     make_old(store.folders.run_dir(run_id))
 
-    store, _ = _worker_app(root, NOW + timedelta(days=2))
+    _started_worker(root, NOW + timedelta(days=2))
 
     assert not store.folders.run_dir(run_id).exists()
 

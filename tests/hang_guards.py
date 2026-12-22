@@ -31,6 +31,8 @@ HANG_S = 3 * WAIT_S
 """How long a fake program that never answers runs: past the hang guard of every wait for one
 thing, and then it ends, so a test that failed to stop it leaves nothing for long."""
 LIST_PROCESSES_AFTER_S = 5.0
+IMPATIENT_S = 0.5
+"""How long code waits here for an engine that never ends by itself: longer changes no result."""
 POLL_S = 0.01
 PAGE_POLL_S = 0.05
 
@@ -187,6 +189,8 @@ def running_processes() -> str:
                 text=True,
                 timeout=WAIT_S,
                 check=False,
+                # It leaves a start-up file in a home that holds AppData, as a test's may.
+                env=os.environ | {"USERPROFILE": tempfile.gettempdir()},
             )
         else:
             listed = subprocess.run(
