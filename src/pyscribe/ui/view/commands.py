@@ -17,8 +17,10 @@ class RunCommands:
         self._redraw = redraw
         self._reload = reload
 
-    async def transcribe(self, run_id: str, model: str | None = None) -> None:
-        self._w.feedback.guard(lambda: self._w.c.actions.transcribe(run_id, model))
+    async def transcribe(
+        self, run_id: str, model: str | None = None, language: str | None = None
+    ) -> None:
+        self._w.feedback.guard(lambda: self._w.c.actions.transcribe(run_id, model, language))
         await self._reload()
 
     def abort(self, run_id: str) -> None:

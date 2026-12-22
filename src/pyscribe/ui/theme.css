@@ -33,6 +33,9 @@ body.body--dark { color-scheme: dark; }  /* dark native scrollbars */
                 font-size: 13px; font-weight: 600; text-transform: none; }
 .q-btn.ps-btn .q-btn__content { gap: 6px; flex-wrap: nowrap; }
 .q-btn.ps-btn .q-icon.on-left, .q-btn.ps-btn .q-icon.on-right { margin: 0; }
+.ps-split { display: inline-flex; gap: 1px; }
+.ps-split > .q-btn.ps-btn:first-child { border-radius: 8px 0 0 8px; padding-right: 10px; }
+.ps-split > .q-btn.ps-btn:last-child { border-radius: 0 8px 8px 0; padding: 0 5px; min-width: 0; }
 .q-btn.ps-quiet { background: var(--ps-seg); color: var(--ps-text); }
 .q-btn.ps-filled { background: var(--ps-fill); color: var(--ps-on-fill); }
 .q-btn.ps-busy { background: var(--ps-sel); color: var(--ps-accent); }

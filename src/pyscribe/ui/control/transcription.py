@@ -3,6 +3,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.formats import storable
 from pyscribe.domain.transcription import (
     LANGUAGES,
     PRESETS,
@@ -30,6 +31,10 @@ def presets_for(language: str) -> list[ModelPreset]:
     return [p for p in PRESETS if language in p.languages]
 
 
+def models_by_language(first: str) -> list[tuple[str, list[ModelPreset]]]:
+    return [(code, presets_for(code)) for code in sorted(LANGUAGES, key=lambda code: code != first)]
+
+
 def runner_for(settings: TranscriptionSettings, local: Callable[[], Runner]) -> Runner:
     if settings.backend != "remote":
         return local()
@@ -47,15 +52,13 @@ class AppleGpu:
         return self._settings.current.transcription.apple_gpu
 
     def failed(self, reason: str) -> None:
-        # An error can name a path with bytes no codec reads, which no settings file can hold.
-        storable = reason.encode("utf-8", "replace").decode("utf-8")
         # The transcript the processor made is what counts: a setting that cannot be saved leaves
         # the GPU on, to be tried again next time.
         try:
             self._settings.edit(
                 lambda s: {
                     "transcription": s.transcription.model_copy(
-                        update={"apple_gpu": False, "apple_gpu_off_because": storable}
+                        update={"apple_gpu": False, "apple_gpu_off_because": storable(reason)}
                     )
                 }
             )

@@ -67,8 +67,10 @@ def help_tip(text: str, about: str) -> ui.icon:
     return tip
 
 
-def menu() -> ui.menu:
-    return ui.menu().classes("ps-menu")
+def menu(opener: ui.element) -> ui.menu:
+    opener.props("aria-haspopup=menu")
+    with opener:
+        return ui.menu().classes("ps-menu")
 
 
 def menu_label(text: str) -> None:
