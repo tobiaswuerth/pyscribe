@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hang_guards import hang
+from hang_guards import PYTHON, hang
 
 from pyscribe.storage.atomic import write_text_atomic
 
@@ -45,7 +45,7 @@ ANSWERS = {
 mode = os.environ.get("FAKE_CLI_MODE", "markdown")
 if leave := os.environ.get("FAKE_CLI_LEAVE"):
     child = subprocess.Popen(
-        [sys.executable, "-c", "from hang_guards import hang; hang()"],
+        [PYTHON, "-c", "from hang_guards import hang; hang()"],
         stdout=None if leave in {"holding", "holding-answer"} else subprocess.DEVNULL,
         stderr=None if leave == "holding" else subprocess.DEVNULL,
         env={**os.environ, "PYTHONPATH": str(Path(__file__).parent)},

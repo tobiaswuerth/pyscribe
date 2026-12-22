@@ -35,6 +35,9 @@ IMPATIENT_S = 0.5
 """How long code waits here for an engine that never ends by itself: longer changes no result."""
 POLL_S = 0.01
 PAGE_POLL_S = 0.05
+PYTHON = str(Path(sys.base_prefix) / "python.exe") if sys.platform == "win32" else sys.executable
+"""Runs as the process that is started. On Windows the python.exe of a virtual environment starts
+another one: a test that saw one of the two end knew nothing of the other."""
 
 type Clock = Callable[[], float]
 

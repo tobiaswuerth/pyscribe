@@ -355,7 +355,7 @@ def pytest_sessionfinish(session: pytest.Session) -> Iterator[None]:
             shutil.rmtree(run)
         except OSError as error:
             problem = "The test run could not remove its temporary folder; a test left it held: "
-            _fail_run(session, problem, [str(error)])
+            _fail_run(session, problem, [f"{error}\n{running_processes()}"])
     refused = sorted(set(session.config.stash[_GUARD].refused))
     worker_output = getattr(session.config, "workeroutput", None)  # set in xdist's workers
     if worker_output is not None:  # only the controller's report reaches the user
