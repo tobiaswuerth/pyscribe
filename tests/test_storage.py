@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from disk_guard import FLUSH
 from hang_guards import threads_end
 
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -32,6 +33,23 @@ def test_atomic_write_replaces_content_and_leaves_no_temp_files(tmp_path: Path) 
 
     assert target.read_text(encoding="utf-8") == "zwei ü 🎙"
     assert [p.name for p in tmp_path.iterdir()] == ["a.json"]
+
+
+def test_a_file_is_on_the_disk_before_it_takes_its_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "a.json"
+    named_when_flushed: list[bool] = []
+
+    def flush(handle: int) -> None:
+        FLUSH(handle)
+        named_when_flushed.append(target.exists())
+
+    monkeypatch.setattr(os, "fsync", flush)
+
+    write_text_atomic(target, "eins")
+
+    assert named_when_flushed[:1] == [False]
 
 
 def test_new_run_dirs_are_unique_per_second(tmp_path: Path) -> None:
@@ -126,7 +144,6 @@ def test_concurrent_status_writes_do_not_corrupt(tmp_path: Path) -> None:
             assert store.load_status(run_id) is not None
 
     threads = [threading.Thread(target=writer, args=(f"s{n}",)) for n in range(4)]
-    # 200 fsynced writes in a row: a disk busy with other writes, as in a push check, slows them
     with threads_end():
         for t in threads:
             t.start()

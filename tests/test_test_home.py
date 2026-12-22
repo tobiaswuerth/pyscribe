@@ -180,6 +180,43 @@ def test_a_test_that_opens_a_file_outside_its_folders_fails_the_run(
 
 
 @pytest.mark.timeout(SESSION_TIMEOUT_S)
+@pytest.mark.parametrize(
+    "touch",
+    [
+        "os.chmod(store, 0o600)",
+        "os.utime(store)",
+        "os.truncate(store, 0)",
+        "os.link(store, 'stolen')",
+        "os.link('mine', store)",
+        "os.symlink('mine', store)",
+    ],
+)
+def test_a_store_changed_without_being_opened_fails_the_run(
+    pytester: pytest.Pytester, touch: str
+) -> None:
+    copy_the_conftest_into(pytester.path)
+    probe = Path(Path.cwd().anchor) / "pyscribe-store-guard-probe" / "settings.json"
+    pytester.makepyfile(
+        test_nosy=f"""
+        import os
+        from contextlib import suppress
+
+        store = {str(probe)!r}
+
+
+        def test_changes_a_store_it_does_not_own():
+            with suppress(OSError):
+                {touch}
+        """
+    )
+
+    result = pytester.runpytest_subprocess(timeout=SESSION_WAIT_S)
+
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["*opened*pyscribe-store-guard-probe*outside*"])
+
+
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
 def test_the_guard_ends_with_the_run_in_a_process_that_goes_on(
     pytester: pytest.Pytester,
 ) -> None:
