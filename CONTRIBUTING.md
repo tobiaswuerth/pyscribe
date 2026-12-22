@@ -44,7 +44,7 @@ What it enforces:
   (dependencies point down, heavy ML libraries stay in `engine/`), vulture for dead code.
 - 100 % line and branch coverage; each test file passes alone; tests also pass at the lowest
   dependency versions; the built wheel starts both commands.
-- Every suppression (`noqa`, `type: ignore`, `pragma: no cover`, `fmt: off`, ...) is listed with
+- Every suppression (`noqa`, `type: ignore`, `fmt: off`, a skipped test, ...) is listed with
   its reason in `tools/allowed_suppressions.toml`; no coverage exclusions, no mypy
   `ignore_errors`, no new ruff per-file ignores.
 - Every comment and docstring is accepted, under its kind, in `tools/allowed_prose.toml`: `why`
@@ -79,6 +79,7 @@ tiny models by `uv run nox -s models` (it downloads about 0.8 GB) and the weekly
 | `worker/` | the remote worker's HTTP API |
 | `jobs/`, `audio/`, `summary/` | job queue and remote client; capture per OS, recorder, lanes, level meters, file import; summarizer commands (Claude Code, Codex, Pi, OpenClaw, your own) |
 | `engine/`, `storage/` | decoding, ASR and diarization adapters in a killable process, Hugging Face access; run folders, settings, instance lock, atomic writes |
+| `releases.py`, `arguments.py` | the newest version on PyPI; a port given as text |
 | `domain/` | pure logic: timeline, job states, model presets, transcript merge, notes, search, summarizer choice |
 
 Torch, faster-whisper, pyannote and onnx-asr load only inside the engine process; a test checks
@@ -88,8 +89,8 @@ that the app loads none of them.
 
 CI runs the gate sessions as jobs (each test file alone and the lowest versions on every OS), the
 tests on Windows, macOS and Linux and real recordings on macOS and Linux virtual devices, behind
-one required check. A weekly run (`uv run nox -s highest`) tests the newest allowed versions of
-every dependency.
+one required check. `uv run nox -s highest` tests the newest allowed versions of every dependency,
+which is what a fresh install gets: weekly, and before a version is published.
 
 Merging to `main` publishes to PyPI and creates the GitHub release once the top `CHANGELOG.md`
 section has a date (`## X.Y.Z - YYYY-MM-DD`, not in the future); `unreleased` does nothing. Each
@@ -110,7 +111,7 @@ read them, and a test fails until they are there (steps: AGENTS.md, "Before a re
 - Tests wait for events, never for time. Only `tests/hang_guards.py` reads the clock: its guards
   give up on a wait that should have ended long before. The gate refuses a sleep, a clock read or
   a short real timeout anywhere else in the tests, and a test fails if PyScribe's own code reads
-  the real clock in it: pass that code a `FakeClock`. `tests/conftest.py` lists the reads that
+  the real clock in it: pass that code a `FakeClock`. `tests/clock_guard.py` lists the reads that
   only bound a wait; the tests of real audio devices (`tests/devices`) are left out.
 - Add a line to the top `CHANGELOG.md` section for anything a user would notice.
 - The window icon (`src/pyscribe/ui/assets/pyscribe.ico` and `.png`) is drawn by

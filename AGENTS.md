@@ -10,12 +10,12 @@ The rules for contributions, the commands and the code layout are in
   clones of HEAD (the pre-push hook does this).
 - While the gate or the push checks run, leave the working tree alone.
 - Mutation tests of changed code: `uv run nox -s mutants -- "pyscribe.domain.search*"` (mutmut,
-  in WSL on Windows) stops while it collects its stats (2.7.0): the clock guard of
-  `tests/conftest.py` takes mutmut's renamed functions (`x_name__mutmut_orig`) for unlisted clock
-  reads, the test run's folder is gone by mutmut's next pytest run, and the device-listing race
-  tests fail under its trampolines. Until that is mended, mutate each changed line by hand in a
-  copy of `git ls-files` in an ignored folder (`.nox/`), with `PYTHONPATH` set to the copy's
-  `src`, and run the tests that cover it.
+  in WSL on Windows) stops while it collects its stats (2.7.0): `tests/clock_guard.py` takes
+  mutmut's renamed functions (`x_name__mutmut_orig`) for unlisted clock reads, the test run's
+  folder is gone by mutmut's next pytest run, and the device-listing race tests fail under its
+  trampolines. Until that is mended, mutate each changed line by hand in a copy of `git ls-files`
+  in an ignored folder (`.nox/`), with `PYTHONPATH` set to the copy's `src`, and run the tests
+  that cover it.
 
 ## Decisions of the owner
 
@@ -39,7 +39,9 @@ The rules for contributions, the commands and the code layout are in
 
 1. `uv run nox -s properties`: the property tests with fresh random examples.
 2. `uv run nox -s audit`: known advisories at the locked, the lowest and the newest versions.
-3. Once a release is published, its stored files go into `tests/upgrades/<version>`: the next
+3. CI runs `uv run nox -s highest` before it publishes: a red weekly run (*Newest dependencies*)
+   blocks a release, so mend it first.
+4. Once a release is published, its stored files go into `tests/upgrades/<version>`: the next
    release must read them, and a test fails until they are there. Install the release without
    its dependencies (the files need none but pydantic and platformdirs) and run the writer:
 

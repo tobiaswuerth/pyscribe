@@ -85,9 +85,10 @@ resize and fold to a rail; a narrow window folds them itself.
   KVM switch, a call app's reset) is reopened every 2 seconds, later at least every 30, and its
   track goes on with silence in between. On Windows and macOS each try restarts the audio system,
   interrupting the other devices for about 0.1 s; their tracks keep their timing.
-- **Transcribe:** after **Stop** (*Transcribe automatically*) or with **Transcribe**; **Abort**
-  stops it, **Transcript > Transcribe again** uses another model, and **+** above the recordings
-  adds an audio file or a video's sound. The tracks are mixed and voices numbered as they appear:
+- **Transcribe:** after **Stop** (*Transcribe automatically*) or with **Transcribe**; the arrow
+  beside it, and **Transcript > Transcribe again**, pick another model for this recording alone, of
+  either language. **Abort** stops it; **+** above the recordings adds an audio file or a video's
+  sound. The tracks are mixed and voices numbered as they appear:
 
   ```
   [00:00:03] Speaker 1: Grüezi mitenand, wir beginnen mit dem Budget.
@@ -123,8 +124,8 @@ resize and fold to a rail; a narrow window folds them itself.
   and why.
 - **Search** matches every word in title, date, devices, summary or transcript, whatever the case
   and accents ("muller" finds "Müller"), parts of words as you type; one typo is forgiven from five
-  letters, two from nine; numbers match whole. Title hits come first, then summary and transcript
-  hits, with their line.
+  letters, two from nine; numbers match whole, the last one also from its start. Title hits come
+  first, then summary and transcript hits, with their line.
 - **Export:** copy the note as Markdown with YAML front matter (date, duration, recording,
   speakers, words, language, model, tags) or as text; save it as `YYYYMMDD - title.md` in a notes
   folder (an Obsidian vault, say; folders used before come first) or as `.txt`; or **Save audio…**
@@ -247,7 +248,7 @@ Nothing else; the telemetry of ONNX Runtime and pyannote is switched off.
 
 | What | Where (Windows · macOS · Linux) | Owner and lifecycle |
 |---|---|---|
-| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; imported: `01-audio.<ext>` or `01-audio.flac`), `recording.json` (tracks, length, excluded parts), `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, your notes, archived, its last 16 saved notes), `recognition.json` | Written by PyScribe; deleted by you, in the app or by hand, and audio also by *Delete audio automatically*. A crash keeps the audio so far and marks the recording *Interrupted*. `recognition.json` keeps the words of a transcription stopped while looking for speakers, for the next one with the same model and language, until a transcript is saved or the audio deleted. |
+| Recordings | `<save folder>/<YYYY-MM-DD_HH-MM-SS>/`: a FLAC track per device (`NN-mic-….flac`, `NN-system-….flac`; imported: `01-audio.<ext>` or `01-audio.flac`), `recording.json` (tracks, length, excluded parts), `transcription.json`, `transcript.txt`, `transcript.json`, `notes.json` (title, summary, your notes, archived, its last 16 saved notes), `recognition.json`, `waveform.json` | Written by PyScribe; deleted by you, in the app or by hand, and audio also by *Delete audio automatically*. A crash keeps the audio so far and marks the recording *Interrupted*. `recognition.json` keeps the words of a transcription stopped while looking for speakers, for the next one with the same model, language and excluded parts, until a transcript is saved or the audio deleted. `waveform.json` keeps the wave the player and the editor draw (about 0.5 MB an hour), so they need not decode the audio; it is made anew when missing and goes with the audio. |
 | Saved notes and audio | `YYYYMMDD - title.md`, `.txt` or `.mp3` in a folder you pick | Written when you save, under a free name or over the recording's note once you agree; yours from then on: PyScribe never deletes them. |
 | Settings | `%LOCALAPPDATA%\PyScribe\settings.json` · `~/Library/Application Support/PyScribe/` · `~/.config/PyScribe/` | Written on every change and the window's size on closing; delete to reset. |
 | Instance locks | `settings.lock` beside the settings, `.pyscribe.lock` in the save folder, `worker.lock` in the worker's data folder | Never written; released by the system when the program exits, even after a crash; a leftover file is harmless. |
