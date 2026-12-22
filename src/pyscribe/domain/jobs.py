@@ -5,7 +5,7 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.formats import STORED
+from pyscribe.domain.formats import STORED, StoredTime, storable
 from pyscribe.domain.transcript import Transcript, speaker_count, word_count
 
 
@@ -47,7 +47,7 @@ class JobStatus(BaseModel):
     model: str | None = None
     backend: str | None = None
     started_at: datetime | None = None
-    finished_at: datetime | None = None
+    finished_at: StoredTime | None = None
     remote_job: str | None = None
     """Written by the app so that the next start can clean up after a crash."""
     counts: TranscriptCounts | None = None
@@ -98,7 +98,7 @@ def transition(
         raise InvalidTransitionError(msg)
     update: dict[str, object] = {
         "state": target,
-        "error": error,
+        "error": None if error is None else storable(error),
         "stage_progress": None,
         "remaining_s": None,
     }

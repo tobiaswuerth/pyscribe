@@ -10,10 +10,10 @@ from pyscribe.audio.importer import recover_interrupted
 from pyscribe.domain.cuts import Cut
 from pyscribe.domain.file_names import TRANSCRIPT_JSON, TRANSCRIPT_TXT
 from pyscribe.domain.jobs import JobState, JobStatus
-from pyscribe.domain.notes import RunNotes
+from pyscribe.domain.notes import RunNotes, format_created
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript
-from pyscribe.storage.runs import RunStore, RunStoreError
+from pyscribe.storage.runs import RunEntry, RunStore, RunStoreError
 from pyscribe.storage.settings import Settings, SettingsStore
 
 CREATED = datetime(2026, 11, 26, 9, 30, 0, tzinfo=UTC)
@@ -200,17 +200,53 @@ def test_an_unreadable_run_whose_name_no_clock_gave_is_listed_last(
     assert entries[1].problem is not None
 
 
-@pytest.mark.parametrize(
-    "created", ["9999-12-31T23:59:59-05:00", "0001-01-01T00:00:00+05:00", "0001-01-01T00:00:00"]
-)
-def test_a_run_started_at_the_edge_of_time_is_listed_last(tmp_path: Path, created: str) -> None:
+def _dated(tmp_path: Path, created: str) -> RunEntry:
     store = RunStore(tmp_path)
-    readable = _run(store)
-    edge, path = store.folders.create(CREATED.replace(minute=31))
-    info = _info(edge).model_dump(mode="json") | {"created": created}
+    run_id, path = store.folders.create(CREATED)
+    info = _info(run_id).model_dump(mode="json") | {"created": created}
     (path / "recording.json").write_text(json.dumps(info), encoding="utf-8")
+    [entry] = store.listing.runs()
+    return entry
 
-    assert [entry.id for entry in store.listing.runs()] == [readable, edge]
+
+@pytest.mark.parametrize(
+    "created",
+    [
+        "9999-12-31T23:59:59-05:00",
+        "3000-01-01T00:00:00Z",
+        "1969-12-31T23:59:59Z",
+        "1970-01-01T00:59:59+01:00",
+        "0001-01-01T00:00:00+05:00",
+        "0001-01-01T00:00:00",
+    ],
+)
+def test_a_start_that_not_every_system_can_show_marks_the_recording_damaged(
+    tmp_path: Path, created: str
+) -> None:
+    entry = _dated(tmp_path, created)
+
+    assert entry.info is None
+    assert entry.problem is not None
+    assert "A date lies between the years 1970 and 3000." in entry.problem
+
+
+@pytest.mark.parametrize("created", ["1970-01-01T00:00:00Z", "2999-12-31T23:59:59Z"])
+def test_the_first_and_the_last_start_that_can_be_shown_are_read(
+    tmp_path: Path, created: str
+) -> None:
+    entry = _dated(tmp_path, created)
+
+    assert entry.info is not None
+    assert entry.info.created == datetime.fromisoformat(created)
+    assert format_created(entry.info.created)
+
+
+def test_a_start_without_a_time_zone_is_taken_as_the_time_here(tmp_path: Path) -> None:
+    entry = _dated(tmp_path, "2026-11-26T09:30:00")
+
+    assert entry.info is not None
+    assert entry.info.created == datetime.fromisoformat("2026-11-26T09:30:00").astimezone()
+    assert entry.info.created.tzinfo is not None
 
 
 def test_a_transcript_that_could_not_be_saved_completely_leaves_the_previous_one_in_place(

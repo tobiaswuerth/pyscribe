@@ -61,7 +61,7 @@ def test_a_file_that_is_briefly_held_by_another_program_is_replaced_once_it_is_f
     write_text_atomic(target, "old")
     refusals = held_briefly(monkeypatch, 3)
 
-    write_text_atomic(target, "new")
+    write_text_atomic(target, "new", sleep=lambda _seconds: None)
 
     assert target.read_text(encoding="utf-8") == "new"
     assert refusals == []
@@ -83,7 +83,7 @@ def test_a_file_that_stays_held_keeps_its_old_content_and_the_error(
     monkeypatch.setattr(Path, "replace", replace)
 
     with pytest.raises(PermissionError, match="another process"):
-        write_text_atomic(target, "new")
+        write_text_atomic(target, "new", sleep=lambda _seconds: None)
 
     assert len(attempts) == atomic.REPLACE_ATTEMPTS
     assert target.read_text(encoding="utf-8") == "old"

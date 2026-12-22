@@ -2,16 +2,18 @@
 
 import ast
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 import pyscribe
 from pyscribe.domain.jobs import JobStatus
-from pyscribe.domain.notes import RunNotes
-from pyscribe.domain.runs import RunInfo
+from pyscribe.domain.notes import Export, RunNotes, Summary
+from pyscribe.domain.runs import RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcript import Transcript
+from pyscribe.domain.wave import StoredWave
 from pyscribe.jobs.protocol import Health, Manifest
 from pyscribe.storage.settings import Settings
 
@@ -68,6 +70,15 @@ FORMATS: list[tuple[type[BaseModel], dict[str, object]]] = [
             "window": {"width": 1500, "height": 1000},
         },
     ),
+    (
+        StoredWave,
+        {
+            "audio": [{"file": "01-mic.flac", "size": 12, "modified_ns": 5}],
+            "per_second": 100,
+            "loudest": 0.5,
+            "peaks": "AID/",
+        },
+    ),
     (Manifest, {"options": {}, "tracks": ["01-mic.flac"]}),
     (Health, {}),
 ]
@@ -119,3 +130,39 @@ def test_every_stored_model_is_read_with_fields_from_a_newer_version() -> None:
     read = set[str]().union(*(_read(model.model_validate(data)) for model, data in FORMATS))
 
     assert _stored_models() - read == set()
+
+
+def test_a_track_from_a_file_whose_name_no_codec_reads_can_be_stored() -> None:
+    # Linux hands over a byte that is no UTF-8, as in an old Latin-1 name, as half a character.
+    track = TrackInfo(
+        file="01-audio.wav",
+        label="File",
+        kind=TrackKind.FILE,
+        device_name="M\udcfcller.wav",
+        sample_rate=16_000,
+    )
+
+    assert TrackInfo.model_validate_json(track.model_dump_json()).device_name == "M?ller.wav"
+
+
+SUMMARY = {"markdown": "Plan", "model": "haiku"}
+EXPORT = {"folder": "C:/Notes", "file": "Plan.md"}
+
+
+@pytest.mark.parametrize(
+    ("model", "stored", "field"),
+    [
+        (Summary, SUMMARY, "created"),
+        (Export, EXPORT, "at"),
+        (JobStatus, {"state": "done"}, "finished_at"),
+    ],
+)
+def test_every_stored_time_that_is_shown_or_compared_has_a_zone_and_a_year_systems_know(
+    model: type[BaseModel], stored: dict[str, object], field: str
+) -> None:
+    here = model.model_validate(stored | {field: "2026-11-26T09:30:00"})
+
+    assert here.model_dump()[field] == datetime.fromisoformat("2026-11-26T09:30:00").astimezone()
+    assert here.model_dump()[field].tzinfo is not None
+    with pytest.raises(ValidationError, match="A date lies between the years 1970 and 3000"):
+        model.model_validate(stored | {field: "9999-12-31T23:59:59Z"})

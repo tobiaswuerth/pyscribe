@@ -26,7 +26,7 @@ def model_problem(name: str) -> str | None:
     if not name or (_MODEL_NAME.fullmatch(name) and not name.startswith("-")):
         return None
     return (
-        f"The model name {name!r} is not a plain name: use letters, digits and . : / @ + - only, "
+        f"The model name {name!r} is not a plain name: use letters, digits and . _ : / @ + - only, "
         "and do not start it with '-'."
     )
 

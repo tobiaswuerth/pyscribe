@@ -9,7 +9,6 @@ from hypothesis import strategies as st
 from pyscribe.domain.notes import (
     EXPORTS_KEPT,
     NAME_TITLE_MAX,
-    TITLE_MAX,
     Export,
     RunNotes,
     Summary,
@@ -275,7 +274,6 @@ def test_the_note_heading_and_front_matter_use_the_clean_title() -> None:
     assert note.count("\n## ") == 1
     assert note.startswith('---\ntitle: "Budget ## Injected --- tags: [evil]"\n')
     assert "# Budget ## Injected --- tags: [evil]\n" in note
-    assert TITLE_MAX == 200
 
 
 NOON = datetime(2026, 11, 26, 12).astimezone()
@@ -323,6 +321,16 @@ def test_a_note_names_the_recording_it_was_made_of() -> None:
     assert note_recording('---\ntitle: "Mine"\n---\nrecording: "2026-11-26_09-30-00"\n') is None
     assert note_recording('---\nrecording: "unclosed\n---\n') is None
     assert note_recording('---\nrecording: "a" and "b"\n---\n') is None
+
+
+def test_a_note_whose_properties_another_program_wrote_anew_still_names_its_recording() -> None:
+    note = markdown_note(title="Call", info=INFO, transcript=None, summary=None)
+    without_quotes = note.replace(f'"{INFO.id}"', INFO.id)
+
+    assert without_quotes != note
+    assert note_recording(without_quotes) == INFO.id
+    assert note_recording("---\nrecording: a and b\n---\n") is None
+    assert note_recording("---\nrecording: \n---\n") is None
 
 
 def test_a_numbered_note_keeps_its_date_title_and_extension() -> None:

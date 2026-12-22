@@ -96,7 +96,7 @@ class FolderLock:
     def moving(self, folder: Path) -> Iterator[None]:
         # Raises AlreadyRunningError, before the block runs, if another PyScribe uses `folder`. If
         # the block fails, the new folder is freed and the old one stays locked.
-        if folder == self.folder:
+        if folder.resolve() == self.folder.resolve():
             yield
             return
         handle = hold_folder_lock(folder)

@@ -9,6 +9,7 @@ TRANSCRIPT_TXT = "transcript.txt"
 NOTES_FILE = "notes.json"
 """Title, summary and whether it is archived; written by the app only, never by the recorder."""
 RECOGNITION_FILE = "recognition.json"
+WAVE_FILE = "waveform.json"
 MAX_NAME_BYTES = 255
 """What ext4 and APFS hold; NTFS holds 255 UTF-16 units, never more than the UTF-8 bytes."""
 _OWN_FILES = frozenset(
@@ -20,6 +21,7 @@ _OWN_FILES = frozenset(
         TRANSCRIPT_JSON,
         TRANSCRIPT_TXT,
         RECOGNITION_FILE,
+        WAVE_FILE,
     )
 )
 _PORTABLE_NAME = re.compile(r'[^<>:"/\\|?*\x00-\x1f]*[^<>:"/\\|?*\x00-\x1f. ]')
