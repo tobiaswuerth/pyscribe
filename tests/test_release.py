@@ -1,9 +1,10 @@
 import http.client
+import re
 import runpy
 import socket
 import sys
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -202,17 +203,19 @@ class _Server:
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.url = f"http://127.0.0.1:{self.listener.getsockname()[1]}"
 
-    def serve(self, statuses: list[int]) -> None:
+    def serve(self, statuses: Sequence[int | None]) -> None:
         for status in statuses:
             connection, _ = self.listener.accept()
-            with connection:
-                self.requests.append(connection.recv(65536).decode("latin-1"))
+            with connection, connection.makefile("rb") as sent:
+                self.requests.append(b"".join(iter(sent.readline, b"\r\n")).decode("latin-1"))
+                if status is None:
+                    continue
                 reply = f"HTTP/1.1 {status} Reply\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 connection.sendall(reply.encode("ascii"))
 
 
 @contextmanager
-def _serving(statuses: list[int]) -> Iterator[_Server]:
+def _serving(statuses: Sequence[int | None]) -> Iterator[_Server]:
     server = _Server()
     # A daemon, so a test that fails before its last request leaves no process waiting on exit.
     thread = threading.Thread(target=server.serve, args=(statuses,), daemon=True)
@@ -280,12 +283,12 @@ def test_http_status_names_itself_as_github_requires() -> None:
     assert "user-agent: custom" in server.requests[1].lower()
 
 
-def test_http_status_names_the_address_it_could_not_reach() -> None:
-    with socket.socket() as not_listening:
-        not_listening.bind(("127.0.0.1", 0))
-        port = not_listening.getsockname()[1]
-        with pytest.raises(ReleaseError, match=rf"Could not reach http://127\.0\.0\.1:{port}/"):
-            http_status(f"http://127.0.0.1:{port}/", {})
+def test_http_status_names_the_address_that_gave_no_answer() -> None:
+    with (
+        _serving([None]) as server,
+        pytest.raises(ReleaseError, match=f"Could not reach {re.escape(server.url)}/: "),
+    ):
+        http_status(f"{server.url}/", {})
 
 
 def _repository(root: Path, heading: str) -> None:
