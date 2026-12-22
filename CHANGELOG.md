@@ -64,6 +64,8 @@
 - **Summarize** for several recordings says so when their summaries are being written already; it
   reported "Summarized 0 recordings". It goes past a recording that was deleted meanwhile, where it
   stopped, and whatever is asked of a deleted recording says that it was deleted.
+- Opening a window, or folding a panel, no longer writes the settings again for each panel it
+  shows: with a slow disk the window waited for them.
 - A search for a pasted paragraph takes a moment, not seconds, over hundreds of recordings.
 - An audio file that nothing can be decoded of (all of it damaged, or with more channels than can
   be mixed) is refused when it is added, not when it is transcribed.

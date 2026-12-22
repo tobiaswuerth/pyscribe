@@ -67,6 +67,15 @@ async def test_a_panel_dragged_wider_keeps_its_width_within_the_limit(env: Env) 
     assert _splitter(env, "recorder").value == PANEL_WIDEST
 
 
+async def test_a_window_that_opens_changes_no_settings(env: Env) -> None:
+    env.settings_store.path.unlink()
+
+    await env.user.open("/")
+    await settle(env)
+
+    assert not env.settings_store.path.exists()
+
+
 async def test_the_folded_recorder_still_starts_and_stops_a_recording(env: Env) -> None:
     env.user.find(marker=device_marker(MIC.id)).click()
     await settle(env)
