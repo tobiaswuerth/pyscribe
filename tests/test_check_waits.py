@@ -105,6 +105,13 @@ def test_the_waits_of_a_repository_are_read_beside_the_tests_only(tmp_path: Path
         "import asyncio\nasyncio.tasks.wait(tasks)\n",
         "from asyncio import tasks\ntasks.wait(tasks)\n",
         "import asyncio\nasyncio.as_completed(tasks)\n",
+        "import asyncio\nasyncio.wait_for(task, None)\n",
+        "from asyncio import wait_for\nwait_for(task, None)\n",
+        "from asyncio.tasks import wait_for as wf\nwf(task, None)\n",
+        "from select import select\nselect(r, w, x)\n",
+        "from select import select as ready\nready(r, w, x, None)\n",
+        "import subprocess\nwith subprocess.Popen(['x']) as p:\n    p.kill()\n",
+        "from subprocess import Popen\nwith open('x') as f, Popen(['x']):\n    pass\n",
     ],
 )
 def test_a_wait_told_outright_to_block_is_found(source: str) -> None:
@@ -132,6 +139,9 @@ def test_a_wait_told_outright_to_block_is_found(source: str) -> None:
         "from concurrent.futures import wait\nwait(pending, timeout=2)\n",
         "import asyncio\nasyncio.wait(tasks, timeout=timeout_s)\n",
         "import asyncio\nasyncio.wait_for(task, 3)\n",
+        "from asyncio import wait_for\nwait_for(task, 3)\n",
+        "from select import select\nselect(r, w, x, 1.0)\n",
+        "with Popen(['x']) as p:\n    pass\n",
     ],
 )
 def test_a_wait_that_cannot_block_for_ever_is_not_found(source: str) -> None:

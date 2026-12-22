@@ -4,7 +4,8 @@ from pathlib import Path
 
 from tools.files import python_files
 
-_DOCUMENTED = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_DOCUMENTED = (ast.Module, ast.ClassDef, *_FUNCTIONS)
 _ASSIGNED = (ast.Assign, ast.AnnAssign, ast.TypeAlias)
 _BLOCKS = ("body", "orelse", "finalbody")
 
@@ -17,24 +18,43 @@ def _text(statement: ast.stmt) -> ast.expr | None:
     return value if plain or isinstance(value, ast.JoinedStr) else None
 
 
-def _in_place(statements: list[ast.stmt], at: int, *, documented: bool) -> bool:
+def _sets_attributes(statement: ast.stmt) -> bool:
+    if isinstance(statement, ast.AnnAssign):
+        return isinstance(statement.target, ast.Attribute)
+    return isinstance(statement, ast.Assign) and all(
+        isinstance(target, ast.Attribute) for target in statement.targets
+    )
+
+
+def _in_place(statements: list[ast.stmt], at: int, *, documented: bool, local: bool) -> bool:
     if isinstance(_text(statements[at]), ast.JoinedStr):
         return False
-    return (at == 0 and documented) or (at > 0 and isinstance(statements[at - 1], _ASSIGNED))
+    if at == 0:
+        return documented
+    before = statements[at - 1]
+    return _sets_attributes(before) if local else isinstance(before, _ASSIGNED)
+
+
+def _misplaced(node: ast.AST, *, local: bool) -> Iterator[int]:
+    documented = isinstance(node, _DOCUMENTED)
+    for block in _BLOCKS:
+        statements = getattr(node, block, None)
+        if not isinstance(statements, list):
+            continue
+        for at, statement in enumerate(statements):
+            if _text(statement) is not None and not _in_place(
+                statements, at, documented=documented, local=local
+            ):
+                yield statement.lineno
 
 
 def _strays(tree: ast.Module) -> Iterator[int]:
-    for node in ast.walk(tree):
-        for block in _BLOCKS:
-            statements = getattr(node, block, None)
-            if not isinstance(statements, list):
-                continue
-            documented = isinstance(node, _DOCUMENTED)
-            for at, statement in enumerate(statements):
-                if _text(statement) is not None and not _in_place(
-                    statements, at, documented=documented
-                ):
-                    yield statement.lineno
+    left: list[tuple[ast.AST, bool]] = [(tree, False)]
+    while left:
+        node, local = left.pop()
+        local = not isinstance(node, ast.ClassDef) and (local or isinstance(node, _FUNCTIONS))
+        yield from _misplaced(node, local=local)
+        left.extend((child, local) for child in ast.iter_child_nodes(node))
 
 
 def stray_strings(sources: Mapping[str, str | bytes]) -> list[str]:

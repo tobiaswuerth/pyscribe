@@ -64,7 +64,9 @@ def _download(config: str, folder: Path, download: Download) -> None:
             if not member.isfile() or not name.endswith(".wav"):
                 continue
             archive.extract(member.replace(name=name), audio, filter="data")
-    audio.replace(folder / "audio" / config)
+    split = folder / "audio" / config
+    shutil.rmtree(split, ignore_errors=True)
+    audio.replace(split)
 
 
 def normalise(text: str) -> str:

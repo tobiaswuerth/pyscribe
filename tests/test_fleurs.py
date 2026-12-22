@@ -51,6 +51,16 @@ def test_the_clips_of_a_language_are_downloaded_once(tmp_path: Path) -> None:
     assert hub.asked == ["data/de_de/dev.tsv", "data/de_de/audio/dev.tar.gz"]
 
 
+def test_a_split_without_its_texts_is_downloaded_again(tmp_path: Path) -> None:
+    folder = tmp_path / "fleurs"
+    first = clips("de", folder=folder, download=_Hub())
+    (folder / "data" / "de_de" / "dev.tsv").unlink()
+    (folder / "audio" / "de_de" / "a.wav").write_bytes(b"old")
+
+    assert clips("de", folder=folder, download=_Hub()) == first
+    assert first[0].path.read_bytes() == b"abc"
+
+
 def test_only_the_wav_files_are_extracted_into_the_folder_itself(tmp_path: Path) -> None:
     clips("en", folder=tmp_path / "fleurs", download=_Hub())
 
