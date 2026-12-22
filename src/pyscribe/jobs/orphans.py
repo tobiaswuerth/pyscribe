@@ -2,6 +2,7 @@
 
 import logging
 
+from pyscribe.domain.errors import UserError
 from pyscribe.jobs.runners import CancelSignal, Runner, RunningJob
 from pyscribe.jobs.status_files import save_quietly
 from pyscribe.jobs.table import JobTable
@@ -23,8 +24,11 @@ class Orphans:
                 return
             try:
                 released = runner.release(reference)
+            except UserError as error:
+                logger.warning("Could not release the job %s: %s", reference, error)
+                continue
             except Exception:
-                logger.warning("Could not release the job %s", reference, exc_info=True)
+                logger.exception("Could not release the job %s", reference)
                 continue
             if released:
                 self._forget(run_id, reference)

@@ -186,8 +186,8 @@ class RemoteJob:
         try:
             with use_timeout(self._client, CANCEL_TIMEOUT):
                 checked(self._client.post(f"{self._url}/cancel"), "cancel the job")
-        except (httpx2.HTTPError, RemoteError):
-            logger.exception("Cancelling the remote job %s failed", self._url)
+        except (httpx2.HTTPError, RemoteError) as error:
+            logger.warning("Cancelling the remote job %s failed: %s", self._url, error)
             self._close(delete=False)  # a worker that does not answer will not delete either
         else:
             self._close(delete=True, timeout=CANCEL_TIMEOUT)
@@ -209,8 +209,10 @@ class RemoteJob:
             try:
                 with use_timeout(self._client, timeout):
                     response = self._client.delete(self._url)
-            except httpx2.HTTPError:
-                logger.exception("Could not delete the finished job %s on the worker", self._url)
+            except httpx2.HTTPError as error:
+                logger.warning(
+                    "Could not delete the finished job %s on the worker: %s", self._url, error
+                )
             else:
                 self._deleted = (
                     response.is_success or response.status_code == httpx2.codes.NOT_FOUND

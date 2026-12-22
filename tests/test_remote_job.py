@@ -104,10 +104,12 @@ def test_a_cancel_the_worker_does_not_get_is_logged_and_the_job_still_ends(
     wire = Wire(handler)
     job = RemoteJob(wire.client, JOB_URL, timing=FAST)
 
-    with caplog.at_level(logging.ERROR):
+    with caplog.at_level(logging.WARNING, "pyscribe"):
         job.cancel()
 
-    assert any(f"Cancelling the remote job {JOB_URL} failed" in r.message for r in caplog.records)
+    [record] = caplog.records
+    assert record.getMessage().startswith(f"Cancelling the remote job {JOB_URL} failed: ")
+    assert record.exc_info is None
     assert job.finished
     assert wire.client.is_closed
 
@@ -123,10 +125,14 @@ def test_a_job_that_cannot_be_deleted_on_the_worker_is_logged_and_still_closed(
     wire = Wire(handler)
     job = RemoteJob(wire.client, JOB_URL, timing=FAST)
 
-    with caplog.at_level(logging.ERROR):
+    with caplog.at_level(logging.WARNING, "pyscribe"):
         assert job.poll(0.0) == Failed("Remote worker: x")
 
-    assert any(f"Could not delete the finished job {JOB_URL}" in r.message for r in caplog.records)
+    [record] = caplog.records
+    assert record.getMessage() == (
+        f"Could not delete the finished job {JOB_URL} on the worker: connection refused"
+    )
+    assert record.exc_info is None
     assert job.finished
     assert wire.client.is_closed
 
