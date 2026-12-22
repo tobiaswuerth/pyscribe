@@ -51,6 +51,11 @@ SEGMENTATION_FRAMES = 589
 SPEAKING = 0.4
 
 
+@pytest.fixture(autouse=True)
+def _progress_bars_start_no_thread_that_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tqdm.std.tqdm.monitor_interval", 0)
+
+
 def _clip() -> Audio:
     t = np.arange(CLIP_SECONDS * SAMPLE_RATE) / SAMPLE_RATE
     voice = sum(np.sin(2 * math.pi * 120 * k * t) / k for k in range(1, 12))
