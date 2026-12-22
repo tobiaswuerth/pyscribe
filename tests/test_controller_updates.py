@@ -50,7 +50,7 @@ def test_this_release_an_older_one_or_none_offers_nothing(
 
 
 def test_pypi_is_asked_again_a_day_later(tmp_path: Path, clock: FakeClock) -> None:
-    with _controller(tmp_path, clock, [None, NEWER]) as controller:
+    with _controller(tmp_path, clock, [__version__, NEWER]) as controller:
         controller.updates.claim()
         controller.updates.check()
         clock.advance(CHECK_EVERY_S - 1)
@@ -60,6 +60,24 @@ def test_pypi_is_asked_again_a_day_later(tmp_path: Path, clock: FakeClock) -> No
         assert (early, controller.updates.claim()) == (False, True)
         controller.updates.check()
         assert controller.updates.available() == NEWER
+
+
+def test_a_check_that_got_no_answer_is_repeated_within_the_hour_and_then_daily_again(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    with _controller(tmp_path, clock, [None, NEWER]) as controller:
+        controller.updates.claim()
+        controller.updates.check()
+        clock.advance(3599)
+        early = controller.updates.claim()
+        clock.advance(1)
+
+        assert (early, controller.updates.claim()) == (False, True)
+        controller.updates.check()
+        assert controller.updates.available() == NEWER
+
+        clock.advance(CHECK_EVERY_S - 1)
+        assert not controller.updates.claim()
 
 
 def test_a_release_hidden_stays_hidden_until_the_next_one(tmp_path: Path, clock: FakeClock) -> None:
