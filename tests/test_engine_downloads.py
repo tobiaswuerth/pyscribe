@@ -18,9 +18,8 @@ from fake_engine_libs import (
 from huggingface_hub.utils.tqdm import tqdm as hub_tqdm
 
 from pyscribe.domain.transcription import (
-    DIARIZATION_FILE,
+    DIARIZATION_FILES,
     DIARIZATION_REPO,
-    DIARIZATION_WEIGHTS,
     PRESETS,
     ModelPreset,
     preset,
@@ -37,7 +36,7 @@ def test_a_speech_model_not_on_this_computer_is_downloaded_showing_how_far(
 
     hub.fetch_model(fake_hub(downloads, (), tmp_path), large, recorder(reported))
 
-    assert downloads.asked == [(large.source, "model.bin")]
+    assert downloads.asked == [(large.source, large.files)]
     assert reported == [
         ("Downloading speech model", 0.0, 0.0),
         ("Downloading speech model", 0.0, 0.5),
@@ -48,32 +47,53 @@ def test_a_speech_model_not_on_this_computer_is_downloaded_showing_how_far(
 def test_a_speech_model_on_this_computer_is_not_downloaded_again(tmp_path: Path) -> None:
     downloads, reported = FakeDownloads(), Reported()
     parakeet_v3 = preset("parakeet-cpu")
-    files = [(parakeet_v3.cache_repo, parakeet_v3.cache_file)]
+    on_disk = [(parakeet_v3.cache_repo, name) for name in parakeet_v3.files]
 
-    hub.fetch_model(fake_hub(downloads, files, tmp_path), parakeet_v3, recorder(reported))
+    hub.fetch_model(fake_hub(downloads, on_disk, tmp_path), parakeet_v3, recorder(reported))
 
     assert (downloads.asked, reported) == ([], [])
 
 
-def test_a_model_to_convert_downloads_its_weights_from_its_source(tmp_path: Path) -> None:
+@pytest.mark.parametrize("missing", ["config.json", "encoder-model.int8.onnx", "vocab.txt"])
+def test_a_speech_model_that_lacks_a_file_is_downloaded_again(tmp_path: Path, missing: str) -> None:
+    downloads = FakeDownloads()
+    parakeet_v3 = preset("parakeet-cpu")
+    on_disk = [(parakeet_v3.cache_repo, name) for name in parakeet_v3.files if name != missing]
+
+    hub.fetch_model(fake_hub(downloads, on_disk, tmp_path), parakeet_v3, recorder(Reported()))
+
+    assert downloads.asked == [(parakeet_v3.cache_repo, parakeet_v3.files)]
+
+
+def test_a_model_to_convert_downloads_all_its_conversion_reads_from_its_source(
+    tmp_path: Path,
+) -> None:
     downloads = FakeDownloads()
     german = preset("german-turbo")
 
     hub.fetch_model(fake_hub(downloads, (), tmp_path), german, recorder(Reported()))
 
-    assert downloads.asked == [(german.source, "*.safetensors")]
+    assert downloads.asked == [(german.source, german.files)]
 
 
 def test_each_preset_downloads_the_weights_its_library_loads() -> None:
-    weights = {p.id: (p.cache_repo or p.source, p.weights) for p in PRESETS}
+    big = (".safetensors", ".bin", ".onnx")
+    weights = {
+        p.id: (p.cache_repo or p.source, [name for name in p.files if name.endswith(big)])
+        for p in PRESETS
+    }
 
+    int8 = ["decoder_joint-model.int8.onnx", "encoder-model.int8.onnx"]
     assert weights == {
-        "german-turbo": ("primeline/whisper-large-v3-turbo-german", "*.safetensors"),
-        "swiss-german": ("matildecs/whisper-large-stt4sg", "*.safetensors"),
-        "parakeet-cpu": ("istupakov/parakeet-tdt-0.6b-v3-onnx", "*.int8.onnx"),
-        "english-distil": ("distil-whisper/distil-large-v3.5-ct2", "model.bin"),
-        "english-parakeet": ("istupakov/parakeet-tdt-0.6b-v2-onnx", "*.int8.onnx"),
-        "multilingual-large-v3": ("Systran/faster-whisper-large-v3", "model.bin"),
+        "german-turbo": ("primeline/whisper-large-v3-turbo-german", ["model.safetensors"]),
+        "swiss-german": (
+            "matildecs/whisper-large-stt4sg",
+            ["model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"],
+        ),
+        "parakeet-cpu": ("istupakov/parakeet-tdt-0.6b-v3-onnx", int8),
+        "english-distil": ("distil-whisper/distil-large-v3.5-ct2", ["model.bin"]),
+        "english-parakeet": ("istupakov/parakeet-tdt-0.6b-v2-onnx", int8),
+        "multilingual-large-v3": ("Systran/faster-whisper-large-v3", ["model.bin"]),
     }
 
 
@@ -118,14 +138,14 @@ def test_parakeet_downloads_a_model_it_has_not_got_before_loading_it(tmp_path: P
         fetch=partial(hub.fetch_model, fake_hub(downloads, (), tmp_path)),
     )
 
-    assert downloads.asked == [("istupakov/parakeet-tdt-0.6b-v3-onnx", "*.int8.onnx")]
+    assert [repo for repo, _ in downloads.asked] == ["istupakov/parakeet-tdt-0.6b-v3-onnx"]
     assert [stage for stage, _, _ in reported][-1] == "Loading speech model"
 
 
 def test_the_speaker_model_is_downloaded_once_showing_how_far(tmp_path: Path) -> None:
     downloads, reported = FakeDownloads(), Reported()
 
-    for cached in ((), [(DIARIZATION_REPO, DIARIZATION_FILE)]):
+    for cached in ((), [(DIARIZATION_REPO, name) for name in DIARIZATION_FILES]):
         diarize.PyannoteDiarizer(
             Processor.CPU,
             recorder(reported),
@@ -133,13 +153,13 @@ def test_the_speaker_model_is_downloaded_once_showing_how_far(tmp_path: Path) ->
             fetch=partial(hub.fetch_speaker_model, fake_hub(downloads, cached, tmp_path)),
         )
 
-    assert downloads.asked == [(DIARIZATION_REPO, DIARIZATION_WEIGHTS)]
+    assert downloads.asked == [(DIARIZATION_REPO, DIARIZATION_FILES)]
     assert reported[-1] == ("Downloading speaker model", 0.0, 1.0)
 
 
 def test_a_speaker_model_the_hub_withholds_explains_how_to_get_access(tmp_path: Path) -> None:
-    def refuse(repo: str, weights: str, on_progress: Callable[[float], None], /) -> None:
-        del repo, weights, on_progress
+    def refuse(repo: str, files: tuple[str, ...], on_progress: Callable[[float], None], /) -> None:
+        del repo, files, on_progress
         msg = "Cannot access gated repo"
         raise OSError(msg)
 
@@ -180,7 +200,7 @@ class FakeSnapshot:
 def test_a_download_reports_the_bytes_written_of_all_its_files() -> None:
     snapshot, fractions = FakeSnapshot(), list[float]()
 
-    hub.download_weights("org/model", "model.bin", fractions.append, snapshot=snapshot)
+    hub.download_files("org/model", ("model.bin",), fractions.append, snapshot=snapshot)
 
     assert fractions == [0.25, 1.0]
     assert snapshot.counted == 400
@@ -199,7 +219,7 @@ def _bytes_of(updates: list[int], total: int) -> list[float]:
             bar.update(n)
         return repo
 
-    hub.download_weights("org/model", "model.bin", fractions.append, snapshot=snapshot)
+    hub.download_files("org/model", ("model.bin",), fractions.append, snapshot=snapshot)
     return fractions
 
 
@@ -222,7 +242,7 @@ def test_a_download_reports_only_steps_large_enough_to_show() -> None:
             bar.update(1)
         return repo
 
-    hub.download_weights("org/model", "model.bin", fractions.append, snapshot=snapshot)
+    hub.download_files("org/model", ("model.bin",), fractions.append, snapshot=snapshot)
 
     assert len(fractions) == 100
     assert fractions[-1] == 1.0
@@ -241,6 +261,6 @@ def test_the_bars_of_a_download_start_no_thread() -> None:
             started.append(set(threading.enumerate()) - before)
         return repo
 
-    hub.download_weights("org/model", "model.bin", lambda _fraction: None, snapshot=snapshot)
+    hub.download_files("org/model", ("model.bin",), lambda _fraction: None, snapshot=snapshot)
 
     assert started == [set()]

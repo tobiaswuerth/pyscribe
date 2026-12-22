@@ -15,9 +15,13 @@ LANGUAGES = {"de": "German", "en": "English"}
 """The keys are Whisper language codes."""
 DIARIZATION_REPO = "pyannote/speaker-diarization-community-1"
 """Gated on Hugging Face (free account, accepted terms, token)."""
-DIARIZATION_WEIGHTS = "*.bin"
-DIARIZATION_FILE = "embedding/pytorch_model.bin"
-"""Its presence in the Hugging Face cache means the speaker model is downloaded."""
+DIARIZATION_FILES = (
+    "config.yaml",
+    "embedding/pytorch_model.bin",
+    "plda/plda.npz",
+    "plda/xvec_transform.npz",
+    "segmentation/pytorch_model.bin",
+)
 
 
 class ComputeDevice(StrEnum):
@@ -39,13 +43,36 @@ class ModelPreset(BaseModel):
     download_gb: float
     cache_repo: str = ""
     """Hugging Face repo the files land in, if it differs from `source`."""
-    cache_file: str = "model.bin"
-    """A file whose presence in the Hugging Face cache means the model is downloaded."""
+    files: tuple[str, ...]
+    """What its library, or its conversion, reads of the repo; all of it is downloaded first."""
     needs_conversion: bool = False
-    weights: str = "model.bin"
-    """The files of the repo that make up the download, as a glob: what its library loads."""
     note: str = ""
 
+
+_CTRANSLATE2 = (
+    "config.json",
+    "model.bin",
+    "preprocessor_config.json",
+    "tokenizer.json",
+    "vocabulary.json",
+)
+_TO_CONVERT = (
+    "added_tokens.json",
+    "config.json",
+    "generation_config.json",
+    "merges.txt",
+    "normalizer.json",
+    "preprocessor_config.json",
+    "special_tokens_map.json",
+    "tokenizer_config.json",
+    "vocab.json",
+)
+_PARAKEET = (
+    "config.json",
+    "decoder_joint-model.int8.onnx",
+    "encoder-model.int8.onnx",
+    "vocab.txt",
+)
 
 PRESETS: tuple[ModelPreset, ...] = (
     ModelPreset(
@@ -56,8 +83,8 @@ PRESETS: tuple[ModelPreset, ...] = (
         source="primeline/whisper-large-v3-turbo-german",
         languages=("de",),
         download_gb=1.6,
+        files=(*_TO_CONVERT, "model.safetensors"),
         needs_conversion=True,
-        weights="*.safetensors",
         note="Best German accuracy measured (FLEURS); about 90x real time on a GPU, 3x on a "
         "desktop CPU. Writes 'ss' for 'ß'.",
     ),
@@ -69,8 +96,13 @@ PRESETS: tuple[ModelPreset, ...] = (
         source="matildecs/whisper-large-stt4sg",
         languages=("de",),
         download_gb=6.2,
+        files=(
+            *_TO_CONVERT,
+            "model.safetensors.index.json",
+            "model-00001-of-00002.safetensors",
+            "model-00002-of-00002.safetensors",
+        ),
         needs_conversion=True,
-        weights="*.safetensors",
         note="Dialect speech written as Standard German. Expect rougher output.",
     ),
     ModelPreset(
@@ -82,8 +114,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         languages=("de",),
         download_gb=0.7,
         cache_repo="istupakov/parakeet-tdt-0.6b-v3-onnx",
-        cache_file="encoder-model.int8.onnx",
-        weights="*.int8.onnx",
+        files=_PARAKEET,
         note="About 14x real time on a CPU but less accurate; for slow machines. Always runs "
         "on the CPU.",
     ),
@@ -95,6 +126,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         source="distil-whisper/distil-large-v3.5-ct2",
         languages=("en",),
         download_gb=1.5,
+        files=_CTRANSLATE2,
         note="Best English speed for its accuracy (FLEURS); about 100x real time on a GPU, "
         "2.7x on a desktop CPU.",
     ),
@@ -107,8 +139,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         languages=("en",),
         download_gb=0.7,
         cache_repo="istupakov/parakeet-tdt-0.6b-v2-onnx",
-        cache_file="encoder-model.int8.onnx",
-        weights="*.int8.onnx",
+        files=_PARAKEET,
         note="About 12x real time on a CPU but less accurate; writes numbers as words and keeps "
         "filler words. Always runs on the CPU.",
     ),
@@ -120,6 +151,7 @@ PRESETS: tuple[ModelPreset, ...] = (
         source="Systran/faster-whisper-large-v3",
         languages=("de", "en"),
         download_gb=3.1,
+        files=_CTRANSLATE2,
         note="Original OpenAI model, slightly more accurate in English than Distil but a third "
         "of its speed. Writes 'ß'.",
     ),

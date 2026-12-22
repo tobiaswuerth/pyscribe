@@ -24,11 +24,18 @@ from pyannote.audio.pipelines.speaker_verification import (
 from pyannote.core import Annotation, Segment
 
 from pyscribe.domain.transcript import Word
-from pyscribe.domain.transcription import AsrEngine, ModelPreset, preset
+from pyscribe.domain.transcription import (
+    DIARIZATION_FILES,
+    DIARIZATION_REPO,
+    PRESETS,
+    AsrEngine,
+    ModelPreset,
+    preset,
+)
 from pyscribe.engine.audio_io import SAMPLE_RATE, Audio
 from pyscribe.engine.diarize import DiarizationUnavailableError, PyannoteDiarizer
 from pyscribe.engine.hardware import Processor
-from pyscribe.engine.hub import download_weights
+from pyscribe.engine.hub import download_files
 from pyscribe.engine.parakeet import ParakeetRecognizer
 from pyscribe.engine.whisper import WhisperRecognizer, convert_whisper
 
@@ -39,6 +46,7 @@ TINY_WHISPER = ModelPreset(
     name="Tiny Whisper",
     engine=AsrEngine.WHISPER,
     source="Systran/faster-whisper-tiny",
+    files=("config.json", "model.bin", "tokenizer.json", "vocabulary.txt"),
     languages=("en",),
     download_gb=0.08,
 )
@@ -164,8 +172,21 @@ def test_a_download_from_the_hub_reports_its_bytes_until_done(tmp_path: Path) ->
     fractions: list[float] = []
     snapshot = partial(huggingface_hub.snapshot_download, cache_dir=tmp_path)
 
-    download_weights(TINY_CHECKPOINT, "pytorch_model.bin", fractions.append, snapshot=snapshot)
+    download_files(TINY_CHECKPOINT, ("pytorch_model.bin",), fractions.append, snapshot=snapshot)
 
     assert fractions
     assert fractions[-1] == 1.0
     assert next(tmp_path.rglob("pytorch_model.bin")).stat().st_size > 0
+
+
+@pytest.mark.parametrize(
+    ("repo", "files"),
+    [
+        *((p.cache_repo or p.source, p.files) for p in PRESETS),
+        (DIARIZATION_REPO, DIARIZATION_FILES),
+    ],
+)
+def test_a_repo_still_holds_every_file_pyscribe_downloads_of_it(
+    repo: str, files: tuple[str, ...]
+) -> None:
+    assert set(files) - set(huggingface_hub.list_repo_files(repo)) == set()

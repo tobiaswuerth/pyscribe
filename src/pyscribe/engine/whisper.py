@@ -108,7 +108,8 @@ class WhisperRecognizer:
     ) -> None:
         libs = libs or _REAL_LIBS
         libs.fetch(preset, report)
-        path = libs.ensure_converted(preset, partial(_converting, report, libs.convert))
+        with offline_explained(speech_model_name(preset)):
+            path = libs.ensure_converted(preset, partial(_converting, report, libs.convert))
         if device is Processor.CUDA:
             libs.load_cublas()
         self._device = device
