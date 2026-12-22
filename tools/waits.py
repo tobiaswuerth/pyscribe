@@ -4,7 +4,7 @@ Their waits end before the test's time limit, and each join that may time out is
 """
 
 import ast
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from tools.files import read_sources
@@ -19,8 +19,13 @@ SUBPROCESS_WAITS = frozenset(
 _SUBPROCESS_FUNCTIONS = frozenset(f"subprocess.{name}" for name in SUBPROCESS_WAITS)
 TIMEOUT_AT = {"wait_for": 1, "communicate": 1}
 """Where the method takes its timeout among its positional arguments."""
-SELECT_TIMEOUT_AT = 3
-QUALIFIED_TIMEOUT_AT = {"concurrent.futures.wait": 1, "concurrent.futures.as_completed": 1}
+QUALIFIED_TIMEOUT_AT = {
+    "concurrent.futures.wait": 1,
+    "concurrent.futures.as_completed": 1,
+    "asyncio.wait_for": 1,
+    "asyncio.tasks.wait_for": 1,
+    "select.select": 3,
+}
 KEYWORD_ONLY_TIMEOUT = frozenset(
     f"asyncio.{module}{name}" for module in ("", "tasks.") for name in ("wait", "as_completed")
 )
@@ -77,8 +82,6 @@ def _unbounded(call: ast.Call, imported: Mapping[str, str]) -> bool:
 
 def _unbounded_method(call: ast.Call, method: ast.Attribute, imported: Mapping[str, str]) -> bool:
     owner = imported.get(ast.unparse(method.value))
-    if owner == "select" and method.attr == "select":
-        return _positional_timeout_blocks(call, SELECT_TIMEOUT_AT)
     if method.attr in TIMEOUT_AT:
         return _positional_timeout_blocks(call, TIMEOUT_AT[method.attr])
     if method.attr in WITHOUT_ARGUMENTS:
@@ -86,10 +89,23 @@ def _unbounded_method(call: ast.Call, method: ast.Attribute, imported: Mapping[s
     return method.attr in SUBPROCESS_WAITS and owner == "subprocess"
 
 
+def _waited_for_at_the_end(node: ast.AST, imported: Mapping[str, str]) -> Iterator[ast.Call]:
+    if isinstance(node, ast.With):
+        for item in node.items:
+            opened = item.context_expr
+            if (
+                isinstance(opened, ast.Call)
+                and _qualified_name(opened.func, imported) == "subprocess.Popen"
+            ):
+                yield opened
+
+
 def _unbounded_calls(source: str) -> list[ast.Call]:
     tree = ast.parse(source)
     imported = imported_names(tree)
-    calls = (n for n in ast.walk(tree) if isinstance(n, ast.Call) and _unbounded(n, imported))
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and _unbounded(n, imported)]
+    for node in ast.walk(tree):
+        calls.extend(_waited_for_at_the_end(node, imported))
     return sorted(calls, key=lambda n: n.lineno)
 
 

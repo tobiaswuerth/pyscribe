@@ -11,9 +11,6 @@ from app_harness import log_into
 
 from pyscribe import app as app_module
 
-REAL_LOG_PATH = app_module.default_log_path
-"""The function as shipped; the tests write their log into their tmp_path instead."""
-
 
 @pytest.fixture(autouse=True)
 def _log_into_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
@@ -62,15 +59,25 @@ def test_a_library_warning_is_written_with_its_time_process_and_place(tmp_path: 
     )
 
 
-def test_the_log_file_has_a_size_limit_and_a_place_in_the_platform_log_folder() -> None:
+def test_the_log_file_has_a_size_limit() -> None:
     app_module.configure_logging(app_module.default_log_path())
 
     [handler] = _file_handlers()
     assert isinstance(handler, RotatingFileHandler)
     assert (handler.maxBytes, handler.backupCount) == (1_000_000, 3)
-    assert REAL_LOG_PATH() == (
-        platformdirs.user_log_path("PyScribe", appauthor=False) / "pyscribe.log"
-    )
+
+
+def test_the_log_file_lies_in_the_platform_log_folder_of_pyscribe_without_an_author(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def log_folder(appname: str, *, appauthor: bool) -> Path:
+        return tmp_path / appname / f"author-{appauthor}"
+
+    monkeypatch.setattr(platformdirs, "user_log_path", log_folder)
+
+    path = app_module.default_log_path()
+
+    assert path == tmp_path / "PyScribe" / "author-False" / "pyscribe.log"
 
 
 def test_configuring_the_log_twice_does_not_write_every_line_twice(tmp_path: Path) -> None:

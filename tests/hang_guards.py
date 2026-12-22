@@ -239,16 +239,20 @@ if sys.platform == "win32":
 
     def _refer(pid: int) -> _Reference | None:
         synchronize, terminate, inherit_handle = 0x00100000, 0x0001, False
+        no_such_process = 87
         try:
             return _winapi.OpenProcess(synchronize | terminate, inherit_handle, pid)
-        except OSError:
+        except OSError as error:
+            if error.winerror != no_such_process:
+                raise
             return None
 
     def _ended(process: _Reference, within: float) -> bool:
         return _winapi.WaitForSingleObject(process, round(within * 1000)) == _winapi.WAIT_OBJECT_0
 
     def _kill(process: _Reference) -> None:
-        _winapi.TerminateProcess(process, 1)
+        with suppress(PermissionError):
+            _winapi.TerminateProcess(process, 1)
 
     def _release(process: _Reference) -> None:
         _winapi.CloseHandle(process)

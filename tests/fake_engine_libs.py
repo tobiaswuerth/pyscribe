@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Self
 
@@ -161,6 +162,7 @@ def fake_whisper_libs(
     *,
     load_cublas: Callable[[], None] = lambda: None,
     model: ModelFactory[FakeWhisperModel] = FakeWhisperModel,
+    convert: Converter | None = None,
 ) -> WhisperLibs:
     def pipeline(wrapped: object) -> FakeWhisperPipeline:
         assert isinstance(wrapped, FakeWhisperModel)
@@ -169,6 +171,8 @@ def fake_whisper_libs(
 
     def ensure_converted(wanted: ModelPreset, converter: Converter) -> str:
         converted.append((wanted, converter))
+        if convert is not None:
+            converter(wanted.source, Path("/models"))
         return f"/models/{wanted.id}"
 
     return WhisperLibs(
@@ -176,7 +180,7 @@ def fake_whisper_libs(
         ensure_converted=ensure_converted,
         load_cublas=load_cublas,
         fetch=no_fetch,
-        convert=no_fetch,
+        convert=convert or no_fetch,
     )
 
 

@@ -16,11 +16,13 @@ from hang_guards import wait_until
 from jobs_harness import LOCKED, state_of, wait_idle
 
 from pyscribe.domain.jobs import JobState, JobStatus
+from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.api import Done, EngineEvent, Progress
 from pyscribe.jobs.manager import JobManager
 from pyscribe.jobs.remote_job import RemoteError
+from pyscribe.jobs.runners import CancelSignal, RunningJob
 from pyscribe.storage.runs import RunStore
 
 if TYPE_CHECKING:
@@ -147,6 +149,14 @@ class _Releasing(ScriptedRunner):
         super().__init__(job)
         self.answers = answers
         self.asked: list[str] = []
+        self.asked_at_each_start: list[list[str]] = []
+
+    @override
+    def start(
+        self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
+    ) -> RunningJob:
+        self.asked_at_each_start.append(list(self.asked))
+        return super().start(run_dir, info, options, cancel)
 
     @override
     def release(self, reference: str) -> bool:
@@ -188,6 +198,7 @@ def test_a_worker_job_left_by_a_crashed_app_is_released_before_the_next_job_star
         manager.shutdown()
 
     assert runner.asked == [reference]
+    assert runner.asked_at_each_start == [[reference], [reference]]
     assert RunStore(tmp_path).load_status(crashed) == manager.watch.status(crashed)
 
 

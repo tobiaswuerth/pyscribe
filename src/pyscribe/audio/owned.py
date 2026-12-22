@@ -11,10 +11,19 @@ class OwnedStream:
         self._active = active
         self._shut = shut
         self._closed = False
+        self._lost = False
 
     @property
     def active(self) -> bool:
-        return not self._closed and self._active()
+        if self._closed or self._lost:
+            return False
+        try:
+            with device_errors("Cannot ask the audio stream whether it runs"):
+                return self._active()
+        except OSError as error:
+            self._lost = True
+            logger.warning("An audio stream counts as lost: %s", error)
+            return False
 
     def close(self) -> None:
         """Never raises, so stopping a recording always finishes.

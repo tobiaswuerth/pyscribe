@@ -188,14 +188,11 @@ async def test_a_summary_without_its_transcript_still_offers_the_transcript_tab(
     assert tabs == [True, True, True]
 
 
-async def test_notes_left_for_another_tab_hold_off_no_redraw(env: Env) -> None:
+async def test_refused_notes_left_for_another_tab_hold_off_no_redraw_and_stay(env: Env) -> None:
     summary = Summary(markdown="## Summary\n\nFirst.", model="haiku", created=NOW)
     run_id = add_run(env, 1, notes=RunNotes(summary=summary)).id
     await _notes_tab(env, run_id)
-    field = env.user.find(marker=f"user-notes:{run_id}")
-    field.type("x" * (USER_NOTES_MAX + 1))
-    field.trigger("blur")
-    await settle(env)
+    typed = await _type_too_much(env, run_id)
     env.user.find(marker="tab-summary").click()
     await settle(env)
 
@@ -215,6 +212,9 @@ async def test_notes_left_for_another_tab_hold_off_no_redraw(env: Env) -> None:
             == ["## Summary\n\nSecond."]
         ),
     )
+    env.user.find(marker="tab-notes").click()
+    await settle(env)
+    assert _field_value(env, run_id) == typed
 
 
 async def test_a_paste_too_long_reaches_the_app_which_refuses_it_with_a_message(env: Env) -> None:
@@ -225,6 +225,12 @@ async def test_a_paste_too_long_reaches_the_app_which_refuses_it_with_a_message(
     assert longest > USER_NOTES_MAX
     bytes_of_a_letter = 3
     assert longest * bytes_of_a_letter < core.sio.eio.max_http_buffer_size
+    field = env.user.find(marker=f"user-notes:{run_id}")
+    field.type("x" * longest)
+    field.trigger("blur")
+    await settle(env)
+    assert env.user.notify.contains("at most 200,000 characters")
+    assert env.store.load_notes(run_id).user_notes == ""
 
 
 async def _type_too_much(env: Env, run_id: str) -> str:

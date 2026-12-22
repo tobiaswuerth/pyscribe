@@ -22,9 +22,8 @@ from huggingface_hub.utils.tqdm import tqdm as hub_tqdm
 
 from pyscribe.domain.errors import UserError
 from pyscribe.domain.transcription import (
-    DIARIZATION_FILE,
+    DIARIZATION_FILES,
     DIARIZATION_REPO,
-    DIARIZATION_WEIGHTS,
     ModelPreset,
 )
 from pyscribe.engine.api import Report
@@ -137,7 +136,7 @@ def _counting(written: _Written) -> type[hub_tqdm]:
 
 class Download(Protocol):
     def __call__(
-        self, repo: str, weights: str, on_progress: Callable[[float], None], /
+        self, repo: str, files: tuple[str, ...], on_progress: Callable[[float], None], /
     ) -> None: ...
 
 
@@ -147,15 +146,15 @@ class _Snapshot(Protocol):
     ) -> object: ...
 
 
-def download_weights(
+def download_files(
     repo: str,
-    weights: str,
+    files: tuple[str, ...],
     on_progress: Callable[[float], None],
     /,
     *,
     snapshot: _Snapshot = huggingface_hub.snapshot_download,
 ) -> None:
-    snapshot(repo, allow_patterns=[weights], tqdm_class=_counting(_Written(on_progress)))
+    snapshot(repo, allow_patterns=list(files), tqdm_class=_counting(_Written(on_progress)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,12 +167,15 @@ class HuggingFace:
     cached: Callable[[str, str], bool] = _cached
     models_root: Path | None = None
     """Where converted models live; the default user cache folder if None."""
-    download: Download = download_weights
+    download: Download = download_files
 
     def model_ready(self, preset: ModelPreset) -> bool:
         if preset.needs_conversion:
             return (Path(whisper_model_path(preset, root=self.models_root)) / "model.bin").exists()
-        return self.cached(preset.cache_repo or preset.source, preset.cache_file)
+        return self.has(preset.cache_repo or preset.source, preset.files)
+
+    def has(self, repo: str, files: tuple[str, ...]) -> bool:
+        return all(self.cached(repo, name) for name in files)
 
 
 class ModelOfflineError(UserError):
@@ -192,10 +194,8 @@ def speech_model_name(preset: ModelPreset) -> str:
 class _Wanted:
     name: str
     repo: str
-    weights: str
+    files: tuple[str, ...]
     stage: str
-    file: str | None
-    """A file the download must leave in the cache; None when the model is converted from it."""
 
 
 def _reason(error: LocalEntryNotFoundError) -> str:
@@ -205,15 +205,28 @@ def _reason(error: LocalEntryNotFoundError) -> str:
     return str(error).splitlines()[0]
 
 
+def _without_the_hub(error: BaseException | None) -> LocalEntryNotFoundError | None:
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        if isinstance(error, LocalEntryNotFoundError):
+            return error
+        seen.add(id(error))
+        error = error.__cause__
+    return None
+
+
 @contextmanager
 def offline_explained(name: str) -> Iterator[None]:
     """Libraries fetch missing parts of a model themselves while loading it."""
     try:
         yield
-    except LocalEntryNotFoundError as error:
+    except Exception as error:
+        missing = _without_the_hub(error)
+        if missing is None:
+            raise
         msg = (
             f"{name} is not on this computer yet, and Hugging Face cannot be reached to download "
-            f"it ({_reason(error)}). {_CONNECT}"
+            f"it ({_reason(missing)}). {_CONNECT}"
         )
         raise ModelOfflineError(msg) from error
 
@@ -222,9 +235,9 @@ def _download(hub: HuggingFace, wanted: _Wanted, report: Report) -> None:
     report(wanted.stage, 0.0, 0.0)
     with offline_explained(wanted.name):
         hub.download(
-            wanted.repo, wanted.weights, lambda fraction: report(wanted.stage, 0.0, fraction)
+            wanted.repo, wanted.files, lambda fraction: report(wanted.stage, 0.0, fraction)
         )
-    if wanted.file is not None and not hub.cached(wanted.repo, wanted.file):
+    if not hub.has(wanted.repo, wanted.files):
         # Offline, the hub hands back the part of the model it has without an error.
         msg = (
             f"{wanted.name} is only partly on this computer, and Hugging Face cannot be reached "
@@ -236,20 +249,16 @@ def _download(hub: HuggingFace, wanted: _Wanted, report: Report) -> None:
 def fetch_model(hub: HuggingFace, preset: ModelPreset, report: Report) -> None:
     if not hub.model_ready(preset):
         repo = preset.cache_repo or preset.source
-        file = None if preset.needs_conversion else preset.cache_file
         stage = "Downloading speech model"
-        _download(
-            hub, _Wanted(speech_model_name(preset), repo, preset.weights, stage, file), report
-        )
+        _download(hub, _Wanted(speech_model_name(preset), repo, preset.files, stage), report)
 
 
 def fetch_speaker_model(hub: HuggingFace, report: Report) -> None:
-    if not hub.cached(DIARIZATION_REPO, DIARIZATION_FILE):
+    if not hub.has(DIARIZATION_REPO, DIARIZATION_FILES):
         wanted = _Wanted(
             SPEAKER_MODEL_NAME,
             DIARIZATION_REPO,
-            DIARIZATION_WEIGHTS,
+            DIARIZATION_FILES,
             "Downloading speaker model",
-            DIARIZATION_FILE,
         )
         _download(hub, wanted, report)

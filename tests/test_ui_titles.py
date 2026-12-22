@@ -62,7 +62,7 @@ async def test_the_title_field_holds_the_title_of_a_titled_recording(env: Env) -
     assert field.props["placeholder"] == short_date(plain.created, year=env.controller.now().year)
 
 
-async def test_enter_in_the_title_field_leaves_it_so_the_title_is_saved(
+async def test_enter_in_the_title_field_asks_the_browser_to_leave_it(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = env.user

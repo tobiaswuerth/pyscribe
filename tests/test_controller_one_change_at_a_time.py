@@ -9,7 +9,7 @@ from fakes import FakeClock
 from hang_guards import WAIT_S, joined, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
-from pyscribe.domain.jobs import FINISHED
+from pyscribe.domain.jobs import FINISHED, JobState
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.ui.control.controller import AppController
 
@@ -61,6 +61,10 @@ def test_a_recording_is_summarized_once_at_a_time_and_transcribed_after(
         joined(writing)
 
     assert len(fake.calls) == 1
+    controller.actions.transcribe(run_id)
+    status = controller._s.jobs.watch.status(run_id)
+    assert status is not None
+    assert status.state is JobState.QUEUED
 
 
 def test_a_recording_is_summarized_only_once_its_transcription_has_ended(

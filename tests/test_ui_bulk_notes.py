@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from nicegui import ui
 from ui_bulk_checks import SUMMARY, button, confirm, press, select_all, transcribed
-from ui_harness import Env, add_run, echo_play, element_of, is_enabled, page_env, sees
+from ui_harness import Env, add_run, echo_play, element_of, is_enabled, labels_in, page_env, sees
 
 from pyscribe.domain.notes import RunNotes
 
@@ -109,7 +109,7 @@ async def test_another_notes_folder_can_be_chosen_from_the_menu_and_the_settings
     run_id = transcribed(env, 2)
     await select_all(env, [run_id])
     await press(env, f"export:{run_id}")
-    await sees(env.user, "first")
+    assert labels_in(env.user, f"save-md:{run_id}") == ["first", "last used"]
 
     env.dialogs.folder = second
     await press(env, f"notes-dir:{run_id}")

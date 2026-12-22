@@ -27,6 +27,7 @@ from pyscribe.storage.settings import (
     TranscriptionSettings,
     WindowState,
 )
+from pyscribe.ui.control.playback import Playback
 
 UPGRADES = ROOT / "tests" / "upgrades"
 RELEASES = sorted(p.name for p in UPGRADES.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+", p.name))
@@ -86,21 +87,40 @@ def test_the_transcription_status_of_an_earlier_release_survives_a_start(
     assert (status.counts.words, status.counts.speakers) == (5, 2)
 
 
-@pytest.mark.parametrize("release", [r for r in RELEASES if _version(r) >= (2, 6, 0)])
-def test_words_an_earlier_release_kept_are_used_by_this_one(release: str, tmp_path: Path) -> None:
+def _with_audio(release: str, tmp_path: Path) -> RunStore:
     shutil.copytree(UPGRADES / release / "runs", tmp_path / "runs")
     store = RunStore(tmp_path / "runs")
     run_dir = store.folders.run_dir(RUN_ID)
-    info = store.load_info(RUN_ID)
     [stamp] = json.loads((run_dir / RECOGNITION_FILE).read_text(encoding="utf-8"))["audio"]
     track = run_dir / stamp["file"]
     track.write_bytes(b"x" * stamp["size"])  # the fixtures hold no audio: this stands in for it
     os.utime(track, ns=(stamp["modified_ns"], stamp["modified_ns"]))
+    return store
 
-    words = kept_words(run_dir, info, TranscriptionOptions(model="german-turbo", language="de"))
+
+@pytest.mark.parametrize("release", [r for r in RELEASES if _version(r) >= (2, 6, 0)])
+def test_words_an_earlier_release_kept_are_used_by_this_one(release: str, tmp_path: Path) -> None:
+    store = _with_audio(release, tmp_path)
+
+    words = kept_words(
+        store.folders.run_dir(RUN_ID),
+        store.load_info(RUN_ID),
+        TranscriptionOptions(model="german-turbo", language="de"),
+    )
 
     assert words is not None
     assert [w.text for w in words] == ["Grüezi"]
+
+
+@pytest.mark.parametrize("release", [r for r in RELEASES if _version(r) >= (3, 3, 0)])
+def test_the_wave_an_earlier_release_kept_is_drawn_without_reading_the_audio(
+    release: str, tmp_path: Path
+) -> None:
+    store = _with_audio(release, tmp_path)
+
+    drawn = Playback(lambda: store).waveform(RUN_ID, width=3)
+
+    assert drawn == pytest.approx([0.0, 0.25, 0.5], abs=0.002)
 
 
 @pytest.mark.parametrize("release", [r for r in RELEASES if _version(r) >= (2, 3, 0)])

@@ -20,6 +20,8 @@ def test_every_workflow_step_runs_in_bash_on_every_os(workflow: str) -> None:
     assert re.search(r"^defaults:\n  run:\n    shell: bash\b", text, re.MULTILINE), (
         f"give {workflow} defaults: run: shell: bash"
     )
+    shells = set(re.findall(r"\bshell:[ \t]*([^\s#}]*)", text))
+    assert shells == {"bash"}, f"no job or step of {workflow} may set another shell"
 
 
 @pytest.mark.parametrize(("workflow", "job"), [("ci.yml", "checks"), ("highest.yml", "highest")])

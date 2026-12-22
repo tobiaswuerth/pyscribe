@@ -93,7 +93,8 @@ async def test_the_first_model_download_is_announced(env: Env) -> None:
 
 @pytest.fixture
 async def env_with_model(tmp_path: Path) -> AsyncIterator[Env]:
-    cached = {("distil-whisper/distil-large-v3.5-ct2", "model.bin")}
+    distil = preset("english-distil")
+    cached = {(distil.source, name) for name in distil.files}
     async for e in page_env(tmp_path, echo_play, FakeHub(cached=cached)):
         yield e
 

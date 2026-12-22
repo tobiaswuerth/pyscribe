@@ -25,12 +25,14 @@ from ui_harness import (
     reload_folder,
     sees,
     settle,
+    start_recording,
     until,
 )
 
 from pyscribe.audio.recorder import RecorderStatus
 from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.file_names import INFO_FILE
+from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.settings_folder import LTR_MARK
 
@@ -121,15 +123,23 @@ class _Counted(list[RunView]):
 
 async def test_the_live_figures_move_without_going_through_the_list(env: Env) -> None:
     """The cost driver: passes over every recording, five times a second while a job runs."""
-    old_runs(env, 20)
+    ids = old_runs(env, 20)
     reload_folder(env.user)
     await settle(env)
+    live = await start_recording(env)
     state = env.page.w.state
     state.views = counted = _Counted(state.views)
 
-    env.page.run_list.update_figures({}, "0:01")
+    def figures(progress: float, clock: str) -> list[str]:
+        status = JobStatus(state=JobState.RUNNING, stage="Transcribing", progress=progress)
+        env.page.run_list.update_figures({ids[0]: status}, clock)
+        return [element_of(env.user, f"status:{i}", ui.label).text for i in (ids[0], live)]
 
+    assert figures(0.25, "0:01") == ["25%", "0:01"]
+    assert figures(0.5, "0:02") == ["50%", "0:02"]
     assert counted.passes == 0
+    env.user.find(marker="stop").click()
+    await settle(env)
 
 
 async def _open_settings(env: Env) -> None:

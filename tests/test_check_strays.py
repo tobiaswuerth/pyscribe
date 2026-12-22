@@ -48,6 +48,31 @@ def test_an_f_string_is_reported_wherever_it_stands_for_it_documents_nothing() -
     ]
 
 
+def test_a_deeply_nested_expression_is_read_too() -> None:
+    source = "x = 1" + " + 1" * 1200 + "\ny()\n'Of nothing.'\n"
+
+    assert [problem.split(" ", 1)[0] for problem in stray_strings({"a.py": source})] == ["a.py:3"]
+
+
+def test_in_a_function_only_an_attribute_takes_a_docstring() -> None:
+    source = (
+        "class C:\n    def f(self):\n        self.size = 1\n        'Of size.'\n"
+        "        if self.size:\n            self.kept: int = 2\n            'Of kept.'\n"
+        "            limit = 3\n            'Of nothing.'\n"
+        "        class Local:\n            size = 1\n            'Of size.'\n"
+        "        both = self.both = 4\n        'Of both, one of which takes none.'\n"
+        "        type T = int\n        'Of nothing.'\n"
+        "        most: int = 3\n        'Of nothing.'\n"
+    )
+
+    assert [problem.split(" ", 1)[0] for problem in stray_strings({"a.py": source})] == [
+        "a.py:9",
+        "a.py:14",
+        "a.py:16",
+        "a.py:18",
+    ]
+
+
 def test_docstrings_of_modules_classes_functions_and_assignments_are_in_place() -> None:
     source = (
         '"""Module."""\n\n\nclass C:\n    """Of C."""\n\n    size: int = 1\n    """Of size."""\n'

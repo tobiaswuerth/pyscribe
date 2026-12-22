@@ -127,7 +127,7 @@ def test_each_model_is_loaded_by_its_own_adapter(model: str, adapter: str) -> No
     ("device", "cuda_available"),
     [(ComputeDevice.CPU, False), (ComputeDevice.CUDA, True)],
 )
-def test_run_transcribes_with_the_real_adapters_when_the_device_is_usable(
+def test_run_hands_the_kept_models_to_the_transcription_when_the_device_is_usable(
     device: ComputeDevice, *, cuda_available: bool
 ) -> None:
     transcript = Transcript(utterances=(), model="german-turbo", language="de")

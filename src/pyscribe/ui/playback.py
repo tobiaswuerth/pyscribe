@@ -42,6 +42,8 @@ def audio_reply(audio: bytes, range_header: str | None) -> Reply:
     if match is None or match.groups() == ("", ""):
         return Reply(200, audio, headers)
     first, last = match.groups()
+    if first and last and int(last) < int(first):
+        return Reply(200, audio, headers)
     size = len(audio)
     if first:
         start, end = int(first), min(int(last), size - 1) if last else size - 1

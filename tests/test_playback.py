@@ -2,6 +2,7 @@ import threading
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +10,7 @@ import pytest
 import soundfile as sf
 from engine_pipeline_helpers import cut_flac
 from fake_services import SwitchStore
-from hang_guards import WAIT_S, joined, threads_end, wait_released, wait_until
+from hang_guards import WAIT_S, guarded, joined, threads_end, wait_released, wait_until
 from starlette.requests import Request
 
 from pyscribe.audio.peaks import ENVELOPE_PER_SECOND
@@ -136,7 +137,8 @@ def test_deleted_audio_and_strange_ids_have_nothing_to_play(tmp_path: Path) -> N
         ("bytes=-2", 206, b"89", "bytes 8-9/10"),
         ("bytes=-20", 206, b"0123456789", "bytes 0-9/10"),
         ("bytes=10-", 416, b"", "bytes */10"),
-        ("bytes=5-2", 416, b"", "bytes */10"),
+        ("bytes=5-2", 200, b"0123456789", None),
+        ("bytes=5-5", 206, b"5", "bytes 5-5/10"),
         ("bytes=-0", 416, b"", "bytes */10"),
         ("bytes=-", 200, b"0123456789", None),
         ("bytes=0-1,4-5", 200, b"0123456789", None),
@@ -182,7 +184,7 @@ def test_deleting_a_recording_does_not_wait_for_its_mix(tmp_path: Path) -> None:
         for _piece in range(2):
             threading.Thread(target=play).start()
         assert mixing.wait(WAIT_S)
-        store.audio.delete(RUN_ID)
+        guarded(partial(store.audio.delete, RUN_ID))
 
     assert len(refused) == 2
     assert store.load_info(RUN_ID).audio_deleted
@@ -212,7 +214,7 @@ def test_a_recording_waiting_for_its_mix_can_be_deleted(tmp_path: Path) -> None:
             wait_until(lambda: asked == [playing], what="the first mix")
             threading.Thread(target=play).start()
             wait_until(lambda: waiting in store.switches.info_loads, what="the second to ask")
-            store.audio.delete(waiting)
+            guarded(partial(store.audio.delete, waiting))
         finally:
             release.set()
 
@@ -328,6 +330,22 @@ def test_nothing_reads_audio_while_it_is_deleted(tmp_path: Path) -> None:
             playback.mp3(RUN_ID)
 
     assert len(playback.waveform(RUN_ID, width=40)) == 40
+
+
+def test_two_deletions_at_once_let_nothing_read_until_both_are_over(tmp_path: Path) -> None:
+    store = _store_with_audio(tmp_path)
+
+    with store.audio.released(RUN_ID):
+        with store.audio.released(RUN_ID):
+            pass
+        with (
+            pytest.raises(FileNotFoundError, match="is being deleted"),
+            store.audio.reading(RUN_ID),
+        ):
+            pass
+
+    with store.audio.reading(RUN_ID) as paths:
+        assert len(paths) == 1
 
 
 def test_audio_still_read_after_the_wait_is_kept_and_says_why(tmp_path: Path) -> None:

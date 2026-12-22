@@ -111,13 +111,13 @@ def test_types_are_checked_as_on_each_platform_and_a_failure_names_it(
     assert platforms == {"win32", "darwin", "linux"}
 
 
-@pytest.mark.parametrize("session", ["types", "alone"])
-def test_checks_side_by_side_that_all_pass_pass_the_session(
-    noxfile: ModuleType, tmp_path: Path, session: str
+@pytest.mark.parametrize(("session", "runs"), [("types", 3), ("alone", None)])
+def test_checks_side_by_side_that_all_pass_each_run_once_and_pass_the_session(
+    noxfile: ModuleType, tmp_path: Path, session: str, runs: int | None
 ) -> None:
     ran = _run(getattr(noxfile, session), FakeSession(tmp_path))
 
-    assert len(ran) > 1
+    assert sum("--no-sync" in c for c in ran) == (runs or len([*ROOT.glob("tests/test_*.py")]))
 
 
 def test_the_tests_run_with_coverage_and_what_was_passed(
@@ -378,8 +378,8 @@ def test_the_push_checks_write_their_logs_in_the_session_s_folder(
     assert [command[-1] for command in fake.ran] == list(noxfile.PUSH_CHECKS)
 
 
-def test_all_push_checks_that_pass_pass_the_push(noxfile: ModuleType, tmp_path: Path) -> None:
-    _run(noxfile.push, FakeSession(tmp_path))
+def test_the_push_passes_once_all_checks_ran(noxfile: ModuleType, tmp_path: Path) -> None:
+    assert [c[-1] for c in _run(noxfile.push, FakeSession(tmp_path))] == list(noxfile.PUSH_CHECKS)
 
 
 @pytest.fixture

@@ -217,7 +217,7 @@ async def test_pressing_record_does_not_freeze_the_window_while_devices_open(env
 
 
 async def test_pressing_stop_twice_saves_once_without_an_error(env: Env) -> None:
-    await start_recording(env)
+    run_id = await start_recording(env)
 
     stop = env.user.find(marker="stop")
     stop.click()
@@ -226,6 +226,7 @@ async def test_pressing_stop_twice_saves_once_without_an_error(env: Env) -> None
 
     assert env.controller.recording.status().state is RecorderState.IDLE
     assert not env.user.notify.contains("No recording")
+    assert env.store.folders.ids() == [run_id]
 
 
 async def test_a_device_being_recorded_turns_red_with_its_level_until_the_recording_stops(

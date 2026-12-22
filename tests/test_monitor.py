@@ -313,11 +313,17 @@ def test_problems_are_always_messages_while_meters_open_and_fail(
         threads = [threading.Thread(target=toggle), threading.Thread(target=read)]
         for thread in threads:
             thread.start()
-        wait_until(lambda: len(snapshots) > 2000, what="more than 2000 snapshots")
-        stop.set()
-        for thread in threads:
-            joined(thread)
+        try:
+            wait_until(
+                lambda: len(snapshots) > 2000 and any(snapshots),
+                what="more than 2000 snapshots, some with a problem",
+            )
+        finally:
+            stop.set()
+            for thread in threads:
+                joined(thread)
 
+    assert any(snapshots)
     assert all(isinstance(m, str) for snapshot in snapshots for m in snapshot.values())
 
 

@@ -53,7 +53,9 @@ def test_an_unreachable_hugging_face_is_explained(monkeypatch: pytest.MonkeyPatc
         HuggingFace().check_access(HUB_LOGIN)
 
 
-def test_the_token_is_stored_for_hugging_face_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_storing_the_token_logs_in_to_hugging_face_anew_without_git_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls: list[dict[str, object]] = []
 
     def login(**options: object) -> None:
@@ -77,15 +79,17 @@ def test_the_stored_token_is_the_one_hugging_face_tools_read(
 
 
 def test_a_downloaded_model_is_found_in_the_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    present = {("distil-whisper/distil-large-v3.5-ct2", "model.bin")}
+    distil, parakeet = preset("english-distil"), preset("english-parakeet")
+    present = {(distil.source, name) for name in distil.files}
+    present |= {(parakeet.cache_repo, "encoder-model.int8.onnx")}
 
     def lookup(repo_id: str, filename: str) -> str | None:
         return "path/in/cache" if (repo_id, filename) in present else None
 
     monkeypatch.setattr(huggingface_hub, "try_to_load_from_cache", lookup)
 
-    assert HuggingFace().model_ready(preset("english-distil"))
-    assert not HuggingFace().model_ready(preset("english-parakeet"))
+    assert HuggingFace().model_ready(distil)
+    assert not HuggingFace().model_ready(parakeet)
 
 
 def test_a_converted_model_is_ready_once_its_folder_is_complete(tmp_path: Path) -> None:

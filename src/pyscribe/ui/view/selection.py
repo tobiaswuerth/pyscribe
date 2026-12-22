@@ -50,7 +50,8 @@ class Selection:
     def mark_range(self, run_id: str) -> None:
         state = self._w.state
         listed = [view.id for view in state.listed()]
-        if state.anchor not in listed:  # archived and hidden, or out of the search, since
+        # archived and hidden, or out of the search, since
+        if state.anchor not in listed or run_id not in listed:
             self.select(run_id)
             return
         first, last = sorted((listed.index(state.anchor), listed.index(run_id)))

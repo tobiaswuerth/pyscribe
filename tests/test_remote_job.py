@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import httpx2
 import pytest
+from fakes import FakeClock
 from remote_harness import (
     FAST,
     JOB_URL,
@@ -162,16 +163,16 @@ def test_a_worker_that_stays_unreachable_fails_the_job_without_deleting_it() -> 
 
 
 def test_a_short_outage_is_waited_out_and_forgotten_once_the_worker_answers() -> None:
-    answers: list[Handler] = [unreachable, lambda _request: status_answer(JobState.QUEUED)]
-
     def handler(request: httpx2.Request) -> httpx2.Response:
-        return answers.pop(0)(request)
+        return status_answer(JobState.QUEUED) if len(wire.sent) == 2 else unreachable(request)
 
-    wire = Wire(handler)
-    job = RemoteJob(wire.client, JOB_URL, timing=FAST)
+    wire, clock = Wire(handler), FakeClock()
+    job = RemoteJob(wire.client, JOB_URL, timing=replace(FAST, clock=clock.now))
 
     assert job.poll(0.0) is None
     assert job.poll(0.0) == Progress("Waiting on the remote worker", 0.0)
+    clock.advance(FAST.outage_limit_s)
+    assert job.poll(0.0) is None
 
     assert not job.finished
 

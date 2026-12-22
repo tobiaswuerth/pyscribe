@@ -2,7 +2,7 @@ import json
 import socket
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import override
 
@@ -62,9 +62,10 @@ def _app(
     *,
     started: bool = False,
     impatient: bool = False,
+    now: Callable[[], datetime] = lambda: NOW,
 ) -> tuple[TestClient, JobManager, RunStore]:
     store = RunStore(tmp_path / "worker")
-    manager = (_ImpatientManager if impatient else JobManager)(store, now=lambda: NOW)
+    manager = (_ImpatientManager if impatient else JobManager)(store, now=now)
     if started:
         manager.start()
     app = create_app(
@@ -72,7 +73,7 @@ def _app(
         manager,
         AUTH,
         engine=EngineHost(),
-        outside=Outside(now=lambda: NOW, runner=lambda _engine: ScriptedRunner(job)),
+        outside=Outside(now=now, runner=lambda _engine: ScriptedRunner(job)),
     )
     return TestClient(app), manager, store
 
@@ -170,23 +171,29 @@ def test_deleting_a_job_that_is_slow_to_stop_asks_the_client_to_retry(tmp_path: 
     assert manager.watch.status(run_id) is None
 
 
-def test_recent_and_unfinished_jobs_survive_the_purge_of_the_next_upload(tmp_path: Path) -> None:
-    stopped = threading.Event()
-    client, manager, store = _app(tmp_path, ScriptedJob(hold_cancel=stopped), started=True)
+def test_an_upload_purges_only_jobs_finished_more_than_a_day_ago(tmp_path: Path) -> None:
+    stopped, clock = threading.Event(), [NOW]
+    job = ScriptedJob(hold_cancel=stopped)
+    client, manager, store = _app(tmp_path, job, started=True, now=lambda: clock[0])
     try:
         running = _upload(client)
         wait_until(lambda: _running(manager, running), what="the second job to run")
         queued = _upload(client)
         manager.cancel(queued)
+        clock[0] = NOW + timedelta(days=1)
         third = _upload(client)
-
+        after_a_day = set(manager.watch.statuses())
+        clock[0] += timedelta(seconds=1)
+        fourth = _upload(client)
         statuses = manager.watch.statuses()
     finally:
         stopped.set()
         manager.shutdown()
 
-    assert set(statuses) == {running, queued, third}
+    assert after_a_day == {running, queued, third}
+    assert set(statuses) == {running, third, fourth}
     assert all(store.folders.run_dir(r).is_dir() for r in statuses)
+    assert not store.folders.run_dir(queued).exists()
 
 
 def test_a_worker_without_a_token_is_refused(tmp_path: Path) -> None:
@@ -230,7 +237,7 @@ def test_a_restarted_worker_fails_the_jobs_a_crash_left_running_as_of_now(
     assert "remote worker was restarted" in str(answer["error"])  # not "PyScribe was closed"
 
 
-def test_a_stopped_worker_ends_its_engine_and_its_models(
+def test_a_stopped_worker_ends_its_engine_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine = EngineHost("engine_targets:echo")

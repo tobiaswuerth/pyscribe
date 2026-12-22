@@ -143,6 +143,8 @@ def log_into(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(platformdirs, "user_log_path", log_folder)
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
+    requests = logging.getLogger("httpx2")
+    requests_level = requests.level
     try:
         yield
     finally:
@@ -150,4 +152,5 @@ def log_into(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             root.removeHandler(handler)
             handler.close()
         root.setLevel(level)
+        requests.setLevel(requests_level)
         logging.captureWarnings(capture=False)  # else a later configure_logging captures none

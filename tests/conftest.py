@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Protocol
 import platformdirs
 import pytest
 from clock_guard import clock_reads
+from disk_guard import without_the_disk
 from hang_guards import running_processes, take_overdue, threads_end
 from hypothesis import settings
 
@@ -29,10 +30,22 @@ collect_ignore = ["models", "devices"]
 audio devices, and importing what they test (pyannote, faster-whisper) slowed every other run."""
 
 ROOT = Path(__file__).resolve().parents[1]
-_TOUCHING = frozenset(
-    {"open", "os.listdir", "os.scandir", "os.mkdir", "os.remove", "os.rmdir", "os.rename"}
-    | {"shutil.rmtree"}
-)
+_ITS_PATH, _NEW_PATH, _BOTH_PATHS = slice(1), slice(1, 2), slice(2)
+_TOUCHING = {
+    "open": _ITS_PATH,
+    "os.listdir": _ITS_PATH,
+    "os.scandir": _ITS_PATH,
+    "os.mkdir": _ITS_PATH,
+    "os.remove": _ITS_PATH,
+    "os.rmdir": _ITS_PATH,
+    "os.chmod": _ITS_PATH,
+    "os.utime": _ITS_PATH,
+    "os.truncate": _ITS_PATH,
+    "shutil.rmtree": _ITS_PATH,
+    "os.rename": _BOTH_PATHS,
+    "os.link": _BOTH_PATHS,
+    "os.symlink": _NEW_PATH,
+}
 _LISTING = frozenset({"os.listdir", "os.scandir"})
 _LONG = "\\\\?\\"
 _LONG_UNC = _LONG + "UNC\\"
@@ -71,7 +84,7 @@ class _StoreGuard:
 
     def __call__(self, event: str, args: tuple[object, ...]) -> None:
         if self.active and event in _TOUCHING:
-            for target in args[: 2 if event == "os.rename" else 1]:
+            for target in args[_TOUCHING[event]]:
                 self._check(target, listing=event in _LISTING)
 
     def _check(self, target: object, *, listing: bool) -> None:
@@ -251,6 +264,7 @@ def pytest_configure(config: pytest.Config) -> None:
         _folders_tests_may_use(), [str(ROOT / name) for name in _REAL_DATA]
     )
     sys.addaudithook(guard)
+    os.fsync = without_the_disk
     run = _run_folder(config)
     # What the code leaves in the temporary folder goes with the run; pytest keeps its own there.
     os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", tempfile.gettempdir())

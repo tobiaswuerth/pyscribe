@@ -4,7 +4,14 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from fake_core import PlainJob, PlainRunner, one_track_info, stored_run
+from fake_core import (
+    PlainJob,
+    PlainRunner,
+    ScriptedJob,
+    ScriptedRunner,
+    one_track_info,
+    stored_run,
+)
 from fakes import FakeClock, frequent_thread_switches
 from hang_guards import wait_until
 from jobs_harness import EngineRunners, wait_idle
@@ -109,16 +116,28 @@ def test_running_job_can_be_aborted(tmp_path: Path, engine_runners: EngineRunner
     assert status.state is JobState.CANCELLED
 
 
-def test_queued_job_is_cancelled_without_running(
-    tmp_path: Path, engine_runners: EngineRunners
-) -> None:
-    hang = engine_runners("hang")
+class _Noting(ScriptedRunner):
+    def __init__(self) -> None:
+        super().__init__(ScriptedJob())
+        self.started: list[str] = []
+
+    @override
+    def start(
+        self, run_dir: Path, info: RunInfo, options: TranscriptionOptions, cancel: CancelSignal
+    ) -> RunningJob:
+        self.started.append(info.id)
+        return super().start(run_dir, info, options, cancel)
+
+
+def test_queued_job_is_cancelled_without_running(tmp_path: Path) -> None:
+    runner = _Noting()
     store, first = stored_run(tmp_path, NOW)
     _, second = stored_run(tmp_path, NOW)
     manager = _manager(store)
     try:
-        manager.enqueue(first, OPTIONS, hang)
-        manager.enqueue(second, OPTIONS, hang)
+        manager.enqueue(first, OPTIONS, runner)
+        wait_until(lambda: runner.started == [first], what="the first job to start")
+        manager.enqueue(second, OPTIONS, runner)
         manager.cancel(second)
         second_status = manager.watch.status(second)
         assert second_status is not None
@@ -127,6 +146,8 @@ def test_queued_job_is_cancelled_without_running(
         wait_idle(manager)
     finally:
         manager.shutdown()
+
+    assert runner.started == [first]
 
 
 def test_cannot_enqueue_twice(tmp_path: Path, engine_runners: EngineRunners) -> None:

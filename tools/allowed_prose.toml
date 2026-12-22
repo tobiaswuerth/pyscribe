@@ -116,7 +116,6 @@ outside = [
 
 ["src/pyscribe/audio/coretap.py"]
 why = [
-    "Never raises, so stopping a recording always finishes.",
     "The nominal rate of an output device is the rate of its tap.",
     "The stream turns inactive, so the recorder reports the device lost and reopens it with the format it has now; nothing else would show that it went silent.",
 ]
@@ -435,7 +434,7 @@ why = [
 
 ["src/pyscribe/domain/transcription.py"]
 why = [
-    "The files of the repo that make up the download, as a glob: what its library loads.",
+    "What its library, or its conversion, reads of the repo; all of it is downloaded first.",
     "Here, not on the whole, so that a model that cannot take the language is the setting a loader drops; `language` is declared first for it.",
     "Languages from LANGUAGES this model transcribes well.",
     "The defaults of the two depend on each other: a setting of a newer version that is left out must not make the other one unusable.",
@@ -443,8 +442,6 @@ why = [
     "The number of voices is always found automatically.",
 ]
 outside = [
-    "Its presence in the Hugging Face cache means the speaker model is downloaded.",
-    "A file whose presence in the Hugging Face cache means the model is downloaded.",
     "Gated on Hugging Face (free account, accepted terms, token).",
     "Hugging Face repo (Whisper, converted to CTranslate2 on first use) or onnx-asr model name.",
     "Hugging Face repo the files land in, if it differs from `source`.",
@@ -520,7 +517,6 @@ outside = [
 
 ["src/pyscribe/engine/hub.py"]
 why = [
-    "A file the download must leave in the cache; None when the model is converted from it.",
     "The bytes the byte bars of one download count, from all its threads.",
     "A download reports each hundredth it has done: enough for a percentage.",
     "Tests replace the functions that touch the network.",
@@ -1166,6 +1162,11 @@ why = [
     "The real clock, wrapped so that a test fails when PyScribe's code reads it (conftest.py). conftest.py imports it before any module of PyScribe, so a clock that a module takes as it loads, as a default, is the wrapped one too.",
 ]
 
+["tests/disk_guard.py"]
+why = [
+    "The tests write files but do not wait for the disk to have them: conftest.py puts this in place. A program that keeps the disk busy slowed the flushes past the hang guards, and what outlives a power cut is nothing a test can see.",
+]
+
 ["tests/conftest.py"]
 why = [
     "What the code leaves in the temporary folder goes with the run; pytest keeps its own there.",
@@ -1355,9 +1356,6 @@ why = [
 ]
 
 ["tests/test_app_log.py"]
-why = [
-    "The function as shipped; the tests write their log into their tmp_path instead.",
-]
 outside = [
     "as in the app: pytest's handlers stop basicConfig",
 ]
@@ -1471,7 +1469,7 @@ why = [
     "without speaker separation no token is needed",
 ]
 outside = [
-    "english-distil: downloaded as is, no conversion",
+    "downloaded as is, no conversion",
 ]
 
 ["tests/test_core_manager.py"]
@@ -1799,7 +1797,6 @@ outside = [
 
 ["tests/test_storage.py"]
 why = [
-    "200 fsynced writes in a row: a disk busy with other writes, as in a push check, slows them",
     "Later versions read the version first, to upgrade older notes in place.",
 ]
 outside = [

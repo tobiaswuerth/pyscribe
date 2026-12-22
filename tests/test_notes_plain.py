@@ -67,12 +67,12 @@ def test_marks_are_dropped_as_the_simplest_patterns_drop_them(marked: str) -> No
     assert _plain(markdown) == expected
 
 
-@given(st.text(alphabet="a*_ ", max_size=20))
+@given(st.builds(str.__add__, st.sampled_from("a*_"), st.text(alphabet="a*_ ", max_size=19)))
 @example("***")
 @example("a**b** c")
 def test_an_address_keeps_its_marks_up_to_the_last_ones(rest: str) -> None:
     markdown = f"x https://{rest}"
     simplest = re.search(r"https?://\S+?(?=[*_]*(?:\s|\Z))", markdown)
-    kept = simplest.group() if simplest is not None else ""
 
-    assert kept in _plain(markdown)
+    assert simplest is not None
+    assert simplest.group() in _plain(markdown)

@@ -210,4 +210,5 @@ def test_a_restart_whose_shutdown_fails_leaves_no_dead_library_behind(
         stream = backend.open_stream(mic, lambda *_: None)
 
     assert is_active(stream)
+    assert [library.terminated for library in world.instances] == [True, False]
     assert "Restarted" not in caplog.text

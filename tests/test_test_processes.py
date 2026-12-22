@@ -60,6 +60,6 @@ def test_a_failed_test_lists_the_processes_running_when_it_failed(
     result.assert_outcomes(passed=1, failed=1)
     listed = [line for line in result.outlines if "processes when it failed" in line]
     assert len(listed) == 1
-    result.stdout.fnmatch_lines([f"*{os.getpid()}*"])
+    result.stdout.re_match_lines([rf" *{os.getpid()} +\d+ "])
     # Windows PowerShell, which lists them, leaves a start-up file in a home with that folder.
     result.stdout.no_fnmatch_line("*wrote into the default home*")

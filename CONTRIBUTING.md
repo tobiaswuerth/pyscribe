@@ -113,6 +113,7 @@ read them, and a test fails until they are there (steps: AGENTS.md, "Before a re
   a short real timeout anywhere else in the tests, and a test fails if PyScribe's own code reads
   the real clock in it: pass that code a `FakeClock`. `tests/clock_guard.py` lists the reads that
   only bound a wait; the tests of real audio devices (`tests/devices`) are left out.
+- Tests do not wait for the disk either: `tests/disk_guard.py` makes `os.fsync` return at once.
 - Add a line to the top `CHANGELOG.md` section for anything a user would notice.
 - The window icon (`src/pyscribe/ui/assets/pyscribe.ico` and `.png`) is drawn by
   `python -m tools.icon`; change the drawing there and run it, never edit the files by hand.
