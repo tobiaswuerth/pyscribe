@@ -12,10 +12,12 @@ from pyscribe.engine.audio_io import (
     SAMPLE_RATE,
     AudioDecodeError,
     decode_mono_16k,
+    decoded_chunks,
     decoded_duration,
+    finite,
     probe,
 )
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.runs import RunStore, RunStoreError
 
 logger = logging.getLogger(__name__)
 MAX_EXTENSION = 16
@@ -26,9 +28,9 @@ def import_audio(store: RunStore, source: Path, created: datetime) -> RunInfo:
     # A video is stored as its sound alone (16 kHz FLAC, the rate the models use), because its
     # header duration is the picture's and only the sound is used.
     video = _has_picture(source)
-    audio = decode_mono_16k(source) if video else None
+    audio = finite(decode_mono_16k(source)) if video else None
     duration, rate = (len(audio) / SAMPLE_RATE, SAMPLE_RATE) if audio is not None else probe(source)
-    if duration <= 0:
+    if next(decoded_chunks(source), None) is None:
         msg = f"{source.name} contains no audio."
         raise AudioDecodeError(msg)
     run_id, path = store.folders.create(created)
@@ -94,15 +96,13 @@ def recover_interrupted(store: RunStore) -> list[str]:
         durations = [
             _playable_seconds(run_dir / t.file) for t in info.tracks if (run_dir / t.file).exists()
         ]
-        store.save_info(
-            info.model_copy(
-                update={
-                    "state": RecordingState.INTERRUPTED,
-                    "duration_s": max(durations, default=0),
-                }
-            )
-        )
-        recovered.append(info.id)
+        found = {"state": RecordingState.INTERRUPTED, "duration_s": max(durations, default=0)}
+        try:
+            store.save_info(info.model_copy(update=found))
+        except (OSError, RunStoreError) as error:  # the next start tries again
+            logger.warning("Could not mark recording %s as interrupted: %s", info.id, error)
+        else:
+            recovered.append(info.id)
     return recovered
 
 

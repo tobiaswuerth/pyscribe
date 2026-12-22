@@ -32,6 +32,7 @@ def test_a_tone_keeps_its_pitch_and_its_length(source: int, target: int) -> None
 
 
 @example(blocks=[1, 1], source=96_000)  # the second block ends before the next output sample
+@example(blocks=[28, 109, 266, 186], source=44_100)
 @given(
     blocks=st.lists(st.integers(min_value=1, max_value=2000), min_size=1, max_size=20),
     source=st.sampled_from([8_000, 16_000, 44_100, 48_000, 96_000]),

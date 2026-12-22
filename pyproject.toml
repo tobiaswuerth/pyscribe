@@ -1,6 +1,6 @@
 [project]
 name = "pyscribe-app"
-version = "3.2.1"
+version = "3.3.0"
 description = "Local meeting recorder and transcriber: microphones and system audio to speaker-labelled transcripts, AI summaries and Obsidian notes."
 readme = "README.md"
 license = "MIT"
@@ -75,7 +75,9 @@ dependencies = [
     # engine/cuda_libs.py loads this package's. Its builds exist for these platforms only, and
     # [tool.uv] required-environments keeps the lock on versions with a Windows wheel.
     "nvidia-cublas-cu12>=12.6; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64')",
-    "onnx-asr[hub]>=0.12",
+    # Below 1.0 a minor version may break: 0.13 moved the batch size, and every Parakeet
+    # transcription of a fresh install failed. The weekly run tests the next one first.
+    "onnx-asr[hub]>=0.13,<0.14",
     "pyannote-audio>=4.1.1",
     "torch>=2.13",
     "torchaudio>=2.11",
@@ -328,7 +330,7 @@ filterwarnings = [
 
 [tool.coverage.run]
 branch = true
-source = ["pyscribe", "tools", "scripts"]
+source = ["pyscribe", "tools", "scripts", "hardware", "noxfile"]
 concurrency = ["thread", "multiprocessing"]
 parallel = true
 patch = ["subprocess"]
@@ -351,7 +353,7 @@ layers = [
     "pyscribe.app",
     "pyscribe.ui | pyscribe.worker",
     "pyscribe.jobs | pyscribe.audio | pyscribe.summary | pyscribe.releases",
-    "pyscribe.engine | pyscribe.storage",
+    "pyscribe.engine | pyscribe.storage | pyscribe.arguments",
     "pyscribe.domain",
 ]
 

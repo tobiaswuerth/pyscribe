@@ -19,7 +19,7 @@ from engine_targets import (
     flood_after_the_job,
     flood_during_the_job,
 )
-from hang_guards import POLL_S, WAIT_S, joined, threads_end, wait_until
+from hang_guards import IMPATIENT_S, POLL_S, WAIT_S, joined, threads_end, wait_until
 from jobs_harness import events_until_finished
 
 from pyscribe import app as app_module
@@ -170,7 +170,7 @@ def _straggled(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_a_thread_that_logs_on_after_its_job_holds_up_no_close_of_the_engine(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    host = EngineHost(f"engine_targets:{flood_after_the_job.__name__}")
+    host = EngineHost(f"engine_targets:{flood_after_the_job.__name__}", WAIT_S)
     job = host.start(REQUEST)
     try:
         events = events_until_finished(job)
@@ -186,7 +186,7 @@ def test_a_thread_that_logs_on_after_its_job_holds_up_no_close_of_the_engine(
 def test_closing_while_another_thread_follows_the_job_passes_every_record_whole(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    host = EngineHost(f"engine_targets:{flood_during_the_job.__name__}")
+    host = EngineHost(f"engine_targets:{flood_during_the_job.__name__}", IMPATIENT_S)
     job = host.start(REQUEST)
     followed: list[EngineEvent | None] = []
 

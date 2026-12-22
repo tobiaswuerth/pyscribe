@@ -14,6 +14,7 @@ from pyscribe.engine.hub import HuggingFace, fetch_model, offline_explained, spe
 from pyscribe.engine.tokens import clamped, words_from_tokens
 
 _CPU = ["CPUExecutionProvider"]
+_BATCH = 4
 
 
 class _Segment(Protocol):
@@ -24,7 +25,9 @@ class _Segment(Protocol):
 
 
 class _Asr(Protocol):
-    def recognize(self, audio: Audio, *, sample_rate: SampleRates) -> Iterable[_Segment]: ...
+    def recognize(
+        self, audio: Audio, *, sample_rate: SampleRates, batch_size: int
+    ) -> Iterable[_Segment]: ...
 
 
 class _SegmentedModel(Protocol):
@@ -32,7 +35,7 @@ class _SegmentedModel(Protocol):
 
 
 class _Model[V](Protocol):
-    def with_vad(self, vad: V, /, *, batch_size: int) -> _SegmentedModel: ...
+    def with_vad(self, vad: V, /) -> _SegmentedModel: ...
 
 
 class ModelLoader[V](Protocol):
@@ -46,7 +49,7 @@ class VadLoader[V](Protocol):
 def asr_loader[V](model: ModelLoader[V], vad: VadLoader[V]) -> Callable[[str], _Asr]:
     def load(name: str) -> _Asr:
         loaded = model(name, quantization="int8", providers=_CPU)
-        return loaded.with_vad(vad("silero", providers=_CPU), batch_size=4).with_timestamps()
+        return loaded.with_vad(vad("silero", providers=_CPU)).with_timestamps()
 
     return load
 
@@ -84,7 +87,7 @@ class ParakeetRecognizer:
             return []
         words: list[Word] = []
         earliest = 0.0
-        for segment in self._asr.recognize(audio, sample_rate=SAMPLE_RATE):
+        for segment in self._asr.recognize(audio, sample_rate=SAMPLE_RATE, batch_size=_BATCH):
             # A segment lies in the audio and starts no earlier than the last word before it.
             start = clamped(segment.start, earliest, duration)
             end = clamped(segment.end, start, duration)

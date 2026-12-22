@@ -1,13 +1,15 @@
 import shutil
+from collections.abc import Callable
 from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
+from typing import Literal, override
 
 import av
 import numpy as np
 import pytest
 import soundfile as sf
-from av.stream import Disposition
+from av.stream import Disposition, Stream
 from fake_services import SwitchStore
 
 from pyscribe.audio.importer import MAX_EXTENSION, import_audio, recover_interrupted
@@ -15,7 +17,7 @@ from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine.audio_io import AudioDecodeError
 from pyscribe.jobs.protocol import Manifest
-from pyscribe.storage.runs import RunStore
+from pyscribe.storage.runs import RunStore, RunStoreError
 
 NOW = datetime(2026, 11, 26, 8, tzinfo=UTC)
 RATE = 16_000
@@ -66,6 +68,41 @@ def test_an_unreadable_track_does_not_stop_the_recovery(tmp_path: Path) -> None:
     assert store.load_info(garbage_only).duration_s == 0
 
 
+class _HoldsOne(RunStore):
+    def __init__(self, root: Path, error: Exception) -> None:
+        super().__init__(root)
+        self.held = ""
+        self._error = error
+
+    @override
+    def save_info(self, info: RunInfo) -> None:
+        if info.id == self.held:
+            raise self._error
+        super().save_info(info)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [PermissionError("recording.json is read-only"), RunStoreError("its folder is gone")],
+    ids=["read-only", "gone"],
+)
+def test_a_recording_that_cannot_be_marked_stops_neither_the_start_nor_the_other_recoveries(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    store = _HoldsOne(tmp_path, error)
+    crashed = [_crashed_run(store, {"01-mic.flac": None}) for _ in range(3)]
+    store.held = held = sorted(crashed)[1]
+
+    recovered = recover_interrupted(store)
+
+    assert sorted([*recovered, held]) == sorted(crashed)
+    assert held not in recovered
+    assert store.load_info(held).state is RecordingState.RECORDING
+    assert f"Could not mark recording {held} as interrupted: {error}" in caplog.text
+    store.held = ""
+    assert recover_interrupted(store) == [held]
+
+
 def _audio_file(path: Path, seconds: float) -> Path:
     sf.write(path, np.full(round(seconds * RATE), 0.1, dtype=np.float32), RATE)
     return path
@@ -101,6 +138,11 @@ def _configured[T](thing: T, **attributes: object) -> T:
     return thing
 
 
+def _coded[S: Stream](stream: S, **attributes: object) -> S:
+    _configured(stream.codec_context, **attributes)
+    return stream
+
+
 def _picture(index: int, per_second: int) -> av.VideoFrame:
     frame = av.VideoFrame.from_ndarray(np.zeros((64, 64, 3), np.uint8), format="rgb24")
     return _configured(frame, pts=index, time_base=Fraction(1, per_second))
@@ -115,16 +157,28 @@ def _sound(index: int) -> av.AudioFrame:
     )
 
 
-def _video_file(path: Path, *, picture_s: float, sound_s: float) -> Path:
+def _sound_of_no_number(_index: int) -> av.AudioFrame:
+    samples = np.full((1, RATE), 0.25, np.float32)
+    samples[0, :3] = [np.nan, np.inf, -np.inf]
+    frame = av.AudioFrame.from_ndarray(samples, format="flt", layout="mono")
+    return _configured(frame, sample_rate=RATE, pts=0, time_base=Fraction(1, RATE))
+
+
+def _video_file(
+    path: Path,
+    *,
+    picture_s: float,
+    sounds: int,
+    codec: Literal["pcm_s16le", "pcm_f32le"] = "pcm_s16le",
+    sound: Callable[[int], av.AudioFrame] = _sound,
+) -> Path:
     with av.open(str(path), "w") as out:
-        video = _configured(
-            out.add_stream("mpeg4", rate=10), width=64, height=64, pix_fmt="yuv420p"
-        )
-        audio = _configured(out.add_stream("pcm_s16le", rate=RATE), layout="mono")
+        video = _coded(out.add_stream("mpeg4", rate=10), width=64, height=64, pix_fmt="yuv420p")
+        audio = _coded(out.add_stream(codec, rate=RATE), layout="mono")
         for i in range(round(picture_s * 10)):
             out.mux(video.encode(_picture(i, 10)))
-        for i in range(round(sound_s * 10)):
-            out.mux(audio.encode(_sound(i)))
+        for i in range(sounds):
+            out.mux(audio.encode(sound(i)))
         out.mux(video.encode(None))
         out.mux(audio.encode(None))
     return path
@@ -134,7 +188,7 @@ def test_a_video_is_imported_as_its_sound_alone_with_the_duration_of_the_sound(
     tmp_path: Path,
 ) -> None:
     store = RunStore(tmp_path / "runs")
-    source = _video_file(tmp_path / "talk.mkv", picture_s=10, sound_s=2)
+    source = _video_file(tmp_path / "talk.mkv", picture_s=10, sounds=20)
 
     info = import_audio(store, source, NOW)
 
@@ -152,14 +206,27 @@ def test_a_video_is_imported_as_its_sound_alone_with_the_duration_of_the_sound(
     ]
 
 
+def test_samples_of_a_video_that_are_no_number_spoil_only_themselves(tmp_path: Path) -> None:
+    store = RunStore(tmp_path / "runs")
+    source = _video_file(
+        tmp_path / "talk.mkv",
+        picture_s=1,
+        sounds=1,
+        codec="pcm_f32le",
+        sound=_sound_of_no_number,
+    )
+
+    info = import_audio(store, source, NOW)
+
+    data, _ = sf.read(store.folders.run_dir(info.id) / info.tracks[0].file)
+    assert data[:4] == pytest.approx([0.0, 1.0, -1.0, 0.25], abs=0.001)
+
+
 def _song_with_cover(path: Path) -> Path:
     with av.open(str(path), "w") as out:
-        audio = _configured(out.add_stream("mp3", rate=RATE), layout="mono")
+        audio = _coded(out.add_stream("mp3", rate=RATE), layout="mono")
         cover = _configured(
-            out.add_stream("mjpeg", rate=1),
-            width=64,
-            height=64,
-            pix_fmt="yuvj420p",
+            _coded(out.add_stream("mjpeg", rate=1), width=64, height=64, pix_fmt="yuvj420p"),
             disposition=Disposition.attached_pic.value,  # PyAV 14 takes only an int here
         )
         out.mux(cover.encode(_picture(0, 1)))
@@ -183,7 +250,7 @@ def test_a_song_with_cover_art_is_still_copied_as_it_is(tmp_path: Path) -> None:
 
 def test_a_video_whose_audio_stream_holds_no_sound_is_refused(tmp_path: Path) -> None:
     store = RunStore(tmp_path / "runs")
-    source = _video_file(tmp_path / "silent.mkv", picture_s=2, sound_s=0)
+    source = _video_file(tmp_path / "silent.mkv", picture_s=2, sounds=0)
 
     with pytest.raises(AudioDecodeError, match=r"silent\.mkv contains no audio\."):
         import_audio(store, source, NOW)
@@ -279,3 +346,43 @@ def test_an_extension_some_system_cannot_store_is_cleaned_out_of_the_track_name(
     assert track.file == file
     assert (store.folders.run_dir(info.id) / track.file).is_file()
     assert Manifest(options=TranscriptionOptions(), tracks=(track.file,)).tracks == (track.file,)
+
+
+def test_a_file_with_more_channels_than_can_be_mixed_is_refused_and_creates_no_run(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "field.wav"
+    sf.write(source, np.zeros((RATE, 9), dtype=np.float32), RATE)
+    store = RunStore(tmp_path / "runs")
+
+    with pytest.raises(AudioDecodeError, match=r"Cannot decode .*field\.wav"):
+        import_audio(store, source, NOW)
+
+    assert store.listing.runs() == []
+
+
+def test_a_file_whose_audio_is_all_damaged_is_refused_and_creates_no_run(tmp_path: Path) -> None:
+    source = tmp_path / "damaged.flac"
+    sf.write(source, np.zeros(RATE, dtype=np.float32), RATE, format="FLAC")
+    header = source.read_bytes()[:86]
+    source.write_bytes(header + bytes(500))
+    store = RunStore(tmp_path / "runs")
+
+    with pytest.raises(AudioDecodeError, match=r"damaged\.flac"):
+        import_audio(store, source, NOW)
+
+    assert store.listing.runs() == []
+
+
+def test_a_file_of_an_unknown_codec_is_refused_and_creates_no_run(tmp_path: Path) -> None:
+    source = tmp_path / "strange.wav"
+    sf.write(source, np.zeros(RATE, dtype=np.float32), RATE)
+    data = bytearray(source.read_bytes())
+    data[20:22] = b"\x34\x12"  # the WAV header's format tag
+    source.write_bytes(data)
+    store = RunStore(tmp_path / "runs")
+
+    with pytest.raises(AudioDecodeError, match=r"strange\.wav .*format"):
+        import_audio(store, source, NOW)
+
+    assert store.listing.runs() == []

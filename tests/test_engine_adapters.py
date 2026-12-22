@@ -46,7 +46,7 @@ def test_parakeet_loads_int8_on_the_cpu_with_silero_vad() -> None:
     cpu = {"quantization": "int8", "providers": ["CPUExecutionProvider"]}
     assert fake.model_loads == [(source, cpu)]
     assert fake.vad_loads == [("silero", {"providers": ["CPUExecutionProvider"]})]
-    assert fake.model.vad_calls == [("vad:silero", 4)]
+    assert fake.model.vad_calls == ["vad:silero"]
     assert stages == [("Loading speech model", 0.0)]
 
 
@@ -77,7 +77,7 @@ def test_parakeet_turns_token_segments_into_words_and_reports_progress() -> None
         Word(start=2.25, end=4.0, text="Schluss"),
     ]
     assert progress == [0.25, 0.5, 1.0]
-    assert asr.calls == [(audio, SAMPLE_RATE)]
+    assert asr.calls == [(audio, SAMPLE_RATE, 4)]
 
 
 def test_parakeet_spreads_the_words_of_a_segment_without_timestamps_over_the_segment() -> None:
