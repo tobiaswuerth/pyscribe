@@ -1,7 +1,17 @@
 import subprocess
 import sys
 
-from hang_guards import WAIT_S, Watched
+from hang_guards import PYTHON, WAIT_S, Watched
+
+
+def test_the_python_a_fake_leaves_behind_is_the_process_that_was_started() -> None:
+    process = subprocess.Popen(
+        [PYTHON, "-c", "import os; print(os.getpid())"], stdout=subprocess.PIPE
+    )
+
+    said, _ = process.communicate(timeout=WAIT_S)
+
+    assert int(said) == process.pid
 
 
 def test_a_watched_process_that_ended_counts_as_ended_once_its_id_is_free() -> None:

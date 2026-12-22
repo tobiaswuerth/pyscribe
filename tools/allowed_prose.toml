@@ -1300,6 +1300,7 @@ why = [
 ["tests/hang_guards.py"]
 outside = [
     "It leaves a start-up file in a home that holds AppData, as a test's may.",
+    "Runs as the process that is started. On Windows the python.exe of a virtual environment starts another one: a test that saw one of the two end knew nothing of the other.",
 ]
 why = [
     "How long code waits here for an engine that never ends by itself: longer changes no result.",
