@@ -81,13 +81,13 @@ def envelope(audio: npt.NDArray[np.float32], sample_rate: int) -> npt.NDArray[np
 
 def packed(shape: npt.NDArray[np.float32]) -> tuple[float, bytes]:
     loudest = float(shape.max(initial=0.0))
-    levels = np.rint(shape * (_LEVELS / loudest)) if loudest else shape
+    levels = np.rint(shape / loudest * _LEVELS) if loudest else shape
     return loudest, levels.astype(np.uint8).tobytes()
 
 
 def unpacked(loudest: float, peaks: bytes) -> npt.NDArray[np.float32]:
     levels = np.frombuffer(peaks, dtype=np.uint8).astype(np.float32)
-    return levels * np.float32(loudest / _LEVELS)
+    return levels / np.float32(_LEVELS) * np.float32(loudest)
 
 
 def view_columns(

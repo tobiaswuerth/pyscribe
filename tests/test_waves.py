@@ -15,6 +15,8 @@ from pyscribe.audio.playback import playback_envelope
 from pyscribe.engine.audio_io import HaltedError
 from pyscribe.ui.control.controller import AppController
 
+_QUIETEST = float(np.finfo(np.float32).smallest_subnormal)
+
 
 @pytest.fixture
 def clock() -> FakeClock:
@@ -130,6 +132,8 @@ def test_reading_a_wave_stops_between_two_blocks_once_halted(
     st.sampled_from([1.0, 0.01, 1e-6]),
 )
 @example([0.0, 0.0], 1.0)
+@example([1.175494351e-38], 1.0)
+@example([_QUIETEST, 700 * _QUIETEST, 1000 * _QUIETEST], 1.0)
 def test_a_kept_wave_looks_like_the_one_read_however_quiet(
     peaks: list[float], volume: float
 ) -> None:
@@ -139,7 +143,7 @@ def test_a_kept_wave_looks_like_the_one_read_however_quiet(
     back = unpacked(loudest, levels)
 
     assert len(levels) == len(shape)
-    assert back == pytest.approx(shape, abs=loudest * 0.0021)
+    assert back == pytest.approx(shape, abs=loudest * 0.0021 + _QUIETEST)
     assert float(back.max()) == pytest.approx(loudest)
 
 
