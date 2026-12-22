@@ -24,7 +24,7 @@ def test_the_folders_of_a_run_live_in_one_folder_in_the_temporary_folder() -> No
     home = Path(os.environ["HOME"]).parent
     caches = Path(os.environ["MPLCONFIGDIR"]).parent
 
-    assert run.parent == Path(tempfile.gettempdir())
+    assert Path(tempfile.gettempdir()).parent == run
     assert run.name.startswith("pyscribe-test-run-")
     assert home.parent == run
     assert caches.parent == run
@@ -49,6 +49,28 @@ def test_a_worker_that_ends_abruptly_leaves_no_folder_behind(
     result = pytester.runpytest_subprocess("-n", "1", timeout=SESSION_WAIT_S)
 
     result.stdout.fnmatch_lines(["*crashed while running*test_ends_its_worker*"])
+    assert [entry.name for entry in temp.iterdir() if entry.name.startswith("pyscribe-")] == []
+
+
+@pytest.mark.timeout(SESSION_TIMEOUT_S)
+def test_what_the_code_leaves_in_the_temporary_folder_goes_with_the_run(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    copy_the_conftest_into(pytester.path)
+    pytester.makepyfile(
+        test_leaving="""
+        import tempfile
+
+
+        def test_leaves_a_folder():
+            tempfile.mkdtemp(prefix="pyscribe-summary-")
+        """
+    )
+    temp = _temp_of_its_own(monkeypatch, tmp_path)
+
+    result = pytester.runpytest_subprocess("-n", "0", timeout=SESSION_WAIT_S)
+
+    result.assert_outcomes(passed=1)
     assert [entry.name for entry in temp.iterdir() if entry.name.startswith("pyscribe-")] == []
 
 

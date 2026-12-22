@@ -1,8 +1,9 @@
-# Every `noqa`, `type: ignore` and silenced warning in the code, with why it is right there. The suppressions check
-# fails on any suppression not listed here and on entries that no longer match the code.
+# Every `noqa`, `type: ignore`, skipped test and silenced warning in the code, with why it is right
+# there. The suppressions check fails on any that is not listed here and on entries that no longer
+# match the code.
 
 [[allowed]]
-path = "hardware/smoke_flows.py"
+path = "hardware/smoke_support.py"
 code = "noqa: S603"
 reason = "Starts PyScribe itself with a fixed argument list, no shell."
 

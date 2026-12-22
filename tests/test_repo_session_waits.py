@@ -8,22 +8,21 @@ from repo_files import ROOT
 
 def _session_guards_elsewhere(source: str) -> list[int]:
     tree = ast.parse(source)
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
     inner_runs = {
         id(keyword.value)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and ast.unparse(node.func) in {"pytester.runpytest_subprocess", "pytester.run"}
-        for keyword in node.keywords
+        for call in calls
+        if ast.unparse(call.func) in {"pytester.runpytest_subprocess", "pytester.run"}
+        for keyword in call.keywords
         if keyword.arg == "timeout"
     }
-    return sorted(
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Name)
-        and node.id == "SESSION_WAIT_S"
-        and isinstance(node.ctx, ast.Load)
-        and id(node) not in inner_runs
-    )
+    given = [a for call in calls for a in (*call.args, *(k.value for k in call.keywords))]
+    read = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]
+    guards = [
+        *(name for name in read if name.id == "SESSION_WAIT_S"),
+        *(a for a in given if isinstance(a, ast.Attribute) and a.attr == "SESSION_WAIT_S"),
+    ]
+    return sorted(guard.lineno for guard in guards if id(guard) not in inner_runs)
 
 
 @pytest.mark.parametrize(
@@ -35,6 +34,9 @@ def _session_guards_elsewhere(source: str) -> list[int]:
         ("done.wait(SESSION_WAIT_S)\n", [1]),
         ("worker.join(timeout=SESSION_WAIT_S)\n", [1]),
         ("limit = SESSION_WAIT_S\n", [1]),
+        ("done.wait(hang_guards.SESSION_WAIT_S)\n", [1]),
+        ("assert hang_guards.SESSION_WAIT_S > 20\n", []),
+        ("pytester.run(sys.executable, timeout=hang_guards.SESSION_WAIT_S)\n", []),
         ("pytester.run(sys.executable, 'x.py', stdin=SESSION_WAIT_S)\n", [1]),
     ],
 )

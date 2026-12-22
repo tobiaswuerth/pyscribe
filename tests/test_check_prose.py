@@ -130,6 +130,8 @@ def test_accepted_prose_is_read_by_file_and_kind_on_one_line() -> None:
         ('["a.py"]\nwhy = "x"\n', TypeError, "a.py: why must be a list of texts"),
         ('["a.py"]\nwhy = [1]\n', TypeError, "a.py: why must be a list of texts"),
         ('"a.py" = "x"\n', TypeError, "a.py must be a table of kinds"),
+        ('["a.py"]\nwhy = []\n', ValueError, "a.py: why lists no text; delete it"),
+        ('["a.py"]\n', ValueError, "a.py lists no text; delete it"),
     ],
 )
 def test_an_accepted_text_needs_a_known_kind_and_a_list(

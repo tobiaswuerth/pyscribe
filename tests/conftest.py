@@ -228,6 +228,17 @@ def _nothing_left_unclosed() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _no_element_used_once_deleted(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
+    yield
+    late = [
+        record.stack_info
+        for record in caplog.get_records("call")
+        if record.name == "nicegui" and "deleted but is still being used" in record.getMessage()
+    ]
+    assert not late, f"stop what still uses an element when the element is deleted: {late}"
+
+
+@pytest.fixture(autouse=True)
 def _no_process_left_running() -> Iterator[None]:
     before = set(multiprocessing.active_children())
     yield
@@ -241,6 +252,9 @@ def pytest_configure(config: pytest.Config) -> None:
     )
     sys.addaudithook(guard)
     run = _run_folder(config)
+    # What the code leaves in the temporary folder goes with the run; pytest keeps its own there.
+    os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", tempfile.gettempdir())
+    tempfile.tempdir = tempfile.mkdtemp(prefix="pyscribe-test-temp-", dir=run)
     home = Path(tempfile.mkdtemp(prefix="pyscribe-unused-home-", dir=run))
     config.stash[_HOME] = home
     caches = Path(tempfile.mkdtemp(prefix="pyscribe-test-caches-", dir=run))

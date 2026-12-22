@@ -170,6 +170,15 @@ def test_deleting_a_run_removes_its_folder(tmp_path: Path) -> None:
     assert not store.folders.run_dir(run_id).exists()
 
 
+def test_deleting_a_run_whose_folder_is_gone_says_that_it_was_deleted(tmp_path: Path) -> None:
+    store = RunStore(tmp_path)
+    run_id, folder = store.folders.create(CREATED)
+    folder.rmdir()
+
+    with pytest.raises(RunStoreError, match=r"^It was deleted already\.$"):
+        store.folders.delete(run_id)
+
+
 def test_notes_round_trip_and_default_to_empty(tmp_path: Path) -> None:
     store = RunStore(tmp_path)
     run_id = _run_with_transcript(store)

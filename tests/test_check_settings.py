@@ -152,24 +152,37 @@ def test_an_entry_that_must_stay_cannot_be_dropped(path: tuple[str, ...], entry:
 
 
 @pytest.mark.parametrize(
-    ("section", "key"),
+    ("path", "key"),
     [
-        ("run", "omit"),
-        ("run", "include"),
-        ("report", "omit"),
-        ("report", "include"),
-        ("report", "exclude_lines"),
-        ("report", "exclude_also"),
-        ("report", "partial_branches"),
+        (("coverage",), "paths"),
+        (("coverage", "run"), "omit"),
+        (("coverage", "run"), "include"),
+        (("coverage", "report"), "omit"),
+        (("coverage", "report"), "include"),
+        (("coverage", "report"), "exclude_lines"),
+        (("coverage", "report"), "exclude_also"),
+        (("coverage", "report"), "partial_branches"),
+        (("coverage", "report"), "partial_also"),
+        (("coverage", "report"), "ignore_errors"),
+        (("ruff",), "exclude"),
+        (("ruff",), "extend-exclude"),
+        (("ruff", "lint"), "exclude"),
+        (("ruff", "lint"), "extend-ignore"),
+        (("vulture",), "exclude"),
+        (("complexipy",), "exclude"),
+        (("complexipy",), "snapshot-ignore"),
+        (("codespell",), "exclude-file"),
+        (("importlinter",), "exclude_type_checking_imports"),
+        (("pytest", "ini_options"), "norecursedirs"),
     ],
 )
-def test_coverage_settings_that_hide_code_are_rejected(section: str, key: str) -> None:
-    config = _with(("coverage", section, key), ["x"])
+def test_a_setting_the_gate_does_not_know_is_rejected(path: tuple[str, ...], key: str) -> None:
+    config = _with((*path, key), ["x"])
 
     assert loosened_settings(config) == [
         (
-            f"pyproject.toml: [tool.coverage.{section}] {key} hides code from coverage; "
-            "test the code instead."
+            f"pyproject.toml: [tool.{'.'.join(path)}] {key} may take code or rules out of the "
+            "check; fix the code instead, or ask to add it to KNOWN_SETTINGS in tools/settings.py."
         )
     ]
 
@@ -254,9 +267,15 @@ def test_an_override_cannot_set_what_only_the_whole_project_sets(key: str) -> No
         "tox.ini",
         "pytest.ini",
         ".pytest.ini",
+        "pytest.toml",
+        ".pytest.toml",
         "ruff.toml",
         ".ruff.toml",
         ".coveragerc",
+        ".coveragerc.toml",
+        "complexipy.toml",
+        ".complexipy.toml",
+        ".codespellrc",
         ".importlinter",
         "tests/ruff.toml",
         "tests/pyproject.toml",
@@ -277,27 +296,6 @@ def test_a_configuration_file_the_tools_read_before_pyproject_is_rejected(
             "their settings in pyproject.toml, where tools/settings.py checks them."
         )
     ]
-
-
-@pytest.mark.parametrize(
-    ("path", "key"),
-    [
-        (("ruff",), "exclude"),
-        (("ruff",), "extend-exclude"),
-        (("ruff", "lint"), "exclude"),
-        (("ruff", "lint"), "extend-ignore"),
-    ],
-)
-def test_ruff_settings_that_take_code_out_of_linting_are_rejected(
-    path: tuple[str, ...], key: str
-) -> None:
-    config = _with((*path, key), ["x"])
-
-    expected = (
-        f"pyproject.toml: [tool.{'.'.join(path)}] {key} takes code or rules out of the "
-        "linting; fix the code instead."
-    )
-    assert loosened_settings(config) == [expected]
 
 
 @pytest.mark.parametrize("key", ["per-file-ignores", "extend-per-file-ignores"])

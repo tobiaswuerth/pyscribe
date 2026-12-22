@@ -7,11 +7,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO, override
 
 import numpy as np
 import numpy.typing as npt
 import pytest
-from hang_guards import Watched, wait_released, watched_once_written
+from hang_guards import WAIT_S, Watched, wait_released, watched_once_written
 from jobs_harness import LOCKED
 
 from pyscribe.audio.backend import Block, BlockCallback
@@ -20,7 +21,7 @@ from pyscribe.audio.session import TrackFile
 from pyscribe.domain.devices import AudioDevice, DeviceKind, device_id
 from pyscribe.domain.summaries import SummaryChoice
 from pyscribe.engine.hub import Access, HuggingFace
-from pyscribe.summary.output import Stopper
+from pyscribe.summary.pipes import Stopper
 from pyscribe.summary.process_tree import wait_for_exit
 from pyscribe.summary.prompt import Notes, SummaryError
 from pyscribe.summary.runner import SYSTEM_JOBS
@@ -209,7 +210,7 @@ class FakeJobs:
     started: list[int] = field(default_factory=list[int])
     ended: list[int] = field(default_factory=list[int])
     refuse: bool = False
-    output_wait_s: float = 10.0
+    output_wait_s: float = WAIT_S
 
     def start(self, pid: int) -> int:
         if self.refuse:
@@ -223,6 +224,43 @@ class FakeJobs:
 
     def stopper(self) -> Stopper:
         return SYSTEM_JOBS.stopper()
+
+
+class _NeverStops:
+    def __init__(self, release: threading.Event) -> None:
+        self._release = release
+
+    def own(self) -> None:
+        return
+
+    def chunks(self, stream: IO[bytes]) -> Iterator[bytes]:
+        yield stream.read()
+        wait_released(self._release, "the test never let the reader end")
+
+    def feed(self, stream: IO[bytes], data: bytes) -> None:
+        stream.write(data)
+
+    def interrupt(self) -> None:
+        return
+
+    def release(self) -> None:
+        return
+
+
+@dataclass
+class UnreadableJobs(FakeJobs):
+    """One of the output's two readers takes longer to end than the wait for it, which is none."""
+
+    unread: int = 0
+    output_wait_s: float = 0.0
+    readers_may_end: threading.Event = field(default_factory=threading.Event)
+    _made: list[Stopper] = field(default_factory=list[Stopper])
+
+    @override
+    def stopper(self) -> Stopper:
+        never = len(self._made) == self.unread
+        self._made.append(_NeverStops(self.readers_may_end) if never else super().stopper())
+        return self._made[-1]
 
 
 class TimesOutOnceRunning:

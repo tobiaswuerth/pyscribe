@@ -131,7 +131,8 @@ class PlayingRunner(PlainRunner):
     ) -> RunningJob:
         del cancel
         tracks = tuple(str(run_dir / track.file) for track in info.tracks)
-        return ScriptedJob(self._play(EngineRequest(tracks=tracks, options=options)))
+        request = EngineRequest(tracks=tracks, options=options, cuts=info.cuts)
+        return ScriptedJob(self._play(request))
 
 
 TRACK = TrackInfo(

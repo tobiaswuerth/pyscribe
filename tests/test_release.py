@@ -281,12 +281,11 @@ def test_http_status_names_itself_as_github_requires() -> None:
 
 
 def test_http_status_names_the_address_it_could_not_reach() -> None:
-    with socket.socket() as closed:
-        closed.bind(("127.0.0.1", 0))
-        port = closed.getsockname()[1]
-
-    with pytest.raises(ReleaseError, match=rf"Could not reach http://127\.0\.0\.1:{port}/"):
-        http_status(f"http://127.0.0.1:{port}/", {})
+    with socket.socket() as not_listening:
+        not_listening.bind(("127.0.0.1", 0))
+        port = not_listening.getsockname()[1]
+        with pytest.raises(ReleaseError, match=rf"Could not reach http://127\.0\.0\.1:{port}/"):
+            http_status(f"http://127.0.0.1:{port}/", {})
 
 
 def _repository(root: Path, heading: str) -> None:

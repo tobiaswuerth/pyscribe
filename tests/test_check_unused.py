@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from sample_repo import write_repo
 
 from tools.unused import unused, unused_names
@@ -89,3 +90,44 @@ def test_a_name_read_as_an_attribute_counts_for_the_module_its_base_names() -> N
     }
 
     assert unused_names(sources) == ["a.py:1 N is defined, but nothing reads it: delete it"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "seen = []\n    seen.append(1)",
+        "seen: list[int] = []\n    run(seen.append)",
+        "seen = list[int]()\n    seen.extend([1])",
+        "seen = {}\n    seen['a'] = 1",
+        "seen = set()\n    seen.add(1)\n    seen.clear()",
+        "seen = defaultdict(list)\n    del seen['a']",
+        "seen = []\n    def each(x):\n        seen.append(x)\n    run(each)",
+    ],
+)
+@pytest.mark.parametrize("function", ["def", "async def"])
+def test_what_a_function_collects_without_looking_at_it_is_reported(
+    function: str, body: str
+) -> None:
+    assert unused_names({"a.py": f"{function} f():\n    {body}\n"}) == [
+        "a.py:2 seen is filled, but nothing reads it: check what it holds or delete it"
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "seen = []\n    seen.append(1)\n    return seen",
+        "seen = []\n    def each(x):\n        return x in seen\n    run(each)",
+        "seen = {}\n    return seen.setdefault('a', 1)",
+        "seen = {}\n    return seen['a']",
+        "seen = [1]\n    seen.append(2)",
+        "seen = dict(a=1)\n    seen.update(b=2)",
+        "seen = made()\n    seen.add(1)",
+        "seen = set(given)\n    seen.add(1)",
+        "self.seen = []",
+        "global seen\n    seen = []",
+        "nonlocal seen\n    seen = []",
+    ],
+)
+def test_what_a_function_collects_and_reads_is_not_reported(body: str) -> None:
+    assert unused_names({"a.py": f"def f():\n    {body}\n"}) == []

@@ -10,16 +10,47 @@ ALLOWED_PER_FILE_IGNORES: Mapping[str, frozenset[str]] = {
     "hardware/**": frozenset({"INP001", "T201"}),
     "typings/**": frozenset({"N816", "A002"}),
 }
-HIDING_COVERAGE = {
-    "run": ("omit", "include"),
-    "report": ("omit", "include", "exclude_lines", "exclude_also", "partial_branches"),
+KNOWN_SETTINGS: Mapping[tuple[str, ...], frozenset[str]] = {
+    ("coverage",): frozenset({"run", "report"}),
+    ("coverage", "run"): frozenset({"branch", "source", "concurrency", "parallel", "patch"}),
+    ("coverage", "report"): frozenset({"fail_under", "precision", "show_missing", "skip_covered"}),
+    ("ruff",): frozenset({"line-length", "target-version", "lint"}),
+    ("ruff", "lint"): frozenset(
+        {
+            "select",
+            "ignore",
+            "mccabe",
+            "pylint",
+            "flake8-type-checking",
+            "flake8-tidy-imports",
+            "per-file-ignores",
+            "extend-per-file-ignores",
+        }
+    ),
+    ("vulture",): frozenset({"paths", "min_confidence", "ignore_names", "ignore_decorators"}),
+    ("complexipy",): frozenset({"paths", "max-complexity-allowed", "failed", "plain"}),
+    ("codespell",): frozenset({"skip", "ignore-words-list"}),
+    ("importlinter",): frozenset({"root_package", "include_external_packages", "contracts"}),
+    ("pytest", "ini_options"): frozenset(
+        {
+            "testpaths",
+            "pythonpath",
+            "addopts",
+            "strict",
+            "asyncio_mode",
+            "asyncio_default_fixture_loop_scope",
+            "timeout",
+            "faulthandler_timeout",
+            "filterwarnings",
+        }
+    ),
 }
 ADDOPTS = "-q"
 REQUIRED_SETTINGS: Mapping[tuple[str, ...], object] = {
     ("coverage", "report", "fail_under"): 100,
     ("coverage", "report", "precision"): 2,
     ("coverage", "run", "branch"): True,
-    ("coverage", "run", "source"): ["pyscribe", "tools", "scripts"],
+    ("coverage", "run", "source"): ["pyscribe", "tools", "scripts", "hardware", "noxfile"],
     ("mypy", "strict"): True,
     ("mypy", "warn_unreachable"): True,
     ("mypy", "disallow_any_explicit"): True,
@@ -115,18 +146,20 @@ OVERRIDING_CONFIGS = frozenset(
         "tox.ini",
         "pytest.ini",
         ".pytest.ini",
+        "pytest.toml",
+        ".pytest.toml",
         "ruff.toml",
         ".ruff.toml",
         ".coveragerc",
+        ".coveragerc.toml",
+        "complexipy.toml",
+        ".complexipy.toml",
+        ".codespellrc",
         ".importlinter",
     }
 )
 """Read before pyproject.toml, or instead of it for the folder they sit in."""
 CONFIG_SUFFIXES = frozenset({"", ".ini", ".cfg", ".toml"})
-EXCLUDING_KEYS: Mapping[tuple[str, ...], tuple[str, ...]] = {
-    ("ruff",): ("exclude", "extend-exclude"),
-    ("ruff", "lint"): ("exclude", "extend-ignore"),
-}
 
 
 def _entries(tool: Toml, path: Sequence[str]) -> set[str]:
@@ -202,11 +235,10 @@ def loosened_settings(config: Toml) -> list[str]:
     tool = toml_table(config, ("tool",))
     problems = _pinned_settings(tool) + _loosened_contracts(tool)
     problems += [
-        f"pyproject.toml: [tool.coverage.{section}] {key} hides code from coverage; "
-        "test the code instead."
-        for section, keys in HIDING_COVERAGE.items()
-        for key in keys
-        if key in toml_table(tool, ("coverage", section))
+        f"pyproject.toml: [tool.{'.'.join(path)}] {key} may take code or rules out of the "
+        "check; fix the code instead, or ask to add it to KNOWN_SETTINGS in tools/settings.py."
+        for path, known in KNOWN_SETTINGS.items()
+        for key in sorted(toml_table(tool, path).keys() - known)
     ]
     mypy = toml_table(tool, ("mypy",))
     problems += [
@@ -218,13 +250,6 @@ def loosened_settings(config: Toml) -> list[str]:
         f"which may loosen type checking; {_TIGHTEN}"
         for override in toml_tables(mypy, ("overrides",))
         for key in _loosening_mypy_keys(override, frozenset({"module"}))
-    ]
-    problems += [
-        f"pyproject.toml: [tool.{'.'.join(path)}] {key} takes code or rules out of the "
-        "linting; fix the code instead."
-        for path, keys in EXCLUDING_KEYS.items()
-        for key in keys
-        if key in toml_table(tool, path)
     ]
     for key in ("per-file-ignores", "extend-per-file-ignores"):
         for glob in toml_table(tool, ("ruff", "lint", key)):

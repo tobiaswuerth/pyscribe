@@ -52,6 +52,7 @@ class StoreSwitches:
     entry_error: OSError | None = None
     info_error: OSError | None = None
     size_error: OSError | None = None
+    read_error: OSError | None = None
     save_info_error: BaseException | None = None
     save_status_error: OSError | None = None
     after_listing: Hook = _nothing
@@ -62,6 +63,7 @@ class StoreSwitches:
     listing_threads: list[int] = field(default_factory=list[int])
     info_loads: list[str] = field(default_factory=list[str])
     notes_saved: list[RunNotes] = field(default_factory=list[RunNotes])
+    read: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
 
 class SwitchFolders(RunFolders):
@@ -73,6 +75,13 @@ class SwitchFolders(RunFolders):
     def create(self, created: datetime) -> tuple[str, Path]:
         self._switches.before_create()
         return super().create(created)
+
+    @override
+    def read(self, run_id: str, name: str) -> str:
+        self._switches.read.append((run_id, name))
+        if self._switches.read_error is not None:
+            raise self._switches.read_error
+        return super().read(run_id, name)
 
 
 class SwitchListing(RunListing):

@@ -1,12 +1,14 @@
 import gc
 import multiprocessing as mp
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from multiprocessing.synchronize import SemLock
+from typing import Protocol
 
 import pytest
 from engine_targets import app_running_a_hanging_job, explain, fail_and_linger, served
 from hang_guards import (
+    IMPATIENT_S,
     WAIT_S,
     Watched,
     joined,
@@ -20,21 +22,24 @@ from pyscribe.domain.transcript import Word
 from pyscribe.domain.transcription import TranscriptionOptions
 from pyscribe.engine import process
 from pyscribe.engine.api import Done, EngineEvent, EngineRequest, Failed, Progress, Recognized
-from pyscribe.engine.process import EngineHost
+from pyscribe.engine.process import KILL_TIMEOUT_S, EngineHost
 
 REQUEST = EngineRequest(
     tracks=("a.flac", "b.flac"),
     options=TranscriptionOptions(),
 )
-Hosts = Callable[[str], EngineHost]
+
+
+class Hosts(Protocol):
+    def __call__(self, target: str, kill_timeout_s: float = KILL_TIMEOUT_S) -> EngineHost: ...
 
 
 @pytest.fixture
 def hosts() -> Iterator[Hosts]:
     started: list[EngineHost] = []
 
-    def host(target: str) -> EngineHost:
-        started.append(EngineHost(f"engine_targets:{target}"))
+    def host(target: str, kill_timeout_s: float = KILL_TIMEOUT_S) -> EngineHost:
+        started.append(EngineHost(f"engine_targets:{target}", kill_timeout_s))
         return started[-1]
 
     yield host
@@ -113,7 +118,7 @@ def test_the_engine_takes_one_job_at_a_time(hosts: Hosts) -> None:
 
 
 def test_closing_ends_the_engine(hosts: Hosts) -> None:
-    host = hosts("echo")
+    host = hosts("echo", kill_timeout_s=WAIT_S)
     job = host.start(REQUEST)
     engine = Watched(started_pid(job._engine.process))
     events_until_finished(job)
@@ -244,7 +249,7 @@ def test_an_engine_job_leaves_nothing_to_python_s_garbage_collector(hosts: Hosts
 
 
 def test_closing_during_a_job_leaves_room_for_the_next_one(hosts: Hosts) -> None:
-    host = hosts(served.__name__)
+    host = hosts(served.__name__, kill_timeout_s=IMPATIENT_S)
     hanging = host.start(_job("hang.flac"))
     assert hanging.poll(WAIT_S) == Progress("Hanging", 0.1)
 

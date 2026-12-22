@@ -13,9 +13,17 @@ SUPPRESSION = re.compile(
     re.IGNORECASE,
 )
 
-SILENCED_WARNINGS = re.compile(
-    r"""warnings\.(?:filterwarnings|simplefilter)\(\s*(?:action\s*=\s*)?["']ignore["']"""
-)
+IN_CODE: Mapping[str, re.Pattern[str]] = {
+    "warnings: ignore": re.compile(
+        r"""\b(?:(?:filterwarnings|simplefilter)\(\s*(?:action\s*=\s*)?"""
+        r"""|catch_warnings\([^()]*\baction\s*=\s*)["']ignore\b"""
+    ),
+    "test: skip": re.compile(
+        r"\b(?:(?:pytest|unittest|mark)\.|from\s+(?:pytest|unittest)\s+import\b.*\b)"
+        r"(?:skip(?:if|unless|test)?|xfail|importorskip|expectedfailure)\b",
+        re.IGNORECASE,
+    ),
+}
 
 
 def _suppression_code(match: re.Match[str]) -> str:
@@ -28,11 +36,12 @@ def _suppression_code(match: re.Match[str]) -> str:
 def found_suppressions(root: Path, files: Iterable[Path]) -> Counter[tuple[str, str]]:
     found: Counter[tuple[str, str]] = Counter()
     for path in files:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            relative = path.relative_to(root).as_posix()
+        relative, text = path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")
+        for line in text.splitlines():
             for match in SUPPRESSION.finditer(line):
                 found[(relative, _suppression_code(match))] += 1
-            found[(relative, "warnings: ignore")] += len(SILENCED_WARNINGS.findall(line))
+        for code, pattern in IN_CODE.items():
+            found[(relative, code)] += len(pattern.findall(text))
     return found
 
 

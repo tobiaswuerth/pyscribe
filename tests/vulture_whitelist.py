@@ -23,6 +23,7 @@ _ = (
     # Attributes of other libraries' objects that the tests assign.
     mock.exitstatus,
     mock.event_hooks,
+    mock.tempdir,
     # Keys of the pyproject.toml tables in tests/repo_files.py, which the tests read as strings.
     mock.fail_under,
     mock.precision,

@@ -37,19 +37,79 @@ def test_every_kind_of_suppression_is_found_with_its_code(tmp_path: Path) -> Non
 
 
 def test_warnings_silenced_in_code_are_suppressions_too(tmp_path: Path) -> None:
-    module = "warnings"  # spelled apart, so this file silences nothing itself
+    ignore = "ignore"  # spelled apart, so this file silences nothing itself
     code = (
-        f"import {module}\n"
-        f'{module}.filterwarnings("ignore", message="m", category=UserWarning)\n'
-        f"{module}.simplefilter('ignore')\n"
-        f"{module}.filterwarnings(action='ignore')\n"
-        f'{module}.simplefilter("always")\n'
+        "import warnings\n"
+        f'warnings.filterwarnings("{ignore}", message="m", category=UserWarning)\n'
+        f"warnings.simplefilter('{ignore}')\n"
+        f"warnings.filterwarnings(action='{ignore}')\n"
+        'warnings.simplefilter("always")\n'
+        f'warnings.filterwarnings(\n    "{ignore}", message="m", category=UserWarning\n)\n'
+        f'with warnings.catch_warnings(action="{ignore}"):\n    pass\n'
+        f'with warnings.catch_warnings(record=True, action="{ignore}"):\n    pass\n'
+        "with warnings.catch_warnings(record=True):\n    pass\n"
+        "from warnings import catch_warnings, filterwarnings\n"
+        f'filterwarnings("{ignore}")\n'
+        f'with catch_warnings(action="{ignore}"):\n    pass\n'
+        f'@pytest.mark.filterwarnings("{ignore}::DeprecationWarning")\n'
+        '@pytest.mark.filterwarnings("error::DeprecationWarning")\n'
+        "def test_a(): pass\n"
     )
     root = write_repo(tmp_path, {"src/m.py": code})
 
     assert found_suppressions(root, python_files(root)) == Counter(
-        {("src/m.py", "warnings: ignore"): 3}
+        {("src/m.py", "warnings: ignore"): 9}
     )
+
+
+@pytest.mark.parametrize(
+    "way",
+    [
+        "@pytest.mark.{}",
+        '@pytest.mark.{}(reason="slow")',
+        '@mark.{}(sys.platform == "win32", reason="slow")',
+        "pytestmark = pytest.mark.{}",
+        'pytest.{}("not today")',
+        '@unittest.{}("not today")',
+        "from pytest import {}",
+    ],
+)
+@pytest.mark.parametrize(
+    "word",
+    [
+        "skip",
+        "skipif",
+        "skipIf",
+        "skipUnless",
+        "SkipTest",
+        "xfail",
+        "importorskip",
+        "expectedFailure",
+    ],
+)
+def test_a_test_that_is_skipped_or_may_fail_is_a_suppression(
+    tmp_path: Path, way: str, word: str
+) -> None:
+    root = write_repo(tmp_path, {"tests/test_m.py": f"{way.format(word)}\n"})
+
+    assert found_suppressions(root, python_files(root)) == Counter(
+        {("tests/test_m.py", "test: skip"): 1}
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "mark.skipped = True",
+        "timeline.skip(3)",
+        'pytest.fail("skip")',
+        "from m import skip_silence",
+    ],
+)
+def test_code_that_only_speaks_of_skipping_is_no_suppression(tmp_path: Path, line: str) -> None:
+    root = write_repo(tmp_path, {"m.py": f"{line}\n"})
+
+    assert found_suppressions(root, python_files(root)) == Counter()
 
 
 @pytest.mark.parametrize(
