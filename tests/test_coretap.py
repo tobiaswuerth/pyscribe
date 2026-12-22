@@ -56,6 +56,40 @@ def test_only_devices_with_outputs_are_listed_as_speakers(monkeypatch: pytest.Mo
     ]
 
 
+def test_two_speakers_with_one_name_are_told_apart_and_opened_by_the_name_macos_knows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    twins = [
+        sd_device("USB Headset", inputs=0, outputs=2, rate=48_000.0),
+        sd_device("USB Headset", inputs=0, outputs=1, rate=16_000.0),
+    ]
+    tap = FakeCatapWorld()
+    backend = _backend(monkeypatch, tap, FakeClock(), FakeSoundDeviceWorld(twins))
+
+    first, second = backend.list_devices()
+    assert [(d.id, d.sample_rate) for d in (first, second)] == [
+        ("output:USB Headset", 48_000),
+        ("output:USB Headset (2)", 16_000),
+    ]
+    backend.open_stream(second, lambda *_: None)
+    assert tap.recorded == ["USB Headset"]
+
+
+def test_a_speaker_that_is_not_listed_any_more_is_asked_for_by_its_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tap, world = FakeCatapWorld(), _speakers()
+    backend = _backend(monkeypatch, tap, FakeClock(), world)
+    speaker = backend.list_devices()[0]
+    world.devices.clear()
+    world.view.clear()
+    assert backend.list_devices() == []
+
+    backend.open_stream(speaker, lambda *_: None)
+
+    assert tap.recorded == ["Fixture Speaker"]
+
+
 def test_a_tap_delivers_mono_blocks_stamped_by_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     tap = FakeCatapWorld()
     clock = FakeClock()
@@ -154,6 +188,35 @@ def test_a_tap_that_cannot_start_is_an_os_error_naming_the_device(
         backend.open_stream(make_device("Fixture Speaker", DeviceKind.OUTPUT), lambda *_: None)
 
 
+def test_a_speaker_macos_cannot_tell_from_another_says_to_rename_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names = ["USB Headset", "USB Headset", "Desk Speaker"]
+    world = FakeSoundDeviceWorld(
+        [sd_device(name, inputs=0, outputs=2, rate=48_000.0) for name in names]
+    )
+    tap = FakeCatapWorld()
+    backend = _backend(monkeypatch, tap, FakeClock(), world)
+    first, second, other = backend.list_devices()
+    tap.fail_record = True
+
+    said = []
+    for device in (first, second, other):
+        with pytest.raises(OSError, match=r"^Cannot record what ") as refused:
+            backend.open_stream(device, lambda *_: None)
+        said.append(str(refused.value))
+
+    advice = (
+        "several speakers are named USB Headset. Give each a name of its own in the Audio MIDI "
+        "Setup of macOS (no such device)."
+    )
+    assert said == [
+        f"Cannot record what USB Headset plays: {advice}",
+        f"Cannot record what USB Headset (2) plays: {advice}",
+        "Cannot record what Desk Speaker plays: no such device",
+    ]
+
+
 def test_a_tap_is_active_until_it_fails_or_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     tap = FakeCatapWorld()
     backend = _backend(monkeypatch, tap, FakeClock())
@@ -169,8 +232,12 @@ def test_a_tap_is_active_until_it_fails_or_is_closed(monkeypatch: pytest.MonkeyP
     assert not is_active(closed)
 
     stopped = backend.open_stream(device, lambda *_: None)
-    tap.sessions[2].is_recording = False
+    tap.sessions[2].recording = False
     assert not is_active(stopped)
+
+    vanished = backend.open_stream(device, lambda *_: None)
+    tap.fail_active = True
+    assert not is_active(vanished)
 
 
 def test_closing_a_tap_twice_destroys_it_once_and_never_raises(
@@ -181,12 +248,11 @@ def test_closing_a_tap_twice_destroys_it_once_and_never_raises(
     stream = backend.open_stream(backend.list_devices()[0], lambda *_: None)
     tap.fail_close = True
 
-    with caplog.at_level(logging.ERROR):
-        stream.close()
-        stream.close()
+    stream.close()
+    stream.close()
 
     assert tap.sessions[0].close_calls == 1
-    assert [r.getMessage() for r in caplog.records] == ["Core Audio tap did not close cleanly"]
+    assert [r.getMessage() for r in caplog.records] == ["Audio stream did not shut cleanly"]
 
 
 def _waiting_for_permission(monkeypatch: pytest.MonkeyPatch, tap: FakeCatapWorld) -> None:

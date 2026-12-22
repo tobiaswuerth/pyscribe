@@ -140,6 +140,9 @@ class FakeSdStream:
 
     @property
     def active(self) -> bool:
+        if self._world.fail_active:
+            msg = "Internal PortAudio error"
+            raise PortAudioError(msg)
         return self.running
 
     def start(self) -> None:
@@ -167,6 +170,7 @@ class FakeSoundDeviceWorld(SetUpAgain[FakeSdStream]):
         self.init_error: Exception | None = None
         self.fail_open = False
         self.fail_start = False
+        self.fail_active = False
         self.fail_close = False
         self.error: Exception | None = None
         self.calls: list[str] = []
@@ -238,17 +242,24 @@ class FakeTapBuffer:
 class FakeTapSession:
     def __init__(self, world: "FakeCatapWorld", on_buffer: Callable[[FakeTapBuffer], None]) -> None:
         self.on_buffer = on_buffer
-        self.is_recording = False
+        self.recording = False
         self.capture_failed = False
         self.close_calls = 0
         self._world = world
+
+    @property
+    def is_recording(self) -> bool:
+        if self._world.fail_active:
+            msg = "tap vanished"
+            raise RuntimeError(msg)
+        return self.recording
 
     def start(self) -> None:
         wait_released(self._world.start_gate, "the test never let start() finish")
         if self._world.fail_start:
             msg = "permission denied"
             raise RuntimeError(msg)
-        self.is_recording = True
+        self.recording = True
 
     def close(self) -> None:
         self.close_calls += 1
@@ -263,6 +274,7 @@ class FakeCatapWorld:
         """Clear it to hold start() the way an unanswered macOS permission prompt does."""
         self.start_gate.set()
         self.fail_start = False
+        self.fail_active = False
         self.fail_close = False
         self.fail_record = False
         self.sessions: list[FakeTapSession] = []

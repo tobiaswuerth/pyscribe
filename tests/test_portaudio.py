@@ -129,6 +129,26 @@ def test_a_portaudio_error_while_opening_becomes_an_os_error(
     assert world.calls == ["terminate", "initialize"]
 
 
+def test_a_stream_portaudio_cannot_answer_for_counts_as_lost_and_is_logged_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    world = _world()
+    backend = _backend(monkeypatch, world, FakeClock())
+    stream = backend.open_stream(backend.list_devices()[0], lambda *_: None)
+
+    world.fail_active = True
+
+    assert not is_active(stream)
+    world.fail_active = False
+    assert not is_active(stream)
+    [logged] = caplog.records
+    assert logged.exc_info is None
+    assert logged.getMessage() == (
+        "An audio stream counts as lost: Cannot ask the audio stream whether it runs: "
+        "Internal PortAudio error"
+    )
+
+
 def test_a_stream_that_cannot_start_is_closed_so_retries_do_not_leak_native_streams(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
