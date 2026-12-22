@@ -1,10 +1,14 @@
 import json
+import os
 import re
 import shutil
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from hang_guards import WAIT_S
 
 from pyscribe.audio.importer import recover_interrupted
 from pyscribe.domain.cuts import Cut
@@ -247,6 +251,23 @@ def test_a_start_without_a_time_zone_is_taken_as_the_time_here(tmp_path: Path) -
     assert entry.info is not None
     assert entry.info.created == datetime.fromisoformat("2026-11-26T09:30:00").astimezone()
     assert entry.info.created.tzinfo is not None
+    five_hours_ahead = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from pathlib import Path; from pyscribe.storage.runs import RunStore; "
+                "[entry] = RunStore(Path()).listing.runs(); print(entry.info.created.isoformat())"
+            ),
+        ],
+        cwd=tmp_path,
+        env=os.environ | {"TZ": "XST-5"},
+        capture_output=True,
+        text=True,
+        timeout=WAIT_S,
+        check=True,
+    )
+    assert five_hours_ahead.stdout.strip() == "2026-11-26T09:30:00+05:00"
 
 
 def test_a_transcript_that_could_not_be_saved_completely_leaves_the_previous_one_in_place(

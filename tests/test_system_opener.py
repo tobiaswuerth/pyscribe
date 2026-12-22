@@ -50,7 +50,7 @@ def test_a_mac_and_linux_open_folders_and_pages_with_their_opener(
 def test_a_relative_folder_never_reaches_the_opener_as_an_option() -> None:
     run = FakeRun()
     SystemOpener(platform="linux", run=run, shell=FakeShell()).show_folder(Path("-n"))
-    assert run.ran[0][1].startswith(str(Path.cwd().anchor))
+    assert run.ran == [["xdg-open", str(Path.cwd().resolve() / "-n")]]
 
 
 @pytest.mark.parametrize(

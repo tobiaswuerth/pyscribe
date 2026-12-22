@@ -70,10 +70,7 @@ async def test_a_recording_is_selected_with_the_keyboard(env: Env, key: str) -> 
     assert "selected" in element_of(env.user, f"run:{older}", ui.element).classes
 
 
-@pytest.mark.parametrize("key", ["keydown.enter", "keydown.space.prevent"])
-async def test_a_device_is_ticked_with_the_keyboard_and_keeps_the_focus(
-    env: Env, key: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _focus_calls(monkeypatch: pytest.MonkeyPatch) -> list[ui.element]:
     focused: list[ui.element] = []
 
     def record(self: ui.element, name: str, *args: object, **kwargs: object) -> None:
@@ -82,6 +79,14 @@ async def test_a_device_is_ticked_with_the_keyboard_and_keeps_the_focus(
             focused.append(self)
 
     monkeypatch.setattr(ui.element, "run_method", record)
+    return focused
+
+
+@pytest.mark.parametrize("key", ["keydown.enter", "keydown.space.prevent"])
+async def test_a_device_is_ticked_with_the_keyboard_and_keeps_the_focus(
+    env: Env, key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    focused = _focus_calls(monkeypatch)
     hold = Hold()
     env.store.switches.after_listing = hold.block
 
@@ -106,10 +111,15 @@ def test_what_is_pressed_gets_its_role_with_its_keys_in_one_place() -> None:
     assert by_hand == set()
 
 
-async def test_a_device_that_is_gone_is_explained_without_moving_the_focus(env: Env) -> None:
+async def test_a_device_that_is_gone_is_explained_without_moving_the_focus(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    focused = _focus_calls(monkeypatch)
+
     await env.page.devices.toggle("input:Unplugged")
 
     assert env.user.notify.contains("no longer available")
+    assert focused == []
 
 
 async def test_every_icon_only_control_and_every_field_has_a_name(

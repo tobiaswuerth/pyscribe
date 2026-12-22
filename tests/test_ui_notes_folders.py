@@ -28,6 +28,13 @@ async def test_each_notes_folder_is_offered_the_latest_first(env: Env, tmp_path:
     await sees(env.user, "Project B")
     await sees(env.user, "Project A")
     await sees(env.user, "Other folder…")
+    export = element_of(env.user, f"export:{run_id}", ui.button)
+    entries = [
+        [label.text for label in item.descendants() if isinstance(label, ui.label)]
+        for item in export.descendants()
+        if isinstance(item, ui.menu_item)
+    ]
+    assert entries[2:5] == [["Project B", "last used"], ["Project A"], ["Other folder…"]]
 
     await press(env, f"save-md:{run_id}:1")
 

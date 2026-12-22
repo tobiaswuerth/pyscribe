@@ -331,20 +331,27 @@ def test_run_needs_to_know_the_repository_for_a_dated_section(tmp_path: Path) ->
         run(["plan", "--notes", str(tmp_path / "n.md")], _answers(200), {}, TODAY, tmp_path)
 
 
-def test_main_uses_the_environment_the_real_services_and_the_repository(
+def test_main_takes_the_repository_and_its_token_from_the_environment_for_github_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("GITHUB_REPOSITORY", REPOSITORY)
     monkeypatch.setenv("GITHUB_TOKEN", "secret")
     _repository(tmp_path, "## 2.1.0 - 2000-01-01")
 
-    main(
-        ["plan", "--notes", str(tmp_path / "n.md")],
-        fetch=_by_service(pypi=404, github=404),
-        root=tmp_path,
-    )
+    sent: dict[str, dict[str, str]] = {}
+
+    def fetch(url: str, headers: Mapping[str, str]) -> int:
+        sent[url] = dict(headers)
+        return 404
+
+    main(["plan", "--notes", str(tmp_path / "n.md")], fetch=fetch, root=tmp_path)
 
     assert capsys.readouterr().out == "version=2.1.0\npublish=true\ngithub_release=true\n"
+    tokens = {url: headers.get("Authorization") for url, headers in sent.items()}
+    assert tokens == {
+        "https://pypi.org/pypi/pyscribe-app/2.1.0/json": None,
+        f"https://api.github.com/repos/{REPOSITORY}/releases/tags/v2.1.0": "Bearer secret",
+    }
 
 
 def test_main_stops_with_the_message_when_the_changelog_is_wrong(tmp_path: Path) -> None:

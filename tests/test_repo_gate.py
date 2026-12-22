@@ -20,7 +20,7 @@ def test_the_coverage_floor_is_enforced_exactly() -> None:
     """Coverage rounds to `precision` before comparing: at 0, 92.84 % passes a floor of 93."""
     report = read_pyproject()["tool"]["coverage"]["report"]
 
-    assert report["fail_under"] > 0
+    assert report["fail_under"] == 100
     assert report["precision"] >= 2, "set [tool.coverage.report] precision = 2"
 
 

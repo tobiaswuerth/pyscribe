@@ -9,7 +9,7 @@ import pytest
 from fakes import TimesOutOnceRunning
 from hang_guards import WAIT_S, guarded, joined, watched_once_written
 
-from pyscribe.summary.prompt import SCHEMA, SYSTEM_PROMPT, Notes, SummaryError
+from pyscribe.summary.prompt import ANSWER_FORMAT, SCHEMA, SYSTEM_PROMPT, Notes, SummaryError
 from pyscribe.summary.runner import Runner
 from pyscribe.summary.tools import (
     CODEX,
@@ -127,7 +127,8 @@ def test_the_transcript_and_instructions_go_in_on_stdin_alone(
     assert TRANSCRIPT in stdin
     assert "Write notes in German" in stdin
     assert "# " in stdin
-    assert not any("Grüezi" in part for part in _argv(seen))
+    instructions = ("Grüezi", "Write notes in", SYSTEM_PROMPT[:40], ANSWER_FORMAT[:40])
+    assert not [part for part in _argv(seen) if any(text in part for text in instructions)]
 
 
 @pytest.mark.parametrize("preset", [CODEX, PI, OPENCLAW], ids=lambda p: p.program)

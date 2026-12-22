@@ -109,17 +109,20 @@ def test_claude_code_gets_haiku_unless_another_model_is_chosen(
     assert TRANSCRIPT in json.loads(seen.read_text(encoding="utf-8"))["stdin"]
 
 
+@pytest.mark.parametrize("tool", list(SUMMARY_TOOLS))
 def test_every_summarizer_runs_on_the_runner_it_is_given(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tool: SummaryTool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    put_on_path(monkeypatch, tmp_path / "bin", {"pi": FAKE_CLI_SCRIPT})
+    programs = dict.fromkeys(("claude", "codex", "pi", "openclaw"), FAKE_CLI_SCRIPT)
+    put_on_path(monkeypatch, tmp_path / "bin", programs)
+    command = " ".join(f'"{part}"' for part in FAKE_CLI)
     runner = Runner(timeout_s=WAIT_S)
     summarizers = Summarizers(runner)
 
     runner.shutdown()
 
     with pytest.raises(SummaryError, match="PyScribe is closing"):
-        summarizers.summarize(TRANSCRIPT, SummaryChoice(tool="pi"), language="")
+        summarizers.summarize(TRANSCRIPT, SummaryChoice(tool=tool, command=command), language="")
 
 
 @pytest.mark.parametrize("tool", ["pi", "custom"])

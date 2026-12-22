@@ -10,6 +10,7 @@ from fakes import (
 )
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.transcription import preset
 from pyscribe.engine.hub import Access
 from pyscribe.jobs.remote import RemoteRunner
 from pyscribe.jobs.runners import LocalRunner
@@ -165,10 +166,14 @@ def test_setup_says_whether_the_model_is_downloaded(
 ) -> None:
     fake = FakeHub()
     controller = with_hub(controller, fake, tmp_path)
-    controller.transcription.set_language("en")  # english-distil: downloaded as is, no conversion
+    controller.transcription.set_language("en")
+    distil = preset("english-distil")  # downloaded as is, no conversion
+    *part, last = distil.files
 
     assert not controller.speakers.setup().model_ready
-    fake.cached.add(("distil-whisper/distil-large-v3.5-ct2", "model.bin"))
+    fake.cached.update((distil.source, name) for name in part)
+    assert not controller.speakers.setup().model_ready
+    fake.cached.add((distil.source, last))
     setup = controller.speakers.setup()
     assert setup.model_ready
     assert setup.model.download_gb == 1.5

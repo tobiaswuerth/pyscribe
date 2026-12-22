@@ -78,7 +78,7 @@ def test_tracks_are_added_up_and_a_loud_sum_is_held_at_full_scale(tmp_path: Path
     loud = _mixed([tmp_path / "c.flac", tmp_path / "d.flac"], rate=16_000)
 
     assert float(np.abs(quiet).max()) == pytest.approx(0.6, abs=0.05)
-    assert float(np.abs(loud).max()) < 1.25
+    assert float(np.abs(loud).max()) == pytest.approx(1.0, abs=0.1)
 
 
 def test_an_unreadable_track_is_left_out_and_none_readable_fails(tmp_path: Path) -> None:

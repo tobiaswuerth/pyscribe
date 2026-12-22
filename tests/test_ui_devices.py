@@ -58,17 +58,19 @@ async def test_level_meters_move_without_recording(env: Env) -> None:
 
 
 async def test_a_level_meter_is_green_for_a_ticked_device_and_grey_for_the_others(env: Env) -> None:
-    def meters() -> list[tuple[object, bool]]:
+    def meters() -> list[tuple[object, bool, bool]]:
         found = []
         for device in (MIC, SPEAKERS):
             meter = element_of(env.user, "level-" + device_marker(device.id), ui.linear_progress)
-            found.append((meter.props.get("color"), "ps-level" in meter.classes))
+            row = element_of(env.user, device_marker(device.id), ui.element)
+            in_its_row = meter in row.descendants()
+            found.append((meter.props.get("color"), "ps-level" in meter.classes, in_its_row))
         return found
 
     env.user.find(marker=device_marker(MIC.id)).click()
     await settle(env)
 
-    assert meters() == [(None, True), (None, True)]
+    assert meters() == [(None, True, True), (None, True, True)]
     assert element_of(env.user, device_marker(MIC.id), ui.element).classes.count("selected") == 1
     assert ".ps-level { color: var(--ps-dim); }" in CSS
     assert ".ps-device.selected .ps-level { color: var(--ps-sound); }" in CSS
@@ -106,7 +108,7 @@ async def test_device_failure_is_reported(env: Env) -> None:
     env.user.find(marker="start").click()
     await settle(env)
 
-    await sees(env.user, "busy")
+    await until(env, lambda: env.user.notify.contains("Device Mic A is busy"))
     assert env.controller.recording.status().run_id is None
 
 
@@ -123,7 +125,7 @@ async def test_device_that_fails_to_open_mid_recording_is_not_shown_as_recording
     user.find(marker=device_marker(MIC.id)).click()
     await settle(env)
 
-    await sees(user, "busy")
+    await until(env, lambda: user.notify.contains("Device Mic A is busy"))
     assert env.controller.recording.status().devices == {SPEAKERS.id}
     assert MIC.id not in env.controller.devices.selected
     user.find(marker="stop").click()

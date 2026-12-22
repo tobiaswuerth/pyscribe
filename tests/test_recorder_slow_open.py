@@ -110,7 +110,7 @@ def test_a_device_added_while_the_recording_stops_is_closed_again(
     adder.start()
     try:
         assert backend.opening.wait(WAIT_S)
-        recorder.stop()
+        guarded(recorder.stop)
     finally:
         release.set()
         joined(adder)
