@@ -4,8 +4,10 @@ name: Newest dependencies
 # newest versions. The gate tests the locked and the lowest ones; this weekly run (and a manual
 # one) tests the newest, so a release that breaks PyScribe is noticed before a user hits it.
 # It also runs the model adapters against the real ML libraries (nox -s models, locally).
-# It is not part of ci.yml's required check.
+# It is not part of ci.yml's required check, but ci.yml publishes no version before it passed: 3.2.1
+# went out while this run was red, and its Parakeet models failed in every fresh install.
 on:
+  workflow_call:
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:

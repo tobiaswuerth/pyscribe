@@ -54,17 +54,32 @@ def test_two_quick_pushes_release_one_after_the_other_and_tag_the_published_comm
     assert '--target "$target"' in ci
 
 
-def test_a_version_is_published_only_after_the_property_tests_ran_with_fresh_examples() -> None:
+def _ci_jobs() -> dict[str, str]:
     ci = read_text(".github", "workflows", "ci.yml")
-    jobs = {
+    return {
         name: body
         for job in re.split(r"^  (?=[a-z-]+:\n)", ci, flags=re.MULTILINE)[1:]
         for name, _, body in [job.partition(":\n")]
     }
 
+
+def test_a_version_is_published_only_after_the_property_tests_ran_with_fresh_examples() -> None:
+    jobs = _ci_jobs()
+
     assert "nox -s properties" in jobs["release-checks"]
     assert "needs.release-plan.outputs.publish == 'true'" in jobs["release-checks"]
-    assert re.search(r"needs: \[release-plan, release-checks\]", jobs["publish"])
+    assert re.search(r"needs: \[release-plan, release-checks\b", jobs["publish"])
+
+
+def test_a_version_is_published_only_after_the_newest_dependencies_were_tested() -> None:
+    jobs = _ci_jobs()
+    newest = read_text(".github", "workflows", "highest.yml")
+
+    assert "uses: ./.github/workflows/highest.yml" in jobs["release-newest"]
+    assert "needs.release-plan.outputs.publish == 'true'" in jobs["release-newest"]
+    assert re.search(r"needs: \[[^\]]*\brelease-newest\]", jobs["publish"])
+    assert re.search(r"^  workflow_call:$", newest, re.MULTILINE)
+    assert "nox -s highest" in newest
 
 
 def test_ci_installs_the_exact_uv_that_builds_the_package() -> None:

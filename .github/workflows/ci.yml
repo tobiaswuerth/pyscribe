@@ -185,8 +185,16 @@ jobs:
       - name: nox -s properties
         run: uv run --only-group=nox nox -s properties
 
+  release-newest:
+    # A fresh install takes the newest versions of the dependencies, not the locked ones.
+    needs: release-plan
+    if: needs.release-plan.outputs.publish == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/highest.yml
+
   publish:
-    needs: [release-plan, release-checks]
+    needs: [release-plan, release-checks, release-newest]
     if: needs.release-plan.outputs.publish == 'true'
     concurrency:
       group: release
