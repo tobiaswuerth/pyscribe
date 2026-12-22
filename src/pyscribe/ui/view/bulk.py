@@ -86,10 +86,10 @@ class BulkCommands:
         try:
             for run_id in waiting:
                 try:
-                    await run.io_bound(self._w.c.summaries.summarize, run_id)
+                    await run.io_bound(self._w.c.summaries.summarize_missing, run_id)
                     done.append(run_id)
                 except AlreadySummarizingError:
-                    pass  # its automatic summary is on the way
+                    pass  # its automatic summary is written or on the way
                 except (InvalidTransitionError, RunStoreError) as error:
                     skipped.append((run_id, str(error)))
                 summarizing.discard(run_id)
@@ -102,7 +102,7 @@ class BulkCommands:
             self.report(
                 Outcome((*done,), (*skipped,)),
                 lambda counted: f"Summarized {counted}.",
-                nothing="Nothing to do: the summary is being written already.",
+                nothing="Nothing to do: the summary is written already or on its way.",
             )
         finally:
             summarizing.difference_update(waiting)

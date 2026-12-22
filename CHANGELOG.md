@@ -7,6 +7,9 @@
 - Without a connection, a model of which only a part was downloaded says that the rest needs one.
   It showed a technical message, or a Whisper model was converted without its vocabulary and
   kept that way.
+- **Summarize** for several recordings no longer writes the summary of a recording a second time when
+  its automatic summary was finished while it waited for its turn. The second one replaced the
+  first and cost another call.
 - A device whose audio system answers with an error while it records counts as lost and is opened
   again. The error ended the whole recording ("Recording stopped unexpectedly").
 - On macOS two speakers with the same name are listed as two devices. They were one entry twice, and

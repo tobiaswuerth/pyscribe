@@ -95,7 +95,7 @@ class StepActions:
                 )
                 menu_entry(
                     "Summarize again",
-                    partial(self._commands.summarize, run_id),
+                    partial(self._commands.summarize, run_id, again=True),
                     f"summarize:{run_id}",
                 )
         elif state in {"next", "ready", "running"}:

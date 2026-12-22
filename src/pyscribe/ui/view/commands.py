@@ -26,14 +26,17 @@ class RunCommands:
     def abort(self, run_id: str) -> None:
         self._w.feedback.guard(lambda: self._w.c.actions.abort(run_id))
 
-    async def summarize(self, run_id: str) -> None:
+    async def summarize(self, run_id: str, *, again: bool = False) -> None:
         summarizing = self._w.state.summarizing
         shown = run_id in summarizing  # a refused second press must not hide the first
         summarizing.add(run_id)
         self._redraw()
         try:
             # Claude takes seconds to minutes; the window stays usable meanwhile.
-            notes = await run.io_bound(self._w.c.summaries.summarize, run_id)
+            summaries = self._w.c.summaries
+            notes = await run.io_bound(
+                summaries.summarize if again else summaries.summarize_missing, run_id
+            )
         except USER_ERRORS as error:
             self._w.feedback.fail(error, persistent=True)
         else:
