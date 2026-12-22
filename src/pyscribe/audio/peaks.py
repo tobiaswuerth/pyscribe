@@ -16,6 +16,7 @@ from pyscribe.audio.backend import Block
 PEAKS_PER_SECOND = 10
 ENVELOPE_PER_SECOND = 100
 """Fine enough to edit at a tenth of a second; 1.4 MB for an hour of audio."""
+_LEVELS = 255
 
 
 class Peaks:
@@ -76,6 +77,17 @@ def columns(
 def envelope(audio: npt.NDArray[np.float32], sample_rate: int) -> npt.NDArray[np.float32]:
     step = sample_rate // ENVELOPE_PER_SECOND
     return np.maximum.reduceat(np.abs(audio), np.arange(0, len(audio), step)).astype(np.float32)
+
+
+def packed(shape: npt.NDArray[np.float32]) -> tuple[float, bytes]:
+    loudest = float(shape.max(initial=0.0))
+    levels = np.rint(shape * (_LEVELS / loudest)) if loudest else shape
+    return loudest, levels.astype(np.uint8).tobytes()
+
+
+def unpacked(loudest: float, peaks: bytes) -> npt.NDArray[np.float32]:
+    levels = np.frombuffer(peaks, dtype=np.uint8).astype(np.float32)
+    return levels * np.float32(loudest / _LEVELS)
 
 
 def view_columns(

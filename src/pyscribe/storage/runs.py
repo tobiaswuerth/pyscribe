@@ -4,7 +4,7 @@ import re
 import shutil
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -21,14 +21,16 @@ from pyscribe.domain.file_names import (
     STATUS_FILE,
     TRANSCRIPT_JSON,
     TRANSCRIPT_TXT,
+    WAVE_FILE,
 )
 from pyscribe.domain.jobs import JobState, JobStatus
 from pyscribe.domain.notes import RunNotes
 from pyscribe.domain.runs import RunInfo
 from pyscribe.domain.transcript import Transcript, format_transcript, kept_transcript
-from pyscribe.storage.atomic import sweep_stale_temps, write_text_atomic
+from pyscribe.storage.atomic import sweep_stale_temps, write_texts_together
 
 _TOMBSTONE = ".deleting-"
+DELETED = "It was deleted already."
 _STAMP_FORMAT = "%Y-%m-%d_%H-%M-%S"
 _STAMP_LENGTH = len("2026-11-26_09-30-00")
 _RUN_ID = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(-\d+)?$")
@@ -116,8 +118,7 @@ class RunFolders:
             try:
                 folder.rename(tombstone)
             except FileNotFoundError as error:  # another window deleted it meanwhile
-                msg = "It was deleted already."
-                raise RunStoreError(msg) from error
+                raise RunStoreError(DELETED) from error
             except OSError as error:
                 msg = (
                     f"Could not delete {folder}: {error}. Close whatever uses its files (a "
@@ -143,11 +144,11 @@ class RunFolders:
                 self._swept.add(run_dir)
                 sweep_stale_temps(run_dir)
 
-    def write(self, run_id: str, name: str, text: str) -> None:
+    def write(self, run_id: str, texts: Mapping[str, str]) -> None:
         with self.lock:
             run_dir = existing_run(self, run_id)
             self.sweep(run_dir)
-            write_text_atomic(run_dir / name, text)
+            write_texts_together(run_dir, texts)
 
     def read(self, run_id: str, name: str) -> str:
         with self.lock:
@@ -164,14 +165,14 @@ class RunStore:
         self.cuts = RunCuts(self)
 
     def save_info(self, info: RunInfo) -> None:
-        self.folders.write(info.id, INFO_FILE, info.model_dump_json(indent=2))
+        self.folders.write(info.id, {INFO_FILE: info.model_dump_json(indent=2)})
 
     def load_info(self, run_id: str) -> RunInfo:
         info = RunInfo.model_validate_json(self.folders.read(run_id, INFO_FILE))
         return info.model_copy(update={"id": run_id})
 
     def save_status(self, run_id: str, status: JobStatus) -> None:
-        self.folders.write(run_id, STATUS_FILE, status.model_dump_json(indent=2))
+        self.folders.write(run_id, {STATUS_FILE: status.model_dump_json(indent=2)})
 
     def load_status(self, run_id: str) -> JobStatus | None:
         if not (self.folders.run_dir(run_id) / STATUS_FILE).exists():
@@ -181,10 +182,9 @@ class RunStore:
     def save_transcript(self, run_id: str, transcript: Transcript) -> None:
         with self.folders.lock:
             existing_run(self.folders, run_id)
-            # The searchable text of a recording: what was cut is no part of it.
-            kept = kept_transcript(transcript, self.load_info(run_id).cuts)
-            self.folders.write(run_id, TRANSCRIPT_TXT, format_transcript(kept))
-            self.folders.write(run_id, TRANSCRIPT_JSON, transcript.model_dump_json(indent=2))
+            text = _searchable(transcript, self.load_info(run_id))
+            stored = transcript.model_dump_json(indent=2)
+            self.folders.write(run_id, {TRANSCRIPT_TXT: text, TRANSCRIPT_JSON: stored})
 
     def has_transcript(self, run_id: str) -> bool:
         return (self.folders.run_dir(run_id) / TRANSCRIPT_JSON).exists()
@@ -195,7 +195,7 @@ class RunStore:
         return Transcript.model_validate_json(self.folders.read(run_id, TRANSCRIPT_JSON))
 
     def save_notes(self, run_id: str, notes: RunNotes) -> None:
-        self.folders.write(run_id, NOTES_FILE, notes.model_dump_json(indent=2))
+        self.folders.write(run_id, {NOTES_FILE: notes.model_dump_json(indent=2)})
 
     def load_notes(self, run_id: str) -> RunNotes:
         if not (self.folders.run_dir(run_id) / NOTES_FILE).exists():
@@ -263,9 +263,8 @@ class RunCuts:
             existing_run(store.folders, run_id)
             info, transcript = store.load_info(run_id), store.load_transcript(run_id)
             changed = info.model_copy(update={"cuts": change(info)})
-            store.save_info(changed)
-            if transcript is not None:
-                store.save_transcript(run_id, transcript)
+            text = {TRANSCRIPT_TXT: _searchable(transcript, changed)} if transcript else {}
+            store.folders.write(run_id, {**text, INFO_FILE: changed.model_dump_json(indent=2)})
             return changed
 
 
@@ -308,6 +307,10 @@ class AudioFiles:
             with self._readers:
                 self._released.discard(run_id)
 
+    def leaving(self, run_id: str) -> bool:
+        with self._readers:
+            return run_id in self._released
+
     def size(self, run_id: str) -> int:
         with self._store.folders.lock:
             return sum(p.stat().st_size for p in self.paths(run_id))
@@ -331,6 +334,8 @@ class AudioFiles:
                     "Close whatever uses the file (a player?), then delete the audio again."
                 )
                 raise RunStoreError(msg)
+            if not self._unlink(run_id, WAVE_FILE):
+                logger.warning("The wave of %s could not be deleted with its audio", run_id)
             updated = info.model_copy(update={"audio_deleted": True})
             store.save_info(updated)
             return updated
@@ -352,6 +357,10 @@ def _remove_tree(folder: Path) -> None:
             stuck[0],
             folder,
         )
+
+
+def _searchable(transcript: Transcript, info: RunInfo) -> str:
+    return format_transcript(kept_transcript(transcript, info.cuts))
 
 
 def existing_run(folders: RunFolders, run_id: str) -> Path:

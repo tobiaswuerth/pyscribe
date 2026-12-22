@@ -1,7 +1,7 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from functools import partial
 
-from nicegui import run, ui
+from nicegui import ui
 
 from pyscribe.domain.cut_edit import CutDraft, format_tenths
 from pyscribe.domain.cuts import Cut
@@ -10,7 +10,6 @@ from pyscribe.ui.view.edit_events import Editing
 from pyscribe.ui.view.editor_lane import EditorLane
 from pyscribe.ui.view.editor_playback import EditorPlayback
 from pyscribe.ui.view.elements import icon_button, text_button
-from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.wave_script import CLEAR, EDITING, NUDGE, RELEASE
 from pyscribe.ui.view.window import Window
 
@@ -30,14 +29,13 @@ class AudioEditor:
         self._run_id = run_id
         self._title = title
         self._e = Editing(duration_s, CutDraft(cuts, duration_s))
-        self._lane = EditorLane(self._e, run_id, self._changed)
+        self._lane = EditorLane(self._e, run_id, w.c.playback.envelope, self._changed)
         self._playback = EditorPlayback(run_id)
 
-    async def open(self) -> None:
-        run_id = self._run_id
+    def open(self) -> None:
         # At page level: a redraw of the recording must not delete the editor and its changes.
         with ui.context.client.layout, ui.dialog().props("persistent") as self._dialog:
-            card = ui.card().classes("ps-editor").mark(f"editor:{run_id}")
+            card = ui.card().classes("ps-editor").mark(f"editor:{self._run_id}")
             card.on("keydown.esc", self.cancel)
             with card:
                 self._render()
@@ -46,13 +44,6 @@ class AudioEditor:
         self._playback.skip(self._e.draft.cuts)
         self._lane.show()
         self._changed(CLEAR)
-        playback = self._w.c.playback
-        try:
-            shape = await run.io_bound(lambda: playback.envelope(run_id))
-        except USER_ERRORS as error:
-            self._unreadable.set_text(f"The wave cannot be shown: {error}")
-            return
-        self._lane.draw(shape)
 
     def _render(self) -> None:
         run_id = self._run_id
@@ -64,7 +55,6 @@ class AudioEditor:
             ui.space()
             icon_button("close", "Close", self.cancel).mark(f"close-editor:{run_id}")
         self._lane.render()
-        self._unreadable = ui.label("").classes("text-xs ps-error").mark(f"wave-message:{run_id}")
         with ui.row().classes("items-center w-full gap-2"):
             self._readout = ui.label("").classes("text-xs ps-muted").mark(f"readout:{run_id}")
             ui.space()
@@ -82,15 +72,17 @@ class AudioEditor:
             self._playback.render()
         self._playback.skipping()
         self._message = ui.label("").classes("text-xs ps-error").mark(f"edit-message:{run_id}")
-        self.footer()
+        self._foot = ui.row().classes("ps-editor-foot items-end no-wrap w-full gap-3")
+        self.footer(asking=False)
 
-    @ui.refreshable_method
-    def footer(self, *, asking: bool = False) -> None:
+    def footer(self, *, asking: bool) -> None:
         run_id = self._run_id
-        with ui.row().classes("ps-editor-foot items-end no-wrap w-full gap-3"):
+        self._foot.clear()
+        with self._foot:
             if asking:
                 ui.label("Discard your changes to the audio?").classes("flex-1 text-[13px]")
-                text_button("Keep editing", self.footer.refresh).mark(f"keep-editing:{run_id}")
+                keep = text_button("Keep editing", partial(self.footer, asking=False))
+                keep.mark(f"keep-editing:{run_id}")
                 text_button("Discard", self._close, look="destroy").mark(f"discard:{run_id}")
                 return
             ui.label(HINT).classes("flex-1 text-xs ps-muted")
@@ -137,7 +129,7 @@ class AudioEditor:
 
     def cancel(self) -> None:
         if self._e.draft.changed:
-            _ = self.footer.refresh(asking=True)
+            self.footer(asking=True)
         else:
             self._close()
 
@@ -152,5 +144,5 @@ def opener(
     duration_s: float,
     cuts: Callable[[], tuple[Cut, ...]],
     title: Callable[[], str],
-) -> Callable[[], Awaitable[None]]:
+) -> Callable[[], None]:
     return lambda: AudioEditor(w, run_id, duration_s, cuts(), title()).open()

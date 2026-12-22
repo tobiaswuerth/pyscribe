@@ -3,7 +3,7 @@ from functools import partial
 
 import numpy as np
 import numpy.typing as npt
-from nicegui import ui
+from nicegui import run, ui
 from nicegui.events import GenericEventArguments
 
 from pyscribe.audio.peaks import view_columns
@@ -11,6 +11,7 @@ from pyscribe.domain.cut_edit import Window, format_tenths, ruler_ticks, segment
 from pyscribe.ui.view import edit_events
 from pyscribe.ui.view.edit_events import Apply, Editing
 from pyscribe.ui.view.elements import icon_button, text_button
+from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.wave import StateWave
 from pyscribe.ui.view.wave_script import (
     CLEAR,
@@ -45,9 +46,16 @@ _STEADY = (MOVE, FOLLOW, SCROLL, ZOOM, NAV_MOVE)
 
 
 class EditorLane:
-    def __init__(self, editing: Editing, run_id: str, changed: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        editing: Editing,
+        run_id: str,
+        read: Callable[[str], npt.NDArray[np.float32]],
+        changed: Callable[[str], None],
+    ) -> None:
         self._e = editing
         self._run_id = run_id
+        self._read = read
         self._changed = changed
         self._lane = StateWave(LANE_COLUMNS, LANE_HEIGHT)
         self._nav = StateWave(NAV_COLUMNS, NAV_HEIGHT)
@@ -84,6 +92,8 @@ class EditorLane:
             self._listen(nav, NAV_MOVE, edit_events.nav_move)
             icon_button("zoom_in", "Zoom in", partial(self.zoom, 0.5)).mark(f"zoom-in:{run_id}")
             text_button("Fit", self.fit).mark(f"fit:{run_id}")
+        self._unreadable = ui.label("").classes("text-xs ps-error").mark(f"wave-message:{run_id}")
+        ui.timer(0, self._load, once=True)
 
     def _listen(self, element: ui.element, name: str, apply: Apply) -> None:
         element.on(
@@ -98,7 +108,12 @@ class EditorLane:
             self.show()
             self._changed(name)
 
-    def draw(self, shape: npt.NDArray[np.float32]) -> None:
+    async def _load(self) -> None:
+        try:
+            shape = await run.io_bound(self._read, self._run_id)
+        except USER_ERRORS as error:
+            self._unreadable.set_text(f"The wave cannot be shown: {error}")
+            return
         self._shape = shape
         self._loudest = float(shape.max()) if len(shape) else None
         whole = view_columns(shape, 0.0, self._e.duration_s, width=NAV_COLUMNS)
