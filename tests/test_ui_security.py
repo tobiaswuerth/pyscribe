@@ -1,7 +1,8 @@
+import pytest
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route, WebSocketRoute
-from starlette.testclient import TestClient
+from starlette.testclient import TestClient, WebSocketDenialResponse
 from starlette.websockets import WebSocket
 
 from pyscribe.ui.security import protect
@@ -48,5 +49,9 @@ def test_websockets_follow_the_same_host_rule() -> None:
 
     with client.websocket_connect("/ws", headers={"Host": "127.0.0.1:8080"}) as socket:
         assert socket.receive_text() == "hello"
-    refused = client.get("/ws", headers={"Host": "evil.example"})
-    assert refused.status_code == 400
+    with (
+        pytest.raises(WebSocketDenialResponse) as refused,
+        client.websocket_connect("/ws", headers={"Host": "evil.example"}),
+    ):
+        pass
+    assert refused.value.status_code == 400

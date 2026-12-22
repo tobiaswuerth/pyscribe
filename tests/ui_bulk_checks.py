@@ -33,12 +33,12 @@ async def confirm(env: Env) -> None:
     await press(env, "confirm")
 
 
-def transcribed(env: Env, day: int, **notes: str) -> str:
+def transcribed(env: Env, day: int, *, title: str | None = None) -> str:
     return add_run(
         env,
         day,
         audio=100,
         transcript=long_transcript(),
         status=done_status(),
-        notes=RunNotes(title=notes.get("title")),
+        notes=RunNotes(title=title),
     ).id

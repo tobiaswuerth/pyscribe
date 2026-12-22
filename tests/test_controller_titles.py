@@ -45,6 +45,16 @@ def test_a_blank_title_clears_it_and_a_long_one_is_refused(controller: AppContro
     assert controller.runs.views()[0].notes.title is None
     with pytest.raises(ValueError, match="at most 200"):
         controller.actions.set_title(run_id, "x" * 201)
+    controller.actions.set_title(run_id, "x" * 200)
+    assert controller.runs.views()[0].notes.title == "x" * 200
+
+
+def test_a_title_with_half_a_character_keeps_the_rest(controller: AppController) -> None:
+    run_id = transcribed_run(controller)
+
+    controller.actions.set_title(run_id, "Budget \ud83d plan")
+
+    assert controller.runs.views()[0].notes.title == "Budget ? plan"
 
 
 def test_a_title_from_claude_is_cleaned_and_limited_like_a_typed_one(

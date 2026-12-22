@@ -203,6 +203,7 @@ class Page:
         self.devices.show_access()
         self.devices.update_levels()
         self.controls.show_status(status)
+        self.listing.show_automatic(c.automatic.summarizing)
         statuses = c.runs.statuses()
         jobs_key = self.jobs_key(statuses)
         if recorder_changed or jobs_key != self._jobs_key:  # the entry shows both states
@@ -230,4 +231,4 @@ class Page:
 
     def jobs_key(self, statuses: dict[str, JobStatus]) -> tuple[object, ...]:
         states = tuple(sorted((run_id, s.state) for run_id, s in statuses.items()))
-        return (states, self.w.c.guard.revision, self.w.c.automatic.summarizing)
+        return (states, self.w.c.guard.revision, self.w.state.automatic)

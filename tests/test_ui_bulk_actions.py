@@ -1,4 +1,5 @@
 import re
+import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -88,6 +89,21 @@ async def test_the_first_summary_that_fails_stops_the_rest(env: Env) -> None:
 
     await until(env, lambda: env.user.notify.contains("Summarized 0 of 2: Not logged in"))
     assert len(env.summarizer.calls) == 1
+
+
+async def test_summarizing_several_goes_past_one_deleted_meanwhile(env: Env) -> None:
+    first, deleted, last = (transcribed(env, day) for day in (3, 2, 1))
+    await select_all(env, [first, deleted, last])
+    env.summarizer.hold = threading.Event()
+    await press(env, "bulk-summarize")
+    await until(env, env.summarizer.started.is_set)
+
+    env.controller.actions.delete_run(deleted)
+    env.summarizer.hold.set()
+
+    await until(env, lambda: env.user.notify.contains("Summarized 2 recordings. 1 recording"))
+    assert env.user.notify.contains("1 recording skipped: It was deleted already.")
+    assert env.store.load_notes(last).summary is not None
 
 
 async def test_archive_and_unarchive_several(env: Env) -> None:
@@ -212,6 +228,25 @@ async def test_a_recording_being_transcribed_is_left_out_of_actions_on_several(
         hanging_env,
         lambda: (s := env.jobs.watch.status(running)) is not None and s.state is JobState.CANCELLED,
     )
+
+
+async def test_summarizing_several_goes_past_one_transcribed_again_meanwhile(
+    hanging_env: Env,
+) -> None:
+    env = hanging_env
+    first, again, last = (transcribed(env, day) for day in (3, 2, 1))
+    await select_all(env, [first, again, last])
+    env.summarizer.hold = threading.Event()
+    await press(env, "bulk-summarize")
+    await until(env, env.summarizer.started.is_set)
+
+    env.controller.actions.transcribe(again)
+    env.summarizer.hold.set()
+
+    await until(env, lambda: env.user.notify.contains("Summarized 2 recordings. 1 recording"))
+    assert env.user.notify.contains("1 recording skipped: Wait for the transcription to finish")
+    assert env.store.load_notes(last).summary is not None
+    env.controller.actions.abort(again)
 
 
 async def test_summarizing_several_leaves_out_one_being_transcribed_again(

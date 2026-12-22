@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from fakes import make_old
-from nicegui import ui
+from nicegui import core, ui
 from samples import NOW
 from ui_harness import (
     Env,
@@ -215,3 +215,107 @@ async def test_notes_left_for_another_tab_hold_off_no_redraw(env: Env) -> None:
             == ["## Summary\n\nSecond."]
         ),
     )
+
+
+async def test_a_paste_too_long_reaches_the_app_which_refuses_it_with_a_message(env: Env) -> None:
+    run_id = add_run(env, 1).id
+    await _notes_tab(env, run_id)
+    longest = int(element_of(env.user, f"user-notes:{run_id}", ui.textarea).props["maxlength"])
+
+    assert longest > USER_NOTES_MAX
+    bytes_of_a_letter = 3
+    assert longest * bytes_of_a_letter < core.sio.eio.max_http_buffer_size
+
+
+async def _type_too_much(env: Env, run_id: str) -> str:
+    typed = "x" * (USER_NOTES_MAX + 1)
+    field = env.user.find(marker=f"user-notes:{run_id}")
+    field.type(typed)
+    field.trigger("blur")
+    await settle(env)
+    return typed
+
+
+async def test_notes_refused_are_still_there_after_a_look_at_another_tab(env: Env) -> None:
+    summary = Summary(markdown="## Summary\n\nOk.", model="haiku", created=NOW)
+    run_id = add_run(env, 1, notes=RunNotes(summary=summary)).id
+    await _notes_tab(env, run_id)
+    typed = await _type_too_much(env, run_id)
+
+    env.user.find(marker="tab-summary").click()
+    await settle(env)
+    env.user.find(marker="tab-notes").click()
+    await settle(env)
+
+    assert _field_value(env, run_id) == typed
+
+
+async def test_notes_refused_are_still_there_after_another_recording_and_can_be_saved(
+    env: Env,
+) -> None:
+    run_id, other = add_run(env, 1).id, add_run(env, 2).id
+    await _notes_tab(env, run_id)
+    typed = await _type_too_much(env, run_id)
+
+    await select_run(env, other)
+    assert _field_value(env, other) == ""
+    await select_run(env, run_id)
+    assert _field_value(env, run_id) == typed
+
+    field = element_of(env.user, f"user-notes:{run_id}", ui.textarea)
+    field.set_value("Shortened")
+    env.user.find(marker=f"user-notes:{run_id}").trigger("blur")
+    await settle(env)
+    assert env.store.load_notes(run_id).user_notes == "Shortened"
+    env.controller.actions.set_user_notes(run_id, "Written by another window")
+    await until(env, lambda: _field_value(env, run_id) == "Written by another window")
+    await select_run(env, other)
+    await select_run(env, run_id)
+    assert _field_value(env, run_id) == "Written by another window"
+
+
+async def test_leaving_does_not_store_a_refused_text_over_newer_notes(env: Env) -> None:
+    run_id, other = add_run(env, 1).id, add_run(env, 2).id
+    await _notes_tab(env, run_id)
+    full = [OSError("No space left on device")]
+
+    def disk_full_once() -> None:
+        if full:
+            raise full.pop()
+
+    env.store.switches.after_save_notes = disk_full_once
+    field = env.user.find(marker=f"user-notes:{run_id}")
+    field.type("Typed before the disk was full")
+    field.trigger("blur")
+    await settle(env)
+    env.controller.actions.set_user_notes(run_id, "Written later by another window")
+
+    await select_run(env, other)
+    await select_run(env, run_id)
+
+    assert env.store.load_notes(run_id).user_notes == "Written later by another window"
+    assert _field_value(env, run_id) == "Typed before the disk was full"
+
+
+async def test_deleting_a_recording_says_nothing_of_its_refused_notes(env: Env) -> None:
+    run_id = add_run(env, 1).id
+    add_run(env, 2)
+    await _notes_tab(env, run_id)
+    await _type_too_much(env, run_id)
+    env.user.notify.messages.clear()
+
+    env.controller.actions.delete_run(run_id)
+    await until(env, lambda: not has_marker(env.user, f"user-notes:{run_id}"))
+
+    assert not env.user.notify.contains("at most 200,000 characters")
+
+
+async def test_a_refused_text_shortened_since_is_stored_on_leaving(env: Env) -> None:
+    run_id, other = add_run(env, 1).id, add_run(env, 2).id
+    await _notes_tab(env, run_id)
+    await _type_too_much(env, run_id)
+    element_of(env.user, f"user-notes:{run_id}", ui.textarea).set_value("Shortened")
+
+    await select_run(env, other)
+
+    assert env.store.load_notes(run_id).user_notes == "Shortened"

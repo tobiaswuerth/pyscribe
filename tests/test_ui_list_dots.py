@@ -4,8 +4,17 @@ from pathlib import Path
 
 import pytest
 from ui_bulk_checks import press, select_all, transcribed
-from ui_checks import list_dots
-from ui_harness import Env, add_run, echo_play, hang_play, page_env, select_run, until
+from ui_checks import list_dots, recorded_again
+from ui_harness import (
+    Env,
+    add_run,
+    echo_play,
+    hang_play,
+    page_env,
+    select_run,
+    transcribed_recording,
+    until,
+)
 
 from pyscribe.ui.control.stages import SUMMARIZE, TRANSCRIBE
 
@@ -50,6 +59,24 @@ async def test_summarizing_several_shows_each_of_them_waiting_in_the_list(env: E
     await until(
         env, lambda: [list_dots(env, r)[SUMMARIZE] for r in (first, second)] == ["done"] * 2
     )
+
+
+async def test_an_automatic_summary_begun_once_the_list_is_drawn_shows_in_it(env: Env) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = first = threading.Event()
+    await transcribed_recording(env)
+    await until(env, env.summarizer.started.is_set)
+    waiting = await recorded_again(env)
+    await until(env, lambda: list_dots(env, waiting)[TRANSCRIBE] == "done")
+    assert list_dots(env, waiting)[SUMMARIZE] == ""
+    env.summarizer.crashes.append(KeyError("summary"))
+    env.summarizer.hold = second = threading.Event()
+
+    first.set()
+
+    await until(env, lambda: list_dots(env, waiting)[SUMMARIZE] == "running")
+    second.set()
+    await until(env, lambda: list_dots(env, waiting)[SUMMARIZE] == "done")
 
 
 async def test_a_transcription_pressed_shows_in_the_list_at_once(hanging: Env) -> None:

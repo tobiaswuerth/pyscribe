@@ -10,7 +10,7 @@ from pyscribe.ui.control.notes import NOTES_FOLDERS_KEPT
 from pyscribe.ui.control.transcription import presets_for
 from pyscribe.ui.formatting import number_word
 from pyscribe.ui.view.describe import device_choices
-from pyscribe.ui.view.elements import help_tip, text_button
+from pyscribe.ui.view.elements import help_tip, operable, text_button
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.settings_audio import AudioDeletion
 from pyscribe.ui.view.settings_folder import RecordingsFolder
@@ -141,9 +141,8 @@ class SpeakerSetupView:
     def stored(self) -> None:
         with ui.row().classes("items-center gap-1 no-wrap ps-setting-sub"):
             ui.label("Token stored \u00b7").mark("hf-stored")
-            ui.label("Replace").classes("ps-link ps-accent").props("role=button tabindex=0").on(
-                "click", self.replace
-            ).on("keydown.enter", self.replace).mark("hf-replace")
+            link = ui.label("Replace").classes("ps-link ps-accent").mark("hf-replace")
+            operable(link, self.replace, role="button")
 
     def replace(self) -> None:
         self.replacing = True
@@ -221,9 +220,7 @@ class SettingsView:
                         "Set each stage up once, in the order a recording moves through them."
                     ).classes("ps-muted")
                 text_button("Done", self.close, look="filled").mark("settings-close")
-            with ui.element("div").classes("ps-stages w-full pt-7"):
-                self.content()
-            self._app()
+            self.content()
 
     def _app(self) -> None:
         updates = self._w.c.updates
@@ -238,6 +235,11 @@ class SettingsView:
 
     @ui.refreshable_method
     def content(self) -> None:
+        with ui.element("div").classes("ps-stages w-full pt-7"):
+            self._stages()
+        self._app()
+
+    def _stages(self) -> None:
         with stage(1, "Record"):
             self.folder.render()
         with stage(2, "Transcribe"):
@@ -273,15 +275,20 @@ class SettingsView:
                 dict(BACKEND_LABELS),
                 value="remote" if remote else "local",
                 on_change=lambda e: self.worker.choose_backend(e.value),
-            ).props("dense outlined").classes("ps-field w-44").mark("backend")
+            ).props('dense outlined aria-label="Transcribe on"').classes("ps-field w-44").mark(
+                "backend"
+            )
         if remote:
             self.worker.render()
-        with setting("Worker device" if remote else "Device"):
+        device = "Worker device" if remote else "Device"
+        with setting(device):
             ui.select(
                 device_choices(options.device),
                 value=options.device,
                 on_change=lambda e: self.change(lambda: c.transcription.set_device(e.value)),
-            ).props("dense outlined").classes("ps-field w-56").mark("compute-device")
+            ).props(f'dense outlined aria-label="{device}"').classes("ps-field w-56").mark(
+                "compute-device"
+            )
         if c.transcription.offers_apple_gpu and not remote:
             apple_gpu_switch(self._w, self.change)
         self._model(options.language, options.model)
@@ -314,11 +321,13 @@ class SettingsView:
                 on_change=lambda e: self.change(
                     lambda: c.transcription.set_language(e.value), rerender=True
                 ),
-            ).props("dense outlined").classes("ps-field w-32").mark("language")
+            ).props('dense outlined aria-label="Language"').classes("ps-field w-32").mark(
+                "language"
+            )
             ui.select(
                 {p.id: p.name for p in presets_for(language)},
                 value=model,
                 on_change=lambda e: self.change(
                     lambda: c.transcription.set_model(e.value), rerender=True
                 ),
-            ).props("dense outlined").classes("ps-field w-72").mark("model")
+            ).props('dense outlined aria-label="Model"').classes("ps-field w-72").mark("model")

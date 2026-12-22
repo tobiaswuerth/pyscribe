@@ -20,6 +20,7 @@ from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
 from samples import MIC, NOW, SPEAKERS
+from ui_texts import notified, showing
 
 from pyscribe.audio.permission import MicrophonePermission
 from pyscribe.domain.jobs import JobState, JobStatus
@@ -285,10 +286,10 @@ def element_of[T: ui.element](user: User, marker: str, kind: type[T]) -> T:
 
 
 def shows(user: User, target: str | None = None, *, marker: str | None = None) -> bool:
-    if target is not None and user.notify.contains(target):
-        return True
+    if target is not None:
+        return notified(user, target) or bool(showing(user, target))
     try:
-        _ = user.find(target) if target is not None else user.find(marker=marker)
+        _ = user.find(marker=marker)
     except AssertionError:
         return False
     return True
@@ -317,6 +318,11 @@ def elements_marked(user: User, wanted: Callable[[str], bool]) -> list[ui.elemen
     """
     assert user.client
     return [e for e in user.client.elements.values() if any(wanted(m) for m in e._markers)]
+
+
+def markers_from(user: User, prefix: str) -> list[str]:
+    found = elements_marked(user, lambda m: m.startswith(prefix))
+    return [marker for element in found for marker in element._markers if marker.startswith(prefix)]
 
 
 def marked[T: ui.element](user: User, marker: str, kind: type[T]) -> T:

@@ -4,14 +4,16 @@ from pathlib import Path
 
 import pytest
 from fake_core import Script
-from hang_guards import joined, threads_end, wait_released
+from fakes import at_line
+from hang_guards import joined, threads_end, wait_released, wait_until
 from nicegui import ui
 from samples import MIC
 from ui_bulk_checks import press, select_all, transcribed
-from ui_checks import list_dots, open_settings
+from ui_checks import list_dots, open_settings, recorded_again
 from ui_harness import (
     Env,
     Play,
+    add_run,
     echo_play,
     element_of,
     elements_marked,
@@ -62,28 +64,14 @@ async def _transcribe_again(env: Env, run_id: str) -> None:
     await sees(env.user, marker=f"transcript-menu:{run_id}")
     env.user.find(marker=f"transcript-menu:{run_id}").click()
     await settle(env)
-    prefix = f"transcribe-with:{run_id}:"
-    model = prefix + env.controller.settings.transcription.options.model
+    options = env.controller.settings.transcription.options
+    model = f"transcribe-with:{run_id}:{options.language}:{options.model}"
     assert elements_marked(env.user, lambda m: m == model)
     env.user.find(marker=model).click()
 
 
 def _summarized(env: Env, run_id: str) -> bool:
     return env.store.load_notes(run_id).summary is not None
-
-
-async def _recorded_again(env: Env) -> str:
-    env.user.find(marker="start").click()
-    await settle(env)
-    run_id = env.controller.recording.status().run_id
-    assert run_id is not None
-    env.clock.advance(1.0)
-    env.backend.emit(MIC.id, 1.0, at=env.clock.now())
-    env.user.find(marker="stop").click()
-    await until(
-        env, lambda: (s := env.jobs.watch.status(run_id)) is not None and s.state is JobState.DONE
-    )
-    return run_id
 
 
 async def test_the_setting_is_off_until_switched_on_and_kept(env: Env) -> None:
@@ -157,6 +145,23 @@ async def test_summarizing_several_counts_only_the_summaries_it_wrote(env: Env) 
     assert not env.user.notify.contains("Summarized 2")
 
 
+async def test_summarizing_only_what_is_being_summarized_says_there_is_nothing_to_do(
+    env: Env,
+) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    env.summarizer.hold = threading.Event()
+    automatic = await transcribed_recording(env)
+    await until(env, env.summarizer.started.is_set)
+    await select_all(env, [automatic, add_run(env, 3).id])
+
+    await press(env, "bulk-summarize")
+    await until(env, lambda: env.user.notify.contains("Nothing to do: the summary is"))
+    env.summarizer.hold.set()
+
+    await until(env, lambda: _summarized(env, automatic))
+    assert not env.user.notify.contains("Summarized 0")
+
+
 async def test_the_recording_stops_showing_its_summary_being_written_once_it_is_written(
     env: Env,
 ) -> None:
@@ -188,7 +193,7 @@ async def test_with_the_setting_off_a_transcription_is_not_summarized(env: Env) 
     off = await transcribed_recording(env)
     env.controller.automatic.set_summaries(enabled=True)
 
-    on = await _recorded_again(env)
+    on = await recorded_again(env)
 
     await until(env, lambda: _summarized(env, on))
     assert len(env.summarizer.calls) == 1
@@ -207,7 +212,7 @@ async def test_a_failed_transcription_is_not_summarized(failing_first: Env) -> N
         lambda: (s := env.jobs.watch.status(failed)) is not None and s.state is JobState.FAILED,
     )
 
-    done = await _recorded_again(env)
+    done = await recorded_again(env)
 
     await until(failing_first, lambda: _summarized(env, done))
     assert len(env.summarizer.calls) == 1
@@ -248,12 +253,28 @@ async def test_transcribing_again_writes_the_summary_anew(env: Env) -> None:
     assert len(env.summarizer.calls) == 2
 
 
+async def test_a_summary_replaced_automatically_is_shown_being_written(env: Env) -> None:
+    env.controller.automatic.set_summaries(enabled=True)
+    run_id = await transcribed_recording(env)
+    await until(env, lambda: _summarized(env, run_id))
+    env.summarizer.hold = threading.Event()
+
+    await _transcribe_again(env, run_id)
+
+    await until(env, lambda: _loading(env, run_id))
+    await until(env, lambda: list_dots(env, run_id)[SUMMARIZE] == "running")
+    await sees(env.user, marker=f"summary:{run_id}")
+    env.summarizer.hold.set()
+    await until(env, lambda: list_dots(env, run_id)[SUMMARIZE] == "done")
+    await sees(env.user, marker=f"summary-menu:{run_id}")
+
+
 async def test_a_summary_pressed_by_hand_meanwhile_is_the_one_kept(env: Env) -> None:
     env.controller.automatic.set_summaries(enabled=True)
     first_written = env.summarizer.hold = threading.Event()
     first = await transcribed_recording(env)
     await until(env, env.summarizer.started.is_set)
-    by_hand = await _recorded_again(env)  # its automatic summary waits behind the first one's
+    by_hand = await recorded_again(env)  # its automatic summary waits behind the first one's
     hand_written = env.summarizer.hold = threading.Event()
     await sees(env.user, marker=f"summarize:{by_hand}")
 
@@ -287,11 +308,15 @@ async def test_summaries_still_waiting_are_not_started_once_the_app_stops(env: E
     env.summarizer.hold = threading.Event()
     first = await transcribed_recording(env)
     await until(env, env.summarizer.started.is_set)
-    waiting = await _recorded_again(env)
+    waiting = await recorded_again(env)
 
     with threads_end():
         stopping = threading.Thread(target=env.controller.automatic.stop)
         stopping.start()
+        wait_until(
+            lambda: at_line(stopping, "Worker.stop", "self._thread.join"),
+            what="the end of the app to wait for the summary",
+        )
         env.summarizer.hold.set()
         joined(stopping)
 
@@ -306,7 +331,7 @@ async def test_an_automatic_summary_that_fails_unexpectedly_is_shown_and_the_nex
     env.summarizer.hold = threading.Event()
     first = await transcribed_recording(env)
     await until(env, env.summarizer.started.is_set)
-    waiting = await _recorded_again(env)
+    waiting = await recorded_again(env)
     env.summarizer.crashes.append(KeyError("summary"))
 
     env.summarizer.hold.set()
@@ -321,7 +346,7 @@ async def test_turning_them_off_leaves_the_waiting_ones_unwritten(env: Env) -> N
     env.summarizer.hold = threading.Event()
     first = await transcribed_recording(env)
     await until(env, env.summarizer.started.is_set)
-    waiting = await _recorded_again(env)
+    waiting = await recorded_again(env)
 
     await open_settings(env)
     env.user.find(marker="auto-summarize").click()
@@ -341,7 +366,7 @@ async def test_a_recording_transcribed_again_while_its_summary_waits_is_summariz
     env.summarizer.hold = threading.Event()
     first = await transcribed_recording(env)
     await until(env, env.summarizer.started.is_set)
-    waiting = await _recorded_again(env)
+    waiting = await recorded_again(env)
     transcribed: list[str] = []
     env.jobs.when_transcribed(transcribed.append)
 

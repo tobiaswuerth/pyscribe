@@ -7,6 +7,7 @@ from nicegui import Client, run, ui
 from pydantic import ValidationError
 
 from pyscribe.domain.errors import InvalidTransitionError
+from pyscribe.domain.formats import storable
 from pyscribe.engine.audio_io import AudioDecodeError
 from pyscribe.engine.hub import HubError
 from pyscribe.jobs.remote_job import RemoteError
@@ -45,7 +46,11 @@ class Feedback:
         # Also after an `await`: the page's client says which window.
         with self.client:
             ui.notify(
-                message, type=kind, multi_line=True, timeout=timeout, close_button=close_button
+                storable(message),
+                type=kind,
+                multi_line=True,
+                timeout=timeout,
+                close_button=close_button,
             )
 
     def guard[T](self, action: Callable[[], T]) -> T | None:

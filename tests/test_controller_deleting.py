@@ -11,6 +11,7 @@ from hang_guards import joined, threads_end, wait_until
 
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.transcript import Transcript, Utterance
+from pyscribe.storage.runs import RunStoreError
 from pyscribe.ui.control.controller import AppController
 
 
@@ -67,6 +68,20 @@ def test_deleting_a_recording_another_window_deleted_says_so(controller: AppCont
     outcome = controller.several.delete([run_id])
 
     assert outcome.skipped == ((run_id, "It was deleted already."),)
+
+
+def test_whatever_is_asked_of_a_deleted_recording_says_that_it_was_deleted(
+    controller: AppController,
+) -> None:
+    run_id = recorded_run(controller)
+    controller.actions.delete_run(run_id)
+
+    assert controller.several.transcribe([run_id]).skipped == ((run_id, "It was deleted already."),)
+    assert controller.several.delete_audio([run_id]).skipped == (
+        (run_id, "It was deleted already."),
+    )
+    with pytest.raises(RunStoreError, match=r"^It was deleted already\.$"):
+        controller.summaries.summarize(run_id)
 
 
 def test_a_recording_is_deleted_once_nothing_reads_its_audio(controller: AppController) -> None:

@@ -27,10 +27,9 @@ def controller(tmp_path: Path, clock: FakeClock) -> Iterator[AppController]:
 
 
 def test_unplugged_selected_device_is_skipped_when_recording(controller: AppController) -> None:
-    run_id = controller.recording.start()
+    controller.recording.start()
 
     assert controller.recording.status().devices == {MIC.id}
-    assert run_id
     controller.recording.stop()
 
 

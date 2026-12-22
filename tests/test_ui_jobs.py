@@ -82,7 +82,7 @@ async def test_abort_running_transcription(hanging_env: Env) -> None:
 async def test_entry_can_be_transcribed_again_with_another_model(env: Env) -> None:
     run_id = await transcribed_recording(env)
 
-    env.user.find(marker=f"transcribe-with:{run_id}:multilingual-large-v3").click()
+    env.user.find(marker=f"transcribe-with:{run_id}:de:multilingual-large-v3").click()
     await settle(env)
 
     await until(

@@ -70,6 +70,15 @@ def test_every_word_of_the_query_must_be_found() -> None:
     assert _ids(search("budget hiring", docs, _no_typos)) == ["a"]
 
 
+def test_the_words_after_one_that_a_recording_lacks_are_not_looked_for_in_it() -> None:
+    lookup = _similar({})
+    pasted = "budget missing another further"
+
+    assert search(pasted, [_doc("a", title="Budget"), _doc("b", title="Budget")], lookup) == []
+
+    assert lookup.asked == [("missing", 1)]
+
+
 def test_a_word_matches_inside_longer_words_as_it_is_typed() -> None:
     docs = [_doc("a", transcript="the transcription finished")]
 

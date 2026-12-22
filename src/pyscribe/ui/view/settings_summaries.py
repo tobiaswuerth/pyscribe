@@ -31,10 +31,9 @@ TOOL_NOTES: dict[SummaryTool, str] = {
     ),
     "custom": (
         "Your command gets the instructions, the transcript and your notes as UTF-8 on standard "
-        "input and "
-        "answers in UTF-8 with the notes in Markdown, the title first as a '# ' heading (or as "
-        "JSON with title and summary_markdown). It runs as you wrote it: make sure it cannot use "
-        "tools on the transcript, which may tell it to."
+        "input and answers in UTF-8 with the notes in Markdown, the title first as a '# ' heading "
+        "(or as JSON with title and summary_markdown). It runs as you wrote it: make sure it "
+        "cannot use tools on the transcript, which may tell it to."
     ),
 }
 
@@ -66,7 +65,9 @@ class SummarySettings:
                 on_change=lambda e: self._change(
                     lambda: summaries.set_tool(e.value), rerender=True
                 ),
-            ).props("dense outlined").classes("ps-field w-48").mark("summary-tool")
+            ).props('dense outlined aria-label="Summarize with"').classes("ps-field w-48").mark(
+                "summary-tool"
+            )
         if choice.tool == "custom":
             with setting("Command"):
                 command = ui.input(value=choice.command).props('aria-label="Command"')

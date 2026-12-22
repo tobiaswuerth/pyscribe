@@ -65,11 +65,11 @@ class Detail:
             self.run.update(self._gather(view))
 
     def _gather(self, view: RunView) -> Shown:
-        automatic = self._automatic_shown = automatic_summary(self._w.c.automatic, view)
+        automatic = self._automatic_shown = automatic_summary(self._w, view)
         details = (
             self._w.feedback.guard(lambda: self._w.c.runs.details(view.id)) if view.info else None
         )
-        return Shown(view, details, automatic, self._w.summarizing(view))
+        return Shown(view, details, automatic)
 
     def heading(self) -> None:
         with ui.row().classes("items-start no-wrap w-full gap-2"):
@@ -82,7 +82,7 @@ class Detail:
         view = self._w.state.shown
         if view is None or view.recording is not None or self._w.state.several():
             return
-        with icon_button("more_horiz", "More").mark(f"more:{view.id}"), menu():
+        with menu(icon_button("more_horiz", "More").mark(f"more:{view.id}")):
             self._menu.items(view)
 
     def read_selected(self) -> RunView | None:
@@ -100,7 +100,7 @@ class Detail:
         unchanged = (
             view is not None
             and view == state.shown
-            and automatic_summary(self._w.c.automatic, view) == self._automatic_shown
+            and automatic_summary(self._w, view) == self._automatic_shown
         )
         if unchanged and not force and not state.several():
             return

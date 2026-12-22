@@ -21,7 +21,7 @@ from ui_harness import (
     until,
 )
 
-from pyscribe.domain.transcription import PRESETS, ComputeDevice, preset
+from pyscribe.domain.transcription import ComputeDevice, preset
 from pyscribe.engine.hub import Access
 from pyscribe.ui.view.describe import device_choices
 
@@ -46,17 +46,18 @@ async def test_change_save_folder(env: Env, tmp_path: Path) -> None:
     assert env.store.folders.root == tmp_path / "anderer Ordner"
 
 
-async def test_switch_shows_the_saved_value_when_saving_fails(env: Env) -> None:
+@pytest.mark.parametrize("marker", ["auto-transcribe", "diarize", "check-updates"])
+async def test_switch_shows_the_saved_value_when_saving_fails(env: Env, marker: str) -> None:
     user = env.user
     user.find(marker="settings").click()
     await settle(env)
 
     env.settings_store.save_error = PermissionError("settings.json is read-only")
-    user.find(marker="diarize").click()
+    user.find(marker=marker).click()
     await settle(env)
 
     await until(env, lambda: user.notify.contains("read-only"))
-    [switch] = user.find(marker="diarize").elements
+    [switch] = user.find(marker=marker).elements
     assert isinstance(switch, ui.switch)
     assert switch.value is True
 
@@ -178,7 +179,6 @@ async def test_a_changed_model_changes_the_model_note(env: Env) -> None:
     assert env.controller.settings.transcription.options.model == "parakeet-cpu"
     assert preset("parakeet-cpu").note in tip_texts(user)
     assert preset("german-turbo").note not in tip_texts(user)
-    assert PRESETS[2].id == "parakeet-cpu"
 
 
 async def test_the_hugging_face_token_is_hidden_until_toggled(env_without_token: Env) -> None:
@@ -254,13 +254,14 @@ async def test_the_two_tokens_are_told_apart(env_without_token: Env) -> None:
     assert env.user.find(marker="remote-token").elements.pop().props["label"] == "Worker token"
 
 
-async def test_a_stored_hugging_face_token_can_be_replaced(env: Env) -> None:
+@pytest.mark.parametrize("way", ["click", "keydown.enter", "keydown.space.prevent"])
+async def test_a_stored_hugging_face_token_can_be_replaced(env: Env, way: str) -> None:
     env.user.find(marker="settings").click()
     await settle(env)
     await sees(env.user, marker="hf-stored")
     await hides(env.user, marker="hf-token")
 
-    env.user.find(marker="hf-replace").click()
+    env.user.find(marker="hf-replace").trigger(way)
     await settle(env)
     env.user.find(marker="hf-token").type("hf_replacement")
     env.user.find(marker="hf-save").click()
@@ -320,6 +321,7 @@ async def test_done_is_the_settings_page_s_one_filled_button(env: Env) -> None:
     await settle(env)
 
     done = element_of(env.user, "settings-close", ui.button)
+    [page] = env.user.find(marker="settings-view").elements
+    filled = [e for e in page.descendants() if "ps-filled" in e.classes]
 
-    assert "ps-filled" in done.classes
-    await sees(env.user, "Notes folders")
+    assert filled == [done]

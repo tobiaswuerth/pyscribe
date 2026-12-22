@@ -79,7 +79,8 @@ class Selection:
         self.paint_marks(before)
 
     def paint_marks(self, before: list[str]) -> None:
-        for run_id in set(before) ^ set(self._w.state.marked):
+        marked = frozenset(self._w.state.marked)
+        for run_id in marked.symmetric_difference(before):
             item = self._items.get(run_id)
             if item is not None:
-                mark_selected(item, selected=run_id in self._w.state.marked)
+                mark_selected(item, selected=run_id in marked)

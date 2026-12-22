@@ -11,12 +11,10 @@ from pyscribe.domain.search import Hit, Text, Where, search
 from pyscribe.storage.runs import RunStore
 from pyscribe.ui.control.views import RunView
 
-_UNREADABLE = (OSError, UnicodeDecodeError)
-
 
 @dataclass(frozen=True, slots=True)
 class _Indexed:
-    key: tuple[object, ...]
+    key: tuple[object, ...] | None
     fields: dict[Where, Text]
 
 
@@ -51,9 +49,8 @@ class RunSearch:
             Where.SUMMARY: Text(summary),
             Where.TRANSCRIPT: Text(transcript or ""),
         }
-        if transcript is not None:  # one that cannot be read is tried again next time
-            self._indexed[view.id] = _Indexed(key, fields)
-            self._vocabulary = None
+        self._indexed[view.id] = _Indexed(key if transcript is not None else None, fields)
+        self._vocabulary = None
         return fields
 
     def _stamp(self, run_id: str) -> tuple[int, int] | None:
@@ -66,7 +63,9 @@ class RunSearch:
     def _transcript(self, run_id: str) -> str | None:
         try:
             return self._store.folders.read(run_id, TRANSCRIPT_TXT)
-        except _UNREADABLE:
+        except UnicodeDecodeError:
+            return ""
+        except OSError:
             return None
 
     def _similar(self, term: str, typos: int) -> Mapping[str, int]:

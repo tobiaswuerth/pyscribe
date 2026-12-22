@@ -8,6 +8,7 @@ from pyscribe.domain.devices import RecorderState
 from pyscribe.domain.errors import InvalidTransitionError
 from pyscribe.domain.jobs import FINISHED
 from pyscribe.storage.instance import AlreadyRunningError
+from pyscribe.storage.runs import DELETED, RunStoreError
 from pyscribe.storage.settings import Settings, SettingsStore
 from pyscribe.ui.control.services import Services
 
@@ -25,6 +26,10 @@ class AlreadySummarizingError(InvalidTransitionError):
     pass
 
 
+class TranscribingAgainError(InvalidTransitionError):
+    pass
+
+
 _REFUSED: dict[tuple[Activity, Activity], tuple[type[InvalidTransitionError], str]] = {
     ("audio", "audio"): (InvalidTransitionError, CLAIMED),
     ("transcription", "transcription"): (InvalidTransitionError, CLAIMED),
@@ -32,7 +37,7 @@ _REFUSED: dict[tuple[Activity, Activity], tuple[type[InvalidTransitionError], st
         InvalidTransitionError,
         _SUMMARY_UNDER_WAY.format("transcribe"),
     ),
-    ("summary", "transcription"): (InvalidTransitionError, _TRANSCRIPTION_UNDER_WAY),
+    ("summary", "transcription"): (TranscribingAgainError, _TRANSCRIPTION_UNDER_WAY),
     ("summary", "summary"): (
         AlreadySummarizingError,
         "This recording is already being summarized; wait for it to finish.",
@@ -110,7 +115,7 @@ class WorkGuard:
                 None,
             )
             if refused is None and activity == "summary" and self._transcribing(run_id):
-                refused = (InvalidTransitionError, _TRANSCRIPTION_UNDER_WAY)
+                refused = (TranscribingAgainError, _TRANSCRIPTION_UNDER_WAY)
             if refused is not None:
                 if not under_way:
                     del self._under_way[run_id]
@@ -118,6 +123,8 @@ class WorkGuard:
                 raise error(msg)
             under_way.add(activity)
         try:
+            if not self._s.store.folders.run_dir(run_id).is_dir():
+                raise RunStoreError(DELETED)
             yield
         finally:
             with self._lock:
@@ -127,7 +134,7 @@ class WorkGuard:
                     del self._under_way[run_id]
 
     def _transcribing(self, run_id: str) -> bool:
-        status = self._s.jobs.watch.statuses().get(run_id)
+        status = self._s.jobs.watch.status(run_id)
         return status is not None and status.state not in FINISHED
 
     @contextmanager

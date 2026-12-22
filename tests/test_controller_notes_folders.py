@@ -28,6 +28,13 @@ def controller(tmp_path: Path) -> Iterator[AppController]:
         yield running
 
 
+def _stored_by_hand(controller: AppController, changes: dict[str, object]) -> AppController:
+    path = controller._s.settings_store.path
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps(stored | changes), encoding="utf-8")
+    return rebuilt(controller._s)
+
+
 def test_a_folder_notes_are_saved_in_comes_first(controller: AppController, tmp_path: Path) -> None:
     first, second = notes_folder(tmp_path, "Project A"), notes_folder(tmp_path, "Project B")
     run_id = transcribed_run(controller)
@@ -120,11 +127,8 @@ def test_the_notes_folder_of_pyscribe_2_2_is_the_first_on_the_list(
     controller: AppController, tmp_path: Path
 ) -> None:
     folder = notes_folder(tmp_path, "vault")
-    store = controller._s.settings_store
-    stored = json.loads(store.path.read_text(encoding="utf-8"))
-    store.path.write_text(json.dumps({**stored, "notes_dir": str(folder)}), encoding="utf-8")
 
-    assert rebuilt(controller._s).notes.folders == (folder,)
+    assert _stored_by_hand(controller, {"notes_dir": str(folder)}).notes.folders == (folder,)
 
 
 def test_pyscribe_2_2_finds_the_latest_folder_where_it_reads_it(
@@ -177,14 +181,44 @@ def test_a_hand_edited_list_of_folders_is_offered_cleaned(
     folders = [notes_folder(tmp_path, f"v{n}") for n in range(NOTES_FOLDERS_KEPT + 2)]
     latest = notes_folder(tmp_path, "chosen-in-2.2")
     listed = [str(folders[0]), "", "relative/folder", str(folders[0]), *map(str, folders[1:])]
-    store = controller._s.settings_store
-    stored = json.loads(store.path.read_text(encoding="utf-8"))
-    stored |= {"notes_dirs": listed, "notes_dir": str(latest)}
-    store.path.write_text(json.dumps(stored), encoding="utf-8")
 
-    offered = rebuilt(controller._s).notes.folders
+    edited = _stored_by_hand(controller, {"notes_dirs": listed, "notes_dir": str(latest)})
 
-    assert offered == (latest, *folders[: NOTES_FOLDERS_KEPT - 1])
+    assert edited.notes.folders == (latest, *folders[: NOTES_FOLDERS_KEPT - 1])
+
+
+def _reached_another_way(tmp_path: Path, name: str) -> tuple[Path, Path]:
+    # As when a vault moved and a link was left where it was: the path listed leads elsewhere.
+    folder = notes_folder(tmp_path, name)
+    (folder / "sub").mkdir()
+    return folder, folder / "sub" / ".."
+
+
+def test_a_listed_folder_that_leads_elsewhere_can_be_taken_off_the_list(
+    controller: AppController, tmp_path: Path
+) -> None:
+    _, listed = _reached_another_way(tmp_path, "vault")
+    edited = _stored_by_hand(controller, {"notes_dirs": [str(listed)]})
+    assert edited.notes.folders == (listed,)
+
+    edited.notes.forget_folder(listed)
+
+    assert rebuilt(edited._s).notes.folders == ()
+
+
+def test_a_listed_folder_that_leads_elsewhere_is_not_listed_twice_once_used(
+    controller: AppController, tmp_path: Path
+) -> None:
+    saved_in, first = _reached_another_way(tmp_path, "a")
+    chosen, second = _reached_another_way(tmp_path, "b")
+    run_id = transcribed_run(controller)
+    edited = _stored_by_hand(controller, {"notes_dirs": [str(first), str(second)]})
+
+    edited.notes.save(run_id, folder=first)
+    assert edited.notes.folders == (saved_in, second)
+    edited.notes.set_folder(second)
+
+    assert edited.notes.folders == (chosen, saved_in)
 
 
 def test_a_saved_note_records_its_folder_format_and_time_for_good(

@@ -81,10 +81,12 @@ async def test_pause_and_resume(env: Env) -> None:
     await sees(user, "Resume")
     user.find(marker="pause").click()
     await settle(env)
+    await sees(user, "Recording")
     await sees(user, "Pause")
+    await hides(user, "Paused")
     user.find(marker="stop").click()
     await settle(env)
-    await hides(user, "Paused")
+    await hides(user, "Recording")
 
 
 async def test_the_record_step_counts_the_time_of_the_recording(env: Env) -> None:
@@ -141,10 +143,7 @@ async def test_running_recording_shows_no_stale_duration(env: Env) -> None:
     await settle(env)
 
     await sees(user, "Recording")
-    assert not has_marker(user, f"counts:{run_id}")
-    entry = element_of(user, f"run:{run_id}", ui.element)
-    texts = [e.text for e in entry.descendants() if isinstance(e, ui.label) and e.text]
-    assert "·" not in texts
+    assert labels_in(user, f"run:{run_id}") == ["26 Nov, 09:30", "Microphone", "0:05"]
     user.find(marker="stop").click()
     await settle(env)
 

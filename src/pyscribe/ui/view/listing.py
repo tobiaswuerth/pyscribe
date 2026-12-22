@@ -4,6 +4,7 @@ from typing import Protocol
 from nicegui import run
 
 from pyscribe.domain.search import terms
+from pyscribe.ui.control.automation import BeingSummarized
 from pyscribe.ui.control.views import RunView
 from pyscribe.ui.view.feedback import USER_ERRORS
 from pyscribe.ui.view.selection import Selection
@@ -70,6 +71,11 @@ class Listing:
     def show(self, views: list[RunView] | None) -> None:
         self._w.state.listing_failed = views is None
         self._w.state.views = views or []
+
+    def show_automatic(self, summarized: BeingSummarized | None) -> None:
+        if summarized != self._w.state.automatic:
+            self._w.state.automatic = summarized
+            self._redraw()
 
     async def refresh(self) -> None:
         self._reloads += 1
