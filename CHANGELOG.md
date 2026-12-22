@@ -101,6 +101,8 @@
   `pyproject.toml`, fail the gate: an `exclude` or a `complexipy.toml` could switch a check off.
   A skipped test and a warning filter on a test count as suppressions now, which need a reason,
   and a list that a function fills but never reads fails too.
+- PyScribe needs transformers 5.25: older 5.x versions have a flaw in `transformers serve`
+  (GHSA-p9cj-vqc4-6qf6), which PyScribe does not use.
 - Dependency updates: av 19.1.0, onnx-asr 0.13.0, docutils 0.23.1, hypothesis 6.170.37.
 
 ## 3.2.1 - 2026-12-18

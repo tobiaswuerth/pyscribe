@@ -2485,7 +2485,7 @@ requires-dist = [
     { name = "starlette", specifier = ">=1.10" },
     { name = "torch", specifier = ">=2.13" },
     { name = "torchaudio", specifier = ">=2.11" },
-    { name = "transformers", specifier = ">=4.57" },
+    { name = "transformers", specifier = ">=5.25" },
     { name = "triton-windows", marker = "sys_platform == 'win32'", specifier = ">=3.9,<3.10" },
     { name = "uvicorn", specifier = ">=0.32" },
 ]
