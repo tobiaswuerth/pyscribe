@@ -72,7 +72,7 @@ def test_closing_the_app_frees_the_save_folder(launch: Launch) -> None:
     hold_folder_lock(launch.controller.folder.path).close()
 
 
-def test_closing_the_app_ends_a_running_summary(launch: Launch) -> None:
+def test_no_summary_is_started_once_the_app_is_closing(launch: Launch) -> None:
     launch.start()
     [shutdown] = launch.shutdown_handlers
 

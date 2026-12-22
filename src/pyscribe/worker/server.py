@@ -19,13 +19,22 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from pyscribe import __version__
+from pyscribe.arguments import port_number
 from pyscribe.domain.jobs import FINISHED, JobState, JobStatus
 from pyscribe.domain.runs import RecordingState, RunInfo, TrackInfo, TrackKind, track_labels
 from pyscribe.domain.transcript import Transcript
 from pyscribe.engine.hub import stored_token
 from pyscribe.engine.process import EngineHost
 from pyscribe.jobs.manager import JobManager
-from pyscribe.jobs.protocol import API, AUTH_ENV_VAR, DEFAULT_PORT, Created, Health, Manifest
+from pyscribe.jobs.protocol import (
+    API,
+    AUTH_ENV_VAR,
+    DEFAULT_PORT,
+    Created,
+    Health,
+    Manifest,
+    fits_a_header,
+)
 from pyscribe.jobs.runners import LocalRunner, Runner
 from pyscribe.storage.instance import AlreadyRunningError, hold_lock
 from pyscribe.storage.runs import RunStore, RunStoreError
@@ -34,7 +43,6 @@ RETENTION = timedelta(days=1)
 CANCEL_WAIT_S = 15.0
 MIN_TOKEN_LENGTH = 16
 GENERATE_COMMAND = 'python -c "import secrets; print(secrets.token_urlsafe(32))"'
-MAX_PORT = 65535
 RESTARTED = "The remote worker was restarted before this job finished. Start it again."
 _COPY_CHUNK = 1024 * 1024
 logger = logging.getLogger(__name__)
@@ -54,6 +62,12 @@ class Outside:
 
 class Serve(Protocol):
     def __call__(self, app: FastAPI, /, *, host: str, port: int) -> None: ...
+
+
+class Listen(Protocol):
+    def __call__(
+        self, address: tuple[str, int], /, *, family: socket.AddressFamily
+    ) -> socket.socket: ...
 
 
 class _Cleanup:
@@ -89,8 +103,7 @@ class _Cleanup:
 
     def _remove_if_done_long_ago(self, run_id: str, current: JobStatus, now: datetime) -> None:
         done_at = current.finished_at
-        # No usable finish time: unreadable, without a time zone, or from a clock that was ahead.
-        if done_at is None or done_at.tzinfo is None or done_at > now:
+        if done_at is None or done_at > now:  # unreadable, or from a clock that was ahead
             done_at = self.store.folders.modified_at(run_id)
         if now - done_at > RETENTION:
             self.remove(run_id)
@@ -255,22 +268,21 @@ def check_token(token: str) -> None:
             f"be guessed. Make one with: {GENERATE_COMMAND}"
         )
         raise ValueError(msg)
+    if not fits_a_header(token):
+        msg = (
+            "The worker token contains line breaks, control or non-ASCII characters, which no app "
+            f"can send. Make one with: {GENERATE_COMMAND}"
+        )
+        raise ValueError(msg)
 
 
-def _port(text: str) -> int:
-    if not text.isdigit() or not 1 <= int(text) <= MAX_PORT:
-        msg = f"{text!r} is not a port; use a number from 1 to 65535."
-        raise argparse.ArgumentTypeError(msg)
-    return int(text)
-
-
-def ensure_port_is_free(host: str, port: int) -> None:
-    with socket.socket() as probe:
-        try:
-            probe.bind((host, port))
-        except OSError as error:
-            msg = f"Port {port} on {host} is not available ({error}). Choose another with --port."
-            raise ValueError(msg) from error
+def ensure_port_is_free(host: str, port: int, *, listen: Listen = socket.create_server) -> None:
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    try:
+        listen((host, port), family=family).close()
+    except OSError as error:
+        msg = f"Port {port} on {host} is not available ({error}). Choose another with --port."
+        raise ValueError(msg) from error
 
 
 def main(
@@ -290,7 +302,9 @@ def main(
         default="127.0.0.1",
         help="Where to listen; 0.0.0.0 accepts computers on the network. Default: %(default)s.",
     )
-    parser.add_argument("--port", type=_port, default=DEFAULT_PORT, help="Default: %(default)s.")
+    parser.add_argument(
+        "--port", type=port_number, default=DEFAULT_PORT, help="Default: %(default)s."
+    )
     parser.add_argument(
         "--data-dir",
         type=Path,
@@ -298,7 +312,7 @@ def main(
         help="Where uploaded jobs are kept while they run. Default: %(default)s.",
     )
     args = parser.parse_args(argv)
-    token = os.environ.get(AUTH_ENV_VAR, "")
+    token = os.environ.get(AUTH_ENV_VAR, "").strip()
     try:
         check_token(token)
         check_port(args.host, args.port)

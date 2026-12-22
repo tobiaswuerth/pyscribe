@@ -47,6 +47,41 @@ def test_invalid_remote_url_is_rejected_when_saved(controller: AppController) ->
     assert controller.settings.transcription.backend == "local"
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://",
+        "http://:41738",
+        "http://gpu-box:port",
+        "http://gpu-box:0",
+        "http://gpu-box:65536",
+        "http://[::1",
+        "http://me:secret@gpu-box:41738",
+        "http://gpu-box:41738/?a=1",
+        "http://gpu-box:41738#",
+        "http://gpu-box..lan:41738",
+        f"http://{64 * 'g'}:41738",
+    ],
+)
+def test_an_address_no_worker_can_have_is_refused_when_saved(
+    controller: AppController, url: str
+) -> None:
+    with pytest.raises(ValueError, match=r"like http://gpu-box:41738\.$") as refused:
+        controller.transcription.set_remote(url, "key")
+
+    assert "secret" not in str(refused.value)
+    assert controller.settings.transcription.backend == "local"
+
+
+@pytest.mark.parametrize(
+    "url", ["https://gpu-box.example", "http://[::1]:65535", "http://gpu-box:1/pyscribe/"]
+)
+def test_an_address_a_worker_can_have_is_saved(controller: AppController, url: str) -> None:
+    controller.transcription.set_remote(url, "key")
+
+    assert controller.settings.transcription.remote_url == url
+
+
 @pytest.mark.parametrize("url", ["", "   "])
 def test_the_remote_worker_needs_a_url(controller: AppController, url: str) -> None:
     with pytest.raises(ValueError, match="Enter the worker's URL"):
@@ -85,13 +120,11 @@ def test_a_remote_worker_brings_its_own_hugging_face_token(
     controller: AppController, tmp_path: Path
 ) -> None:
     controller = with_hub(controller, FakeHub(token=None), tmp_path)
-    controller.transcription.set_auto_transcribe(enabled=False)
+    assert not controller.speakers.setup().speakers_ready
+
     controller.transcription.set_remote(WORKER, "")
-    run_id = controller.recording.start()
-    controller.recording.stop()
 
     assert controller.speakers.setup().speakers_ready
-    assert run_id
 
 
 @pytest.mark.parametrize(

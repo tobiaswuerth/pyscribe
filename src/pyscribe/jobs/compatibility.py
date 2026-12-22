@@ -7,8 +7,8 @@ def update_hint(worker_version: str, app_version: str = __version__) -> str:
         return ""
     worker, app = version_numbers(worker_version), version_numbers(app_version)
     if not worker_version or (worker and app and worker < app):
-        shown = worker_version or "an older version"
-        return f"The worker runs PyScribe {shown}, this app {app_version}: update the worker."
+        shown = f"PyScribe {worker_version}" if worker_version else "an older PyScribe"
+        return f"The worker runs {shown}, this app {app_version}: update the worker."
     if worker and app and worker > app:
         return (
             f"The worker runs PyScribe {worker_version}, this app {app_version}: update this app."

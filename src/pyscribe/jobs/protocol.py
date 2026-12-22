@@ -25,6 +25,10 @@ DEFAULT_PORT = 41738
 MAX_TRACK_NAME = 128
 
 
+def fits_a_header(token: str) -> bool:
+    return token.isascii() and token.isprintable()
+
+
 class Manifest(BaseModel):
     model_config = STORED
 
