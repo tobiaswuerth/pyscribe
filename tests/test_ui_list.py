@@ -11,6 +11,7 @@ from ui_harness import (
     element_of,
     has_marker,
     is_listed,
+    item_text,
     long_transcript,
     marked,
     page_env,
@@ -77,7 +78,7 @@ async def _three(env: Env) -> list[str]:
     return ids[::-1]
 
 
-async def test_each_transcribed_recording_shows_its_words_and_speakers(env: Env) -> None:
+async def test_only_a_transcribed_recording_shows_its_number_of_speakers(env: Env) -> None:
     transcribed = add_run(env, 3, transcript=long_transcript(), status=done_status())
     recorded = add_run(env, 2)
     await _reload(env)
@@ -126,11 +127,19 @@ async def test_an_archived_recording_leaves_the_list_until_the_archived_are_show
     assert is_listed(env.user, newest)
 
 
-async def test_a_right_click_on_a_recording_offers_what_its_more_menu_does(env: Env) -> None:
+async def test_a_finished_recordings_context_menu_offers_what_its_more_menu_does(env: Env) -> None:
     older, newer = add_run(env, 1).id, add_run(env, 2).id
     live = await start_recording(env)
     assert not has_marker(env.user, f"list-menu:{live}")
-    assert isinstance(marked(env.user, f"list-menu:{older}", ui.context_menu), ui.context_menu)
+    context = marked(env.user, f"list-menu:{older}", ui.context_menu)
+    assert context in element_of(env.user, f"run:{older}", ui.element).descendants()
+    await _click(env, older)
+    more = element_of(env.user, f"more:{older}", ui.button)
+    offered = [
+        [item_text(item) for item in menu.descendants() if isinstance(item, ui.menu_item)]
+        for menu in (context, more)
+    ]
+    assert offered == [["Show in folder", "Archive", "Delete recording…"]] * 2
 
     env.user.find(marker=f"list-show-folder:{older}").click()
     await settle(env)
@@ -222,6 +231,18 @@ async def test_shift_click_after_the_shown_recording_was_archived_selects_just_t
 
     assert _marked(env, older, oldest) == [oldest]
     assert _shown(env, newest, older, oldest) == [oldest]
+
+
+async def test_shift_click_on_a_recording_another_window_deleted_selects_no_range(
+    env: Env,
+) -> None:
+    newest, older, oldest = await _three(env)
+    await _click(env, newest)
+    env.page.w.state.views = [v for v in env.page.w.state.views if v.id != oldest]
+
+    await _click(env, oldest, SHIFT)
+
+    assert _marked(env, newest, older) == []
 
 
 async def test_clearing_the_selection_keeps_the_recording_clicked_last(env: Env) -> None:

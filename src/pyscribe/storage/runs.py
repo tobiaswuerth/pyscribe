@@ -277,12 +277,12 @@ class AudioFiles:
         self._read_wait_s = read_wait_s
         self._readers = threading.Condition()
         self._reading: Counter[str] = Counter()
-        self._released: set[str] = set()
+        self._released: Counter[str] = Counter()
 
     @contextmanager
     def reading(self, run_id: str) -> Iterator[list[Path]]:
         with self._readers:
-            if run_id in self._released:
+            if self._released[run_id]:
                 msg = f"The audio of {run_id} is being deleted."
                 raise FileNotFoundError(msg)
             self._reading[run_id] += 1
@@ -296,7 +296,7 @@ class AudioFiles:
     @contextmanager
     def released(self, run_id: str) -> Iterator[None]:
         with self._readers:
-            self._released.add(run_id)
+            self._released[run_id] += 1
             read = self._readers.wait_for(lambda: not self._reading[run_id], self._read_wait_s)
         try:
             if not read:
@@ -305,11 +305,11 @@ class AudioFiles:
             yield
         finally:
             with self._readers:
-                self._released.discard(run_id)
+                self._released[run_id] -= 1
 
     def leaving(self, run_id: str) -> bool:
         with self._readers:
-            return run_id in self._released
+            return self._released[run_id] > 0
 
     def size(self, run_id: str) -> int:
         with self._store.folders.lock:
